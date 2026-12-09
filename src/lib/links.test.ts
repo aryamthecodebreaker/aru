@@ -1,0 +1,21 @@
+import { describe, expect, it } from "vitest";
+import { meetingUrl, splitLinks } from "./links";
+
+describe("links", () => {
+  it("splits text around urls and drops trailing punctuation", () => {
+    expect(splitLinks("Join: https://meet.google.com/abc-defg-hij. Thanks")).toEqual([
+      { text: "Join: " },
+      { text: "https://meet.google.com/abc-defg-hij", url: "https://meet.google.com/abc-defg-hij" },
+      { text: ". Thanks" },
+    ]);
+    expect(splitLinks("no links")).toEqual([{ text: "no links" }]);
+  });
+
+  it("finds a meeting link in any field", () => {
+    expect(meetingUrl({ meet: "", location: "https://us02web.zoom.us/j/123" })).toBe("https://us02web.zoom.us/j/123");
+    expect(meetingUrl({ title: "Class https://meet.google.com/hzr-abcd-xyz" })).toBe("https://meet.google.com/hzr-abcd-xyz");
+    expect(meetingUrl({ description: '<a href="https://teams.microsoft.com/l/meetup-join/x">Join</a>' })).toBe("https://teams.microsoft.com/l/meetup-join/x");
+    expect(meetingUrl({ meet: "https://meet.google.com/own", location: "https://zoom.us/j/1" })).toBe("https://meet.google.com/own");
+    expect(meetingUrl({ location: "Online - link changes each class", description: "https://example.com/doc" })).toBe("");
+  });
+});

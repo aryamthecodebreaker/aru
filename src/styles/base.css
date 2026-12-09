@@ -418,3 +418,17 @@ input[type="range"]::-webkit-slider-thumb {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* URLs inside event text: clickable, and selectable for copying. */
+a.link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 2px;
+  cursor: pointer;
+  user-select: text;
+}
+a.link:hover {
+  color: var(--ink-hi);
+  text-decoration-color: currentColor;
+}

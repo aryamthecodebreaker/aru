@@ -4,6 +4,8 @@ import { api, type CalEvent } from "../../lib/api";
 import { dayMonth, money, moneyShort, relative, startOfDay, time } from "../../lib/format";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
+import { CopyLink, Linked } from "../../ui/links";
+import { meetingUrl } from "../../lib/links";
 import { useNotch } from "../data";
 
 function NotConnected({ what }: { what: string }) {
@@ -95,19 +97,28 @@ export function CalendarPanel() {
           <ul className="list">
             {list.map((e) => {
               const live = e.start * 1000 <= now && e.end * 1000 > now;
+              const join = meetingUrl(e);
               return (
                 <li key={e.account + e.id} className={`calp-ev ${live ? "live" : ""}`}>
                   <span className="calp-bar" style={{ background: e.color }} aria-hidden />
                   <span className="calp-time num">{e.all_day ? "All day" : time(e.start * 1000)}</span>
                   <span className="grow truncate">
-                    {e.title}
-                    {e.location && <span className="faint"> · {e.location}</span>}
+                    <Linked text={e.title} />
+                    {e.location && (
+                      <span className="faint">
+                        {" · "}
+                        <Linked text={e.location} />
+                      </span>
+                    )}
                   </span>
                   {live ? <span className="live-tag">Now</span> : !e.all_day && day === today && <span className="faint">{relative(e.start * 1000, now)}</span>}
-                  {e.meet && (
-                    <button className="btn sm" onClick={() => void openUrl(e.meet)}>
-                      <Video /> Join
-                    </button>
+                  {join && (
+                    <>
+                      <CopyLink url={join} label="Copy meeting link" />
+                      <button className="btn sm" title={join} onClick={() => void openUrl(join)}>
+                        <Video /> Join
+                      </button>
+                    </>
                   )}
                 </li>
               );

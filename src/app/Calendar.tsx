@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type CalEvent } from "../lib/api";
 import { startOfDay, time } from "../lib/format";
 import { useAsync, useEvent, useJsonSetting, useNow } from "../lib/hooks";
+import { meetingUrl } from "../lib/links";
+import { CopyLink, Linked } from "../ui/links";
 import { Notice, Spinner } from "../ui/controls";
 
 const DAY = 86_400_000;
@@ -200,12 +202,13 @@ function EventCard({ e, onClose }: { e: CalEvent; onClose: () => void }) {
   const when = e.all_day
     ? new Date(e.start * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })
     : `${new Date(e.start * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${time(e.start * 1000)} – ${time(e.end * 1000)}`;
+  const join = meetingUrl(e);
   return (
     <div className="scrim" onClick={onClose}>
       <div className="ev-card" role="dialog" aria-modal aria-label={e.title} onClick={(x) => x.stopPropagation()}>
         <div className="row">
           <i className="ev-swatch" style={{ background: e.color }} />
-          <h2 className="grow">{e.title || "(no title)"}</h2>
+          <h2 className="grow">{e.title ? <Linked text={e.title} /> : "(no title)"}</h2>
           <button className="icon-btn" aria-label="Close" onClick={onClose} autoFocus>
             <X />
           </button>
@@ -216,15 +219,22 @@ function EventCard({ e, onClose }: { e: CalEvent; onClose: () => void }) {
         </p>
         {e.location && (
           <p className="row">
-            <MapPin width={15} className="faint" /> {e.location}
+            <MapPin width={15} className="faint" /> <span><Linked text={e.location} /></span>
           </p>
         )}
-        {e.description && <p className="ev-desc">{e.description.replace(/<[^>]+>/g, " ")}</p>}
+        {e.description && (
+          <p className="ev-desc">
+            <Linked text={e.description.replace(/<a\s[^>]*href="([^"]+)"[^>]*>/gi, " $1 ").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ")} />
+          </p>
+        )}
         <div className="row">
-          {e.meet && (
-            <button className="btn primary" onClick={() => void openUrl(e.meet)}>
-              <Video /> Join
-            </button>
+          {join && (
+            <>
+              <button className="btn primary" title={join} onClick={() => void openUrl(join)}>
+                <Video /> Join
+              </button>
+              <CopyLink url={join} label="Copy meeting link" />
+            </>
           )}
           {e.link && (
             <button className="btn" onClick={() => void openUrl(e.link)}>
