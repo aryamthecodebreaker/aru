@@ -60,6 +60,8 @@ Everything stays on this PC. Passwords and tokens live in Windows Credential Man
 
 Download `Aru_<version>_x64-setup.exe` from [Releases](../../releases/latest) (or [tryaru.app](https://tryaru.app)) and run it. It installs for your user only, so no admin is needed. Windows may show "Windows protected your PC" because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 
+Code signing: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) (applied for, see [Code signing policy](#code-signing-policy)).
+
 ## Connect your email (about a minute)
 
 Aru needs no account of its own, no API keys and no server. It reads your mail over IMAP with an **app password**, and your calendar from its private iCal link. Everything stays on your PC: passwords and links sit in Windows Credential Manager, and data in a local SQLite file.
@@ -102,7 +104,7 @@ Aru has no account, no server and no telemetry. It connects only to the services
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Only installers built from this repository by its release workflow are signed, and each signing is approved by hand. Team roles and details are in [CODE_SIGNING.md](CODE_SIGNING.md). (Applied for; v0.2.0 is not signed yet.)
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Only installers built from this repository by its release workflow are signed, and each signing is approved by hand. Team roles and details are in [CODE_SIGNING.md](CODE_SIGNING.md). (Applied for; releases are not signed yet.)
 
 ## License
 

@@ -200,6 +200,11 @@ jobs:
 
           First launch: type your email, make an app password when Aru asks, and you're in. Nothing leaves your PC.
           "@
+          if ($env:SIGN -eq 'true') {
+            $notes += "`n`nFree code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See [CODE_SIGNING.md](https://github.com/${{ github.repository }}/blob/main/CODE_SIGNING.md)."
+          } else {
+            $notes += "`n`nThis installer is not code-signed yet (applied for with [SignPath Foundation](https://signpath.org), see [CODE_SIGNING.md](https://github.com/${{ github.repository }}/blob/main/CODE_SIGNING.md)), so Windows may say it doesn't know the publisher: choose More info, then Run anyway."
+          }
           $files = @("${{ steps.setup.outputs.path }}", "${{ steps.setup.outputs.path }}.sig", "src-tauri/target/release/bundle/nsis/latest.json")
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
