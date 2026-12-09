@@ -25,6 +25,7 @@ export function InboxView({ account, unread, onAccount, goSettings }: Props) {
     return (
       <div className="empty first-run">
         <h3>Add your email</h3>
+        <p className="muted first-run-note">Optional. The notch and everything else in Aru work without it.</p>
         <AddAccount
           first
           onAdded={(email) => {

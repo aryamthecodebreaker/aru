@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -14,6 +15,7 @@ import {
   Play,
   Settings,
   SkipBack,
+  Sparkles,
   SkipForward,
   SquareTerminal,
   Timer as TimerIcon,
@@ -56,6 +58,7 @@ const ALERT_ICON: Record<string, LucideIcon> = {
   timer: TimerIcon,
   hydration: Droplet,
   color: Pipette,
+  tour: Sparkles,
 };
 
 export function NotchApp() {
@@ -99,6 +102,8 @@ function Notch() {
 
   useEvent<boolean>("notch:hover", (h) => {
     setHover(h);
+    // The first-run tour in the main window waits for this.
+    if (h) void emit("tour:notch-opened").catch(() => {});
     if (h && peek?.kind === "media") setOverride("media");
     if (!h) {
       setApps(false);

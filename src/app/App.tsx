@@ -1,13 +1,14 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CalendarDays, Copy, Gauge, IndianRupee, Inbox as InboxIcon, Minus, NotebookPen, Settings as SettingsIcon, Square, X, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type Unread } from "../lib/api";
-import { useEvent, usePoll } from "../lib/hooks";
+import { useEvent, usePoll, useSettings } from "../lib/hooks";
 import { Led } from "../ui/Led";
 import { CalendarView } from "./Calendar";
 import { InboxView } from "./Inbox";
 import { MoneyView } from "./Money";
 import { SettingsView } from "./Settings";
+import { Tour, TOUR_DONE, tourOpen } from "./Tour";
 import { UsageView } from "./Usage";
 import { VaultView } from "./Vault";
 
@@ -29,6 +30,21 @@ export function App() {
   const unread = usePoll(() => api.mailUnread(), 120_000);
   useEvent<Unread[]>("mail:unread", (u) => unread.set(u));
   const total = (unread.data ?? []).reduce((n, u) => n + u.primary, 0);
+
+  // First run: the tour opens once, until it's finished or skipped. Read
+  // straight from Rust so it never flashes open before settings load.
+  const { set } = useSettings();
+  const tour = tourOpen.use();
+  useEffect(() => {
+    api
+      .settingsAll()
+      .then((all) => all[TOUR_DONE] !== "1" && tourOpen.set(true))
+      .catch(() => {});
+  }, []);
+  const closeTour = () => {
+    tourOpen.set(false);
+    void set(TOUR_DONE, "1");
+  };
 
   return (
     <div className="app">
@@ -55,6 +71,7 @@ export function App() {
         {section === "vault" && <VaultView />}
         {section === "settings" && <SettingsView />}
       </main>
+      {tour && <Tour onClose={closeTour} goSettings={() => setRoute("settings")} />}
     </div>
   );
 }

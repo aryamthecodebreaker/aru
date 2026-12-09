@@ -1,0 +1,259 @@
+import { emit } from "@tauri-apps/api/event";
+import {
+  ArrowUp,
+  CalendarDays,
+  Check,
+  ClipboardList,
+  Gauge,
+  House,
+  IndianRupee,
+  Inbox,
+  LayoutGrid,
+  Music,
+  NotebookPen,
+  PackageOpen,
+  Pin,
+  Pipette,
+  Settings,
+  StickyNote,
+  Timer,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEvent } from "../lib/hooks";
+import { createStore } from "../lib/store";
+import { Led } from "../ui/Led";
+
+/** Open from anywhere (Settings has "Show the tour again"). */
+export const tourOpen = createStore(false);
+
+export const TOUR_DONE = "tour.done";
+
+const mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent);
+const TRAY = mac ? "menu bar icon" : "tray icon";
+const RESIZE = mac ? "Hold Control or Option and scroll" : "Hold Ctrl and scroll";
+
+type Step = { id: string; board: string; title: string; body: ReactNode };
+
+/** Pokes the notch so it shows a short LED message, as if it's waving. */
+const wave = (title: string, body: string) => void emit("notch:alert", { kind: "tour", title, body, art: null }).catch(() => {});
+
+const PANELS: [LucideIcon, string, string][] = [
+  [House, "Home", "Your day at a glance"],
+  [Music, "Now playing", "Controls for whatever is playing"],
+  [Timer, "Timers", "Countdowns, focus blocks, water"],
+  [ClipboardList, "Clipboard", "Everything you copied lately"],
+  [PackageOpen, "Shelf", "Drop files on the notch to keep them handy"],
+  [StickyNote, "Notes", "Scratchpad, notes and snippets"],
+  [Pipette, "Colour picker", "Grab any colour on screen"],
+  [Gauge, "AI usage", "Claude and Codex limits"],
+];
+
+const VIEWS: [LucideIcon, string, string][] = [
+  [Inbox, "Inbox", "All your mail in one list"],
+  [CalendarDays, "Calendar", "Your week, from any calendar link"],
+  [IndianRupee, "Money", "Spending, read from bank emails"],
+  [Gauge, "AI usage", "How much of your AI plans you've used"],
+  [NotebookPen, "Vault", "Your Obsidian notes"],
+  [Settings, "Settings", "Notch position, alerts, accounts"],
+];
+
+/**
+ * First-run tour: a small departure board over the main window that points
+ * at the notch, waits for one hover, shows the panels and this window, and
+ * leaves mail as an optional last stop. Skippable at every step.
+ */
+export function Tour({ onClose, goSettings }: { onClose: () => void; goSettings: () => void }) {
+  const [i, setI] = useState(0);
+  const [opened, setOpened] = useState(false);
+  const next = useRef<HTMLButtonElement>(null);
+  useEvent("tour:notch-opened", () => setOpened(true));
+
+  const steps: Step[] = [
+    {
+      id: "welcome",
+      board: "WELCOME",
+      title: "Aru lives at the top of your screen",
+      body: (
+        <p>
+          Aru is a small notch that hangs from the top edge of your screen. Glance at it for the time, weather, your next meeting and what's playing. Hover it for quick
+          tools. This window holds the bigger things. The tour takes under a minute.
+        </p>
+      ),
+    },
+    {
+      id: "notch",
+      board: "LOOK UP",
+      title: "That black pill at the top is the notch",
+      body: (
+        <>
+          <p className="tour-up">
+            <ArrowUp aria-hidden /> It's waving at you right now. It flips through the time, weather, battery and what's next on its own.
+          </p>
+          <ul className="tour-tips">
+            <li>Drag it along the top edge to move it.</li>
+            <li>{RESIZE} over it to resize it.</li>
+            <li>Hide or show it from the Aru {TRAY}.</li>
+          </ul>
+        </>
+      ),
+    },
+    {
+      id: "hover",
+      board: "HOVER TO OPEN",
+      title: "Rest your mouse on the notch",
+      body: (
+        <>
+          <p>Move your pointer onto the pill and hold it there for a moment. A board drops down. Move away and it folds back up.</p>
+          <div className={`tour-status ${opened ? "ok" : ""}`} role="status">
+            {opened ? (
+              <>
+                <Check aria-hidden /> You opened it. That's the whole trick.
+              </>
+            ) : (
+              <>
+                <span className="tour-blink" aria-hidden /> Waiting for you to hover the notch…
+              </>
+            )}
+          </div>
+          <ul className="tour-tips">
+            <li>
+              <Pin aria-hidden /> Pin keeps the board open while you work in it.
+            </li>
+            <li>
+              <LayoutGrid aria-hidden /> Apps shows every panel at once.
+            </li>
+          </ul>
+        </>
+      ),
+    },
+    {
+      id: "panels",
+      board: "PANELS",
+      title: "The board has a panel for everything small",
+      body: (
+        <>
+          <p>Switch panels from the dock along the bottom of the board. A few to start with:</p>
+          <List rows={PANELS} />
+        </>
+      ),
+    },
+    {
+      id: "window",
+      board: "THIS WINDOW",
+      title: "This window is for the bigger things",
+      body: (
+        <>
+          <List rows={VIEWS} />
+          <p className="faint">
+            Open it from the Aru {TRAY} or the gear on the board. Closing it keeps Aru running.
+          </p>
+        </>
+      ),
+    },
+    {
+      id: "mail",
+      board: "OPTIONAL",
+      title: "Mail and calendar, if you want them",
+      body: (
+        <p>
+          Everything you've seen works without an account. If you'd like your inbox, calendar and money on the board too, add an email in Settings with an app password.
+          It stays on this computer. You can do it now, later, or never.
+        </p>
+      ),
+    },
+  ];
+
+  const step = steps[i];
+  const last = i === steps.length - 1;
+
+  // Make the notch wave while it's the subject.
+  useEffect(() => {
+    if (step.id !== "notch" && step.id !== "hover") return;
+    const say = () => (step.id === "notch" ? wave("HI, I'M ARU", "Up here! Hover me to open") : wave("HOVER ME", "Rest the mouse here for a moment"));
+    say();
+    const id = window.setInterval(say, 6500);
+    return () => window.clearInterval(id);
+  }, [step.id]);
+
+  useEffect(() => next.current?.focus(), [i]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowRight" && !last) setI((n) => n + 1);
+      else if (e.key === "ArrowLeft" && i > 0) setI((n) => n - 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [i, last, onClose]);
+
+  return (
+    <div className="tour-scrim">
+      <section className="tour" role="dialog" aria-modal="true" aria-labelledby="tour-title">
+        <header className="tour-head">
+          <Led text={step.board} dot={3} label={step.board} className="grow" />
+          <span className="tour-count num">
+            {i + 1} / {steps.length}
+          </span>
+        </header>
+        <div className="tour-body">
+          <h2 id="tour-title">{step.title}</h2>
+          {step.body}
+        </div>
+        <footer className="tour-foot">
+          <div className="tour-dots" aria-hidden>
+            {steps.map((s, n) => (
+              <i key={s.id} className={n === i ? "on" : n < i ? "past" : ""} />
+            ))}
+          </div>
+          <span className="grow" />
+          {!last && (
+            <button className="btn ghost" onClick={onClose}>
+              Skip tour
+            </button>
+          )}
+          {i > 0 && (
+            <button className="btn" onClick={() => setI(i - 1)}>
+              Back
+            </button>
+          )}
+          {last ? (
+            <>
+              <button
+                className="btn"
+                onClick={() => {
+                  onClose();
+                  goSettings();
+                }}
+              >
+                Add an email
+              </button>
+              <button ref={next} className="btn primary" onClick={onClose}>
+                Start using Aru
+              </button>
+            </>
+          ) : (
+            <button ref={next} className="btn primary" onClick={() => setI(i + 1)}>
+              {i === 0 ? "Show me" : "Next"}
+            </button>
+          )}
+        </footer>
+      </section>
+    </div>
+  );
+}
+
+function List({ rows }: { rows: [LucideIcon, string, string][] }) {
+  return (
+    <ul className="tour-list">
+      {rows.map(([Icon, name, what]) => (
+        <li key={name}>
+          <Icon aria-hidden />
+          <b>{name}</b>
+          <span className="faint">{what}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}

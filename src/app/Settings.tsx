@@ -3,6 +3,7 @@ import { Check, ExternalLink, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, errText, type Account } from "../lib/api";
 import { AddAccount, CalendarLink } from "./AddAccount";
+import { tourOpen } from "./Tour";
 import { useAsync, useEvent, useJsonSetting, useSettings } from "../lib/hooks";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
@@ -145,6 +146,11 @@ export function SettingsView() {
         </Group>
 
         <Group title="Aru">
+          <Row label="Tour" hint="The short walkthrough of the notch and this window">
+            <button className="btn" onClick={() => tourOpen.set(true)}>
+              Show the tour again
+            </button>
+          </Row>
           <Row label="Start with Windows" hint="The notch is there after you sign in">
             {autostart.data == null ? <Spinner /> : <Switch on={autostart.data} onChange={(v) => void api.autostartSet(v).then(() => autostart.set(v))} label="Start with Windows" />}
           </Row>
