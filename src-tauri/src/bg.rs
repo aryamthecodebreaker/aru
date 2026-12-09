@@ -178,19 +178,12 @@ pub fn start(app: &AppHandle) {
         });
     }
 
-    // Claude Code / Codex finished a turn.
+    // Codex finished a turn. (Claude Code reports through its hooks: agents.rs.)
     {
         let app = app.clone();
-        let start = chrono::Utc::now().timestamp();
-        let (mut claude_since, mut codex_since) = (start, start);
+        let mut codex_since = chrono::Utc::now().timestamp();
         spawn_loop("aru-agents", Duration::from_secs(3), move || {
-            let dir = app.state::<AppState>().data_dir.clone();
-            let claude = usage::claude_stops_since(&dir, claude_since);
             let codex = usage::codex_completions_since(codex_since, chrono::Utc::now().timestamp());
-            if let Some(&t) = claude.iter().max() {
-                claude_since = claude_since.max(t);
-                alert(&app, "agent", "Claude finished", "Your Claude Code turn is done", None);
-            }
             if let Some(&t) = codex.first() {
                 codex_since = codex_since.max(t);
                 alert(&app, "agent", "Codex finished", "Your Codex task is done", None);

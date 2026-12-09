@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, type Account, type CalEvent, type NowPlaying, type Stats, type Timer, type Unread, type UsageSnapshot, type Weather } from "../lib/api";
+import { api, type Account, type Agent, type CalEvent, type NowPlaying, type Stats, type Timer, type Unread, type UsageSnapshot, type Weather } from "../lib/api";
 import { useEvent } from "../lib/hooks";
 
 export type NotchData = {
@@ -13,6 +13,8 @@ export type NotchData = {
   weather: Weather | null;
   timers: Timer[];
   accounts: Account[];
+  /** Live Claude Code and Codex sessions. */
+  agents: Agent[];
   refreshUsage: () => void;
   refreshWeather: (force?: boolean) => void;
 };
@@ -36,6 +38,7 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
   const [weather, setWeather] = useState<Weather | null>(null);
   const [timers, setTimers] = useState<Timer[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [agents, setAgents] = useState<Agent[]>([]);
   const first = useRef(true);
 
   const refreshUsage = () => void api.usage().then(setUsage).catch(() => {});
@@ -65,6 +68,7 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
     api.mediaNow().then(setMedia).catch(() => {});
     api.mailUnread().then(setUnread).catch(() => {});
     api.timers().then(setTimers).catch(() => {});
+    api.agents().then(setAgents).catch(() => {});
     const ids = [
       window.setInterval(tickStats, 2000),
       window.setInterval(refreshUsage, 60_000),
@@ -78,6 +82,7 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
   useEvent<NowPlaying | null>("media:changed", setMedia);
   useEvent<Unread[]>("mail:unread", setUnread);
   useEvent<Timer[]>("timers:changed", setTimers);
+  useEvent<Agent[]>("agents:changed", setAgents);
   useEvent("calendar:changed", loadEvents);
   useEvent("accounts:changed", () => {
     loadAccounts();
@@ -88,7 +93,7 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
   });
 
   return (
-    <Ctx.Provider value={{ stats, net, usage, media, unread, events, weather, timers, accounts, refreshUsage, refreshWeather }}>
+    <Ctx.Provider value={{ stats, net, usage, media, unread, events, weather, timers, accounts, agents, refreshUsage, refreshWeather }}>
       {children}
     </Ctx.Provider>
   );

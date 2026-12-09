@@ -5,6 +5,7 @@ import {
   Bell,
   CalendarDays,
   Droplet,
+  Hand,
   IndianRupee,
   LayoutGrid,
   Music,
@@ -53,6 +54,7 @@ const sizeOf = (mode: Mode, beside: boolean) => (mode === "open" && beside ? { w
 const ALERT_ICON: Record<string, LucideIcon> = {
   media: Music,
   agent: SquareTerminal,
+  "agent-ask": Hand,
   meeting: CalendarDays,
   money: IndianRupee,
   timer: TimerIcon,
@@ -105,6 +107,8 @@ function Notch() {
     // The first-run tour in the main window waits for this.
     if (h) void emit("tour:notch-opened").catch(() => {});
     if (h && peek?.kind === "media") setOverride("media");
+    // An agent asking for you opens straight to the agents board.
+    if (h && peek?.kind === "agent-ask") setOverride("agents");
     if (!h) {
       setApps(false);
       setOverride(null);
@@ -116,8 +120,15 @@ function Notch() {
   useEvent<Alert>("notch:alert", (a) => {
     setPeek(a);
     window.clearTimeout(peekTimer.current);
-    peekTimer.current = window.setTimeout(() => setPeek(null), a.kind === "media" ? 4500 : 6000);
+    // A question from an agent stays up longer: it's waiting on you.
+    peekTimer.current = window.setTimeout(() => setPeek(null), a.kind === "media" ? 4500 : a.kind === "agent-ask" ? 20_000 : 6000);
   });
+  // Once nothing is waiting any more, drop a stale "needs you" peek.
+  const { agents } = useNotch();
+  const anyWaiting = agents.some((x) => x.state === "waiting");
+  useEffect(() => {
+    if (!anyWaiting && peek?.kind === "agent-ask") setPeek(null);
+  }, [anyWaiting, peek?.kind]);
 
   // Colour picking: the pill shows the colour under the cursor.
   useEvent<Picked>("color:hover", (p) => setPicking(p));
@@ -216,7 +227,7 @@ function Pill() {
   const now = useNow(1000);
   const [enabled] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
   const unit = s["weather.unit"] === "F" ? "F" : "C";
-  const items = tickerItems(enabled, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, weather: d.weather, media: d.media, unit });
+  const items = tickerItems(enabled, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, weather: d.weather, media: d.media, unit, agents: d.agents });
   const [i, setI] = useState(0);
   const current = items.length ? items[i % items.length] : null;
 

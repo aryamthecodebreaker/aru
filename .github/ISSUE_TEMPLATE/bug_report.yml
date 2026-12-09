@@ -1,0 +1,41 @@
+name: Bug report
+description: Something in Aru doesn't work the way it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please don't paste emails, passwords, app passwords or calendar links: Aru never needs them in a bug report.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Hover the notch
+        2. Open the Mail panel
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: Aru version
+      description: Hover the notch; the version is at the top right of the board (for example v0.2.4).
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and display scale
+      placeholder: Windows 11 24H2, 150%
+  - type: textarea
+    id: log
+    attributes:
+      label: Log (optional)
+      description: The last lines of `%APPDATA%\dev.aru.app\aru.log`, if Aru crashed or didn't start. Check it for anything personal before pasting.
+      render: text

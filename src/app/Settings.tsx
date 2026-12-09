@@ -5,6 +5,7 @@ import { api, errText, type Account } from "../lib/api";
 import { AddAccount, CalendarLink } from "./AddAccount";
 import { tourOpen } from "./Tour";
 import { useAsync, useEvent, useJsonSetting, useSettings } from "../lib/hooks";
+import { useAgentApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
@@ -13,6 +14,7 @@ const ALERTS: { kind: string; label: string; hint: string }[] = [
   { kind: "media", label: "New track", hint: "The pill grows for a few seconds when the song changes" },
   { kind: "meeting", label: "Meetings", hint: "Five minutes before it starts" },
   { kind: "agent", label: "Claude Code and Codex", hint: "When an agent finishes its turn" },
+  { kind: "agent-ask", label: "Agent needs you", hint: "When Claude Code asks for permission or waits on your answer" },
   { kind: "money", label: "Money", hint: "When money comes in" },
   { kind: "timer", label: "Timers", hint: "When a countdown or focus block ends" },
   { kind: "hydration", label: "Water", hint: "At the interval you set in Timers" },
@@ -25,6 +27,7 @@ export function SettingsView() {
   const [ticker, setTicker] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
   const autostart = useAsync(() => api.autostartGet(), []);
   const usage = useAsync(() => api.usage(), []);
+  const approve = useAgentApprove();
   const [city, setCity] = useState(false);
   const [tested, setTested] = useState(false);
   let place = "";
@@ -95,8 +98,8 @@ export function SettingsView() {
           ))}
         </Group>
 
-        <Group title="Claude Code" note="Aru reads your Claude limits from Claude Code's status line, and activity from its local logs. Nothing leaves this PC.">
-          <Row label={usage.data?.claude_connected ? "Connected" : "Not connected"} hint={usage.data?.claude_connected ? `Plan: ${usage.data.claude_plan ?? "unknown"}` : "Adds a small status-line command to Claude Code's settings. Your current status line is saved and put back if you disconnect."}>
+        <Group title="Claude Code" note="Aru reads your Claude limits from Claude Code's status line, activity from its local logs, and live sessions from small hooks that talk only to Aru on this PC. Nothing leaves this PC.">
+          <Row label={usage.data?.claude_connected ? "Connected" : "Not connected"} hint={usage.data?.claude_connected ? `Plan: ${usage.data.claude_plan ?? "unknown"}` : "Adds a small status-line command and a few hooks to Claude Code's settings, after a backup. Your current status line is put back if you disconnect."}>
             {usage.data?.claude_connected ? (
               <button className="btn ghost" onClick={() => void api.claudeDisconnect().then(usage.reload)}>
                 Disconnect
@@ -107,6 +110,21 @@ export function SettingsView() {
               </button>
             )}
           </Row>
+          {usage.data?.claude_connected && (
+            <>
+              <Row
+                label="Approve from the notch"
+                hint={approve.err ?? "When Claude Code asks to run something, Allow or Deny it from the notch. If you don't answer in time, Claude Code asks in the terminal as usual."}
+              >
+                <Switch on={approve.on} onChange={(v) => approve.set(v)} label="Approve from the notch" />
+              </Row>
+              {approve.on && (
+                <Row label="Wait for the notch" hint="How long Claude Code waits for your click before asking in the terminal.">
+                  <Seg value={approve.hold} options={[{ value: 20, label: "20 s" }, { value: 45, label: "45 s" }, { value: 90, label: "90 s" }]} onChange={(h) => approve.set(true, h)} label="Wait for the notch" />
+                </Row>
+              )}
+            </>
+          )}
         </Group>
 
         <Group title="Weather">
@@ -137,6 +155,27 @@ export function SettingsView() {
           <Row label="Daily goal">
             <Seg label="Glasses per day" value={Number(s["water.goal"]) || 8} onChange={(v) => void set("water.goal", String(v))} options={[6, 8, 10, 12].map((m) => ({ value: m, label: `${m} glasses` }))} />
           </Row>
+        </Group>
+
+        <Group title="Privacy">
+          <Row label="Images in email" hint="Remote images can tell a sender when you opened their email. Hidden until you click Show images, unless you choose Always.">
+            <Seg
+              label="Images in email"
+              value={s["mail.images"] === "always" ? "always" : "ask"}
+              onChange={(v) => void set("mail.images", v)}
+              options={[
+                { value: "ask", label: "Ask first" },
+                { value: "always", label: "Always show" },
+              ]}
+            />
+          </Row>
+          {s["mail.images.senders"] && s["mail.images.senders"] !== "[]" && (
+            <Row label="Trusted senders" hint="Senders whose images always show.">
+              <button className="btn ghost" onClick={() => void set("mail.images.senders", "[]")}>
+                Forget them
+              </button>
+            </Row>
+          )}
         </Group>
 
         <Group title="Clipboard">

@@ -1,12 +1,13 @@
 // What the closed pill rolls through. Pure, so it can be tested.
-import type { CalEvent, NowPlaying, Stats, Unread, UsageSnapshot, Weather } from "../lib/api";
+import type { Agent, CalEvent, NowPlaying, Stats, Unread, UsageSnapshot, Weather } from "../lib/api";
 import { tempC } from "../lib/format";
 
-export const TICKER_KEYS = ["time", "cpu", "mem", "claude", "codex", "meeting", "mail", "weather", "battery", "music"] as const;
+export const TICKER_KEYS = ["time", "agents", "cpu", "mem", "claude", "codex", "meeting", "mail", "weather", "battery", "music"] as const;
 export type TickerKey = (typeof TICKER_KEYS)[number];
 
 export const TICKER_LABELS: Record<TickerKey, string> = {
   time: "Time",
+  agents: "Coding agents",
   cpu: "CPU load",
   mem: "Memory",
   claude: "Claude 5-hour limit",
@@ -27,6 +28,8 @@ export type TickerInput = {
   weather: Weather | null;
   media: NowPlaying | null;
   unit: "C" | "F";
+  /** Live Claude Code and Codex sessions. */
+  agents?: Agent[];
 };
 
 function until(ms: number): string {
@@ -44,6 +47,7 @@ export function tickerItems(enabled: TickerKey[], d: TickerInput): { key: Ticker
   };
   const date = new Date(d.now);
   add("time", `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`);
+  add("agents", agentsText(d.agents ?? []));
   if (d.stats) {
     add("cpu", `CPU ${Math.round(d.stats.cpu)}%`);
     if (d.stats.mem_total) add("mem", `MEM ${Math.round((d.stats.mem_used / d.stats.mem_total) * 100)}%`);
@@ -70,6 +74,16 @@ export function tickerItems(enabled: TickerKey[], d: TickerInput): { key: Ticker
   if (d.stats?.battery != null) add("battery", `BAT ${d.stats.battery}%${d.stats.charging ? " ↑" : ""}`);
   if (d.media?.playing && d.media.title) add("music", `♪ ${d.media.title}`);
   return out;
+}
+
+/** What the pill says about coding agents: who needs you, else how many are working. */
+export function agentsText(agents: Agent[]): string | null {
+  const waiting = agents.filter((a) => a.state === "waiting");
+  if (waiting.length === 1) return `${waiting[0].project.toUpperCase()} NEEDS YOU`;
+  if (waiting.length > 1) return `${waiting.length} AGENTS NEED YOU`;
+  const working = agents.filter((a) => a.state === "working").length;
+  if (working) return `${working} AGENT${working > 1 ? "S" : ""} WORKING`;
+  return null;
 }
 
 /** Seconds to keep an item up: long text gets time to crawl past. */

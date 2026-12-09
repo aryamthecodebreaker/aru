@@ -1,6 +1,7 @@
 //! Aru: a hover notch (Numa-style) plus mail, calendar, money, AI usage and
 //! an Obsidian vault. All logic lives in Rust; the UI calls `commands`.
 
+pub mod agents;
 mod bg;
 mod claude_stats;
 mod commands;
@@ -99,6 +100,18 @@ fn init_state(app: &tauri::App) -> Result<AppState, String> {
             let _ = db::set_setting(&conn, "weather.place", &serde_json::to_string(&p).unwrap_or_default());
         }
     }
+    // 0.2.4 added the coding-agents reading; show it to people who had
+    // already picked their ticker readings.
+    if db::get_setting(&conn, "ticker.agents_added").is_none() {
+        if let Some(mut keys) = db::get_setting(&conn, "ticker.items").and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok()) {
+            if !keys.iter().any(|k| k == "agents") {
+                let at = keys.iter().position(|k| k == "time").map_or(0, |i| i + 1);
+                keys.insert(at, "agents".into());
+                let _ = db::set_setting(&conn, "ticker.items", &serde_json::to_string(&keys).unwrap_or_default());
+            }
+        }
+        let _ = db::set_setting(&conn, "ticker.agents_added", "1");
+    }
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(25))
         .user_agent("Aru/0.2 (desktop)")
@@ -159,6 +172,8 @@ pub fn run() {
             }
             notch::start_hover_loop(app.handle().clone());
             bg::start(app.handle());
+            agents::start(app.handle());
+            commands::refresh_claude_hooks(app.handle());
             updater::start(app.handle());
             let background = std::env::args().any(|a| a == "--background") || startup::launched_at_startup();
             if !background {
@@ -206,6 +221,9 @@ pub fn run() {
             commands::subs_list,
             commands::usage_snapshot,
             commands::claude_connect,
+            commands::agents_list,
+            commands::agents_decide,
+            commands::agents_set_approve,
             commands::claude_disconnect,
             commands::clip_history,
             commands::clip_copy,

@@ -1,4 +1,5 @@
 import {
+  Bot,
   CalendarDays,
   ClipboardList,
   CloudSun,
@@ -26,6 +27,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { FC } from "react";
+import { AgentsPanel } from "./agents";
 import { AiPanel } from "./ai";
 import { CalendarPanel, MailPanel, MoneyPanel } from "./google";
 import { HomePanel } from "./home";
@@ -50,6 +52,7 @@ const short = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { weekday
 
 export const PANELS: PanelDef[] = [
   { id: "home", title: "Home", icon: House, Comp: HomePanel },
+  { id: "agents", title: "Agents", icon: Bot, Comp: AgentsPanel, guide: () => "Claude Code · Codex" },
   { id: "media", title: "Now playing", icon: Music, Comp: MediaPanel },
   { id: "volume", title: "Volume", icon: Volume2, Comp: VolumePanel },
   { id: "mail", title: "Mail", icon: Mail, Comp: MailPanel, guide: () => "Primary inbox" },

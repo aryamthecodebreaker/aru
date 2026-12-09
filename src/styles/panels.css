@@ -889,6 +889,14 @@ button.bay:hover {
 .conv-opts .btn.primary {
   margin-top: 10px;
 }
+/* Six formats in 280 px: share the width instead of overflowing it. */
+.conv-opts .seg {
+  display: flex;
+}
+.conv-opts .seg button {
+  flex: 1;
+  padding: 0 4px;
+}
 
 /* ---------------------------------------------------------------- colour */
 
@@ -1223,4 +1231,89 @@ button.bay:hover {
 /* Home: the last bay takes the spare cell so the grid has no hole. */
 .home > .bay:last-child {
   grid-column: span 2;
+}
+
+/* ---------------------------------------------------------------- agents */
+
+.agents {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  height: 100%;
+  overflow: auto;
+}
+.agents-empty {
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  gap: 10px;
+  height: 100%;
+  max-width: 520px;
+  padding: 0 8px;
+}
+.agents-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1.1fr) minmax(0, 2fr) 64px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.agents-row.head {
+  padding-top: 0;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.agents-row.waiting {
+  background: var(--amber-wash);
+}
+.agents-row .num {
+  text-align: right;
+}
+.agents-proj {
+  font-weight: 600;
+}
+.ask {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--amber);
+  border-radius: var(--r-2);
+  background: var(--amber-wash);
+}
+.ask-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ask-detail {
+  display: block;
+  padding: 7px 9px;
+  border-radius: var(--r-1);
+  background: var(--housing);
+  color: var(--ink);
+  font: 12px/1.4 "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 64px;
+  overflow: auto;
+}
+.ask-btns {
+  display: flex;
+  gap: 8px;
+}
+.agents-row .led {
+  height: 16px;
+}
+.ask-head .led,
+.agents-empty .led {
+  width: auto;
+  flex: none;
+  height: 17px;
+}
+.agents-empty .led {
+  height: 21px;
 }

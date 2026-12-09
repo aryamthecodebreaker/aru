@@ -1,0 +1,291 @@
+// Demo mode: the real Aru UI in a browser, against a fake backend. Every
+// name, email and number here is made up. Loaded before src/main.tsx.
+//
+//   npm run demo   then open http://localhost:1420/dev/demo/ (main window)
+//                  or http://localhost:1420/dev/demo/?w=notch (the notch)
+//
+// Handy for UI work without Rust or a Windows PC, and for screenshots.
+// In the console, window.__aruEmit("notch:hover", true) opens the board.
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { emit } from "@tauri-apps/api/event";
+
+const NOW = Date.now();
+const S = Math.floor(NOW / 1000);
+const H = 3600;
+const today0 = new Date(NOW).setHours(0, 0, 0, 0) / 1000;
+const at = (dayOff: number, h: number, m = 0) => today0 + dayOff * 86400 + h * H + m * 60;
+
+const svgArt = (a: string, b: string) =>
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='${a}'/><stop offset='1' stop-color='${b}'/></linearGradient></defs><rect width='300' height='300' fill='url(#g)'/><circle cx='210' cy='95' r='46' fill='rgba(255,255,255,.85)'/><path d='M0 230 Q80 170 150 215 T300 200 V300 H0Z' fill='rgba(0,0,0,.25)'/></svg>`,
+  );
+
+const ACCOUNTS = [
+  { email: "alex@example.com", color: "#5aa9ff", needs_auth: false, calendar_default: true },
+  { email: "alex.studio@example.com", color: "#c58bff", needs_auth: false, calendar_default: false },
+];
+
+const msg = (i: number, account: string, from_name: string, subject: string, snippet: string, minsAgo: number, unread = true, starred = false, att = false) => ({
+  account, id: `m${i}`, thread_id: `t${i}`, from: `${from_name.toLowerCase().replace(/[^a-z]+/g, ".")}@example.com`, from_name, subject, snippet,
+  date: NOW - minsAgo * 60_000, unread, starred, has_attachment: att,
+});
+const A = ACCOUNTS[0].email, B = ACCOUNTS[1].email;
+const MAIL = [
+  msg(1, A, "Maya Chen", "Q1 roadmap: final draft", "Attached the final draft. Can we lock it before Thursday's review? Two open questions on page 4.", 4, true, true, true),
+  msg(2, B, "Halden Air", "Your trip to Lisbon is confirmed", "Booking HX4R2T · Fri 18 Dec · Seat 14A. Check-in opens 24 hours before departure.", 22),
+  msg(3, A, "Jonah Park", "Design review moved to 3 PM", "Quick heads-up: the review is now at 3. Same room, same link. Bring the notch mockups!", 48),
+  msg(4, A, "Northwind Payments", "Payout of ₹48,500 is on its way", "Your payout for invoice #2041 has been sent and should arrive within one business day.", 95),
+  msg(5, B, "Sofia Reyes", "Weekend plans?", "Thinking a hike Saturday morning, then brunch. You in? I'll bring the good coffee.", 140, false),
+  msg(6, A, "Studio Weekly", "5 ideas worth stealing this week", "A calmer inbox, kinder deadlines, and the one shortcut everyone forgot about.", 260, false),
+  msg(7, A, "Dev Raman", "Re: launch checklist", "Ticked off the installer and the website copy. Video is the last thing on the list.", 380, false, true),
+  msg(8, B, "Fieldnotes", "Your notebook order has shipped", "Three dotted notebooks are on the way. Track your parcel any time.", 520, false),
+  msg(9, A, "Priya Nair", "Coffee next week?", "Back in town Tuesday. Same spot as last time?", 700, false),
+  msg(10, A, "Cloudline", "Your December storage report", "You're using 42% of your plan. Nothing to do right now.", 900, false),
+];
+
+const EVENTS = [
+  { title: "Daily standup", h: 10, m: 0, len: 15, cal: A, color: "#5aa9ff", meet: true },
+  { title: "Focus: launch video", h: 11, m: 0, len: 90, cal: A, color: "#5aa9ff" },
+  { title: "Lunch with Sofia", h: 13, m: 0, len: 60, cal: B, color: "#c58bff", loc: "Kaapi House" },
+  { title: "Design review", h: 15, m: 0, len: 45, cal: A, color: "#5aa9ff", meet: true },
+  { title: "Gym", h: 18, m: 30, len: 60, cal: B, color: "#c58bff" },
+];
+const ev = (i: number, day: number, e: (typeof EVENTS)[number]) => ({
+  account: e.cal, calendar: e.cal === A ? "Work" : "Personal", color: e.color, id: `e${day}-${i}`, title: e.title,
+  location: (e as { loc?: string }).loc ?? "", description: "", start: at(day, e.h, e.m), end: at(day, e.h, e.m) + e.len * 60, all_day: false,
+  link: "", meet: (e as { meet?: boolean }).meet ? "https://meet.example.com/abc" : "",
+});
+const WEEK = [
+  ...EVENTS.map((e, i) => ev(i, 0, e)),
+  ev(10, 1, { title: "Investor update call", h: 11, m: 30, len: 30, cal: A, color: "#5aa9ff", meet: true }),
+  ev(11, 1, { title: "Ship v0.3", h: 16, m: 0, len: 60, cal: A, color: "#5aa9ff" }),
+  ev(12, 2, { title: "1:1 with Jonah", h: 10, m: 30, len: 30, cal: A, color: "#5aa9ff" }),
+  ev(13, 2, { title: "Pottery class", h: 19, m: 0, len: 90, cal: B, color: "#c58bff" }),
+  ev(14, 3, { title: "Team offsite planning", h: 14, m: 0, len: 120, cal: A, color: "#5aa9ff" }),
+  ev(15, 4, { title: "Dentist", h: 9, m: 30, len: 45, cal: B, color: "#c58bff" }),
+  ev(16, 4, { title: "Demo day", h: 17, m: 0, len: 90, cal: A, color: "#5aa9ff" }),
+  { ...ev(17, 10, { title: "Flight to Lisbon", h: 7, m: 15, len: 180, cal: B, color: "#c58bff" }) },
+];
+
+const txn = (id: number, dayOff: number, amt: number, dir: "in" | "out", counterparty: string, category: string, currency = "INR") => ({
+  id, account: A, msg_id: `x${id}`, date: at(dayOff, 9) , amount_minor: amt * 100, currency, direction: dir, counterparty, category, source: "email",
+  subject: counterparty, period: null, hidden: false,
+});
+const TXNS = [
+  txn(1, 0, 48500, "in", "Northwind Payments", "Payout"),
+  txn(2, 0, 420, "out", "Kaapi House", "Food"),
+  txn(3, -1, 1899, "out", "Streamly", "Subscriptions"),
+  txn(4, -2, 12000, "in", "Client: Bluebird Co", "Invoices"),
+  txn(5, -3, 3200, "out", "Metro Grocers", "Groceries"),
+  txn(6, -4, 20, "out", "Claude Pro", "AI", "USD"),
+  txn(7, -5, 2499, "out", "Halden Air", "Travel"),
+  txn(8, -6, 26000, "in", "App store payout", "Payout"),
+  txn(9, -7, 650, "out", "City Cabs", "Transport"),
+];
+
+const NOTE = `# Launch plan
+
+- [x] Installer on GitHub Releases
+- [x] Website copy
+- [ ] Launch video
+- [ ] Post on Friday
+
+## Notch ideas
+The notch is the **main** thing. The window is just more room.
+
+> Glance first. Click second.
+`;
+
+const VAULT_TREE = [
+  { name: "Projects", rel: "Projects", dir: true, children: [
+    { name: "Launch plan.md", rel: "Projects/Launch plan.md", dir: false, children: [] },
+    { name: "Roadmap 2027.md", rel: "Projects/Roadmap 2027.md", dir: false, children: [] },
+    { name: "Website.md", rel: "Projects/Website.md", dir: false, children: [] },
+  ] },
+  { name: "Daily", rel: "Daily", dir: true, children: [
+    { name: "2026-12-08.md", rel: "Daily/2026-12-08.md", dir: false, children: [] },
+    { name: "2026-12-07.md", rel: "Daily/2026-12-07.md", dir: false, children: [] },
+  ] },
+  { name: "Reading list.md", rel: "Reading list.md", dir: false, children: [] },
+  { name: "Ideas.md", rel: "Ideas.md", dir: false, children: [] },
+];
+
+const SETTINGS: Record<string, string> = {
+  "notch.position": "center",
+  "tour.done": "1",
+  "notch.panel": "home",
+  "vault.current": "C:/Users/alex/Notes",
+  "weather.place": JSON.stringify({ name: "Lisbon", lat: 38.72, lon: -9.14 }),
+  "snippets.on": "1",
+  "snippets.items": JSON.stringify([
+    { trigger: ";addr", text: "12 Harbour Lane, Lisbon" },
+    { trigger: ";sig", text: "Thanks,\nAlex" },
+    { trigger: ";mtg", text: "Does Tuesday at 3 PM work for you?" },
+    { trigger: ";em", text: "alex@example.com" },
+  ]),
+  "links.items": JSON.stringify([
+    { name: "Roadmap", url: "https://example.com/roadmap" },
+    { name: "Analytics", url: "https://example.com/stats" },
+    { name: "Design files", url: "https://example.com/design" },
+    { name: "Docs", url: "https://example.com/docs" },
+  ]),
+  "shelf.items": JSON.stringify([
+    { kind: "file", value: "C:/Users/alex/Desktop/notch-hero.png", at: NOW - 60000 },
+    { kind: "file", value: "C:/Users/alex/Documents/Q1 roadmap.pdf", at: NOW - 120000 },
+    { kind: "text", value: "Glance first. Click second.", at: NOW - 300000 },
+  ]),
+  "color.recent": JSON.stringify(["#FFB23F", "#3B6CFF", "#0B0B0C", "#ECECEE", "#FF7A6B"]),
+  "emoji.recent": JSON.stringify(["🚀", "✨", "☕", "🎉", "👀", "🔥"]),
+  "message.text": "SHIP IT",
+  "hydration.on": "1",
+  "water.goal": "8",
+  scratchpad: "Call Dev about the installer\nBuy coffee beans\nIdea: LED countdown to launch",
+};
+
+// Coding agents: mutable so the demo can play a permission request.
+const AGENTS: any[] = [
+  { id: "a1", tool: "claude", project: "website", cwd: "C:/code/website", state: "waiting", prompt: "Make the hero load faster", note: "Allow Bash?", started: S - 900, since: S - 8, updated: S - 8,
+    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, can_answer: true } },
+  { id: "a2", tool: "claude", project: "aru", cwd: "C:/code/aru", state: "working", prompt: "Write tests for the money parser", note: null, started: S - 2400, since: S - 252, updated: S - 3, ask: null },
+  { id: "a3", tool: "codex", project: "api", cwd: "C:/code/api", state: "working", prompt: null, note: null, started: S - 600, since: S - 95, updated: S - 5, ask: null },
+  { id: "a4", tool: "claude", project: "notes", cwd: "C:/code/notes", state: "done", prompt: "Summarise this week's meetings", note: null, started: S - 4000, since: S - 1260, updated: S - 1260, ask: null },
+];
+const agentsChanged = () => void emit("agents:changed", AGENTS.map((a) => ({ ...a })));
+
+const mediaArt = svgArt("#ff8a3d", "#6a2cff");
+const responses: Record<string, (a: any) => unknown> = {
+  agents_list: () => AGENTS.map((a) => ({ ...a })),
+  agents_decide: (a) => {
+    const ag = AGENTS.find((x) => x.ask?.id === a.id);
+    if (!ag) return false;
+    Object.assign(ag, { ask: null, note: null, state: a.allow ? "working" : "done", since: Math.floor(Date.now() / 1000) });
+    agentsChanged();
+    return true;
+  },
+  agents_set_approve: (a) => { SETTINGS["agents.approve"] = a.on ? "1" : "0"; return null; },
+  update_status: () => ({ current: "0.2.4", ready: null, manual: null }),
+  settings_all: () => SETTINGS,
+  settings_set: (a) => { SETTINGS[a.key] = a.value; void emit("settings:changed", [a.key, a.value]); return null; },
+  autostart_get: () => true,
+  google_client_ready: () => true,
+  accounts_list: () => ACCOUNTS,
+  mail_list: (a) => ({ messages: MAIL.filter((m) => a.accounts.includes(m.account)), pages: {}, errors: {} }),
+  mail_get: (a) => {
+    const m = MAIL.find((x) => x.id === a.id)!;
+    const pixel = m.id === "m6" ? `<img src="https://news.example.com/open.gif?u=alex" width="1" height="1" alt="">` : "";
+    return { summary: m, to: m.account, cc: "", html: `<p>Hi Alex,</p><p>${m.snippet}</p><p>Thanks,<br>${m.from_name}</p>${pixel}`, text: m.snippet, attachments: m.has_attachment ? ["Q1-roadmap-final.pdf"] : [], web_url: "" };
+  },
+  mail_unread: () => [
+    { account: A, primary: 3, inbox: 41, error: null },
+    { account: B, primary: 1, inbox: 12, error: null },
+  ],
+  calendar_events: () => ({ events: WEEK, errors: {} }),
+  calendar_upcoming: () => WEEK,
+  money_summary: () => ({
+    totals: [{ currency: "INR", income_minor: 86500_00, spent_minor: 8669_00 }, { currency: "USD", income_minor: 0, spent_minor: 20_00 }],
+    categories: [
+      { category: "Payout", direction: "in", currency: "INR", amount_minor: 74500_00, count: 2 },
+      { category: "Invoices", direction: "in", currency: "INR", amount_minor: 12000_00, count: 1 },
+      { category: "Groceries", direction: "out", currency: "INR", amount_minor: 3200_00, count: 1 },
+      { category: "Travel", direction: "out", currency: "INR", amount_minor: 2499_00, count: 1 },
+      { category: "Subscriptions", direction: "out", currency: "INR", amount_minor: 1899_00, count: 1 },
+      { category: "Transport", direction: "out", currency: "INR", amount_minor: 650_00, count: 1 },
+      { category: "Food", direction: "out", currency: "INR", amount_minor: 420_00, count: 1 },
+    ],
+  }),
+  money_list: () => TXNS,
+  money_recent: () => TXNS,
+  money_sync: () => [],
+  subs_list: () => [
+    { name: "Claude Pro", amount_minor: 20_00, currency: "USD", period: "month", last_charged: at(-4, 9), next_renewal: at(26, 9), charges: 6, ai: true },
+    { name: "Streamly", amount_minor: 1899_00, currency: "INR", period: "month", last_charged: at(-1, 9), next_renewal: at(29, 9), charges: 11, ai: false },
+    { name: "Cloudline storage", amount_minor: 1300_00, currency: "INR", period: "year", last_charged: at(-80, 9), next_renewal: at(285, 9), charges: 2, ai: false },
+  ],
+  usage_snapshot: () => ({
+    claude: { five_hour: { used_percent: 38, resets_at: S + 2 * H + 1200, window_minutes: 300 }, weekly: { used_percent: 21, resets_at: S + 4 * 86400, window_minutes: 10080 }, read_at: S },
+    codex: { five_hour: { used_percent: 12, resets_at: S + 3 * H, window_minutes: 300 }, weekly: { used_percent: 9, resets_at: S + 5 * 86400, window_minutes: 10080 }, read_at: S },
+    claude_connected: true,
+    claude_plan: "Max",
+  }),
+  claude_stats: () => ({
+    today: { messages: 412, input: 1_820_000, output: 96_000, cache_read: 14_200_000, tool_calls: 388 },
+    sessions_today: 7,
+    days: Array.from({ length: 14 }, (_, i) => ({ day: new Date(NOW - (13 - i) * 86400000).toISOString().slice(0, 10), messages: [120, 340, 280, 90, 0, 410, 380, 300, 520, 260, 180, 450, 390, 412][i] })),
+    streak: 9,
+    active_days: 13,
+    busiest: { day: new Date(NOW - 5 * 86400000).toISOString().slice(0, 10), messages: 520 },
+    projects_today: [{ project: "aru", messages: 260 }, { project: "website", messages: 110 }, { project: "notes", messages: 42 }],
+    projects_week: [{ project: "aru", messages: 1400 }, { project: "website", messages: 640 }, { project: "notes", messages: 210 }],
+  }),
+  clip_history: () => [
+    { id: 1, text: "https://example.com/roadmap/q1", at: S - 40, pinned: false },
+    { id: 2, text: "Does Tuesday at 3 PM work for you?", at: S - 300, pinned: true },
+    { id: 3, text: "npm run build && npm run release", at: S - 900, pinned: false },
+    { id: 4, text: "#FFB23F", at: S - 1500, pinned: false },
+    { id: 5, text: "12 Harbour Lane, Lisbon", at: S - 4000, pinned: false },
+    { id: 6, text: "Glance first. Click second.", at: S - 7000, pinned: false },
+  ],
+  clip_clean: () => null,
+  media_now: () => ({ title: "Golden Hour Drive", artist: "Lumen Tide", album: "Coastline", app: "Spotify", playing: true, art: mediaArt, position_s: 84, duration_s: 214 }),
+  screentime_day: () => [
+    { app: "code", name: "Code editor", seconds: 3 * H + 1200 },
+    { app: "browser", name: "Browser", seconds: 2 * H + 300 },
+    { app: "aru", name: "Aru", seconds: 1 * H + 900 },
+    { app: "figma", name: "Design tool", seconds: 2400 },
+    { app: "music", name: "Music", seconds: 1800 },
+    { app: "terminal", name: "Terminal", seconds: 1500 },
+  ],
+  screentime_week: () => Array.from({ length: 7 }, (_, i) => ({ day: new Date(NOW - (6 - i) * 86400000).toISOString().slice(0, 10), seconds: [5.2, 6.8, 4.1, 7.3, 6.0, 2.4, 6.4][i] * H })),
+  weather_get: () => ({
+    place: "Lisbon", temp_c: 18, feels_c: 17, code: 1, label: "Mostly sunny", is_day: true, humidity: 62, wind_kmh: 12, rain_pct: 5,
+    hours: Array.from({ length: 12 }, (_, i) => ({ time: new Date(NOW + i * 3600000).toISOString(), temp_c: [18, 19, 20, 20, 21, 20, 19, 17, 16, 15, 15, 14][i], code: i < 7 ? 1 : 2, rain_pct: i < 8 ? 5 : 20 })),
+    days: Array.from({ length: 7 }, (_, i) => ({ date: new Date(NOW + i * 86400000).toISOString().slice(0, 10), max_c: [21, 20, 18, 17, 19, 22, 21][i], min_c: [13, 12, 11, 11, 12, 14, 13][i], code: [1, 2, 61, 3, 1, 0, 1][i] })),
+    fetched_at: S,
+  }),
+  weather_search: () => [],
+  notes_list: () => [
+    { id: 1, body: "Launch Friday 🚀\nVideo, site, release notes.", pinned: true, updated: S - 600 },
+    { id: 2, body: "Gift ideas\n- Film camera for Sofia\n- Pottery class voucher", pinned: false, updated: S - 86400 },
+    { id: 3, body: "Book recs from Priya", pinned: false, updated: S - 3 * 86400 },
+  ],
+  timers_list: () => [
+    { id: 1, label: "Deep work", kind: "focus", duration_ms: 50 * 60000, ends_at: NOW + 32 * 60000 + 14000, paused_left: null, cycles: 2 },
+    { id: 2, label: "Tea", kind: "timer", duration_ms: 4 * 60000, ends_at: NOW + 2 * 60000 + 41000, paused_left: null, cycles: 0 },
+  ],
+  water_get: () => ({ today: 5, goal: 8 }),
+  vault_list: () => [{ path: "C:/Users/alex/Notes", name: "Notes", exists: true }, { path: "C:/Users/alex/Work vault", name: "Work vault", exists: true }],
+  vault_tree: () => VAULT_TREE,
+  vault_read: () => NOTE,
+  vault_search: () => [],
+  stats_now: () => ({ cpu: 14 + Math.random() * 8, mem_used: 9.6e9, mem_total: 16e9, disk_used: 312e9, disk_total: 512e9, battery: 86, charging: false, net_down: 2.4e6 * (0.5 + Math.random()), net_up: 3.1e5 * (0.5 + Math.random()), uptime_secs: 5 * H + 1320 }),
+  audio_mixer: () => ({ volume: 0.62, muted: false, mic_muted: false, apps: [
+    { pid: 1, name: "Spotify", volume: 0.8, muted: false, active: true },
+    { pid: 2, name: "Browser", volume: 0.55, muted: false, active: true },
+    { pid: 3, name: "Video call", volume: 1, muted: false, active: false },
+  ] }),
+  awake_get: () => 0,
+  dark_mode_get: () => true,
+  downloads_list: () => [
+    { name: "Q1 roadmap.pdf", path: "C:/Users/alex/Downloads/Q1 roadmap.pdf", size: 2.4e6, modified: NOW - 600000, is_dir: false },
+    { name: "boarding-pass.pdf", path: "C:/Users/alex/Downloads/boarding-pass.pdf", size: 180e3, modified: NOW - 3600000, is_dir: false },
+    { name: "notch-hero.png", path: "C:/Users/alex/Downloads/notch-hero.png", size: 3.1e6, modified: NOW - 7200000, is_dir: false },
+    { name: "Aru_0.3.0_x64-setup.exe", path: "C:/Users/alex/Downloads/Aru_0.3.0_x64-setup.exe", size: 6.2e6, modified: NOW - 86400000, is_dir: false },
+  ],
+};
+
+mockIPC(
+  (cmd, args) => {
+    const f = responses[cmd];
+    if (f) return f(args);
+    if (cmd.startsWith("plugin:window|") || cmd.startsWith("plugin:webview|")) return null;
+    return null;
+  },
+  { shouldMockEvents: true },
+);
+const w = window as any;
+const label = new URLSearchParams(location.search).get("w") === "notch" ? "notch" : "main";
+w.__TAURI_INTERNALS__.metadata = { currentWindow: { label }, currentWebview: { windowLabel: label, label } };
+w.__aruEmit = (event: string, payload: unknown) => emit(event, payload);
+w.__aruAgents = AGENTS;
+w.__aruAgentsChanged = agentsChanged;

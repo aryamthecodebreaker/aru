@@ -10,7 +10,10 @@ import type { PanelProps } from "./index";
 export function HomePanel({ go }: PanelProps) {
   const d = useNotch();
   const now = useNow(30_000);
-  const next = d.events.filter((e) => e.end * 1000 > now).sort((a, b) => a.start - b.start)[0];
+  // Timed events first: an all-day event would otherwise sit at the top all day.
+  const live = d.events.filter((e) => e.end * 1000 > now).sort((a, b) => a.start - b.start);
+  const next = live.find((e) => !e.all_day) ?? live[0];
+  const ongoing = next && !next.all_day && next.start * 1000 <= now;
   const unread = d.unread.reduce((n, u) => n + (u.error ? 0 : u.primary), 0);
   const recent = useAsync(() => api.moneyRecent(20), []);
   useEvent("money:changed", () => void recent.reload());
@@ -41,12 +44,12 @@ export function HomePanel({ go }: PanelProps) {
       </button>
 
       <button className="bay" onClick={() => go("calendar")}>
-        <h2 className="bay-h">Up next</h2>
+        <h2 className="bay-h">{ongoing ? "Now" : "Up next"}</h2>
         {next ? (
           <>
             <p className="home-big truncate">{next.title}</p>
             <p className="muted">
-              {next.all_day ? "All day" : `${time(next.start * 1000)} · ${relative(next.start * 1000, now)}`}
+              {next.all_day ? "All day" : ongoing ? `Until ${time(next.end * 1000)}` : `${time(next.start * 1000)} · ${relative(next.start * 1000, now)}`}
             </p>
           </>
         ) : (

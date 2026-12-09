@@ -7,6 +7,15 @@ A hover notch and a quiet main window for Windows: mail, calendar, money, AI lim
 Free, open source, and everything stays on your PC.</p>
 
 <p align="center">
+  <a href="https://github.com/aryamthecodebreaker/aru/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/aryamthecodebreaker/aru?label=release&color=ffb23f&labelColor=141416"></a>
+  <a href="https://github.com/aryamthecodebreaker/aru/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/aryamthecodebreaker/aru/total?color=ffb23f&labelColor=141416"></a>
+  <a href="https://github.com/aryamthecodebreaker/aru/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/aryamthecodebreaker/aru?style=flat&color=ffb23f&labelColor=141416"></a>
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-ececee?labelColor=141416">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-ececee?labelColor=141416"></a>
+  <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-ececee?labelColor=141416">
+</p>
+
+<p align="center">
   <a href="../../releases/latest"><b>Download for Windows</b></a> ·
   <a href="https://tryaru.app">tryaru.app</a> ·
   <a href="https://tryaru.app/assets/aru-launch.mp4?v=2">Watch the launch film</a>
@@ -16,6 +25,14 @@ Free, open source, and everything stays on your PC.</p>
   <a href="https://tryaru.app/assets/aru-launch.mp4?v=2"><img src="docs/media/launch-poster.jpg" width="820" alt="Aru launch film. Click to play."></a>
   <br><sub>Click to watch the 70-second launch film.</sub>
 </p>
+
+## New: your coding agents, in the notch
+
+<p align="center"><img src="docs/media/agents.gif" width="760" alt="A Claude Code session asks to run a command; the notch shows it, and one click on Allow lets it carry on."></p>
+
+Run Claude Code or Codex in a few terminals and stop alt-tabbing to check on them. The notch shows every live session like a departure board (**WORKING**, **NEEDS YOU**, **DONE**), the pill says `WEBSITE NEEDS YOU` when one is waiting, and with **Approve from the notch** on you can Allow or Deny a Claude Code permission prompt without finding its terminal.
+
+It runs on your PC only: Claude Code's hooks hand each event to Aru on `127.0.0.1`, and if Aru isn't running Claude Code doesn't notice. Turn it on with **Connect Claude Code** in Settings. Codex sessions show up by themselves.
 
 ## What is Aru?
 
@@ -32,7 +49,7 @@ There's no Aru account, no server and no API keys. Aru talks straight to your ma
 | <img src="docs/media/money.jpg" alt="Money window"> | <img src="docs/media/ai-usage.jpg" alt="AI usage window"> |
 | **Money, sorted for you.** Categories you can correct, subscriptions spotted. | **Know your AI limits.** Claude and Codex five-hour and weekly windows. |
 
-<p align="center"><img src="docs/media/panels.jpg" width="820" alt="The 24 notch panels"><br><sub>24 panels, one notch.</sub></p>
+<p align="center"><img src="docs/media/panels.jpg" width="820" alt="The notch panels"><br><sub>Every panel, one notch.</sub></p>
 
 <sub>All screenshots use made-up demo data.</sub>
 
@@ -42,8 +59,9 @@ There's no Aru account, no server and no API keys. Aru talks straight to your ma
 
 - **Pill:** an amber LED ticker that rotates through what you pick: time, CPU, memory, Claude and Codex 5-hour limits, next meeting, unread mail, weather, battery and now playing. You can also replace it with your own scrolling LED message.
 - **Snippets:** save a shortcut such as `;addr` and its text. Type the shortcut in any app and Aru swaps it for the text. Only the last 64 typed characters are kept, in memory only, and they're cleared whenever you switch windows. The keyboard hook only runs while snippets are on and at least one is saved.
-- **Alerts:** the pill grows for a few seconds on a new track, five minutes before a meeting, when Claude Code or Codex finishes, when money comes in, when a timer ends, and for water reminders. Each one can be switched off.
-- **24 panels:** Home, Now playing, Volume mixer (per app), Mail, Calendar, Money, AI usage, Clipboard history, Downloads, Quick controls (keep awake, dark mode, lock), Shelf (drop files on the notch), Image converter, Timers (Pomodoro, countdowns, stopwatch, water), System stats, Screen time, Weather, Links and web search, Emoji, Colour picker, LED message, Sounds, Scratchpad, Notes and Snippets.
+- **Alerts:** the pill grows for a few seconds on a new track, five minutes before a meeting, when Claude Code or Codex finishes or needs you, when money comes in, when a timer ends, and for water reminders. Each one can be switched off.
+- **Agents:** every live Claude Code and Codex session, what it's doing, which one needs you, and Allow / Deny for Claude Code permission prompts.
+- **25 panels:** Home, Agents, Now playing, Volume mixer (per app), Mail, Calendar, Money, AI usage, Clipboard history, Downloads, Quick controls (keep awake, dark mode, lock), Shelf (drop files on the notch), Image converter, Timers (Pomodoro, countdowns, stopwatch, water), System stats, Screen time, Weather, Links and web search, Emoji, Colour picker, LED message, Sounds, Scratchpad, Notes and Snippets.
 
 **The main window**
 
@@ -91,16 +109,18 @@ npx tsc -b; npx vitest run; cargo test --manifest-path src-tauri/Cargo.toml
 
 Build an installer: `npm run tauri build` (NSIS).
 
+**No Windows PC or Rust?** `npm run demo` runs the real interface in your browser against made-up data (`dev/demo/mock.ts`). Open `/dev/demo/?w=notch` for the notch. It's the fastest way to work on panels and styles. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## How it's built
 
-- **Rust** (`src-tauri/src`): IMAP mail and iCal calendars (`mail/`); Gmail, Calendar and OAuth for the optional Google sign-in (`google/`); the money parser (`money/`); and the AI limit readers (`usage.rs`). `claude_stats.rs` is an incremental index of Claude Code's logs. Windows integrations live in `system/`: media, audio mixer, colour picker, screen time, stats, controls and image conversion. `notch.rs` handles placement, hover hit-testing and alerts, `bg.rs` runs the background checks, and `snippets.rs` is the keyboard hook behind text snippets.
+- **Rust** (`src-tauri/src`): IMAP mail and iCal calendars (`mail/`); Gmail, Calendar and OAuth for the optional Google sign-in (`google/`); the money parser (`money/`); the AI limit readers (`usage.rs`), and the Claude Code bridge behind the Agents panel (`agents.rs`). `claude_stats.rs` is an incremental index of Claude Code's logs. Windows integrations live in `system/`: media, audio mixer, colour picker, screen time, stats, controls and image conversion. `notch.rs` handles placement, hover hit-testing and alerts, `bg.rs` runs the background checks, and `snippets.rs` is the keyboard hook behind text snippets.
 - **React** (`src`): `notch/` holds the pill, alerts, board and panels. `app/` is the main window, `ui/Led.tsx` is the dot-matrix display, and `styles/` is plain CSS with tokens in `base.css`.
 
 Design notes: [DESIGN.md](DESIGN.md).
 
 ## Privacy
 
-Aru has no account, no server and no telemetry. It connects only to the services you set up: your mail provider, your calendar link, and Open-Meteo for weather. Read the full [privacy policy](PRIVACY.md).
+Aru has no account, no server and no telemetry. Remote images in email stay blocked until you ask, so senders can't tell when you read them. It connects only to the services you set up: your mail provider, your calendar link, and Open-Meteo for weather. Read the full [privacy policy](PRIVACY.md).
 
 ## Code signing policy
 

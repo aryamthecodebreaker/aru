@@ -10,5 +10,10 @@ fn main() {
         }
         return;
     }
+    // `aru.exe --aru-hook`: a Claude Code hook event on stdin (agents.rs).
+    if args.get(1).map(String::as_str) == Some("--aru-hook") {
+        aru_lib::agents::run_hook();
+        return;
+    }
     aru_lib::run()
 }

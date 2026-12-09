@@ -1,6 +1,6 @@
 [package]
 name = "aru"
-version = "0.2.3"
+version = "0.2.4"
 description = "Aru: a hover notch plus mail, calendar, money and AI usage in one place."
 authors = ["Aru contributors"]
 edition = "2021"
