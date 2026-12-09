@@ -1,0 +1,259 @@
+//! Aru: a hover notch (Numa-style) plus mail, calendar, money, AI usage and
+//! an Obsidian vault. All logic lives in Rust; the UI calls `commands`.
+
+mod bg;
+mod claude_stats;
+mod commands;
+mod db;
+mod google;
+pub mod life;
+mod mail;
+mod money;
+mod notch;
+mod secrets;
+mod snippets;
+mod startup;
+mod system;
+mod timers;
+mod usage;
+mod vault;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use rusqlite::Connection;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Manager, WindowEvent,
+};
+
+#[derive(Default)]
+pub struct Cache {
+    pub weather: Option<system::weather::Weather>,
+    pub events: Vec<google::calendar::Event>,
+}
+
+pub struct AppState {
+    pub db: Mutex<Connection>,
+    pub data_dir: PathBuf,
+    pub http: reqwest::Client,
+    /// email -> (access token, expiry unix secs)
+    pub tokens: Mutex<HashMap<String, (String, i64)>>,
+    pub timers: Mutex<timers::Timers>,
+    pub media: Mutex<Option<system::media::NowPlaying>>,
+    pub cache: Mutex<Cache>,
+}
+
+pub fn show_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Aru", true, None::<&str>)?;
+    let notch = MenuItem::with_id(app, "notch", "Show / hide notch", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Aru", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &notch, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .menu(&menu)
+        .tooltip("Aru")
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                show_main(tray.app_handle());
+            }
+        })
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => show_main(app),
+            "notch" => {
+                if let Some(w) = app.get_webview_window(notch::LABEL) {
+                    if w.is_visible().unwrap_or(false) {
+                        let _ = w.hide();
+                    } else {
+                        let _ = notch::place(app);
+                    }
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon().cloned() {
+        tray = tray.icon(icon);
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn init_state(app: &tauri::App) -> Result<AppState, String> {
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    let conn = db::open(&data_dir.join("aru.db")).map_err(|e| format!("could not open database: {e}"))?;
+    if db::get_setting(&conn, "weather.place").is_none() {
+        if let Some(p) = system::weather::place_from_numa() {
+            let _ = db::set_setting(&conn, "weather.place", &serde_json::to_string(&p).unwrap_or_default());
+        }
+    }
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(25))
+        .user_agent("Aru/0.2 (desktop)")
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(AppState {
+        db: Mutex::new(conn),
+        data_dir,
+        http,
+        tokens: Mutex::new(HashMap::new()),
+        timers: Mutex::new(timers::Timers::default()),
+        media: Mutex::new(None),
+        cache: Mutex::new(Cache::default()),
+    })
+}
+
+/// Start with Windows unless the user switched it off. Checked on every
+/// start, off the main thread (schtasks takes a moment). Dev builds skip it,
+/// since their exe can't run without the dev server.
+fn repair_startup(app: &tauri::AppHandle, state: &AppState) {
+    let off = state.db.lock().ok().and_then(|db| db::get_setting(&db, "autostart.off")).as_deref() == Some("1");
+    let app = app.clone();
+    std::thread::spawn(move || life::guarded(|| startup::repair(&app, off)));
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    life::install_panic_log();
+    tauri::Builder::default()
+        // A second launch shows the window, unless it's a background start
+        // (login, or the watchdog) finding Aru already running.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !args.iter().any(|a| a == "--background") {
+                show_main(app);
+            }
+        }))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--background"])))
+        .manage(notch::NotchState::default())
+        .setup(|app| {
+            // Logged here, not before the builder: a second copy (from the
+            // sign-in or unlock task) exits in the single-instance plugin.
+            life::log(&format!("Aru {} starting {:?}", env!("CARGO_PKG_VERSION"), std::env::args().skip(1).collect::<Vec<_>>()));
+            let state = init_state(app)?;
+            commands::apply_snippets(&state);
+            repair_startup(app.handle(), &state);
+            life::start_watchdog();
+            app.manage(state);
+            if let Err(e) = build_tray(app) {
+                eprintln!("tray unavailable: {e}");
+            }
+            if let Err(e) = notch::place(app.handle()) {
+                eprintln!("notch: {e}");
+            }
+            notch::start_hover_loop(app.handle().clone());
+            bg::start(app.handle());
+            let background = std::env::args().any(|a| a == "--background");
+            if !background {
+                show_main(app.handle());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the main window hides it; Aru keeps running in the tray.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::settings_all,
+            commands::settings_set,
+            commands::autostart_set,
+            commands::autostart_get,
+            commands::google_client_ready,
+            commands::google_client_save,
+            commands::accounts_list,
+            commands::account_add,
+            commands::account_remove,
+            commands::mail_guess,
+            commands::imap_account_add,
+            commands::account_set_calendar,
+            commands::clipboard_app_password,
+            commands::mail_list,
+            commands::mail_get,
+            commands::mail_modify,
+            commands::mail_unread,
+            commands::calendar_events,
+            commands::calendar_upcoming,
+            commands::money_sync,
+            commands::money_summary,
+            commands::money_list,
+            commands::money_recent,
+            commands::money_override,
+            commands::subs_list,
+            commands::usage_snapshot,
+            commands::claude_connect,
+            commands::claude_disconnect,
+            commands::clip_history,
+            commands::clip_copy,
+            commands::clip_clean,
+            commands::clip_delete,
+            commands::clip_pin,
+            commands::clip_clear,
+            commands::media_now,
+            commands::media_control,
+            commands::screentime_day,
+            commands::weather_get,
+            commands::weather_search,
+            commands::weather_set_place,
+            commands::notes_list,
+            commands::note_save,
+            commands::note_delete,
+            commands::timers_list,
+            commands::timer_start,
+            commands::timer_action,
+            commands::water_get,
+            commands::water_add,
+            commands::notch_set_hit,
+            commands::open_main,
+            commands::notch_test_alert,
+            commands::notch_drag_start,
+            commands::notch_open,
+            commands::vault_list,
+            commands::vault_add,
+            commands::vault_remove,
+            commands::vault_tree,
+            commands::vault_read,
+            commands::vault_write,
+            commands::vault_create,
+            commands::vault_search,
+            commands::app_quit,
+            commands::screentime_week,
+            commands::stats_now,
+            commands::claude_stats,
+            commands::audio_mixer,
+            commands::audio_set_master,
+            commands::audio_set_master_mute,
+            commands::audio_set_mic_mute,
+            commands::audio_set_app,
+            commands::audio_set_app_mute,
+            commands::awake_set,
+            commands::awake_get,
+            commands::dark_mode_get,
+            commands::dark_mode_set,
+            commands::lock_pc,
+            commands::downloads_list,
+            commands::show_in_folder,
+            commands::file_open,
+            commands::image_convert,
+            commands::color_pick,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Aru");
+}

@@ -1,0 +1,243 @@
+//! Clipboard history (text) and "clean links": strip tracking parameters
+//! from a copied URL and put the clean one back on the clipboard.
+
+use rusqlite::{params, Connection};
+use serde::Serialize;
+
+const TRACKING: &[&str] = &[
+    "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "mc_cid", "mc_eid", "igshid",
+    "igsh", "si", "ref_src", "ref_url", "_hsenc", "_hsmi", "mkt_tok", "yclid", "twclid",
+    "ttclid", "s_cid", "feature", "pp",
+];
+
+/// Returns the cleaned URL when `text` is a single http(s) URL carrying
+/// tracking parameters; `None` otherwise (including when nothing changes).
+pub fn clean_url(text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.contains(char::is_whitespace) || !(t.starts_with("http://") || t.starts_with("https://")) {
+        return None;
+    }
+    let mut u = url::Url::parse(t).ok()?;
+    let host = u.host_str().unwrap_or("").to_lowercase();
+    let keep: Vec<(String, String)> = u
+        .query_pairs()
+        .filter(|(k, _)| {
+            let k = k.to_lowercase();
+            // YouTube uses `si`/`pp`/`feature` for tracking but `v`/`t`/`list` matter.
+            let yt_only = matches!(k.as_str(), "feature" | "pp");
+            if yt_only && !(host.contains("youtube.") || host == "youtu.be") {
+                return true;
+            }
+            !(k.starts_with("utm_") || TRACKING.contains(&k.as_str()))
+        })
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    let before = u.query_pairs().count();
+    if keep.len() == before {
+        return None;
+    }
+    if keep.is_empty() {
+        u.set_query(None);
+    } else {
+        u.query_pairs_mut().clear().extend_pairs(keep);
+    }
+    Some(u.to_string())
+}
+
+#[derive(Serialize)]
+pub struct Clip {
+    pub id: i64,
+    pub text: String,
+    pub at: i64,
+    pub pinned: bool,
+}
+
+pub fn remember(conn: &Connection, text: &str) -> rusqlite::Result<()> {
+    // App passwords copied while adding a mail account stay out of history.
+    if text.trim().is_empty() || text.len() > 100_000 || (crate::mail::imap::looks_like_app_password(text) && text.trim().contains([' ', '-'])) {
+        return Ok(());
+    }
+    conn.execute("DELETE FROM clipboard WHERE text = ?1 AND pinned = 0", [text])?;
+    conn.execute(
+        "INSERT INTO clipboard(text, at, pinned) VALUES (?1, ?2, 0)",
+        params![text, chrono::Utc::now().timestamp()],
+    )?;
+    conn.execute(
+        "DELETE FROM clipboard WHERE pinned = 0 AND id NOT IN
+         (SELECT id FROM clipboard WHERE pinned = 0 ORDER BY at DESC, id DESC LIMIT 200)",
+        [],
+    )?;
+    Ok(())
+}
+
+pub fn history(conn: &Connection) -> rusqlite::Result<Vec<Clip>> {
+    let mut s = conn.prepare("SELECT id, text, at, pinned FROM clipboard ORDER BY pinned DESC, at DESC, id DESC LIMIT 200")?;
+    let rows = s.query_map([], |r| Ok(Clip { id: r.get(0)?, text: r.get(1)?, at: r.get(2)?, pinned: r.get::<_, i64>(3)? != 0 }))?;
+    rows.collect()
+}
+
+/// Whether a copy must stay out of history (and out of clean links).
+/// Password managers mark copies with `ExcludeClipboardContentFromMonitorProcessing`
+/// (any content) or `CanIncludeInClipboardHistory` = 0, as Windows' own
+/// clipboard history honours; KeePass-style apps add `Clipboard Viewer Ignore`.
+/// `can_include` is `Some(None)` when the format is present but unreadable,
+/// which we treat as private too.
+pub fn is_private(exclude_marker: bool, can_include: Option<Option<u32>>) -> bool {
+    exclude_marker || matches!(can_include, Some(None) | Some(Some(0)))
+}
+
+#[cfg(windows)]
+pub mod win {
+    use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
+        OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    };
+    use windows::core::w;
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+
+    const CF_UNICODETEXT: u32 = 13;
+
+    pub fn sequence() -> u32 {
+        unsafe { GetClipboardSequenceNumber() }
+    }
+
+    fn open() -> bool {
+        for _ in 0..5 {
+            if unsafe { OpenClipboard(None) }.is_ok() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    }
+
+    fn has(format: u32) -> bool {
+        format != 0 && unsafe { IsClipboardFormatAvailable(format) }.is_ok()
+    }
+
+    /// Call with the clipboard open.
+    unsafe fn private_copy() -> bool {
+        let exclude = has(RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")))
+            || has(RegisterClipboardFormatW(w!("Clipboard Viewer Ignore")));
+        let fmt = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
+        let can_include = has(fmt).then(|| {
+            let h = GetClipboardData(fmt).ok()?;
+            let g = HGLOBAL(h.0);
+            let p = GlobalLock(g) as *const u32;
+            if p.is_null() {
+                return None;
+            }
+            let v = std::ptr::read_unaligned(p);
+            let _ = GlobalUnlock(g);
+            Some(v)
+        });
+        super::is_private(exclude, can_include)
+    }
+
+    /// The copied text, or `None` when there is none or the copying app
+    /// marked it private (password managers).
+    pub fn read_text() -> Option<String> {
+        unsafe {
+            IsClipboardFormatAvailable(CF_UNICODETEXT).ok()?;
+            if !open() {
+                return None;
+            }
+            let out = (|| {
+                if private_copy() {
+                    return None;
+                }
+                let h = GetClipboardData(CF_UNICODETEXT).ok()?;
+                let g = HGLOBAL(h.0);
+                let p = GlobalLock(g) as *const u16;
+                if p.is_null() {
+                    return None;
+                }
+                let mut len = 0usize;
+                while *p.add(len) != 0 && len < 2_000_000 {
+                    len += 1;
+                }
+                let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+                let _ = GlobalUnlock(g);
+                Some(s)
+            })();
+            let _ = CloseClipboard();
+            out
+        }
+    }
+
+    pub fn write_text(text: &str) -> Result<(), String> {
+        let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            if !open() {
+                return Err("clipboard is busy".into());
+            }
+            let result = (|| {
+                EmptyClipboard().map_err(|e| e.to_string())?;
+                let g = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2).map_err(|e| e.to_string())?;
+                let p = GlobalLock(g) as *mut u16;
+                if p.is_null() {
+                    return Err("could not lock memory".to_string());
+                }
+                std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
+                let _ = GlobalUnlock(g);
+                SetClipboardData(CF_UNICODETEXT, Some(HANDLE(g.0))).map_err(|e| e.to_string())?;
+                Ok(())
+            })();
+            let _ = CloseClipboard();
+            result
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_tracking_keeps_real_params() {
+        assert_eq!(
+            clean_url("https://example.com/a?id=5&utm_source=x&utm_medium=y&fbclid=abc").as_deref(),
+            Some("https://example.com/a?id=5")
+        );
+        assert_eq!(
+            clean_url("https://www.youtube.com/watch?v=dQw4&si=TRACK&pp=ygU").as_deref(),
+            Some("https://www.youtube.com/watch?v=dQw4")
+        );
+        assert_eq!(clean_url("https://x.com/a?utm_source=t").as_deref(), Some("https://x.com/a"));
+    }
+
+    #[test]
+    fn leaves_clean_and_non_urls_alone() {
+        assert_eq!(clean_url("https://example.com/a?id=5"), None);
+        assert_eq!(clean_url("hello world"), None);
+        assert_eq!(clean_url("see https://x.com?utm_source=1 now"), None);
+        // `feature` only counts as tracking on YouTube.
+        assert_eq!(clean_url("https://docs.rs/?feature=x"), None);
+    }
+
+    #[test]
+    fn private_copies_are_detected() {
+        assert!(!is_private(false, None));
+        assert!(is_private(true, None));
+        assert!(is_private(false, Some(Some(0))));
+        assert!(!is_private(false, Some(Some(1))));
+        assert!(is_private(false, Some(None)));
+    }
+
+    #[test]
+    fn history_dedupes_and_caps() {
+        let c = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&c).unwrap();
+        remember(&c, "a").unwrap();
+        remember(&c, "b").unwrap();
+        remember(&c, "a").unwrap();
+        let h = history(&c).unwrap();
+        assert_eq!(h.len(), 2);
+        assert_eq!(h[0].text, "a");
+        for i in 0..250 {
+            remember(&c, &format!("x{i}")).unwrap();
+        }
+        assert_eq!(history(&c).unwrap().len(), 200);
+    }
+}

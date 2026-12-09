@@ -1,0 +1,131 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { api, errText, on } from "./api";
+
+/** Listen to a Rust event for the component's lifetime. */
+export function useEvent<T>(event: string, cb: (payload: T) => void) {
+  const ref = useRef(cb);
+  ref.current = cb;
+  useEffect(() => on<T>(event, (p) => ref.current(p)), [event]);
+}
+
+export type Async<T> = {
+  data: T | undefined;
+  error: string | null;
+  loading: boolean;
+  reload: () => Promise<void>;
+  set: (v: T) => void;
+};
+
+/** Run an async loader on mount and when deps change; keep the last good data
+ *  while reloading so the screen doesn't flash empty. */
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []): Async<T> {
+  const [data, setData] = useState<T>();
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const seq = useRef(0);
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  const reload = useCallback(async () => {
+    const n = ++seq.current;
+    setLoading(true);
+    try {
+      const v = await fnRef.current();
+      if (n === seq.current) {
+        setData(v);
+        setError(null);
+      }
+    } catch (e) {
+      if (n === seq.current) setError(errText(e));
+    } finally {
+      if (n === seq.current) setLoading(false);
+    }
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void reload(), deps);
+  return { data, error, loading, reload, set: setData };
+}
+
+/** Re-run a loader every `ms` while mounted (and once immediately). */
+export function usePoll<T>(fn: () => Promise<T>, ms: number, deps: unknown[] = []): Async<T> {
+  const a = useAsync(fn, deps);
+  useEffect(() => {
+    const id = window.setInterval(() => void a.reload(), ms);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ms, ...deps]);
+  return a;
+}
+
+/** Current time, re-rendering every `ms`. */
+export function useNow(ms = 1000): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), ms);
+    return () => window.clearInterval(id);
+  }, [ms]);
+  return now;
+}
+
+// ------------------------------------------------------------------ settings
+// One shared copy per window, kept current by the `settings:changed` event
+// (which every window receives, so the notch sees changes made in Settings).
+
+let settings: Record<string, string> = {};
+let loaded = false;
+const subs = new Set<() => void>();
+const notify = () => subs.forEach((f) => f());
+
+function ensureLoaded() {
+  if (loaded) return;
+  loaded = true;
+  api
+    .settingsAll()
+    .then((s) => {
+      settings = { ...s, ...settings };
+      notify();
+    })
+    .catch(() => {});
+  on<[string, string]>("settings:changed", ([k, v]) => {
+    settings = { ...settings, [k]: v };
+    notify();
+  });
+}
+
+export function useSettings() {
+  ensureLoaded();
+  const snap = useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    () => settings,
+  );
+  const set = useCallback(async (key: string, value: string) => {
+    settings = { ...settings, [key]: value };
+    notify();
+    await api.settingsSet(key, value);
+  }, []);
+  return { s: snap, set };
+}
+
+/** A JSON value stored in one setting. */
+export function useJsonSetting<T>(key: string, fallback: T): [T, (v: T) => Promise<void>] {
+  const { s, set } = useSettings();
+  let value = fallback;
+  try {
+    if (s[key]) value = JSON.parse(s[key]) as T;
+  } catch {
+    value = fallback;
+  }
+  return [value, (v: T) => set(key, JSON.stringify(v))];
+}
+
+/** Value that settles `ms` after the last change (for autosave and search). */
+export function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const id = window.setTimeout(() => setV(value), ms);
+    return () => window.clearTimeout(id);
+  }, [value, ms]);
+  return v;
+}

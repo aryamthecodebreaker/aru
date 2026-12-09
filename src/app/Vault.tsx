@@ -1,0 +1,291 @@
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { renderNote } from "../lib/note";
+import { ChevronRight, Eye, FileText, Folder, FolderMinus, FolderOpen, FolderPlus, PenLine, Plus, Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api, errText, type VaultNode } from "../lib/api";
+import { useAsync, useDebounced, useSettings } from "../lib/hooks";
+import { Notice, Spinner } from "../ui/controls";
+
+export function VaultView() {
+  const vaults = useAsync(() => api.vaultList(), []);
+  const { s, set } = useSettings();
+  const list = vaults.data ?? [];
+  // The vault you last had open, else the first one.
+  const root = list.find((v) => v.path === s["vault.current"])?.path ?? list[0]?.path ?? null;
+
+  const add = async () => {
+    const dir = await openDialog({ directory: true, title: "Add an Obsidian vault folder" });
+    if (typeof dir !== "string") return;
+    await api.vaultAdd(dir);
+    await vaults.reload();
+    await set("vault.current", dir);
+  };
+
+  if (vaults.loading && !vaults.data) return <div className="empty"><Spinner /></div>;
+  if (!root)
+    return (
+      <div className="empty">
+        <h3>Open your Obsidian vaults</h3>
+        <p>Add as many vault folders as you like. Aru edits the Markdown files in place, so Obsidian sees every change and nothing is copied.</p>
+        <button className="btn primary" onClick={() => void add()}>
+          <FolderPlus /> Add vault folder
+        </button>
+      </div>
+    );
+
+  return (
+    <div className="vault">
+      <VaultPane
+        key={root}
+        root={root}
+        onRemove={async () => {
+          await api.vaultRemove(root);
+          await vaults.reload();
+        }}
+      >
+        <nav className="vault-list" aria-label="Vaults">
+          {list.map((v) => (
+            <button key={v.path} className={`vault-row ${v.path === root ? "on" : ""}`} title={v.path} aria-current={v.path === root} onClick={() => void set("vault.current", v.path)}>
+              <FolderOpen aria-hidden />
+              <span className="truncate grow">{v.name}</span>
+              {!v.exists && <span className="faint">missing</span>}
+            </button>
+          ))}
+          <button className="vault-row add" onClick={() => void add()}>
+            <FolderPlus aria-hidden /> Add vault
+          </button>
+        </nav>
+      </VaultPane>
+    </div>
+  );
+}
+
+/** Tree, search and editor for one vault. Keyed by the vault, so switching starts fresh. */
+function VaultPane({ root, onRemove, children }: { root: string; onRemove: () => void; children: ReactNode }) {
+  const tree = useAsync(() => api.vaultTree(root), [root]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const dq = useDebounced(q.trim(), 300);
+  const hits = useAsync(() => (dq ? api.vaultSearch(root, dq) : Promise.resolve([])), [dq, root]);
+  const [creating, setCreating] = useState(false);
+  const [sure, setSure] = useState(false);
+
+  return (
+    <>
+      <aside className="vault-side">
+      {children}
+      <div className="search">
+        <Search width={15} />
+        <input className="field" placeholder="Search this vault" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search notes" />
+      </div>
+      <div className="row vault-tools">
+        <button className="btn ghost sm" onClick={() => setCreating(true)} disabled={!!tree.error}>
+          <Plus /> New note
+        </button>
+        <span className="grow" />
+        {sure ? (
+          <>
+            <button className="btn danger sm" onClick={onRemove} title="Aru forgets this vault. Its files stay where they are.">
+              Remove from Aru
+            </button>
+            <button className="btn ghost sm" onClick={() => setSure(false)}>
+              Keep
+            </button>
+          </>
+        ) : (
+          <button className="icon-btn" aria-label="Remove this vault from Aru" title="Remove this vault from Aru (files stay)" onClick={() => setSure(true)}>
+            <FolderMinus />
+          </button>
+        )}
+      </div>
+      {creating && (
+        <NewNote
+          root={root}
+          onDone={async (rel) => {
+            setCreating(false);
+            if (!rel) return;
+            await tree.reload();
+            setPicked(rel);
+          }}
+        />
+      )}
+      <div className="vault-tree">
+        {tree.error ? (
+          <Notice>{tree.error}</Notice>
+        ) : dq ? (
+          <ul className="list">
+            {hits.loading && <Spinner />}
+            {hits.data?.length === 0 && <li className="muted pad">No notes mention “{dq}”.</li>}
+            {hits.data?.map((h, i) => (
+              <li key={h.rel + i}>
+                <button className={`hit ${picked === h.rel ? "on" : ""}`} onClick={() => setPicked(h.rel)}>
+                  <span className="truncate">{h.rel.replace(/\.md$/i, "")}</span>
+                  <span className="faint hit-line">{h.line}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : tree.data ? (
+          <Tree nodes={tree.data} picked={picked} onPick={setPicked} depth={0} />
+        ) : (
+          <Spinner />
+        )}
+      </div>
+      </aside>
+      {picked ? (
+        <Editor key={picked} root={root} rel={picked} />
+      ) : (
+        <div className="empty faint">
+          <FileText width={28} height={28} />
+          <p>Pick a note on the left.</p>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Tree({ nodes, picked, onPick, depth }: { nodes: VaultNode[]; picked: string | null; onPick: (r: string) => void; depth: number }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  return (
+    <ul className="list tree" role={depth === 0 ? "tree" : "group"}>
+      {nodes.map((n) =>
+        n.dir ? (
+          <li key={n.rel} role="treeitem" aria-expanded={!!open[n.rel]}>
+            <button className="tree-row" style={{ paddingLeft: 6 + depth * 14 }} onClick={() => setOpen((o) => ({ ...o, [n.rel]: !o[n.rel] }))}>
+              <ChevronRight className={`chev ${open[n.rel] ? "open" : ""}`} aria-hidden />
+              <Folder aria-hidden className="faint" />
+              <span className="truncate">{n.name}</span>
+            </button>
+            {open[n.rel] && <Tree nodes={n.children} picked={picked} onPick={onPick} depth={depth + 1} />}
+          </li>
+        ) : (
+          <li key={n.rel} role="treeitem">
+            <button className={`tree-row ${picked === n.rel ? "on" : ""}`} style={{ paddingLeft: 26 + depth * 14 }} onClick={() => onPick(n.rel)}>
+              <span className="truncate">{n.name}</span>
+            </button>
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
+
+function NewNote({ root, onDone }: { root: string; onDone: (rel: string | null) => void }) {
+  const [name, setName] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <form
+      className="new-note"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const clean = name.trim().replace(/\.md$/i, "");
+        if (!clean) return;
+        const rel = `${clean}.md`;
+        try {
+          await api.vaultCreate(root, rel, `# ${clean.split("/").pop()}\n\n`);
+          onDone(rel);
+        } catch (x) {
+          setErr(errText(x));
+        }
+      }}
+    >
+      <input className="field" autoFocus placeholder="Folder/Note name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && onDone(null)} aria-label="New note name" />
+      {err && <Notice>{err}</Notice>}
+    </form>
+  );
+}
+
+function Editor({ root, rel }: { root: string; rel: string }) {
+  const file = useAsync(() => api.vaultRead(root, rel), []);
+  const [body, setBody] = useState<string | null>(null);
+  const [mode, setMode] = useState<"edit" | "read">("read");
+  const [state, setState] = useState<"saved" | "saving" | "error">("saved");
+  const [err, setErr] = useState<string | null>(null);
+  const text = body ?? file.data ?? "";
+  const settled = useDebounced(body, 700);
+  const last = useRef<string | null>(null);
+
+  const save = async (b: string) => {
+    if (b === last.current) return;
+    setState("saving");
+    try {
+      await api.vaultWrite(root, rel, b);
+      last.current = b;
+      setState("saved");
+    } catch (e) {
+      setErr(errText(e));
+      setState("error");
+    }
+  };
+  useEffect(() => {
+    if (file.data != null && last.current == null) last.current = file.data;
+  }, [file.data]);
+  useEffect(() => {
+    if (settled != null) void save(settled);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled]);
+
+  const html = useMemo(() => (mode === "read" ? renderNote(text) : ""), [text, mode]);
+  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+
+  return (
+    <section className="editor" aria-label={rel}>
+      <header className="editor-head">
+        <span className="crumbs truncate">
+          {rel
+            .replace(/\.md$/i, "")
+            .split("/")
+            .map((p, i, a) => (
+              <span key={i} className={i === a.length - 1 ? "" : "faint"}>
+                {p}
+                {i < a.length - 1 ? " / " : ""}
+              </span>
+            ))}
+        </span>
+        <span className="faint num">
+          {words} words · {state === "saving" ? "saving" : state === "error" ? <span className="err">not saved</span> : "saved"}
+        </span>
+        <div className="seg" role="group" aria-label="Mode">
+          <button aria-pressed={mode === "read"} onClick={() => setMode("read")}>
+            <Eye width={14} /> Read
+          </button>
+          <button aria-pressed={mode === "edit"} onClick={() => setMode("edit")}>
+            <PenLine width={14} /> Edit
+          </button>
+        </div>
+      </header>
+      {err && <Notice>{err}</Notice>}
+      {file.loading && file.data == null ? (
+        <div className="empty">
+          <Spinner />
+        </div>
+      ) : mode === "edit" ? (
+        <textarea
+          className="md-edit"
+          value={text}
+          autoFocus
+          spellCheck
+          onChange={(e) => setBody(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "s" && e.ctrlKey) {
+              e.preventDefault();
+              void save(text);
+            }
+          }}
+          aria-label="Note text"
+        />
+      ) : (
+        <div className="md-read" dangerouslySetInnerHTML={{ __html: html }} onDoubleClick={() => setMode("edit")}
+          onClick={(e) => {
+            const a = (e.target as HTMLElement).closest("a");
+            if (!a) return;
+            e.preventDefault();
+            const href = a.getAttribute("href") ?? "";
+            if (/^(https?:|mailto:)/i.test(href)) void openUrl(href);
+          }}
+        />
+      )}
+    </section>
+  );
+}

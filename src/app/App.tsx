@@ -1,0 +1,88 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { CalendarDays, Copy, Gauge, IndianRupee, Inbox as InboxIcon, Minus, NotebookPen, Settings as SettingsIcon, Square, X, type LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { api, type Unread } from "../lib/api";
+import { useEvent, usePoll } from "../lib/hooks";
+import { Led } from "../ui/Led";
+import { CalendarView } from "./Calendar";
+import { InboxView } from "./Inbox";
+import { MoneyView } from "./Money";
+import { SettingsView } from "./Settings";
+import { UsageView } from "./Usage";
+import { VaultView } from "./Vault";
+
+const NAV: { id: string; label: string; icon: LucideIcon }[] = [
+  { id: "inbox", label: "Inbox", icon: InboxIcon },
+  { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "money", label: "Money", icon: IndianRupee },
+  { id: "usage", label: "AI usage", icon: Gauge },
+  { id: "vault", label: "Vault", icon: NotebookPen },
+  { id: "settings", label: "Settings", icon: SettingsIcon },
+];
+
+/** Routes are plain strings so the notch can deep-link: "inbox:all",
+ *  "inbox:you@gmail.com", "calendar", "money", "settings". */
+export function App() {
+  const [route, setRoute] = useState("inbox:all");
+  useEvent<string>("navigate", (v) => setRoute(v === "inbox" ? "inbox:all" : v));
+  const [section, arg = ""] = splitRoute(route);
+  const unread = usePoll(() => api.mailUnread(), 120_000);
+  useEvent<Unread[]>("mail:unread", (u) => unread.set(u));
+  const total = (unread.data ?? []).reduce((n, u) => n + u.primary, 0);
+
+  return (
+    <div className="app">
+      <TitleBar />
+      <nav className="rail" aria-label="Sections">
+        {NAV.map((n) => (
+          <button
+            key={n.id}
+            className={`rail-btn ${section === n.id ? "on" : ""}`}
+            aria-current={section === n.id ? "page" : undefined}
+            onClick={() => setRoute(n.id === "inbox" ? "inbox:all" : n.id)}
+          >
+            <n.icon aria-hidden />
+            <span className="grow">{n.label}</span>
+            {n.id === "inbox" && total > 0 && <span className="rail-count num">{total > 999 ? "999+" : total}</span>}
+          </button>
+        ))}
+      </nav>
+      <main className="view">
+        {section === "inbox" && <InboxView account={arg || "all"} unread={unread.data ?? []} onAccount={(a) => setRoute(`inbox:${a}`)} goSettings={() => setRoute("settings")} />}
+        {section === "calendar" && <CalendarView goSettings={() => setRoute("settings")} />}
+        {section === "money" && <MoneyView goSettings={() => setRoute("settings")} />}
+        {section === "usage" && <UsageView />}
+        {section === "vault" && <VaultView />}
+        {section === "settings" && <SettingsView />}
+      </main>
+    </div>
+  );
+}
+
+function splitRoute(r: string): [string, string?] {
+  const i = r.indexOf(":");
+  return i < 0 ? [r] : [r.slice(0, i), r.slice(i + 1)];
+}
+
+function TitleBar() {
+  const w = getCurrentWindow();
+  const [max, setMax] = useState(false);
+  useEvent("tauri://resize", () => void w.isMaximized().then(setMax));
+  return (
+    <header className="titlebar" data-tauri-drag-region onDoubleClick={() => void w.toggleMaximize()}>
+      <span className="wordmark" data-tauri-drag-region>
+        <Led text="ARU" dot={2} label="Aru" color="var(--ink-3)" />
+      </span>
+      <span className="grow" data-tauri-drag-region />
+      <button className="tb-btn" aria-label="Minimise" onClick={() => void w.minimize()}>
+        <Minus />
+      </button>
+      <button className="tb-btn" aria-label={max ? "Restore" : "Maximise"} onClick={() => void w.toggleMaximize()}>
+        {max ? <Copy /> : <Square />}
+      </button>
+      <button className="tb-btn close" aria-label="Close to tray" title="Close (Aru keeps running in the tray)" onClick={() => void w.close()}>
+        <X />
+      </button>
+    </header>
+  );
+}

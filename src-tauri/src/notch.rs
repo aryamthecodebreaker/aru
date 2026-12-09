@@ -1,0 +1,450 @@
+//! The notch window: a transparent, always-on-top strip at the top of the
+//! main monitor. The pill's centre sits at `notch.x` (a fraction of the
+//! screen width, set by dragging the pill) or else at the spot named by
+//! `notch.position`. It lets clicks through everywhere except over the part
+//! the UI says is visible (the pill, or the open panel).
+//!
+//! Windows sends no mouse events to a click-through window, so hover is
+//! detected here by polling the cursor and hit-testing against that rect.
+//! The same loop moves the window while the pill is being dragged.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
+
+pub const LABEL: &str = "notch";
+
+/// Visible area in logical pixels, relative to the notch window.
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    pub fn contains(&self, px: f64, py: f64, pad: f64) -> bool {
+        px >= self.x - pad && px <= self.x + self.w + pad && py >= self.y - pad && py <= self.y + self.h + pad
+    }
+}
+
+/// A drag in progress, in physical pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct Drag {
+    /// Cursor x minus window x when the drag began.
+    grab: i32,
+    /// Half the window width: the pill always hangs at the window's centre.
+    half: i32,
+    mon_x: i32,
+    mon_w: i32,
+    mon_y: i32,
+    pill: i32,
+}
+
+/// Logical widths, matching SIZE in Notch.tsx.
+const PILL_W: f64 = 240.0;
+const BOARD_W: f64 = 820.0;
+/// The notch window: room for the board to open either way from the pill.
+const WIN_W: f64 = 1480.0;
+const WIN_H: f64 = 500.0;
+
+pub struct NotchState {
+    pub hit: Mutex<Rect>,
+    /// The notch's size (setting `notch.scale`), applied as page zoom.
+    pub zoom: Mutex<f64>,
+    /// The board is open because of hover or a click (not pinning).
+    pub open: AtomicBool,
+    pub drag: Mutex<Option<Drag>>,
+}
+
+impl Default for NotchState {
+    fn default() -> Self {
+        // Matches the collapsed pill in the UI until it reports its real size.
+        NotchState { hit: Mutex::new(Rect { x: 620.0, y: 0.0, w: 240.0, h: 36.0 }), zoom: Mutex::new(1.0), open: AtomicBool::new(false), drag: Mutex::new(None) }
+    }
+}
+
+/// How long the pointer must rest on the pill before the board opens, so
+/// passing over it on the way to a browser tab doesn't open it.
+const DWELL: Duration = Duration::from_millis(180);
+
+#[cfg(windows)]
+fn primary_button_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+    // GetAsyncKeyState reads physical buttons; honour swapped buttons.
+    let vk = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 { VK_RBUTTON } else { VK_LBUTTON };
+    unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 }
+}
+
+#[cfg(not(windows))]
+fn primary_button_down() -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn keep_out_of_alt_tab(w: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    };
+    if let Ok(h) = w.hwnd() {
+        unsafe {
+            let hwnd = HWND(h.0);
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let want = (style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
+            if want != style {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn keep_out_of_alt_tab(_w: &WebviewWindow) {}
+
+/// Bring the notch to the front of the always-on-top band. Numa's notch is
+/// topmost too; whichever was raised last draws on top where they overlap.
+#[cfg(windows)]
+fn raise(w: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE};
+    if let Ok(h) = w.hwnd() {
+        unsafe {
+            let _ = SetWindowPos(HWND(h.0), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn raise(_w: &WebviewWindow) {}
+
+/// Where along the top edge the pill's centre sits, as a fraction of the
+/// screen width: the dragged spot if there is one, else the named position.
+/// Left by default so it can run beside Numa (top-centre).
+pub fn anchor(x: Option<&str>, position: Option<&str>) -> f64 {
+    if let Some(f) = x.and_then(|v| v.parse::<f64>().ok()).filter(|f| f.is_finite()) {
+        return f.clamp(0.0, 1.0);
+    }
+    match position {
+        Some("center") => 0.5,
+        Some("right") => 0.75,
+        _ => 0.25,
+    }
+}
+
+/// Which way the board opens for a pill centred at `c` (physical px): away
+/// from the nearer edge, centred in the middle fifth, and never off the
+/// monitor if another way fits.
+pub fn side_for(c: i32, mon_x: i32, mon_w: i32, board: i32, pill: i32) -> &'static str {
+    let right_edge = mon_x + mon_w;
+    let fits = |side: &str| match side {
+        "left" => c - pill / 2 + board <= right_edge,
+        "right" => c + pill / 2 - board >= mon_x,
+        _ => c - board / 2 >= mon_x && c + board / 2 <= right_edge,
+    };
+    let frac = (c - mon_x) as f64 / mon_w.max(1) as f64;
+    let order: [&'static str; 3] = if frac < 0.4 {
+        ["left", "center", "right"]
+    } else if frac > 0.6 {
+        ["right", "center", "left"]
+    } else if frac < 0.5 {
+        ["center", "left", "right"]
+    } else {
+        ["center", "right", "left"]
+    };
+    order.into_iter().find(|s| fits(s)).unwrap_or("center")
+}
+
+/// Left edge of the notch window. The pill hangs at the window's centre (the
+/// window is wide enough for the board to open either way without moving),
+/// and the pill itself always stays on the monitor.
+pub fn window_x(mon_x: i32, mon_w: i32, win: i32, pill: i32, frac: f64) -> i32 {
+    let c = mon_x + (mon_w as f64 * frac) as i32;
+    let lo = mon_x + pill / 2;
+    c.clamp(lo, (mon_x + mon_w - pill / 2).max(lo)) - win / 2
+}
+
+/// Pill centre for a drag, kept fully on the monitor.
+pub fn drag_centre(cursor_x: i32, d: &Drag) -> i32 {
+    let lo = d.mon_x + d.pill / 2;
+    let hi = (d.mon_x + d.mon_w - d.pill / 2).max(lo);
+    (cursor_x - d.grab + d.half).clamp(lo, hi)
+}
+
+/// The notch size from `notch.scale`: 80% to 130%, 100% if unset.
+pub fn zoom_from(v: Option<&str>) -> f64 {
+    v.and_then(|v| v.parse::<f64>().ok()).filter(|z| z.is_finite()).map(|z| z.clamp(0.8, 1.3)).unwrap_or(1.0)
+}
+
+fn zoom_of(app: &AppHandle) -> f64 {
+    *app.state::<NotchState>().zoom.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn settings_of(app: &AppHandle) -> (Option<String>, Option<String>) {
+    let st = app.state::<crate::AppState>();
+    let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
+    (crate::db::get_setting(&db, "notch.x"), crate::db::get_setting(&db, "notch.position"))
+}
+
+/// Put the notch at the top of the primary monitor and show it.
+pub fn place(app: &AppHandle) -> Result<(), String> {
+    let (x_setting, position) = settings_of(app);
+    let frac = anchor(x_setting.as_deref(), position.as_deref());
+    let zoom = {
+        let st = app.state::<crate::AppState>();
+        let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
+        zoom_from(crate::db::get_setting(&db, "notch.scale").as_deref())
+    };
+    *app.state::<NotchState>().zoom.lock().unwrap_or_else(|e| e.into_inner()) = zoom;
+    let w = app.get_webview_window(LABEL).ok_or("notch window missing")?;
+    let mon = w
+        .primary_monitor()
+        .map_err(|e| e.to_string())?
+        .or(w.current_monitor().map_err(|e| e.to_string())?)
+        .ok_or("no monitor")?;
+    // Windows shrinks a new window to fit the screen; the notch needs its
+    // full width (wider than many screens) so the board can open either way.
+    // The page is zoomed to the notch size, so it still lays out in
+    // WIN_W x WIN_H CSS px and only the window grows or shrinks.
+    let _ = w.set_size(tauri::LogicalSize::new(WIN_W * zoom, WIN_H * zoom));
+    let _ = w.set_zoom(zoom);
+    let size = w.outer_size().map_err(|e| e.to_string())?;
+    let pos = mon.position();
+    let pill = (PILL_W * zoom * w.scale_factor().unwrap_or(1.0)) as i32;
+    let x = window_x(pos.x, mon.size().width as i32, size.width as i32, pill, frac);
+    w.set_position(PhysicalPosition::new(x, pos.y)).map_err(|e| e.to_string())?;
+    let _ = w.set_always_on_top(true);
+    let _ = w.set_ignore_cursor_events(true);
+    keep_out_of_alt_tab(&w);
+    w.show().map_err(|e| e.to_string())?;
+    keep_out_of_alt_tab(&w);
+    Ok(())
+}
+
+/// Start dragging the notch: the hover loop moves the window with the cursor
+/// until the button is let go. An open board folds back into the pill.
+pub fn drag_start(app: &AppHandle) -> Result<(), String> {
+    let w = app.get_webview_window(LABEL).ok_or("notch window missing")?;
+    let mon = w.primary_monitor().map_err(|e| e.to_string())?.ok_or("no monitor")?;
+    let cur = app.cursor_position().map_err(|e| e.to_string())?;
+    let pos = w.outer_position().map_err(|e| e.to_string())?;
+    let win = w.outer_size().map_err(|e| e.to_string())?.width as i32;
+    let pill = (PILL_W * zoom_of(app) * w.scale_factor().unwrap_or(1.0)) as i32;
+    let half = win / 2;
+    // Grabbed on the pill: keep the grip. Grabbed on the board's header: the
+    // pill comes to the cursor as the board folds away.
+    let off = cur.x as i32 - pos.x;
+    let d = Drag {
+        grab: if (off - half).abs() <= pill / 2 { off } else { half },
+        half,
+        mon_x: mon.position().x,
+        mon_w: mon.size().width as i32,
+        mon_y: mon.position().y,
+        pill,
+    };
+    let st = app.state::<NotchState>();
+    *st.drag.lock().unwrap_or_else(|e| e.into_inner()) = Some(d);
+    if st.open.swap(false, Ordering::SeqCst) {
+        let _ = app.emit_to(LABEL, "notch:hover", false);
+    }
+    Ok(())
+}
+
+/// Save where the pill was dropped and which way the board opens there. The
+/// window is already in place, so nothing jumps.
+fn drag_end(app: &AppHandle, d: Drag, cursor_x: i32) {
+    let c = drag_centre(cursor_x, &d);
+    let frac = (c - d.mon_x) as f64 / d.mon_w.max(1) as f64;
+    let scale = app.get_webview_window(LABEL).and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+    let side = side_for(c, d.mon_x, d.mon_w, (BOARD_W * zoom_of(app) * scale) as i32, d.pill);
+    let x = format!("{frac:.4}");
+    {
+        let st = app.state::<crate::AppState>();
+        let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = crate::db::set_setting(&db, "notch.x", &x);
+        let _ = crate::db::set_setting(&db, "notch.position", side);
+    }
+    let _ = app.emit("settings:changed", ("notch.x", &x));
+    let _ = app.emit("settings:changed", ("notch.position", side));
+    let _ = app.emit_to(LABEL, "notch:land", side);
+}
+
+/// Open the board now (a click on the pill), without waiting for the dwell.
+pub fn open_now(app: &AppHandle) {
+    app.state::<NotchState>().open.store(true, Ordering::SeqCst);
+    let _ = app.emit_to(LABEL, "notch:hover", true);
+}
+
+/// Cursor poll. Emits `notch:hover` (bool): true once the pointer has rested
+/// on the visible area for `DWELL` with no button held, false when it leaves
+/// (debounced, so moving from the pill into the opening board doesn't
+/// flicker). While a drag is on, it moves the window with the cursor instead.
+pub fn start_hover_loop(app: AppHandle) {
+    std::thread::spawn(move || {
+        let st = app.state::<NotchState>();
+        // The pointer is over the visible area (window takes clicks).
+        let mut inside = false;
+        let mut entered: Option<Instant> = None;
+        let mut left_at: Option<Instant> = None;
+        // After a drop, don't open until the pointer leaves and comes back.
+        let mut hold = false;
+        loop {
+            // A panic in one tick is logged and the loop carries on.
+            crate::life::guarded(|| {
+                let drag = *st.drag.lock().unwrap_or_else(|e| e.into_inner());
+                std::thread::sleep(Duration::from_millis(if drag.is_some() { 8 } else { 30 }));
+                let Some(w) = app.get_webview_window(LABEL) else { return };
+                if !w.is_visible().unwrap_or(false) {
+                    return;
+                }
+                let (Ok(cur), Ok(pos), Ok(scale)) = (app.cursor_position(), w.outer_position(), w.scale_factor()) else {
+                    return;
+                };
+                if let Some(d) = drag {
+                    if primary_button_down() {
+                        let x = drag_centre(cur.x as i32, &d) - d.half;
+                        if x != pos.x {
+                            let _ = w.set_position(PhysicalPosition::new(x, d.mon_y));
+                            // The UI swings the sign by how fast this changes.
+                            let _ = app.emit_to(LABEL, "notch:drag", x as f64 / scale);
+                        }
+                    } else {
+                        *st.drag.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                        drag_end(&app, d, cur.x as i32);
+                        hold = true;
+                    }
+                    return;
+                }
+                // Hit rect is in the page's CSS px: undo DPI and notch zoom.
+                let z = zoom_of(&app);
+                let lx = (cur.x - pos.x as f64) / scale / z;
+                let ly = (cur.y - pos.y as f64) / scale / z;
+                let rect = *st.hit.lock().unwrap_or_else(|e| e.into_inner());
+                let now_in = rect.contains(lx, ly, if inside { 6.0 } else { 0.0 });
+                if now_in {
+                    left_at = None;
+                    if !inside {
+                        inside = true;
+                        entered = Some(Instant::now());
+                        let _ = w.set_ignore_cursor_events(false);
+                        keep_out_of_alt_tab(&w);
+                        raise(&w);
+                    }
+                    if primary_button_down() {
+                        // A press (maybe the start of a drag) restarts the wait.
+                        entered = Some(Instant::now());
+                    } else if !hold && !st.open.load(Ordering::SeqCst) && entered.is_some_and(|t| t.elapsed() >= DWELL) {
+                        st.open.store(true, Ordering::SeqCst);
+                        let _ = app.emit_to(LABEL, "notch:hover", true);
+                    }
+                } else if inside {
+                    let t = *left_at.get_or_insert_with(Instant::now);
+                    if t.elapsed() >= Duration::from_millis(280) {
+                        inside = false;
+                        hold = false;
+                        entered = None;
+                        left_at = None;
+                        let _ = w.set_ignore_cursor_events(true);
+                        keep_out_of_alt_tab(&w);
+                        if st.open.swap(false, Ordering::SeqCst) {
+                            let _ = app.emit_to(LABEL, "notch:hover", false);
+                        }
+                    }
+                }
+            });
+        }
+    });
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Alert {
+    pub kind: String,
+    pub title: String,
+    pub body: String,
+    pub art: Option<String>,
+}
+
+/// Show a short alert in the pill (if that alert type is switched on).
+pub fn alert(app: &AppHandle, kind: &str, title: impl Into<String>, body: impl Into<String>, art: Option<String>) {
+    let enabled = {
+        let st = app.state::<crate::AppState>();
+        let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
+        crate::db::get_setting(&db, &format!("alert.{kind}")).as_deref() != Some("0")
+    };
+    if enabled {
+        if let Some(w) = app.get_webview_window(LABEL) {
+            raise(&w);
+        }
+        let _ = app.emit_to(
+            LABEL,
+            "notch:alert",
+            Alert { kind: kind.into(), title: title.into(), body: body.into(), art },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hit_test_with_padding() {
+        let r = Rect { x: 100.0, y: 0.0, w: 200.0, h: 30.0 };
+        assert!(r.contains(150.0, 10.0, 0.0));
+        assert!(!r.contains(99.0, 10.0, 0.0));
+        assert!(r.contains(97.0, 10.0, 6.0));
+        assert!(!r.contains(150.0, 40.0, 6.0));
+    }
+
+    #[test]
+    fn notch_stays_on_screen() {
+        assert_eq!(anchor(None, None), 0.25);
+        assert_eq!(anchor(None, Some("center")), 0.5);
+        // a dragged spot wins over the named one, and stays in range
+        assert_eq!(anchor(Some("0.62"), Some("left")), 0.62);
+        assert_eq!(anchor(Some("1.7"), None), 1.0);
+        assert_eq!(anchor(Some(""), Some("right")), 0.75);
+        // a 1480 px window centred on the pill: pill at 480 on a 1920 screen
+        assert_eq!(window_x(0, 1920, 1480, 240, 0.25), 480 - 740);
+        // the pill never leaves the screen, even at the very edge
+        assert_eq!(window_x(0, 1920, 1480, 240, 0.0), 120 - 740);
+        assert_eq!(window_x(0, 1920, 1480, 240, 1.0), 1800 - 740);
+        // second monitor offset
+        assert_eq!(window_x(1920, 1920, 1480, 240, 0.5), 2880 - 740);
+    }
+
+    #[test]
+    fn dropped_pill_opens_the_way_that_fits() {
+        let side = |c| side_for(c, 0, 1920, 820, 240);
+        assert_eq!(side(300), "left");
+        assert_eq!(side(960), "center");
+        assert_eq!(side(1700), "right");
+        // on a narrow screen, left would run off the right edge: centre fits
+        assert_eq!(side_for(420, 0, 1100, 820, 240), "center");
+        // and if nothing fits, centre
+        assert_eq!(side_for(300, 0, 600, 820, 240), "center");
+    }
+
+    #[test]
+    fn notch_size_is_kept_sensible() {
+        assert_eq!(zoom_from(None), 1.0);
+        assert_eq!(zoom_from(Some("1.15")), 1.15);
+        assert_eq!(zoom_from(Some("5")), 1.3);
+        assert_eq!(zoom_from(Some("0.1")), 0.8);
+        assert_eq!(zoom_from(Some("big")), 1.0);
+    }
+
+    #[test]
+    fn dragged_pill_follows_the_cursor_on_screen() {
+        let d = Drag { grab: 750, half: 740, mon_x: 0, mon_w: 1920, mon_y: 0, pill: 240 };
+        // grabbed 10 px right of its centre
+        assert_eq!(drag_centre(1000, &d), 990);
+        assert_eq!(drag_centre(-500, &d), 120);
+        assert_eq!(drag_centre(5000, &d), 1800);
+    }
+}

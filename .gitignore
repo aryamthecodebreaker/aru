@@ -1,0 +1,66 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+pnpm-error.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+
+# Aru local data — NEVER commit personal databases, vaults, or credentials
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+.env
+.env.*
+!.env.example
+credentials.json
+token.json
+aru-data/
+
+# Release tooling artifacts (issue #131): strip-dev-csp.mjs backup of
+# tauri.conf.json and any local release output directory.
+*.dev-bak
+release/
+
+# Test artifacts (vitest HTML report / coverage output)
+coverage/
+report.html
+
+# Obsidian vaults must never live inside this repo — keep the vault outside the project folder.
+
+# TypeScript incremental build info (tsc -b) — includes stray root-level artifacts
+*.tsbuildinfo
+
+# Browser regression artifacts
+playwright-report/
+test-results/
+
+# Impeccable detector cache
+.impeccable/hook.cache.json

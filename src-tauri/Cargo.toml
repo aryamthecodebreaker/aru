@@ -1,0 +1,91 @@
+[package]
+name = "aru"
+version = "0.2.0"
+description = "Aru: a hover notch plus mail, calendar, money and AI usage in one place."
+authors = ["Aru contributors"]
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "aru_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-autostart = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+# keyring v3 ships no platform backend by default; opt into Credential Manager.
+keyring = { version = "3", features = ["windows-native"] }
+base64 = "0.22"
+rand = "0.8"
+sha2 = "0.10"
+chrono = "0.4"
+regex = "1"
+url = "2"
+walkdir = "2"
+tokio = { version = "1", features = ["macros", "rt", "time", "sync", "net"] }
+futures-util = { version = "0.3", default-features = false }
+ammonia = "4"
+html2text = "0.15"
+async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+webpki-roots = "1"
+mail-parser = "0.11"
+rrule = "0.14"
+chrono-tz = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "gif", "webp"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+  "Foundation",
+  "Foundation_Collections",
+  "Media_Control",
+  "Storage_Streams",
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Power",
+  "Win32_System_Registry",
+  "Win32_System_Shutdown",
+  "Win32_System_Variant",
+] }
+
+# Dev builds: no debug info for dependencies (it was ~5 GB of target/), and
+# only line tables for Aru itself, enough for panic locations in aru.log.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+# unwind, not abort: a panic in one background loop must not end the app.
+panic = "unwind"
+strip = true

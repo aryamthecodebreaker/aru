@@ -1,0 +1,147 @@
+// Formatting shared by the notch and the main window. Pure functions only.
+
+const SYMBOL: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£" };
+
+/** 125000 INR -> "₹1,250"; 1250 USD -> "$12.50". Indian grouping for INR. */
+export function money(minor: number, currency: string, opts: { sign?: boolean } = {}): string {
+  const sym = SYMBOL[currency] ?? `${currency} `;
+  const neg = minor < 0;
+  const abs = Math.abs(minor) / 100;
+  const whole = Number.isInteger(abs);
+  const num = abs.toLocaleString(currency === "INR" ? "en-IN" : "en-US", {
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+  const sign = neg ? "−" : opts.sign ? "+" : "";
+  return `${sign}${sym}${num}`;
+}
+
+/** Compact money for tight spaces: ₹1.2L, ₹45K, $3.4K. */
+export function moneyShort(minor: number, currency: string): string {
+  const sym = SYMBOL[currency] ?? `${currency} `;
+  const v = Math.abs(minor) / 100;
+  const sign = minor < 0 ? "−" : "";
+  if (currency === "INR") {
+    if (v >= 1e7) return `${sign}${sym}${trim(v / 1e7)}Cr`;
+    if (v >= 1e5) return `${sign}${sym}${trim(v / 1e5)}L`;
+  }
+  if (v >= 1e6) return `${sign}${sym}${trim(v / 1e6)}M`;
+  if (v >= 1e3) return `${sign}${sym}${trim(v / 1e3)}K`;
+  return `${sign}${sym}${trim(v)}`;
+}
+
+function trim(n: number): string {
+  return n >= 100 ? Math.round(n).toString() : n.toFixed(1).replace(/\.0$/, "");
+}
+
+/** 1536 -> "1.5 KB" */
+export function bytes(n: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${i === 0 ? Math.round(n) : n.toFixed(n >= 100 ? 0 : 1)} ${units[i]}`;
+}
+
+/** 2_400_000 -> "2.4M"; 15_300 -> "15.3K" */
+export function count(n: number): string {
+  if (n >= 1e9) return `${trim(n / 1e9)}B`;
+  if (n >= 1e6) return `${trim(n / 1e6)}M`;
+  if (n >= 1e4) return `${trim(n / 1e3)}K`;
+  return n.toLocaleString("en-US");
+}
+
+/** Seconds -> "6d 18h", "2h 05m", "14m", "40s". */
+export function duration(secs: number): string {
+  secs = Math.max(0, Math.round(secs));
+  if (secs >= 2 * 86_400) return `${Math.floor(secs / 86_400)}d ${Math.floor((secs % 86_400) / 3600)}h`;
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m > 0) return `${m}m`;
+  return `${secs}s`;
+}
+
+/** Milliseconds -> "24:59" or "1:02:03" for a running clock. */
+export function clock(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = h > 0 ? String(m).padStart(2, "0") : String(m);
+  return `${h > 0 ? `${h}:` : ""}${mm}:${String(s).padStart(2, "0")}`;
+}
+
+/** "in 12m", "in 3h", "now", "5m ago", "yesterday", "3 Dec" */
+export function relative(whenMs: number, nowMs = Date.now()): string {
+  const d = whenMs - nowMs;
+  const a = Math.abs(d);
+  const min = 60_000;
+  if (a < min) return "now";
+  const unit = a < 60 * min ? `${Math.round(a / min)}m` : a < 24 * 60 * min ? `${Math.round(a / (60 * min))}h` : null;
+  if (unit) return d > 0 ? `in ${unit}` : `${unit} ago`;
+  const day = startOfDay(whenMs);
+  const today = startOfDay(nowMs);
+  const diffDays = Math.round((day - today) / 86_400_000);
+  if (diffDays === -1) return "yesterday";
+  if (diffDays === 1) return "tomorrow";
+  return dayMonth(whenMs, nowMs);
+}
+
+export function startOfDay(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** "3 Dec", or "3 Dec 2025" when not this year. */
+export function dayMonth(ms: number, nowMs = Date.now()): string {
+  const d = new Date(ms);
+  const sameYear = d.getFullYear() === new Date(nowMs).getFullYear();
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
+}
+
+/** Clock time in the OS locale, e.g. "14:05" or "2:05 pm". */
+export function time(ms: number): string {
+  return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+/** Mail list date: time if today, "Tue" within a week, else "3 Dec". */
+export function mailDate(ms: number, nowMs = Date.now()): string {
+  if (startOfDay(ms) === startOfDay(nowMs)) return time(ms);
+  if (nowMs - ms < 6 * 86_400_000) return new Date(ms).toLocaleDateString("en-GB", { weekday: "short" });
+  return dayMonth(ms, nowMs);
+}
+
+/** Local YYYY-MM-DD (matches the Rust side's chrono::Local days). */
+export function isoDay(ms = Date.now()): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function pct(n: number): string {
+  return `${Math.round(n)}%`;
+}
+
+/** "Anthropic <billing@anthropic.com>" display: prefer the name. */
+export function initials(name: string): string {
+  const parts = name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+}
+
+export function tempC(c: number, unit: "C" | "F"): string {
+  return unit === "F" ? `${Math.round((c * 9) / 5 + 32)}°` : `${Math.round(c)}°`;
+}
+
+/** Words and characters for the clipboard meta line. */
+export function textMeta(t: string): { words: number; chars: number } {
+  const words = t.trim() ? t.trim().split(/\s+/).length : 0;
+  return { words, chars: [...t].length };
+}
+
+export function isUrl(t: string): boolean {
+  return /^https?:\/\/\S+$/i.test(t.trim());
+}

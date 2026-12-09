@@ -1,0 +1,289 @@
+// Typed wrappers over the Rust commands in src-tauri/src/commands.rs.
+// Units: `secs` fields are unix seconds, `ms` fields are unix milliseconds.
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+/** kind "imap": email + app password; "google": signed in through your own Google Cloud app. */
+export type Account = { email: string; color: string; needs_auth: boolean; calendar_default: boolean; kind: "imap" | "google"; has_calendar: boolean };
+export type MailGuess = { host: string; port: number; app_password_url: string | null; gmail: boolean };
+
+export type MessageSummary = {
+  account: string;
+  id: string;
+  thread_id: string;
+  from: string;
+  from_name: string;
+  subject: string;
+  snippet: string;
+  date: number; // ms
+  unread: boolean;
+  starred: boolean;
+  has_attachment: boolean;
+};
+export type MailPage = { messages: MessageSummary[]; pages: Record<string, string>; errors: Record<string, string> };
+export type FullMessage = {
+  summary: MessageSummary;
+  to: string;
+  cc: string;
+  html: string;
+  text: string;
+  attachments: string[];
+  web_url: string;
+};
+export type Unread = { account: string; primary: number; inbox: number; error: string | null };
+
+export type CalEvent = {
+  account: string;
+  calendar: string;
+  color: string;
+  id: string;
+  title: string;
+  location: string;
+  description: string;
+  start: number; // secs
+  end: number; // secs
+  all_day: boolean;
+  link: string;
+  meet: string;
+};
+export type EventsPage = { events: CalEvent[]; errors: Record<string, string> };
+
+export type Txn = {
+  id: number;
+  account: string;
+  msg_id: string;
+  date: number; // secs
+  amount_minor: number;
+  currency: string;
+  direction: "in" | "out";
+  counterparty: string;
+  category: string;
+  source: string;
+  subject: string;
+  period: string | null;
+  hidden: boolean;
+};
+export type Totals = { currency: string; income_minor: number; spent_minor: number };
+export type CategoryTotal = { category: string; direction: "in" | "out"; currency: string; amount_minor: number; count: number };
+export type MoneySummary = { totals: Totals[]; categories: CategoryTotal[] };
+export type Subscription = {
+  name: string;
+  amount_minor: number;
+  currency: string;
+  period: string;
+  last_charged: number; // secs
+  next_renewal: number; // secs
+  charges: number;
+  ai: boolean;
+};
+export type SyncResult = { account: string; scanned: number; added: number };
+
+export type UsageWindow = { used_percent: number; resets_at: number | null; window_minutes: number | null };
+export type Limits = { five_hour: UsageWindow | null; weekly: UsageWindow | null; read_at: number };
+export type UsageSnapshot = { claude: Limits | null; codex: Limits | null; claude_connected: boolean; claude_plan: string | null };
+
+export type Counts = { messages: number; input: number; output: number; cache_read: number; tool_calls: number };
+export type DayCount = { day: string; messages: number };
+export type ProjectShare = { project: string; messages: number };
+export type ClaudeStats = {
+  today: Counts;
+  sessions_today: number;
+  days: DayCount[];
+  streak: number;
+  active_days: number;
+  busiest: DayCount | null;
+  projects_today: ProjectShare[];
+  projects_week: ProjectShare[];
+};
+
+export type Clip = { id: number; text: string; at: number /* secs */; pinned: boolean };
+export type NowPlaying = {
+  title: string;
+  artist: string;
+  album: string;
+  app: string;
+  playing: boolean;
+  art: string | null;
+  position_s: number | null;
+  duration_s: number | null;
+};
+export type AppTime = { app: string; name: string; seconds: number };
+export type DayTotal = { day: string; seconds: number };
+
+export type Place = { name: string; lat: number; lon: number };
+export type Weather = {
+  place: string;
+  temp_c: number;
+  feels_c: number;
+  code: number;
+  label: string;
+  is_day: boolean;
+  humidity: number;
+  wind_kmh: number;
+  rain_pct: number;
+  hours: { time: string; temp_c: number; code: number; rain_pct: number }[];
+  days: { date: string; max_c: number; min_c: number; code: number }[];
+  fetched_at: number;
+};
+
+export type Note = { id: number; body: string; pinned: boolean; updated: number /* secs */ };
+export type Timer = {
+  id: number;
+  label: string;
+  kind: "timer" | "focus" | "break";
+  duration_ms: number;
+  ends_at: number | null; // ms
+  paused_left: number | null; // ms
+  cycles: number;
+};
+export type Water = { today: number; goal: number };
+export type VaultNode = { name: string; rel: string; dir: boolean; children: VaultNode[] };
+export type VaultHit = { rel: string; line: string };
+export type VaultInfo = { path: string; name: string; exists: boolean };
+
+export type Stats = {
+  cpu: number;
+  mem_used: number;
+  mem_total: number;
+  disk_used: number;
+  disk_total: number;
+  battery: number | null;
+  charging: boolean;
+  net_down: number;
+  net_up: number;
+  uptime_secs: number;
+};
+export type AppVolume = { pid: number; name: string; volume: number; muted: boolean; active: boolean };
+export type Mixer = { volume: number; muted: boolean; mic_muted: boolean | null; apps: AppVolume[] };
+export type Download = { name: string; path: string; size: number; modified: number /* ms */; is_dir: boolean };
+export type Converted = { src: string; out: string | null; error: string | null };
+export type Picked = { hex: string; r: number; g: number; b: number; x: number; y: number };
+export type Alert = { kind: string; title: string; body: string; art: string | null };
+export type HitRect = { x: number; y: number; w: number; h: number };
+
+/** Tauri rejects with a plain string from Rust; normalise to a message. */
+export function errText(e: unknown): string {
+  if (typeof e === "string") return e;
+  if (e instanceof Error) return e.message;
+  return "Something went wrong.";
+}
+
+const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
+
+export const api = {
+  settingsAll: () => call<Record<string, string>>("settings_all"),
+  settingsSet: (key: string, value: string) => call<void>("settings_set", { key, value }),
+  autostartGet: () => call<boolean>("autostart_get"),
+  autostartSet: (on: boolean) => call<void>("autostart_set", { on }),
+
+  googleClientReady: () => call<boolean>("google_client_ready"),
+  googleClientSave: (idOrJson: string, secret: string) => call<void>("google_client_save", { idOrJson, secret }),
+  accounts: () => call<Account[]>("accounts_list"),
+  accountAdd: (hint?: string) => call<string>("account_add", { hint: hint ?? null }),
+  accountRemove: (email: string) => call<void>("account_remove", { email }),
+  mailGuess: (email: string) => call<MailGuess>("mail_guess", { email }),
+  imapAccountAdd: (email: string, password: string, host: string | null, port: number | null, calendar: string | null) =>
+    call<string>("imap_account_add", { email, password, host, port, calendar }),
+  accountSetCalendar: (email: string, url: string) => call<void>("account_set_calendar", { email, url }),
+  clipboardAppPassword: () => call<string | null>("clipboard_app_password"),
+
+  mailList: (accounts: string[], q: string, pages: Record<string, string>) => call<MailPage>("mail_list", { accounts, q, pages }),
+  mailGet: (account: string, id: string) => call<FullMessage>("mail_get", { account, id }),
+  mailModify: (account: string, id: string, add: string[], remove: string[]) => call<void>("mail_modify", { account, id, add, remove }),
+  mailUnread: () => call<Unread[]>("mail_unread"),
+
+  calendarEvents: (accounts: string[], from: number, to: number) => call<EventsPage>("calendar_events", { accounts, from, to }),
+  calendarUpcoming: () => call<CalEvent[]>("calendar_upcoming"),
+
+  moneySync: () => call<SyncResult[]>("money_sync"),
+  moneySummary: (from: number, to: number) => call<MoneySummary>("money_summary", { from, to }),
+  moneyList: (from: number, to: number) => call<Txn[]>("money_list", { from, to }),
+  moneyRecent: (limit: number) => call<Txn[]>("money_recent", { limit }),
+  moneyOverride: (id: number, category: string, direction: string, hidden: boolean) =>
+    call<void>("money_override", { id, category, direction, hidden }),
+  subs: () => call<Subscription[]>("subs_list"),
+
+  usage: () => call<UsageSnapshot>("usage_snapshot"),
+  claudeConnect: () => call<void>("claude_connect"),
+  claudeDisconnect: () => call<void>("claude_disconnect"),
+  claudeStats: () => call<ClaudeStats>("claude_stats"),
+
+  clipHistory: () => call<Clip[]>("clip_history"),
+  clipCopy: (text: string) => call<void>("clip_copy", { text }),
+  clipClean: (text: string) => call<string | null>("clip_clean", { text }),
+  clipDelete: (id: number) => call<void>("clip_delete", { id }),
+  clipPin: (id: number, pinned: boolean) => call<void>("clip_pin", { id, pinned }),
+  clipClear: () => call<void>("clip_clear"),
+
+  mediaNow: () => call<NowPlaying | null>("media_now"),
+  mediaControl: (action: "toggle" | "next" | "prev") => call<void>("media_control", { action }),
+
+  screentimeDay: (day: string) => call<AppTime[]>("screentime_day", { day }),
+  screentimeWeek: (day: string) => call<DayTotal[]>("screentime_week", { day }),
+
+  weather: (force = false) => call<Weather | null>("weather_get", { force }),
+  weatherSearch: (q: string) => call<Place[]>("weather_search", { q }),
+  weatherSetPlace: (place: Place) => call<void>("weather_set_place", { place }),
+
+  notes: () => call<Note[]>("notes_list"),
+  noteSave: (id: number | null, body: string, pinned: boolean) => call<number>("note_save", { id, body, pinned }),
+  noteDelete: (id: number) => call<void>("note_delete", { id }),
+
+  timers: () => call<Timer[]>("timers_list"),
+  timerStart: (label: string, kind: Timer["kind"], secs: number) => call<Timer[]>("timer_start", { label, kind, secs }),
+  timerAction: (id: number, action: "pause" | "resume" | "cancel") => call<Timer[]>("timer_action", { id, action }),
+  water: () => call<Water>("water_get"),
+  waterAdd: (delta: number) => call<Water>("water_add", { delta }),
+
+  notchSetHit: (rect: HitRect) => call<void>("notch_set_hit", { rect }),
+  openMain: (view?: string) => call<void>("open_main", { view: view ?? null }),
+  notchTestAlert: () => call<void>("notch_test_alert"),
+  notchDragStart: () => call<void>("notch_drag_start"),
+  notchOpen: () => call<void>("notch_open"),
+
+  vaultList: () => call<VaultInfo[]>("vault_list"),
+  vaultAdd: (path: string) => call<void>("vault_add", { path }),
+  vaultRemove: (path: string) => call<void>("vault_remove", { path }),
+  vaultTree: (root: string) => call<VaultNode[]>("vault_tree", { root }),
+  vaultRead: (root: string, rel: string) => call<string>("vault_read", { root, rel }),
+  vaultWrite: (root: string, rel: string, body: string) => call<void>("vault_write", { root, rel, body }),
+  vaultCreate: (root: string, rel: string, body: string) => call<void>("vault_create", { root, rel, body }),
+  vaultSearch: (root: string, q: string) => call<VaultHit[]>("vault_search", { root, q }),
+
+  stats: () => call<Stats>("stats_now"),
+  mixer: () => call<Mixer>("audio_mixer"),
+  setMaster: (volume: number) => call<void>("audio_set_master", { volume }),
+  setMasterMute: (on: boolean) => call<void>("audio_set_master_mute", { on }),
+  setMicMute: (on: boolean) => call<void>("audio_set_mic_mute", { on }),
+  setAppVolume: (pid: number, volume: number) => call<void>("audio_set_app", { pid, volume }),
+  setAppMute: (pid: number, on: boolean) => call<void>("audio_set_app_mute", { pid, on }),
+
+  awakeSet: (minutes: number) => call<number>("awake_set", { minutes }),
+  awakeGet: () => call<number>("awake_get"),
+  darkModeGet: () => call<boolean>("dark_mode_get"),
+  darkModeSet: (dark: boolean) => call<void>("dark_mode_set", { dark }),
+  lockPc: () => call<void>("lock_pc"),
+
+  downloads: (days: number) => call<Download[]>("downloads_list", { days }),
+  showInFolder: (path: string) => call<void>("show_in_folder", { path }),
+  fileOpen: (path: string) => call<void>("file_open", { path }),
+  imageConvert: (paths: string[], format: string, quality: number, maxSide: number) =>
+    call<Converted[]>("image_convert", { paths, format, quality, maxSide }),
+  colorPick: () => call<void>("color_pick"),
+
+  quit: () => call<void>("app_quit"),
+};
+
+/** Subscribe to a Rust event; returns an unsubscribe that is safe to call early. */
+export function on<T>(event: string, cb: (payload: T) => void): () => void {
+  let un: UnlistenFn | null = null;
+  let dead = false;
+  listen<T>(event, (e) => cb(e.payload)).then((u) => {
+    if (dead) u();
+    else un = u;
+  });
+  return () => {
+    dead = true;
+    un?.();
+  };
+}

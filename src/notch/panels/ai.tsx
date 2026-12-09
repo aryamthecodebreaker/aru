@@ -1,0 +1,143 @@
+import { api, type Limits, type UsageSnapshot, type UsageWindow } from "../../lib/api";
+import { count, dayMonth, duration, isoDay } from "../../lib/format";
+import { useAsync, useNow } from "../../lib/hooks";
+import { Meter } from "../../ui/controls";
+import { Led } from "../../ui/Led";
+import { useNotch } from "../data";
+
+function WindowRow({ name, w, now }: { name: string; w: UsageWindow | null | undefined; now: number }) {
+  if (!w) return null;
+  const left = w.resets_at ? w.resets_at * 1000 - now : null;
+  return (
+    <div className="lim-row">
+      <span className="lim-name">{name}</span>
+      <Meter value={w.used_percent} label={`${name} used`} segments={24} />
+      <Led className="lim-pct" text={`${Math.round(w.used_percent)}%`} dot={2} />
+      <span className="faint lim-reset">{left != null && left > 0 ? `resets in ${duration(left / 1000)}` : ""}</span>
+    </div>
+  );
+}
+
+function LimitsBlock({ title, l, now, missing }: { title: string; l: Limits | null | undefined; now: number; missing: React.ReactNode }) {
+  return (
+    <div className="lim">
+      <h2 className="bay-h">{title}</h2>
+      {l ? (
+        <>
+          <WindowRow name="5 hours" w={l.five_hour} now={now} />
+          <WindowRow name="Week" w={l.weekly} now={now} />
+        </>
+      ) : (
+        missing
+      )}
+    </div>
+  );
+}
+
+export function AiPanel() {
+  const { usage, refreshUsage } = useNotch();
+  return <AiUsage usage={usage} refreshUsage={refreshUsage} />;
+}
+
+/** Claude and Codex limits, then Claude Code activity from its own logs.
+ *  Shared by the notch panel and the main window's AI usage view. */
+export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null | undefined; refreshUsage: () => unknown }) {
+  const now = useNow(30_000);
+  const st = useAsync(() => api.claudeStats(), []);
+  const s = st.data;
+  // 16 weeks of days, as columns of 7 (Monday at top).
+  const days = s?.days ?? [];
+  const max = Math.max(1, ...days.map((d) => d.messages));
+  const firstDow = days.length ? (new Date(days[0].day + "T00:00").getDay() + 6) % 7 : 0;
+  const cells = [...Array(firstDow).fill(null), ...days];
+  const today = isoDay(now);
+
+  return (
+    <div className="aip">
+      <div className="aip-limits">
+        <LimitsBlock
+          title={`Claude${usage?.claude_plan ? ` · ${usage.claude_plan}` : ""}`}
+          l={usage?.claude}
+          now={now}
+          missing={
+            usage?.claude_connected ? (
+              <p className="muted">Waiting for Claude Code to report its limits. Send any message in Claude Code.</p>
+            ) : (
+              <div>
+                <p className="muted">Aru reads Claude's limits through Claude Code's status line.</p>
+                <button
+                  className="btn sm"
+                  onClick={() =>
+                    void api
+                      .claudeConnect()
+                      .then(refreshUsage)
+                      .catch(() => {})
+                  }
+                >
+                  Connect Claude Code
+                </button>
+              </div>
+            )
+          }
+        />
+        <LimitsBlock title="Codex" l={usage?.codex} now={now} missing={<p className="muted">No Codex sessions found in the last few days.</p>} />
+      </div>
+
+      <div className="aip-today">
+        <h2 className="bay-h">Claude Code today</h2>
+        <div className="aip-figs">
+          <Fig label="Output tokens" v={s ? count(s.today.output) : "--"} />
+          <Fig label="Input tokens" v={s ? count(s.today.input) : "--"} />
+          <Fig label="Cache reads" v={s ? count(s.today.cache_read) : "--"} />
+          <Fig label="Messages" v={s ? count(s.today.messages) : "--"} />
+          <Fig label="Tool calls" v={s ? count(s.today.tool_calls) : "--"} />
+          <Fig label="Sessions" v={s ? count(s.sessions_today) : "--"} />
+          <Fig label="Day streak" v={s ? String(s.streak) : "--"} />
+        </div>
+      </div>
+
+      <div className="aip-heat">
+        <h2 className="bay-h">
+          16 weeks <span className="faint">· {s?.active_days ?? 0} active days{s?.busiest ? ` · busiest ${dayMonth(new Date(s.busiest.day + "T00:00").getTime(), now)} (${count(s.busiest.messages)})` : ""}</span>
+        </h2>
+        <div className="heat" role="img" aria-label="Claude Code messages per day, last 16 weeks">
+          {cells.map((d, i) => (
+            <i
+              key={i}
+              title={d ? `${d.day}: ${d.messages} messages` : undefined}
+              style={d && d.messages && d.day !== today ? { opacity: 0.25 + 0.75 * Math.sqrt(d.messages / max) } : undefined}
+              className={d ? `${d.messages ? "on" : ""}${d.day === today ? " today" : ""}` : "pad"}
+            />
+          ))}
+        </div>
+      </div>
+
+      <div className="aip-proj">
+        <h2 className="bay-h">Projects, last 7 days</h2>
+        {(s?.projects_week ?? []).length === 0 && <p className="muted">No Claude Code work this week.</p>}
+        <ul className="list">
+          {(s?.projects_week ?? []).map((p) => {
+            const total = (s?.projects_week ?? []).reduce((n, x) => n + x.messages, 0) || 1;
+            const today = s?.projects_today.find((x) => x.project === p.project)?.messages ?? 0;
+            return (
+              <li key={p.project} className="proj">
+                <span className="grow truncate">{p.project}</span>
+                <span className="faint num">{today ? `${count(today)} today` : ""}</span>
+                <span className="num">{Math.round((p.messages / total) * 100)}%</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function Fig({ label, v }: { label: string; v: string }) {
+  return (
+    <div className="fig">
+      <Led text={v} dot={2.8} color={v === "--" ? "var(--ink-3)" : undefined} />
+      <span className="faint">{label}</span>
+    </div>
+  );
+}

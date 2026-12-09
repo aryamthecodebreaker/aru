@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import type { CalEvent, Stats } from "../lib/api";
+import { dwell, TICKER_KEYS, tickerItems, type TickerInput } from "./ticker";
+
+const now = new Date(2026, 11, 3, 14, 5).getTime();
+const stats: Stats = {
+  cpu: 23.4,
+  mem_used: 6,
+  mem_total: 10,
+  disk_used: 1,
+  disk_total: 2,
+  battery: 84,
+  charging: true,
+  net_down: 0,
+  net_up: 0,
+  uptime_secs: 1,
+};
+const ev = (title: string, inMin: number, allDay = false): CalEvent => ({
+  account: "a",
+  calendar: "primary",
+  color: "#fff",
+  id: title,
+  title,
+  location: "",
+  description: "",
+  start: Math.round((now + inMin * 60_000) / 1000),
+  end: Math.round((now + (inMin + 30) * 60_000) / 1000),
+  all_day: allDay,
+  link: "",
+  meet: "",
+});
+const base: TickerInput = { now, stats: null, usage: null, events: [], unread: [], weather: null, media: null, unit: "C" };
+
+describe("ticker", () => {
+  it("only shows readings that have data", () => {
+    expect(tickerItems([...TICKER_KEYS], base).map((i) => i.key)).toEqual(["time"]);
+  });
+
+  it("formats each reading", () => {
+    const items = tickerItems([...TICKER_KEYS], {
+      ...base,
+      stats,
+      usage: {
+        claude: { five_hour: { used_percent: 41.6, resets_at: null, window_minutes: 300 }, weekly: null, read_at: 0 },
+        codex: null,
+        claude_connected: true,
+        claude_plan: "Pro",
+      },
+      events: [ev("All hands", -600, true), ev("Standup", 72), ev("Later", 300)],
+      unread: [
+        { account: "a", primary: 3, inbox: 9, error: null },
+        { account: "b", primary: 1, inbox: 1, error: null },
+        { account: "c", primary: 50, inbox: 50, error: "sign in again" },
+      ],
+      media: { title: "Hotel California", artist: "Eagles", album: "", app: "Spotify", playing: true, art: null, position_s: null, duration_s: null },
+    });
+    const t = Object.fromEntries(items.map((i) => [i.key, i.text]));
+    expect(t.time).toBe("14:05");
+    expect(t.cpu).toBe("CPU 23%");
+    expect(t.mem).toBe("MEM 60%");
+    expect(t.claude).toBe("CLAUDE 42%");
+    expect(t.codex).toBeUndefined();
+    expect(t.meeting).toBe("Standup IN 1H 12M");
+    expect(t.mail).toBe("4 UNREAD");
+    expect(t.battery).toBe("BAT 84% ↑");
+    expect(t.music).toBe("♪ Hotel California");
+  });
+
+  it("says when a full limit frees up", () => {
+    const resets = now / 1000 + 2 * 3600 + 20 * 60;
+    const items = tickerItems(["claude", "codex"], {
+      ...base,
+      usage: {
+        claude: { five_hour: { used_percent: 100, resets_at: null, window_minutes: 300 }, weekly: null, read_at: 0 },
+        codex: { five_hour: { used_percent: 100, resets_at: resets, window_minutes: 300 }, weekly: null, read_at: 0 },
+        claude_connected: true,
+        claude_plan: "Pro",
+      },
+    });
+    expect(items.map((i) => i.text)).toEqual(["CLAUDE 100%", "CODEX FULL 2H 20M"]);
+  });
+
+  it("respects the user's choice of readings", () => {
+    expect(tickerItems(["cpu"], { ...base, stats }).map((i) => i.text)).toEqual(["CPU 23%"]);
+  });
+
+  it("gives long text time to crawl", () => {
+    expect(dwell("CPU 23%", 16)).toBe(4.5);
+    expect(dwell("x".repeat(26), 16)).toBeCloseTo(7.3);
+  });
+});

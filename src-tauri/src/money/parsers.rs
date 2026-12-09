@@ -1,0 +1,541 @@
+//! Turn one email (sender, subject, plain-text body) into a money transaction.
+//! Every parser is a pure function so it can be tested against real formats.
+//! Unknown emails return `None`; nothing here may panic on odd input.
+
+use std::sync::OnceLock;
+
+use regex::Regex;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    In,
+    Out,
+}
+
+impl Direction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Direction::In => "in",
+            Direction::Out => "out",
+        }
+    }
+}
+
+/// What kind of email produced the transaction. Payment-app debits
+/// (`Wallet`) are often the same money as a merchant `Receipt`, so the store
+/// hides a wallet debit when a matching receipt exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Wallet,
+    Receipt,
+    Payout,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parsed {
+    pub amount_minor: i64,
+    pub currency: String,
+    pub direction: Direction,
+    pub counterparty: String,
+    pub category: String,
+    pub source: &'static str,
+    pub kind: Kind,
+    /// "month" / "year" when the email says the charge recurs.
+    pub period: Option<String>,
+}
+
+pub struct Email<'a> {
+    pub from: &'a str,
+    pub subject: &'a str,
+    pub body: &'a str,
+}
+
+fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(pat).expect("static regex"))
+}
+
+/// Currency marker followed by a number: "₹1,250.00", "₹ 180.00", "*₹ 180.00*", "$20", "Rs. 50".
+fn money_re() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(
+        &R,
+        r"(₹|Rs\.?|INR|US\$|\$|USD|€|EUR|£|GBP)\s*\*?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
+    )
+}
+
+pub fn currency_code(marker: &str) -> &'static str {
+    match marker {
+        "₹" | "Rs" | "Rs." | "INR" => "INR",
+        "$" | "US$" | "USD" => "USD",
+        "€" | "EUR" => "EUR",
+        "£" | "GBP" => "GBP",
+        _ => "INR",
+    }
+}
+
+/// "1,250.0" -> 125000 (minor units). Returns None for garbage.
+pub fn to_minor(num: &str) -> Option<i64> {
+    let clean: String = num.chars().filter(|c| *c != ',').collect();
+    let (whole, frac) = match clean.split_once('.') {
+        Some((w, f)) => (w, f),
+        None => (clean.as_str(), ""),
+    };
+    let whole: i64 = whole.parse().ok()?;
+    let frac = match frac.len() {
+        0 => 0,
+        1 => frac.parse::<i64>().ok()? * 10,
+        2 => frac.parse::<i64>().ok()?,
+        _ => return None,
+    };
+    whole.checked_mul(100)?.checked_add(frac)
+}
+
+/// First amount in `text`.
+pub fn first_amount(text: &str) -> Option<(i64, String)> {
+    let c = money_re().captures(text)?;
+    Some((to_minor(&c[2])?, currency_code(&c[1]).to_string()))
+}
+
+/// First amount that appears after `label` (case-insensitive).
+fn amount_after(text: &str, label: &str) -> Option<(i64, String)> {
+    let lower = text.to_lowercase();
+    let at = lower.find(&label.to_lowercase())?;
+    // Index into the original string at the same byte offset (to_lowercase can
+    // change byte lengths for some scripts; fall back to whole text if so).
+    let tail = text.get(at..).unwrap_or(text);
+    first_amount(tail)
+}
+
+/// Last amount after `label` — receipts list line items first and the total last.
+fn last_amount_after(text: &str, label: &str) -> Option<(i64, String)> {
+    let lower = text.to_lowercase();
+    let at = lower.rfind(&label.to_lowercase())?;
+    first_amount(text.get(at..).unwrap_or(text))
+}
+
+const AI_WORDS: &[&str] = &[
+    "anthropic", "claude", "openai", "chatgpt", "cursor", "command code", "perplexity",
+    "gemini", "google ai", "midjourney", "numa", "copilot", "github", "elevenlabs",
+    "sarvam", "replit", "lovable", "v0", "kling", "runway", "x premium", "grok",
+];
+
+pub fn categorize(counterparty: &str, direction: Direction, fallback: &str) -> String {
+    let c = counterparty.to_lowercase();
+    if direction == Direction::Out && AI_WORDS.iter().any(|w| c.contains(w)) {
+        return "AI & software".into();
+    }
+    fallback.into()
+}
+
+fn tidy(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ").trim_matches(['.', ',', ' ']).to_string()
+}
+
+fn period_of(text: &str) -> Option<String> {
+    let t = text.to_lowercase();
+    if t.contains("/month") || t.contains("per month") || t.contains("monthly") {
+        Some("month".into())
+    } else if t.contains("/year") || t.contains("per year") || t.contains("annual") || t.contains("yearly") {
+        Some("year".into())
+    } else {
+        None
+    }
+}
+
+// ---------------------------------------------------------------- parsers
+
+fn famapp(e: &Email) -> Option<Parsed> {
+    static RX_IN: OnceLock<Regex> = OnceLock::new();
+    static RX_OUT: OnceLock<Regex> = OnceLock::new();
+    let rx_in = re(&RX_IN, r"received\s+₹\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s+from\s+(.+?)\s+at\s");
+    let rx_out = re(&RX_OUT, r"paid\s+₹\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s+to\s+(.+?)\s+at\s");
+    if let Some(c) = rx_in.captures(e.body) {
+        let who = tidy(&c[2]);
+        return Some(Parsed {
+            amount_minor: to_minor(&c[1])?,
+            currency: "INR".into(),
+            direction: Direction::In,
+            category: "Money received".into(),
+            counterparty: who,
+            source: "FamApp",
+            kind: Kind::Wallet,
+            period: None,
+        });
+    }
+    if let Some(c) = rx_out.captures(e.body) {
+        let who = tidy(&c[2]);
+        return Some(Parsed {
+            amount_minor: to_minor(&c[1])?,
+            currency: "INR".into(),
+            direction: Direction::Out,
+            category: categorize(&who, Direction::Out, "Payments"),
+            counterparty: who,
+            source: "FamApp",
+            kind: Kind::Wallet,
+            period: None,
+        });
+    }
+    None
+}
+
+fn razorpay_settlement(e: &Email) -> Option<Parsed> {
+    if !e.subject.to_lowercase().contains("settlement has been processed") {
+        return None;
+    }
+    let (amount, cur) = amount_after(e.body, "settlement of amount")
+        .or_else(|| amount_after(e.body, "total settled amount"))?;
+    Some(Parsed {
+        amount_minor: amount,
+        currency: cur,
+        direction: Direction::In,
+        counterparty: "Razorpay settlement".into(),
+        category: "Business income".into(),
+        source: "Razorpay",
+        kind: Kind::Payout,
+        period: None,
+    })
+}
+
+fn stripe_receipt(e: &Email) -> Option<Parsed> {
+    static RX: OnceLock<Regex> = OnceLock::new();
+    let rx = re(&RX, r"(?i)your receipt from (.+?)\s*#");
+    let who = tidy(&rx.captures(e.subject)?[1]);
+    let (amount, cur) = amount_after(e.body, "amount paid")
+        .or_else(|| last_amount_after(e.body, "total"))
+        .or_else(|| first_amount(e.body))?;
+    // Stripe subscription receipts show a service range like "Nov 23–Dec 23, 2026".
+    static RANGE: OnceLock<Regex> = OnceLock::new();
+    let range = re(&RANGE, r"[A-Z][a-z]{2} \d{1,2}\s*[–-]\s*[A-Z][a-z]{2} \d{1,2}, \d{4}");
+    let period = period_of(e.body).or_else(|| range.is_match(e.body).then(|| "month".to_string()));
+    Some(Parsed {
+        amount_minor: amount,
+        currency: cur,
+        direction: Direction::Out,
+        category: categorize(&who, Direction::Out, "Shopping"),
+        counterparty: who,
+        source: "Stripe",
+        kind: Kind::Receipt,
+        period,
+    })
+}
+
+fn polar_order(e: &Email) -> Option<Parsed> {
+    static RX: OnceLock<Regex> = OnceLock::new();
+    let rx = re(&RX, r"(?i)your (.+?) (?:order confirmation|purchase)");
+    let who = rx
+        .captures(e.subject)
+        .map(|c| tidy(&c[1]))
+        .unwrap_or_else(|| "Polar order".into());
+    let (amount, cur) = last_amount_after(e.body, "total").or_else(|| first_amount(e.body))?;
+    Some(Parsed {
+        amount_minor: amount,
+        currency: cur,
+        direction: Direction::Out,
+        category: categorize(&who, Direction::Out, "Shopping"),
+        counterparty: who,
+        source: "Polar",
+        kind: Kind::Receipt,
+        period: period_of(e.body),
+    })
+}
+
+fn google_play(e: &Email) -> Option<Parsed> {
+    if !e.subject.contains("Google Play Order Receipt") {
+        return None;
+    }
+    static ITEM: OnceLock<Regex> = OnceLock::new();
+    let item_rx = re(&ITEM, r"(?m)^\s*(.+?)\s+(?:₹|Rs\.?|\$|€|£)\s*[0-9][0-9,.]*(?:/(?:month|year|week))?\s*$");
+    static SELLER: OnceLock<Regex> = OnceLock::new();
+    let seller_rx = re(&SELLER, r"(?i)subscription from (.+?) on Google Play");
+    let item = item_rx
+        .captures_iter(e.body)
+        .map(|c| tidy(&c[1]))
+        .find(|s| !s.eq_ignore_ascii_case("total:") && !s.to_lowercase().starts_with("total"));
+    let seller = seller_rx.captures(e.body).map(|c| tidy(&c[1]));
+    let who = item.or(seller).unwrap_or_else(|| "Google Play".into());
+    let (amount, cur) = amount_after(e.body, "total:").or_else(|| first_amount(e.body))?;
+    Some(Parsed {
+        amount_minor: amount,
+        currency: cur,
+        direction: Direction::Out,
+        category: categorize(&who, Direction::Out, "Apps & subscriptions"),
+        counterparty: who,
+        source: "Google Play",
+        kind: Kind::Receipt,
+        period: period_of(e.body),
+    })
+}
+
+fn google_payments(e: &Email) -> Option<Parsed> {
+    static RX: OnceLock<Regex> = OnceLock::new();
+    let rx = re(&RX, r"(?s)payment of\s+(₹|\$|€|£)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s+was applied to\s+(.+?)\s+on\s");
+    let c = rx.captures(e.body)?;
+    let who = tidy(&c[3]);
+    Some(Parsed {
+        amount_minor: to_minor(&c[2])?,
+        currency: currency_code(&c[1]).into(),
+        direction: Direction::Out,
+        category: "Cloud & APIs".into(),
+        counterparty: who,
+        source: "Google Payments",
+        kind: Kind::Receipt,
+        period: None,
+    })
+}
+
+fn amazon_cashback(e: &Email) -> Option<Parsed> {
+    if !e.subject.to_lowercase().contains("cashback") {
+        return None;
+    }
+    let (amount, cur) = first_amount(e.subject).or_else(|| first_amount(e.body))?;
+    Some(Parsed {
+        amount_minor: amount,
+        currency: cur,
+        direction: Direction::In,
+        counterparty: "Amazon Pay cashback".into(),
+        category: "Cashback".into(),
+        source: "Amazon Pay",
+        kind: Kind::Payout,
+        period: None,
+    })
+}
+
+/// Receipts from anyone else ("receipt", "invoice", "order confirmed",
+/// "payment successful"). Counterparty = sender display name or domain.
+fn generic_receipt(e: &Email, sender_name: &str) -> Option<Parsed> {
+    let s = e.subject.to_lowercase();
+    let looks = ["receipt", "invoice", "order confirm", "payment successful", "payment received", "your order"]
+        .iter()
+        .any(|k| s.contains(k));
+    if !looks {
+        return None;
+    }
+    let (amount, cur) = last_amount_after(e.body, "total")
+        .or_else(|| first_amount(e.subject))
+        .or_else(|| first_amount(e.body))?;
+    let who = if sender_name.is_empty() { "Unknown merchant".to_string() } else { tidy(sender_name) };
+    Some(Parsed {
+        amount_minor: amount,
+        currency: cur,
+        direction: Direction::Out,
+        category: categorize(&who, Direction::Out, "Shopping"),
+        counterparty: who,
+        source: "Email receipt",
+        kind: Kind::Receipt,
+        period: period_of(e.body),
+    })
+}
+
+fn domain_of(from: &str) -> String {
+    let addr = from
+        .rsplit_once('<')
+        .map(|(_, a)| a.trim_end_matches('>'))
+        .unwrap_or(from)
+        .to_lowercase();
+    addr.rsplit_once('@').map(|(_, d)| d.to_string()).unwrap_or(addr)
+}
+
+fn display_name(from: &str) -> String {
+    match from.split_once('<') {
+        Some((name, _)) => name.trim().trim_matches('"').to_string(),
+        None => String::new(),
+    }
+}
+
+/// Senders Aru asks Gmail for when syncing money (keep in step with `parse`).
+/// Senders whose mail the parsers understand, and subject words that mark
+/// a receipt from anyone else. Gmail and IMAP searches are both built from
+/// these lists.
+pub const MONEY_SENDERS: &[&str] = &[
+    "famapp.in",
+    "razorpay.com",
+    "stripe.com",
+    "polar.sh",
+    "googleplay-noreply@google.com",
+    "payments-noreply@google.com",
+    "amazonpay.in",
+    "noreply-purchases@youtube.com",
+];
+pub const MONEY_SUBJECTS: &[&str] = &["receipt", "invoice", "order confirmation"];
+
+/// The Gmail search for money mail.
+pub fn money_query() -> String {
+    let subjects: Vec<String> = MONEY_SUBJECTS
+        .iter()
+        .map(|s| if s.contains(' ') { format!("\"{s}\"") } else { s.to_string() })
+        .collect();
+    format!("from:({}) OR subject:({})", MONEY_SENDERS.join(" OR "), subjects.join(" OR "))
+}
+
+pub fn parse(e: &Email) -> Option<Parsed> {
+    let domain = domain_of(e.from);
+    let from_l = e.from.to_lowercase();
+    if domain.ends_with("famapp.in") {
+        return famapp(e);
+    }
+    if domain.ends_with("razorpay.com") {
+        return razorpay_settlement(e);
+    }
+    if domain.ends_with("stripe.com") {
+        return stripe_receipt(e);
+    }
+    if domain.ends_with("polar.sh") {
+        return polar_order(e);
+    }
+    if from_l.contains("googleplay-noreply@google.com") {
+        return google_play(e);
+    }
+    if from_l.contains("payments-noreply@google.com") {
+        return google_payments(e);
+    }
+    if domain.ends_with("amazonpay.in") {
+        return amazon_cashback(e);
+    }
+    // Never treat newsletters/notifications from these as purchases.
+    if domain.ends_with("github.com") || domain.ends_with("accounts.google.com") {
+        return None;
+    }
+    let name = display_name(e.from);
+    generic_receipt(e, if name.is_empty() { &domain } else { &name })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(from: &str, subject: &str, body: &str) -> Option<Parsed> {
+        parse(&Email { from, subject, body })
+    }
+
+    #[test]
+    fn minor_units() {
+        assert_eq!(to_minor("1,250.00"), Some(125_000));
+        assert_eq!(to_minor("750.0"), Some(75_000));
+        assert_eq!(to_minor("18"), Some(1_800));
+        assert_eq!(to_minor("1.234"), None);
+        assert_eq!(to_minor("abc"), None);
+    }
+
+    #[test]
+    fn money_query_matches_the_old_search() {
+        assert_eq!(
+            money_query(),
+            "from:(famapp.in OR razorpay.com OR stripe.com OR polar.sh OR googleplay-noreply@google.com OR payments-noreply@google.com OR amazonpay.in OR noreply-purchases@youtube.com) OR subject:(receipt OR invoice OR \"order confirmation\")"
+        );
+    }
+
+    #[test]
+    fn famapp_received() {
+        let t = p(
+            "FamApp <no-reply@famapp.in>",
+            "You received ₹750.0 in your FamX account",
+            "Hey Asha Rao, You have successfully received ₹750.0 from RAVI KUMAR at 04:10 PM IST, 01 December 2026 with transaction id FMPIB0000000001. Your updated balance is ₹1500.0.",
+        )
+        .unwrap();
+        assert_eq!(t.amount_minor, 75_000);
+        assert_eq!(t.direction, Direction::In);
+        assert_eq!(t.counterparty, "RAVI KUMAR");
+        assert_eq!(t.kind, Kind::Wallet);
+    }
+
+    #[test]
+    fn famapp_paid() {
+        let t = p(
+            "FamApp <no-reply@famapp.in>",
+            "Your payment of ₹1950.0 is successful",
+            "Hey Asha Rao, You have successfully paid ₹1950.0 to Google Play at 09:15 PM IST, 20 November 2026 with transaction id FMPIB0000000002. Your updated balance is ₹250.0.",
+        )
+        .unwrap();
+        assert_eq!(t.amount_minor, 195_000);
+        assert_eq!(t.direction, Direction::Out);
+        assert_eq!(t.counterparty, "Google Play");
+    }
+
+    #[test]
+    fn razorpay_settlement_is_income() {
+        let t = p(
+            "Razorpay Settlements Alert <settlement.alerts@razorpay.com>",
+            "Your settlement has been processed!",
+            "#### Settlement Report\n\nSettlement of amount *₹ 180.00* has been processed. It will be credited in your bank account before 9 PM today!\n| Amount Settled | ₹ 180.00 |",
+        )
+        .unwrap();
+        assert_eq!(t.amount_minor, 18_000);
+        assert_eq!(t.direction, Direction::In);
+        assert_eq!(t.category, "Business income");
+    }
+
+    #[test]
+    fn razorpay_other_mail_ignored() {
+        assert!(p("Razorpay <downtime-alerts@razorpay.com>", "[Alert] Issue affecting subscription payments", "₹ 10").is_none());
+    }
+
+    #[test]
+    fn stripe_receipt_monthly() {
+        let t = p(
+            "Replit <invoice+statements+acct_TEST0000000000@stripe.com>",
+            "Your receipt from Replit #1000-0001",
+            "Receipt from Replit ₹1,650.00 Paid on November 10, 2026 with UPI\n\nReceipt #1000-0001 Nov 10–Dec 10, 2026 Replit Core Qty 1 ₹1,650.00 Total ₹1,650.00 Amount paid ₹1,650.00 Download receipt",
+        )
+        .unwrap();
+        assert_eq!(t.amount_minor, 165_000);
+        assert_eq!(t.counterparty, "Replit");
+        assert_eq!(t.category, "AI & software");
+        assert_eq!(t.period.as_deref(), Some("month"));
+    }
+
+    #[test]
+    fn polar_uses_total_with_tax() {
+        let t = p(
+            "Cursor Rules Pack (via Polar) <rules-pack@notifications.polar.sh>",
+            "Your Cursor Rules Pack ( Lifetime Access ) order confirmation",
+            "Cursor Rules Pack ( Lifetime Access )1₹399.00₹399.00\n\nSubtotal₹399.00\n\nTax₹71.82\n\nTotal₹470.82\n",
+        )
+        .unwrap();
+        assert_eq!(t.amount_minor, 47_082);
+        assert_eq!(t.counterparty, "Cursor Rules Pack ( Lifetime Access )");
+        assert_eq!(t.category, "AI & software");
+        assert_eq!(t.period, None);
+    }
+
+    #[test]
+    fn google_play_subscription() {
+        let body = "Google Play\n\nThank you\n\nYour subscription from OpenAI OpCo, LLC on Google Play has renewed. Manage\nyour subscriptions\n\nOrder number: GPA.0000-0000-0000-00000\n\nItem Price\n\nChatGPT Plus (ChatGPT by OpenAI) ₹1,950.00/month\n\nAuto-renewing subscription\n\nTotal: ₹1,950.00/month\n\n(Includes GST of ₹297.46)\n";
+        let t = p("Google Play <googleplay-noreply@google.com>", "Your Google Play Order Receipt from 20 Nov 2026", body).unwrap();
+        assert_eq!(t.amount_minor, 195_000);
+        assert_eq!(t.counterparty, "ChatGPT Plus (ChatGPT by OpenAI)");
+        assert_eq!(t.category, "AI & software");
+        assert_eq!(t.period.as_deref(), Some("month"));
+        assert_eq!(t.kind, Kind::Receipt);
+    }
+
+    #[test]
+    fn google_cloud_payment() {
+        let t = p(
+            "Google Payments <payments-noreply@google.com>",
+            "Google Cloud Platform & APIs: We've received your payment for 000000-AAAAAA-000000",
+            "Payment received\n\nYour payment of ₹2,500.00 was applied to Google Cloud Platform & APIs on\nOct 15, 2026.",
+        )
+        .unwrap();
+        assert_eq!(t.amount_minor, 250_000);
+        assert_eq!(t.counterparty, "Google Cloud Platform & APIs");
+        assert_eq!(t.category, "Cloud & APIs");
+    }
+
+    #[test]
+    fn amazon_cashback_is_income() {
+        let t = p("<no-reply@amazonpay.in>", "Your cashback of ₹10.00 is here!", "").unwrap();
+        assert_eq!(t.amount_minor, 1_000);
+        assert_eq!(t.direction, Direction::In);
+    }
+
+    #[test]
+    fn generic_and_ignored() {
+        let t = p("YouTube <noreply-purchases@youtube.com>", "Your YouTube Super Chat receipt from Sep 12, 2026", "Super Chat\nTotal: ₹75.00").unwrap();
+        assert_eq!(t.amount_minor, 7_500);
+        assert_eq!(t.counterparty, "YouTube");
+        assert!(p("GitHub <notifications@github.com>", "[repo] receipt PR", "₹1").is_none());
+        assert!(p("Someone <a@b.com>", "lunch?", "₹100").is_none());
+    }
+}

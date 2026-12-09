@@ -1,0 +1,296 @@
+//! Background work: clipboard, media, screen time, timers, hydration,
+//! agent alerts (fast local polls on threads) and Google sync (async).
+
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_notification::NotificationExt;
+
+use crate::notch::alert;
+use crate::system::{clipboard, media, screentime};
+use crate::{commands, db, money, usage, AppState};
+
+fn setting(app: &AppHandle, key: &str) -> Option<String> {
+    let st = app.state::<AppState>();
+    let db = st.db.lock().ok()?;
+    db::get_setting(&db, key)
+}
+
+fn flag(app: &AppHandle, key: &str, default: bool) -> bool {
+    match setting(app, key).as_deref() {
+        Some("1") => true,
+        Some("0") => false,
+        _ => default,
+    }
+}
+
+fn spawn_loop(name: &'static str, every: Duration, mut f: impl FnMut() + Send + 'static) {
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || loop {
+            // A panic in one tick is logged and the loop carries on.
+            crate::life::guarded(&mut f);
+            std::thread::sleep(every);
+        })
+        .expect("spawn background thread");
+}
+
+fn rupees(minor: i64, currency: &str) -> String {
+    let sym = match currency {
+        "INR" => "₹",
+        "USD" => "$",
+        "EUR" => "€",
+        "GBP" => "£",
+        _ => "",
+    };
+    if minor % 100 == 0 {
+        format!("{sym}{}", minor / 100)
+    } else {
+        format!("{sym}{}.{:02}", minor / 100, (minor % 100).abs())
+    }
+}
+
+pub fn start(app: &AppHandle) {
+    // Clipboard history + clean links.
+    {
+        let app = app.clone();
+        #[cfg(windows)]
+        let mut last_seq = clipboard::win::sequence();
+        spawn_loop("aru-clipboard", Duration::from_millis(600), move || {
+            #[cfg(windows)]
+            {
+                let seq = clipboard::win::sequence();
+                if seq == last_seq {
+                    return;
+                }
+                last_seq = seq;
+                let Some(text) = clipboard::win::read_text() else { return };
+                if flag(&app, "clean_links", false) {
+                    if let Some(clean) = clipboard::clean_url(&text) {
+                        if clipboard::win::write_text(&clean).is_ok() {
+                            last_seq = clipboard::win::sequence();
+                            alert(&app, "links", "Link cleaned", "Tracking removed from the copied link", None);
+                        }
+                        let st = app.state::<AppState>();
+                        if let Ok(db) = st.db.lock() {
+                            let _ = clipboard::remember(&db, &clean);
+                        }
+                        let _ = app.emit("clipboard:changed", ());
+                        return;
+                    }
+                }
+                let st = app.state::<AppState>();
+                if let Ok(db) = st.db.lock() {
+                    let _ = clipboard::remember(&db, &text);
+                }
+                let _ = app.emit("clipboard:changed", ());
+            }
+            #[cfg(not(windows))]
+            let _ = &app;
+        });
+    }
+
+    // Now playing: emit every change, pop the pill when the track changes.
+    {
+        let app = app.clone();
+        let mut last_key = String::new();
+        let mut last_art: Option<String> = None;
+        spawn_loop("aru-media", Duration::from_millis(1000), move || {
+            let probe = media::now_playing(false);
+            let key = probe.as_ref().map(|n| n.track_key()).unwrap_or_default();
+            let changed_track = key != last_key;
+            let np = if changed_track && probe.is_some() {
+                media::now_playing(true)
+            } else {
+                probe.map(|mut n| {
+                    n.art = last_art.clone();
+                    n
+                })
+            };
+            let st = app.state::<AppState>();
+            let prev = st.media.lock().ok().and_then(|m| m.clone());
+            if np != prev {
+                if let Ok(mut m) = st.media.lock() {
+                    *m = np.clone();
+                }
+                let _ = app.emit("media:changed", &np);
+            }
+            if changed_track {
+                last_key = key;
+                last_art = np.as_ref().and_then(|n| n.art.clone());
+                if let Some(n) = np.as_ref().filter(|n| n.playing) {
+                    let body = if n.artist.is_empty() { n.app.clone() } else { n.artist.clone() };
+                    alert(&app, "media", n.title.clone(), body, n.art.clone());
+                }
+            }
+        });
+    }
+
+    // Screen time.
+    {
+        let app = app.clone();
+        spawn_loop("aru-screentime", Duration::from_secs(screentime::TICK_SECS as u64), move || {
+            if screentime::idle_secs() > 120 {
+                return;
+            }
+            let Some(exe) = screentime::foreground_app() else { return };
+            let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+            let st = app.state::<AppState>();
+            if let Ok(db) = st.db.lock() {
+                let _ = screentime::add(&db, &day, &exe, screentime::TICK_SECS);
+            };
+        });
+    }
+
+    // Timers + hydration.
+    {
+        let app = app.clone();
+        let mut last_water = Instant::now();
+        spawn_loop("aru-timers", Duration::from_millis(500), move || {
+            let st = app.state::<AppState>();
+            let done = st.timers.lock().map(|mut t| t.tick(chrono::Utc::now().timestamp_millis())).unwrap_or_default();
+            if !done.is_empty() {
+                for t in &done {
+                    let (title, body) = match t.kind.as_str() {
+                        "focus" => ("Focus done".to_string(), "Take a 5 minute break".to_string()),
+                        "break" => ("Break over".to_string(), "Back to focus".to_string()),
+                        _ => ("Timer done".to_string(), t.label.clone()),
+                    };
+                    alert(&app, "timer", title.clone(), body.clone(), None);
+                    if flag(&app, "alert.timer", true) {
+                        let _ = app.notification().builder().title(title).body(body).show();
+                    }
+                }
+                let list = st.timers.lock().map(|t| t.list.clone()).unwrap_or_default();
+                let _ = app.emit("timers:changed", &list);
+            }
+            if flag(&app, "hydration.on", false) {
+                let mins: u64 = setting(&app, "hydration.minutes").and_then(|s| s.parse().ok()).unwrap_or(45).max(5);
+                if last_water.elapsed() >= Duration::from_secs(mins * 60) {
+                    last_water = Instant::now();
+                    alert(&app, "hydration", "Drink some water", "Log it in the notch: Timers, then I drank", None);
+                }
+            } else {
+                last_water = Instant::now();
+            }
+        });
+    }
+
+    // Claude Code / Codex finished a turn.
+    {
+        let app = app.clone();
+        let start = chrono::Utc::now().timestamp();
+        let (mut claude_since, mut codex_since) = (start, start);
+        spawn_loop("aru-agents", Duration::from_secs(3), move || {
+            let dir = app.state::<AppState>().data_dir.clone();
+            let claude = usage::claude_stops_since(&dir, claude_since);
+            let codex = usage::codex_completions_since(codex_since, chrono::Utc::now().timestamp());
+            if let Some(&t) = claude.iter().max() {
+                claude_since = claude_since.max(t);
+                alert(&app, "agent", "Claude finished", "Your Claude Code turn is done", None);
+            }
+            if let Some(&t) = codex.first() {
+                codex_since = codex_since.max(t);
+                alert(&app, "agent", "Codex finished", "Your Codex task is done", None);
+            }
+        });
+    }
+
+    // Claude Code activity index (reads only what's new in the logs).
+    {
+        let app = app.clone();
+        spawn_loop("aru-claude-stats", Duration::from_secs(60), move || {
+            crate::claude_stats::index(&app.state::<AppState>().db);
+        });
+    }
+
+    crate::system::controls::start_awake_thread();
+
+    // Google: unread counts + upcoming events (2 min), meeting alerts (20 s),
+    // money sync (20 min) with "money received" alerts.
+    {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut alerted: HashSet<String> = HashSet::new();
+            let mut tick: u64 = 0;
+            loop {
+                let st = app.state::<AppState>();
+                let accounts = commands::list_accounts(&st).unwrap_or_default();
+                if !accounts.is_empty() {
+                    if tick.is_multiple_of(6) {
+                        let unread = commands::unread_all(&st).await;
+                        let _ = app.emit("mail:unread", &unread);
+
+                        let hidden: Vec<String> = setting(&app, "calendar.hidden")
+                            .and_then(|s| serde_json::from_str(&s).ok())
+                            .unwrap_or_default();
+                        let visible: Vec<String> = accounts
+                            .iter()
+                            .filter(|a| !hidden.contains(&a.email) && !a.needs_auth)
+                            .map(|a| a.email.clone())
+                            .collect();
+                        let now = chrono::Utc::now().timestamp();
+                        let page = commands::events_for(&st, &visible, now - 3600, now + 7 * 86_400).await;
+                        if let Ok(mut c) = st.cache.lock() {
+                            c.events = page.events;
+                        }
+                        let _ = app.emit("calendar:changed", ());
+                    }
+                    if tick % 60 == 3 {
+                        let before = chrono::Utc::now().timestamp();
+                        for a in commands::money_accounts(&st) {
+                            if money::sync(&st, &a).await.is_ok() {
+                                let _ = app.emit("money:changed", ());
+                            }
+                        }
+                        let fresh: Vec<money::Txn> = st
+                            .db
+                            .lock()
+                            .ok()
+                            .and_then(|db| money::recent(&db, 20).ok())
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|t| t.direction == "in")
+                            .collect();
+                        let last_alerted: i64 = setting(&app, "money.alerted_at").and_then(|s| s.parse().ok()).unwrap_or(before);
+                        let mut newest = last_alerted;
+                        for t in fresh.iter().filter(|t| t.date > last_alerted) {
+                            newest = newest.max(t.date);
+                            alert(&app, "money", format!("{} received", rupees(t.amount_minor, &t.currency)), format!("from {}", t.counterparty), None);
+                        }
+                        if let Ok(db) = st.db.lock() {
+                            let _ = db::set_setting(&db, "money.alerted_at", &newest.max(before - 86_400).to_string());
+                        }
+                    }
+                    // Meeting alerts.
+                    let lead: i64 = setting(&app, "meeting.minutes").and_then(|s| s.parse().ok()).unwrap_or(5);
+                    let now = chrono::Utc::now().timestamp();
+                    let soon: Vec<_> = st
+                        .cache
+                        .lock()
+                        .map(|c| c.events.iter().filter(|e| !e.all_day && e.start > now && e.start - now <= lead * 60).cloned().collect())
+                        .unwrap_or_default();
+                    for e in soon {
+                        if alerted.insert(format!("{}:{}", e.id, e.start)) {
+                            let mins = ((e.start - now) as f64 / 60.0).ceil() as i64;
+                            alert(&app, "meeting", e.title.clone(), format!("Starts in {mins} min"), None);
+                        }
+                    }
+                }
+                tick += 1;
+                tokio::time::sleep(Duration::from_secs(20)).await;
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn money_format() {
+        assert_eq!(super::rupees(75_000, "INR"), "₹750");
+        assert_eq!(super::rupees(47_082, "INR"), "₹470.82");
+        assert_eq!(super::rupees(2_000, "USD"), "$20");
+    }
+}

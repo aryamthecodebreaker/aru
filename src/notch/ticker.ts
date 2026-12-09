@@ -1,0 +1,78 @@
+// What the closed pill rolls through. Pure, so it can be tested.
+import type { CalEvent, NowPlaying, Stats, Unread, UsageSnapshot, Weather } from "../lib/api";
+import { tempC } from "../lib/format";
+
+export const TICKER_KEYS = ["time", "cpu", "mem", "claude", "codex", "meeting", "mail", "weather", "battery", "music"] as const;
+export type TickerKey = (typeof TICKER_KEYS)[number];
+
+export const TICKER_LABELS: Record<TickerKey, string> = {
+  time: "Time",
+  cpu: "CPU load",
+  mem: "Memory",
+  claude: "Claude 5-hour limit",
+  codex: "Codex 5-hour limit",
+  meeting: "Next meeting",
+  mail: "Unread mail",
+  weather: "Weather",
+  battery: "Battery",
+  music: "Now playing",
+};
+
+export type TickerInput = {
+  now: number; // ms
+  stats: Stats | null;
+  usage: UsageSnapshot | null;
+  events: CalEvent[];
+  unread: Unread[];
+  weather: Weather | null;
+  media: NowPlaying | null;
+  unit: "C" | "F";
+};
+
+function until(ms: number): string {
+  const m = Math.round(ms / 60_000);
+  if (m < 60) return `${m}M`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h}H ${m % 60}M` : `${h}H`;
+}
+
+/** Each enabled reading that has data, in a fixed order. */
+export function tickerItems(enabled: TickerKey[], d: TickerInput): { key: TickerKey; text: string }[] {
+  const out: { key: TickerKey; text: string }[] = [];
+  const add = (key: TickerKey, text: string | null) => {
+    if (text && enabled.includes(key)) out.push({ key, text });
+  };
+  const date = new Date(d.now);
+  add("time", `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`);
+  if (d.stats) {
+    add("cpu", `CPU ${Math.round(d.stats.cpu)}%`);
+    if (d.stats.mem_total) add("mem", `MEM ${Math.round((d.stats.mem_used / d.stats.mem_total) * 100)}%`);
+  }
+  // A full 5-hour limit says when it frees up instead of a bare 100%.
+  const limit = (name: string, l: UsageSnapshot["claude"]) => {
+    const w = l?.five_hour;
+    if (!w) return null;
+    const left = w.resets_at != null ? w.resets_at * 1000 - d.now : 0;
+    return w.used_percent >= 100 && left > 0 ? `${name} FULL ${until(left)}` : `${name} ${Math.round(w.used_percent)}%`;
+  };
+  add("claude", limit("CLAUDE", d.usage?.claude ?? null));
+  add("codex", limit("CODEX", d.usage?.codex ?? null));
+  const next = d.events
+    .filter((e) => !e.all_day && e.end * 1000 > d.now && e.start * 1000 - d.now < 12 * 3_600_000)
+    .sort((a, b) => a.start - b.start)[0];
+  if (next) {
+    const ms = next.start * 1000 - d.now;
+    add("meeting", ms <= 0 ? `NOW ${next.title}` : `${next.title} IN ${until(ms)}`);
+  }
+  const unread = d.unread.reduce((n, u) => n + (u.error ? 0 : u.primary), 0);
+  if (d.unread.length) add("mail", unread ? `${unread} UNREAD` : "INBOX CLEAR");
+  if (d.weather) add("weather", `${tempC(d.weather.temp_c, d.unit)} ${d.weather.label}`);
+  if (d.stats?.battery != null) add("battery", `BAT ${d.stats.battery}%${d.stats.charging ? " ↑" : ""}`);
+  if (d.media?.playing && d.media.title) add("music", `♪ ${d.media.title}`);
+  return out;
+}
+
+/** Seconds to keep an item up: long text gets time to crawl past. */
+export function dwell(text: string, fitChars: number): number {
+  return text.length <= fitChars ? 4.5 : 4.5 + (text.length - fitChars) * 0.28;
+}

@@ -1,0 +1,432 @@
+//! AI plan limits, read from what the tools themselves write on disk.
+//!
+//! - Codex logs `rate_limits` (primary = 5-hour, secondary = weekly) in its
+//!   session files under `~/.codex/sessions`.
+//! - Claude Code hands `rate_limits` to its status-line command. Aru can wrap
+//!   the user's existing status line with a tiny script that saves a copy
+//!   (installed only when the user clicks "Connect Claude").
+//!
+//! When a source has nothing, the UI says "no data yet". Nothing is guessed.
+
+use std::fs;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde::Serialize;
+use serde_json::Value;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Window {
+    pub used_percent: f64,
+    /// Unix seconds when this window resets.
+    pub resets_at: Option<i64>,
+    pub window_minutes: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Limits {
+    pub five_hour: Option<Window>,
+    pub weekly: Option<Window>,
+    /// Unix seconds of the reading.
+    pub read_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UsageSnapshot {
+    pub claude: Option<Limits>,
+    pub codex: Option<Limits>,
+    pub claude_connected: bool,
+    pub claude_plan: Option<String>,
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
+}
+
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+/// A window whose reset time has passed has, by definition, nothing used in
+/// it yet (any new use would have produced a newer reading).
+fn settle(w: Window, at: i64) -> Window {
+    match w.resets_at {
+        Some(r) if r <= at => Window { used_percent: 0.0, resets_at: None, ..w },
+        _ => w,
+    }
+}
+
+fn epoch_of(v: &Value) -> Option<i64> {
+    if let Some(n) = v.as_i64() {
+        return Some(if n > 10_000_000_000 { n / 1000 } else { n });
+    }
+    if let Some(f) = v.as_f64() {
+        return Some(f as i64);
+    }
+    let s = v.as_str()?;
+    chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.timestamp())
+}
+
+// ------------------------------------------------------------------ Codex
+
+fn codex_window(v: &Value) -> Option<Window> {
+    if v.is_null() {
+        return None;
+    }
+    Some(Window {
+        used_percent: v.get("used_percent")?.as_f64()?,
+        resets_at: v.get("resets_at").and_then(epoch_of),
+        window_minutes: v.get("window_minutes").and_then(Value::as_i64),
+    })
+}
+
+/// Parse one Codex session line. Only `limit_id == "codex"` lines with a real
+/// primary window count (other ids such as "premium" carry nulls).
+pub fn parse_codex_line(line: &str) -> Option<Limits> {
+    if !line.contains("\"rate_limits\"") {
+        return None;
+    }
+    let v: Value = serde_json::from_str(line).ok()?;
+    let rl = v.get("payload")?.get("rate_limits")?;
+    if rl.get("limit_id").and_then(Value::as_str) != Some("codex") {
+        return None;
+    }
+    let five = codex_window(rl.get("primary")?)?;
+    let weekly = rl.get("secondary").and_then(codex_window);
+    let read_at = v
+        .get("timestamp")
+        .and_then(epoch_of)
+        .unwrap_or_else(now);
+    Some(Limits { five_hour: Some(five), weekly, read_at })
+}
+
+fn newest_files(dir: &Path, ext: &str, limit: usize) -> Vec<PathBuf> {
+    let mut files: Vec<(SystemTime, PathBuf)> = walkdir::WalkDir::new(dir)
+        .max_depth(4)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file() && e.path().extension().is_some_and(|x| x == ext))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.into_path())))
+        .collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    files.into_iter().take(limit).map(|(_, p)| p).collect()
+}
+
+/// Read only the last `max` bytes of a file (session logs get large).
+fn tail(path: &Path, max: u64) -> String {
+    let Ok(mut f) = fs::File::open(path) else { return String::new() };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    if len > max {
+        let _ = f.seek(SeekFrom::Start(len - max));
+    }
+    let mut buf = Vec::new();
+    let _ = f.read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+pub fn codex_limits() -> Option<Limits> {
+    let dir = home()?.join(".codex").join("sessions");
+    let mut best: Option<Limits> = None;
+    for file in newest_files(&dir, "jsonl", 6) {
+        let text = tail(&file, 4 * 1024 * 1024);
+        if let Some(l) = text.lines().rev().find_map(parse_codex_line) {
+            if best.as_ref().is_none_or(|b| l.read_at > b.read_at) {
+                best = Some(l);
+            }
+        }
+    }
+    let at = now();
+    best.map(|l| Limits {
+        five_hour: l.five_hour.map(|w| settle(w, at)),
+        weekly: l.weekly.map(|w| settle(w, at)),
+        read_at: l.read_at,
+    })
+}
+
+/// Seconds a finished Codex turn must stay finished before it counts. Goal
+/// mode ends a turn and starts the next one in the same second, so a
+/// `task_complete` alone doesn't mean the work is done.
+pub const CODEX_SETTLE: i64 = 8;
+
+/// The last turn event in one Codex session log: `(finished, unix secs)`.
+pub fn last_codex_turn(text: &str) -> Option<(bool, i64)> {
+    let mut last = None;
+    for line in text.lines() {
+        let started = line.contains("\"task_started\"");
+        if !started && !line.contains("\"task_complete\"") {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let finished = match v.pointer("/payload/type").and_then(Value::as_str) {
+            Some("task_complete") => true,
+            Some("task_started") => false,
+            _ => continue,
+        };
+        if let Some(t) = v.get("timestamp").and_then(epoch_of) {
+            last = Some((finished, t));
+        }
+    }
+    last
+}
+
+/// Codex sessions whose last turn finished after `since` and has stayed
+/// finished for `CODEX_SETTLE` seconds, newest first.
+pub fn codex_completions_since(since: i64, now: i64) -> Vec<i64> {
+    let Some(h) = home() else { return vec![] };
+    let mut out: Vec<i64> = newest_files(&h.join(".codex").join("sessions"), "jsonl", 3)
+        .iter()
+        .filter_map(|f| last_codex_turn(&tail(f, 512 * 1024)))
+        .filter(|&(finished, t)| finished && t > since && now - t >= CODEX_SETTLE)
+        .map(|(_, t)| t)
+        .collect();
+    out.sort_unstable_by(|a, b| b.cmp(a));
+    out
+}
+
+// ----------------------------------------------------------------- Claude
+
+fn claude_window(v: Option<&Value>, minutes: i64) -> Option<Window> {
+    let v = v?;
+    let used = v
+        .get("used_percentage")
+        .or_else(|| v.get("used_percent"))
+        .or_else(|| v.get("utilization"))?
+        .as_f64()?;
+    Some(Window {
+        used_percent: used,
+        resets_at: v.get("resets_at").and_then(epoch_of),
+        window_minutes: Some(minutes),
+    })
+}
+
+/// Parse the JSON Claude Code passes to its status line.
+pub fn parse_claude_status(json: &str, read_at: i64) -> Option<Limits> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let rl = v.get("rate_limits")?;
+    let five = claude_window(rl.get("five_hour"), 300);
+    let weekly = claude_window(rl.get("seven_day"), 10_080);
+    if five.is_none() && weekly.is_none() {
+        return None;
+    }
+    Some(Limits { five_hour: five, weekly, read_at })
+}
+
+pub fn claude_status_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("claude-status.json")
+}
+
+pub fn claude_limits(data_dir: &Path) -> Option<Limits> {
+    let path = claude_status_file(data_dir);
+    let read_at = fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)?;
+    let l = parse_claude_status(&fs::read_to_string(&path).ok()?, read_at)?;
+    let at = now();
+    Some(Limits {
+        five_hour: l.five_hour.map(|w| settle(w, at)),
+        weekly: l.weekly.map(|w| settle(w, at)),
+        read_at: l.read_at,
+    })
+}
+
+/// Plan name from Claude Code's login file (only the `subscriptionType`
+/// field is read; tokens are never touched).
+pub fn claude_plan() -> Option<String> {
+    let text = fs::read_to_string(home()?.join(".claude").join(".credentials.json")).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    v.pointer("/claudeAiOauth/subscriptionType")
+        .and_then(Value::as_str)
+        .map(|s| s.to_string())
+}
+
+
+// -------------------------------------------------- Claude Code connection
+
+fn claude_settings_path() -> Option<PathBuf> {
+    Some(home()?.join(".claude").join("settings.json"))
+}
+
+fn fwd(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "/")
+}
+
+pub fn status_script(data_dir: &Path) -> PathBuf {
+    data_dir.join("claude-statusline.sh")
+}
+
+fn script_body(data_dir: &Path) -> String {
+    format!(
+        r#"#!/usr/bin/env bash
+# Written by Aru. Saves Claude Code's status-line JSON (it carries your plan
+# limits) for Aru, then hands the same input to your previous status line.
+input=$(cat)
+printf '%s' "$input" > "{status}.tmp" && mv -f "{status}.tmp" "{status}"
+prev=$(cat "{prev}" 2>/dev/null)
+if [ -n "$prev" ]; then
+  printf '%s' "$input" | eval "$prev"
+else
+  echo "Aru"
+fi
+"#,
+        status = fwd(&claude_status_file(data_dir)),
+        prev = fwd(&data_dir.join("statusline-prev.cmd")),
+    )
+}
+
+fn stop_hook_command(data_dir: &Path) -> String {
+    format!(
+        "bash -c 'echo \"$(date +%s)\" >> \"{}\"'",
+        fwd(&data_dir.join("claude-stops.log"))
+    )
+}
+
+pub fn claude_connected(data_dir: &Path) -> bool {
+    let Some(p) = claude_settings_path() else { return false };
+    let Ok(text) = fs::read_to_string(p) else { return false };
+    text.contains(&fwd(&status_script(data_dir)))
+}
+
+/// Wrap the user's status line and add a Stop hook. Backs up settings.json
+/// first and keeps every other setting untouched.
+pub fn connect_claude(data_dir: &Path) -> Result<(), String> {
+    let path = claude_settings_path().ok_or("home folder not found")?;
+    let text = fs::read_to_string(&path).unwrap_or_else(|_| "{}".into());
+    let mut v: Value = serde_json::from_str(&text).map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
+    fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
+    let backup = path.with_extension(format!("json.aru-backup-{}", now()));
+    fs::write(&backup, &text).map_err(|e| format!("could not back up Claude settings: {e}"))?;
+
+    let script = status_script(data_dir);
+    fs::write(&script, script_body(data_dir)).map_err(|e| e.to_string())?;
+    let ours = format!("bash \"{}\"", fwd(&script));
+    let obj = v.as_object_mut().ok_or("Claude settings.json is not an object")?;
+    let prev = obj
+        .get("statusLine")
+        .and_then(|s| s.get("command"))
+        .and_then(Value::as_str)
+        .filter(|c| *c != ours)
+        .map(str::to_string);
+    if let Some(prev) = prev {
+        fs::write(data_dir.join("statusline-prev.cmd"), prev).map_err(|e| e.to_string())?;
+    }
+    obj.insert("statusLine".into(), serde_json::json!({ "type": "command", "command": ours }));
+
+    let hook = stop_hook_command(data_dir);
+    let hooks = obj.entry("hooks").or_insert_with(|| serde_json::json!({}));
+    let stop = hooks
+        .as_object_mut()
+        .ok_or("hooks is not an object")?
+        .entry("Stop")
+        .or_insert_with(|| serde_json::json!([]));
+    let list = stop.as_array_mut().ok_or("Stop hooks is not a list")?;
+    if !serde_json::to_string(list).unwrap_or_default().contains("claude-stops.log") {
+        list.push(serde_json::json!({ "hooks": [{ "type": "command", "command": hook }] }));
+    }
+    let out = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+    fs::write(&path, out).map_err(|e| format!("could not write Claude settings: {e}"))
+}
+
+/// Undo `connect_claude`: restore the previous status line, drop our hook.
+pub fn disconnect_claude(data_dir: &Path) -> Result<(), String> {
+    let path = claude_settings_path().ok_or("home folder not found")?;
+    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let mut v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let obj = v.as_object_mut().ok_or("not an object")?;
+    match fs::read_to_string(data_dir.join("statusline-prev.cmd")) {
+        Ok(prev) if !prev.trim().is_empty() => {
+            obj.insert("statusLine".into(), serde_json::json!({ "type": "command", "command": prev }));
+        }
+        _ => {
+            obj.remove("statusLine");
+        }
+    }
+    if let Some(list) = obj.get_mut("hooks").and_then(|h| h.get_mut("Stop")).and_then(Value::as_array_mut) {
+        list.retain(|e| !e.to_string().contains("claude-stops.log"));
+    }
+    fs::write(&path, serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+/// Claude Code turn ends recorded by the Stop hook, newer than `since`.
+pub fn claude_stops_since(data_dir: &Path, since: i64) -> Vec<i64> {
+    tail(&data_dir.join("claude-stops.log"), 16 * 1024)
+        .lines()
+        .filter_map(|l| l.trim().parse::<i64>().ok())
+        .filter(|t| *t > since)
+        .collect()
+}
+
+pub fn snapshot(data_dir: &Path) -> UsageSnapshot {
+    UsageSnapshot {
+        claude: claude_limits(data_dir),
+        codex: codex_limits(),
+        claude_connected: claude_connected(data_dir),
+        claude_plan: claude_plan(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CODEX_LINE: &str = r#"{"timestamp":"2026-12-03T12:34:45.437Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","limit_name":null,"primary":{"used_percent":100.0,"window_minutes":300,"resets_at":1796313541},"secondary":{"used_percent":16.0,"window_minutes":10080,"resets_at":1796900341},"credits":{"has_credits":false,"unlimited":false,"balance":"0"}}}}"#;
+
+    #[test]
+    fn codex_goal_mode_turns_are_not_done() {
+        let ev = |t: &str, kind: &str| format!(r#"{{"timestamp":"2026-12-05T{t}Z","type":"event_msg","payload":{{"type":"{kind}"}}}}"#);
+        // Goal mode: a turn ends and the next starts in the same second.
+        let running = [ev("14:24:40.100", "task_started"), ev("14:55:50.881", "task_complete"), ev("14:55:51.002", "task_started")].join("
+");
+        assert_eq!(last_codex_turn(&running).map(|x| x.0), Some(false));
+        let done = [ev("14:55:51.002", "task_started"), ev("15:25:45.073", "task_complete"), r#"{"type":"event_msg","payload":{"type":"token_count"}}"#.to_string()].join("
+");
+        let (finished, t) = last_codex_turn(&done).unwrap();
+        assert!(finished);
+        assert_eq!(t, chrono::DateTime::parse_from_rfc3339("2026-12-05T15:25:45Z").unwrap().timestamp());
+        assert!(last_codex_turn("no turns here").is_none());
+    }
+
+    #[test]
+    fn codex_line_parses_both_windows() {
+        let l = parse_codex_line(CODEX_LINE).unwrap();
+        let five = l.five_hour.unwrap();
+        assert_eq!(five.used_percent, 100.0);
+        assert_eq!(five.window_minutes, Some(300));
+        assert_eq!(five.resets_at, Some(1_796_313_541));
+        assert_eq!(l.weekly.unwrap().used_percent, 16.0);
+        assert_eq!(l.read_at, 1_796_301_285);
+    }
+
+    #[test]
+    fn codex_premium_null_line_skipped() {
+        let line = r#"{"timestamp":"2026-12-03T12:34:45.437Z","payload":{"type":"token_count","rate_limits":{"limit_id":"premium","primary":null,"secondary":null}}}"#;
+        assert!(parse_codex_line(line).is_none());
+        assert!(parse_codex_line("not json").is_none());
+    }
+
+    #[test]
+    fn expired_window_reads_zero() {
+        let w = Window { used_percent: 80.0, resets_at: Some(100), window_minutes: Some(300) };
+        assert_eq!(settle(w.clone(), 200).used_percent, 0.0);
+        assert_eq!(settle(w, 50).used_percent, 80.0);
+    }
+
+    #[test]
+    fn claude_status_with_and_without_limits() {
+        let j = r#"{"model":{"id":"x"},"rate_limits":{"five_hour":{"used_percentage":34,"resets_at":1796313541},"seven_day":{"used_percentage":12,"resets_at":"2026-12-08T10:00:00Z"}}}"#;
+        let l = parse_claude_status(j, 5).unwrap();
+        assert_eq!(l.five_hour.as_ref().unwrap().used_percent, 34.0);
+        assert_eq!(l.weekly.as_ref().unwrap().resets_at, Some(1_796_724_000));
+        assert!(parse_claude_status(r#"{"model":{}}"#, 5).is_none());
+        assert!(parse_claude_status(r#"{"rate_limits":{}}"#, 5).is_none());
+    }
+
+    #[test]
+    fn status_script_chains_previous_command() {
+        let s = script_body(Path::new("C:\\data\\aru"));
+        assert!(s.contains("C:/data/aru/claude-status.json"));
+        assert!(s.contains("eval \"$prev\""));
+    }
+}

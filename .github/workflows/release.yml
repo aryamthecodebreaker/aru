@@ -1,0 +1,53 @@
+# Builds the Windows installer and publishes it as a GitHub Release.
+# Push a tag like v0.3.0 (matching the version in tauri.conf.json), or run
+# it by hand from the Actions tab. Download counts show on each release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm packages
+        run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # Builds the NSIS installer (Aru_<version>_x64-setup.exe) and uploads it.
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Aru v__VERSION__
+          releaseBody: |
+            Download the **x64-setup.exe** file below and run it. It installs for your user only, no admin needed.
+
+            First launch: type your email, make an app password when Aru asks, and you're in. Nothing leaves your PC.
+          releaseDraft: false
+          prerelease: false
+          args: --bundles nsis

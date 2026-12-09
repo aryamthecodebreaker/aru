@@ -1,0 +1,78 @@
+import {
+  CalendarDays,
+  ClipboardList,
+  CloudSun,
+  Cpu,
+  Download,
+  Gauge,
+  Headphones,
+  Hourglass,
+  House,
+  ImageUp,
+  IndianRupee,
+  Link,
+  Mail,
+  MessageSquareText,
+  Music,
+  PackageOpen,
+  PenLine,
+  Pipette,
+  SlidersHorizontal,
+  Smile,
+  StickyNote,
+  TextCursorInput,
+  Timer,
+  Volume2,
+  type LucideIcon,
+} from "lucide-react";
+import type { FC } from "react";
+import { AiPanel } from "./ai";
+import { CalendarPanel, MailPanel, MoneyPanel } from "./google";
+import { HomePanel } from "./home";
+import { MediaPanel, SoundsPanel, VolumePanel } from "./media";
+import { ControlsPanel, DownloadsPanel, ScreenTimePanel, StatsPanel, WeatherPanel } from "./system";
+import { TimersPanel } from "./timers";
+import { ClipboardPanel, ColorPanel, ConverterPanel, EmojiPanel, LinksPanel, ShelfPanel } from "./tools";
+import { MessagePanel, NotesPanel, ScratchpadPanel, SnippetsPanel } from "./write";
+
+export type PanelProps = { go: (id: string) => void; pickColor: () => void };
+
+export type PanelDef = {
+  id: string;
+  title: string;
+  icon: LucideIcon;
+  Comp: FC<PanelProps>;
+  /** Guide words for the header: the span the panel is showing. */
+  guide?: (now: number) => string;
+};
+
+const short = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+
+export const PANELS: PanelDef[] = [
+  { id: "home", title: "Home", icon: House, Comp: HomePanel },
+  { id: "media", title: "Now playing", icon: Music, Comp: MediaPanel },
+  { id: "volume", title: "Volume", icon: Volume2, Comp: VolumePanel },
+  { id: "mail", title: "Mail", icon: Mail, Comp: MailPanel, guide: () => "Primary inbox" },
+  { id: "calendar", title: "Calendar", icon: CalendarDays, Comp: CalendarPanel, guide: (n) => `${short(n)} – ${short(n + 6 * 86_400_000)}` },
+  { id: "money", title: "Money", icon: IndianRupee, Comp: MoneyPanel, guide: (n) => new Date(n).toLocaleDateString("en-GB", { month: "long", year: "numeric" }) },
+  { id: "ai", title: "AI usage", icon: Gauge, Comp: AiPanel, guide: () => "Claude · Codex" },
+  { id: "clipboard", title: "Clipboard", icon: ClipboardList, Comp: ClipboardPanel, guide: () => "Last 200 copies" },
+  { id: "downloads", title: "Downloads", icon: Download, Comp: DownloadsPanel },
+  { id: "controls", title: "Quick controls", icon: SlidersHorizontal, Comp: ControlsPanel },
+  { id: "shelf", title: "Shelf", icon: PackageOpen, Comp: ShelfPanel, guide: () => "Drop files here" },
+  { id: "converter", title: "Image converter", icon: ImageUp, Comp: ConverterPanel },
+  { id: "timers", title: "Timers", icon: Timer, Comp: TimersPanel },
+  { id: "stats", title: "System", icon: Cpu, Comp: StatsPanel, guide: () => "Live" },
+  { id: "screentime", title: "Screen time", icon: Hourglass, Comp: ScreenTimePanel },
+  { id: "weather", title: "Weather", icon: CloudSun, Comp: WeatherPanel },
+  { id: "links", title: "Links", icon: Link, Comp: LinksPanel },
+  { id: "emoji", title: "Emoji", icon: Smile, Comp: EmojiPanel, guide: () => "Click to copy" },
+  { id: "color", title: "Colour picker", icon: Pipette, Comp: ColorPanel },
+  { id: "message", title: "LED message", icon: MessageSquareText, Comp: MessagePanel },
+  { id: "sounds", title: "Sounds", icon: Headphones, Comp: SoundsPanel, guide: () => "Synthesised" },
+  { id: "scratch", title: "Scratchpad", icon: PenLine, Comp: ScratchpadPanel, guide: () => "Saved as you type" },
+  { id: "notes", title: "Notes", icon: StickyNote, Comp: NotesPanel },
+  { id: "snippets", title: "Snippets", icon: TextCursorInput, Comp: SnippetsPanel, guide: () => "Type a shortcut anywhere" },
+];
+
+export const panelById = (id: string | undefined) => PANELS.find((p) => p.id === id);

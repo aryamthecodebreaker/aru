@@ -1,0 +1,885 @@
+//! Every command the UI can call. Thin wrappers over the feature modules.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::google::{calendar, gmail, oauth};
+use crate::notch::{self, NotchState, Rect};
+use crate::system::{audio, clipboard, color, controls, convert, media, screentime, stats, weather};
+use crate::{claude_stats, db, mail, money, timers::Timer, usage, vault, AppState};
+
+type R<T> = Result<T, String>;
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+fn setting(state: &AppState, key: &str) -> Option<String> {
+    state.db.lock().ok().and_then(|db| db::get_setting(&db, key))
+}
+
+fn sql<T>(r: rusqlite::Result<T>) -> R<T> {
+    r.map_err(|e| e.to_string())
+}
+
+// ----------------------------------------------------------------- settings
+
+#[tauri::command]
+pub fn settings_all(state: State<AppState>) -> R<HashMap<String, String>> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(db::all_settings(&db))
+}
+
+#[tauri::command]
+pub fn settings_set(app: AppHandle, state: State<AppState>, key: String, value: String) -> R<()> {
+    if key.is_empty() || key.len() > 100 || value.len() > 20_000 {
+        return Err("invalid setting".into());
+    }
+    {
+        let db = state.db.lock().map_err(|_| "database busy")?;
+        sql(db::set_setting(&db, &key, &value))?;
+    }
+    if key == "notch.position" {
+        // Picking a spot in Settings replaces a dragged one.
+        {
+            let db = state.db.lock().map_err(|_| "database busy")?;
+            sql(db::set_setting(&db, "notch.x", ""))?;
+        }
+        let _ = app.emit("settings:changed", ("notch.x", ""));
+        notch::place(&app)?;
+    }
+    if key == "notch.scale" {
+        notch::place(&app)?;
+    }
+    if key.starts_with("snippets.") {
+        apply_snippets(&state);
+    }
+    let _ = app.emit("settings:changed", (&key, &value));
+    Ok(())
+}
+
+/// Hand the saved snippets to the keyboard hook (starts or stops it).
+pub fn apply_snippets(state: &AppState) {
+    crate::snippets::configure(setting(state, "snippets.items").as_deref(), setting(state, "snippets.on").as_deref());
+}
+
+#[tauri::command]
+pub fn autostart_set(app: AppHandle, state: State<'_, AppState>, on: bool) -> R<()> {
+    crate::startup::set(&app, on)?;
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    db::set_setting(&db, "autostart.off", if on { "0" } else { "1" }).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn autostart_get(app: AppHandle) -> bool {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+// ----------------------------------------------------------------- accounts
+
+#[derive(Serialize)]
+pub struct Account {
+    pub email: String,
+    pub color: String,
+    pub needs_auth: bool,
+    pub calendar_default: bool,
+    /// "google" (signed in through your own Google Cloud app) or "imap"
+    /// (email + app password).
+    pub kind: String,
+    /// A calendar link is saved (app-password accounts).
+    pub has_calendar: bool,
+}
+
+#[tauri::command]
+pub fn google_client_ready() -> bool {
+    oauth::load_client().is_some()
+}
+
+#[tauri::command]
+pub fn google_client_save(id_or_json: String, secret: String) -> R<()> {
+    oauth::save_client(&oauth::parse_client_input(&id_or_json, &secret)?)
+}
+
+pub fn list_accounts(state: &AppState) -> R<Vec<Account>> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    let default = db::get_setting(&db, "calendar.default").unwrap_or_default();
+    let mut s = sql(db.prepare("SELECT email, color, needs_auth, kind FROM accounts ORDER BY added_at"))?;
+    let rows = sql(s.query_map([], |r| {
+        let email: String = r.get(0)?;
+        Ok(Account {
+            calendar_default: email == default,
+            color: r.get(1)?,
+            needs_auth: r.get::<_, i64>(2)? != 0,
+            kind: r.get(3)?,
+            has_calendar: false,
+            email,
+        })
+    }))?;
+    let mut out: Vec<Account> = sql(rows.collect())?;
+    drop(s);
+    drop(db);
+    for a in &mut out {
+        if a.kind == "imap" {
+            a.has_calendar = mail::ical_url(&a.email).is_some();
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn accounts_list(state: State<AppState>) -> R<Vec<Account>> {
+    list_accounts(&state)
+}
+
+#[tauri::command]
+pub async fn account_add(app: AppHandle, state: State<'_, AppState>, hint: Option<String>) -> R<String> {
+    let opener = app.clone();
+    let email = oauth::add_account(&state, |url| opener.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()), hint).await?;
+    let _ = app.emit("accounts:changed", &email);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_focus();
+    }
+    Ok(email)
+}
+
+/// Server and app-password page for a typed email (setup screen).
+#[tauri::command]
+pub fn mail_guess(email: String) -> mail::Guess {
+    mail::guess(&email)
+}
+
+/// Add an email + app-password account (no Google Cloud needed). The
+/// password is checked against the server before anything is saved.
+#[tauri::command]
+pub async fn imap_account_add(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    email: String,
+    password: String,
+    host: Option<String>,
+    port: Option<u16>,
+    calendar: Option<String>,
+) -> R<String> {
+    let email = mail::add_account(&state, &email, &password, host, port, calendar).await?;
+    let _ = app.emit("accounts:changed", &email);
+    Ok(email)
+}
+
+/// Save (or clear with "") an account's private calendar link.
+#[tauri::command]
+pub async fn account_set_calendar(app: AppHandle, state: State<'_, AppState>, email: String, url: String) -> R<()> {
+    mail::set_calendar(&state, &email, &url).await?;
+    let _ = app.emit("accounts:changed", &email);
+    let _ = app.emit("calendar:changed", ());
+    Ok(())
+}
+
+/// The clipboard's text when it looks like an app password, so the setup
+/// screen can fill it in as soon as it's copied. Nothing else is returned.
+#[tauri::command]
+pub fn clipboard_app_password() -> Option<String> {
+    #[cfg(windows)]
+    {
+        let t = crate::system::clipboard::win::read_text()?;
+        mail::imap::looks_like_app_password(&t).then(|| t.trim().to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+#[tauri::command]
+pub fn account_remove(app: AppHandle, state: State<AppState>, email: String) -> R<()> {
+    if mail::kind_of(&state, &email) == "imap" {
+        mail::forget(&email);
+    }
+    oauth::remove_account(&state, &email)?;
+    let _ = app.emit("accounts:changed", &email);
+    Ok(())
+}
+
+// --------------------------------------------------------------------- mail
+
+#[derive(Serialize)]
+pub struct MailPage {
+    pub messages: Vec<gmail::MessageSummary>,
+    pub pages: HashMap<String, String>,
+    pub errors: HashMap<String, String>,
+}
+
+/// One page across one or more accounts, merged newest first. `pages` holds
+/// each account's next-page token from the previous call ("load more").
+#[tauri::command]
+pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: String, pages: HashMap<String, String>) -> R<MailPage> {
+    use futures_util::future::join_all;
+    let st: &AppState = &state;
+    let results = join_all(accounts.iter().map(|a| {
+        let page = pages.get(a).cloned();
+        let q = q.clone();
+        async move {
+            let r = match mail::imap_config_for(st, a) {
+                Some(cfg) => mail::imap::list(&cfg, a, &q, page.as_deref()).await,
+                None => gmail::list(st, a, &q, page.as_deref()).await,
+            };
+            (a.clone(), r)
+        }
+    }))
+    .await;
+    let mut out = MailPage { messages: vec![], pages: HashMap::new(), errors: HashMap::new() };
+    for (acct, r) in results {
+        match r {
+            Ok(p) => {
+                out.messages.extend(p.messages);
+                if let Some(t) = p.next_page_token {
+                    out.pages.insert(acct, t);
+                }
+            }
+            Err(e) => {
+                out.errors.insert(acct, e);
+            }
+        }
+    }
+    out.messages.sort_by_key(|m| std::cmp::Reverse(m.date));
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn mail_get(state: State<'_, AppState>, account: String, id: String) -> R<gmail::FullMessage> {
+    if let Some(cfg) = mail::imap_config_for(&state, &account) {
+        return mail::imap::get(&cfg, &account, &id).await;
+    }
+    let m = gmail::get(&state, &account, &id).await?;
+    if m.summary.unread {
+        let _ = gmail::modify(&state, &account, &id, &[], &["UNREAD".into()]).await;
+    }
+    Ok(m)
+}
+
+#[tauri::command]
+pub async fn mail_modify(state: State<'_, AppState>, account: String, id: String, add: Vec<String>, remove: Vec<String>) -> R<()> {
+    const OK: &[&str] = &["UNREAD", "STARRED", "INBOX", "IMPORTANT", "TRASH"];
+    if add.iter().chain(remove.iter()).any(|l| !OK.contains(&l.as_str())) {
+        return Err("unsupported label".into());
+    }
+    if let Some(cfg) = mail::imap_config_for(&state, &account) {
+        return mail::imap::modify(&cfg, &id, &add, &remove).await;
+    }
+    gmail::modify(&state, &account, &id, &add, &remove).await
+}
+
+pub async fn unread_all(state: &AppState) -> Vec<gmail::Unread> {
+    let accounts = list_accounts(state).unwrap_or_default();
+    let mut out = vec![];
+    for a in accounts {
+        out.push(match mail::imap_config_for(state, &a.email) {
+            Some(cfg) => mail::imap::unread(&cfg, &a.email).await,
+            None => gmail::unread(state, &a.email).await,
+        });
+    }
+    out
+}
+
+#[tauri::command]
+pub async fn mail_unread(state: State<'_, AppState>) -> R<Vec<gmail::Unread>> {
+    Ok(unread_all(&state).await)
+}
+
+// ----------------------------------------------------------------- calendar
+
+#[derive(Serialize)]
+pub struct EventsPage {
+    pub events: Vec<calendar::Event>,
+    pub errors: HashMap<String, String>,
+}
+
+pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i64) -> EventsPage {
+    let colors: HashMap<String, String> = list_accounts(state)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|a| (a.email, a.color))
+        .collect();
+    let mut out = EventsPage { events: vec![], errors: HashMap::new() };
+    for a in accounts {
+        let color = colors.get(a).cloned().unwrap_or_else(|| "#7c9cff".into());
+        let r = if mail::kind_of(state, a) == "imap" {
+            mail::events(state, a, &color, from, to).await
+        } else {
+            calendar::events(state, a, &color, from, to).await
+        };
+        match r {
+            Ok(ev) => out.events.extend(ev),
+            Err(e) => {
+                out.errors.insert(a.clone(), e);
+            }
+        }
+    }
+    out.events.sort_by_key(|e| e.start);
+    out
+}
+
+#[tauri::command]
+pub async fn calendar_events(state: State<'_, AppState>, accounts: Vec<String>, from: i64, to: i64) -> R<EventsPage> {
+    if to <= from || to - from > 120 * 86_400 {
+        return Err("date range too large".into());
+    }
+    Ok(events_for(&state, &accounts, from, to).await)
+}
+
+/// Upcoming events from the notch's cache (refreshed in the background).
+#[tauri::command]
+pub fn calendar_upcoming(state: State<AppState>) -> Vec<calendar::Event> {
+    let now = chrono::Utc::now().timestamp();
+    state
+        .cache
+        .lock()
+        .map(|c| c.events.iter().filter(|e| e.end > now).cloned().collect())
+        .unwrap_or_default()
+}
+
+// -------------------------------------------------------------------- money
+
+pub fn money_accounts(state: &AppState) -> Vec<String> {
+    let configured = setting(state, "money.account").filter(|s| !s.is_empty());
+    let default = setting(state, "calendar.default").filter(|s| !s.is_empty());
+    configured.or(default).into_iter().collect()
+}
+
+#[tauri::command]
+pub async fn money_sync(app: AppHandle, state: State<'_, AppState>) -> R<Vec<money::SyncResult>> {
+    let accounts = money_accounts(&state);
+    if accounts.is_empty() {
+        return Err("Add your email account in Settings first.".into());
+    }
+    let mut out = vec![];
+    for a in accounts {
+        out.push(money::sync(&state, &a).await?);
+    }
+    let _ = app.emit("money:changed", ());
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn money_summary(state: State<AppState>, from: i64, to: i64) -> R<money::Summary> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(money::summary(&db, from, to))
+}
+
+#[tauri::command]
+pub fn money_list(state: State<AppState>, from: i64, to: i64) -> R<Vec<money::Txn>> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(money::list(&db, from, to))
+}
+
+#[tauri::command]
+pub fn money_recent(state: State<AppState>, limit: i64) -> R<Vec<money::Txn>> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(money::recent(&db, limit.clamp(1, 200)))
+}
+
+#[tauri::command]
+pub fn money_override(app: AppHandle, state: State<AppState>, id: i64, category: String, direction: String, hidden: bool) -> R<()> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    money::set_override(&db, id, &category, &direction, hidden)?;
+    let _ = app.emit("money:changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn subs_list(state: State<AppState>) -> R<Vec<money::Subscription>> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(money::subscriptions(&db))
+}
+
+// -------------------------------------------------------------------- usage
+
+#[tauri::command]
+pub async fn usage_snapshot(state: State<'_, AppState>) -> R<usage::UsageSnapshot> {
+    let dir = state.data_dir.clone();
+    tokio::task::spawn_blocking(move || usage::snapshot(&dir)).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn claude_connect(state: State<AppState>) -> R<()> {
+    usage::connect_claude(&state.data_dir)
+}
+
+#[tauri::command]
+pub fn claude_disconnect(state: State<AppState>) -> R<()> {
+    usage::disconnect_claude(&state.data_dir)
+}
+
+// ---------------------------------------------------------------- clipboard
+
+#[tauri::command]
+pub fn clip_history(state: State<AppState>) -> R<Vec<clipboard::Clip>> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(clipboard::history(&db))
+}
+
+#[tauri::command]
+pub fn clip_copy(text: String) -> R<()> {
+    #[cfg(windows)]
+    return clipboard::win::write_text(&text);
+    #[cfg(not(windows))]
+    {
+        let _ = text;
+        Err("clipboard needs Windows".into())
+    }
+}
+
+/// The link without tracking parameters, or None if nothing to remove.
+#[tauri::command]
+pub fn clip_clean(text: String) -> Option<String> {
+    clipboard::clean_url(&text)
+}
+
+#[tauri::command]
+pub fn clip_delete(state: State<AppState>, id: i64) -> R<()> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(db.execute("DELETE FROM clipboard WHERE id = ?1", [id])).map(|_| ())
+}
+
+#[tauri::command]
+pub fn clip_pin(state: State<AppState>, id: i64, pinned: bool) -> R<()> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(db.execute("UPDATE clipboard SET pinned = ?2 WHERE id = ?1", rusqlite::params![id, pinned as i64])).map(|_| ())
+}
+
+#[tauri::command]
+pub fn clip_clear(state: State<AppState>) -> R<()> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(db.execute("DELETE FROM clipboard WHERE pinned = 0", [])).map(|_| ())
+}
+
+// -------------------------------------------------------------------- media
+
+#[tauri::command]
+pub fn media_now(state: State<AppState>) -> Option<media::NowPlaying> {
+    state.media.lock().ok().and_then(|m| m.clone())
+}
+
+#[tauri::command]
+pub async fn media_control(action: String) -> R<()> {
+    tokio::task::spawn_blocking(move || media::control(&action)).await.map_err(|e| e.to_string())?
+}
+
+// --------------------------------------------------------------- screentime
+
+#[tauri::command]
+pub fn screentime_week(state: State<AppState>, day: String) -> R<Vec<screentime::DayTotal>> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(screentime::days(&db, &day, 7))
+}
+
+#[derive(Serialize)]
+pub struct AppTimePretty {
+    pub app: String,
+    pub name: String,
+    pub seconds: i64,
+}
+
+#[tauri::command]
+pub fn screentime_day(state: State<AppState>, day: String) -> R<Vec<AppTimePretty>> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    Ok(sql(screentime::day(&db, &day))?
+        .into_iter()
+        .map(|a| AppTimePretty { name: screentime::pretty(&a.app), app: a.app, seconds: a.seconds })
+        .collect())
+}
+
+// ------------------------------------------------------------------ weather
+
+pub fn weather_place(state: &AppState) -> Option<weather::Place> {
+    setting(state, "weather.place").and_then(|s| serde_json::from_str(&s).ok())
+}
+
+#[tauri::command]
+pub async fn weather_get(state: State<'_, AppState>, force: bool) -> R<Option<weather::Weather>> {
+    if !force {
+        if let Some(w) = state.cache.lock().ok().and_then(|c| c.weather.clone()) {
+            if chrono::Utc::now().timestamp() - w.fetched_at < 1800 {
+                return Ok(Some(w));
+            }
+        }
+    }
+    let Some(place) = weather_place(&state) else { return Ok(None) };
+    let w = weather::fetch(&state.http, &place).await?;
+    if let Ok(mut c) = state.cache.lock() {
+        c.weather = Some(w.clone());
+    }
+    Ok(Some(w))
+}
+
+#[tauri::command]
+pub async fn weather_search(state: State<'_, AppState>, q: String) -> R<Vec<weather::Place>> {
+    weather::search(&state.http, &q).await
+}
+
+#[tauri::command]
+pub fn weather_set_place(state: State<AppState>, place: weather::Place) -> R<()> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(db::set_setting(&db, "weather.place", &serde_json::to_string(&place).map_err(|e| e.to_string())?))?;
+    if let Ok(mut c) = state.cache.lock() {
+        c.weather = None;
+    }
+    Ok(())
+}
+
+// -------------------------------------------------------------------- notes
+
+#[derive(Serialize)]
+pub struct Note {
+    pub id: i64,
+    pub body: String,
+    pub pinned: bool,
+    pub updated: i64,
+}
+
+#[tauri::command]
+pub fn notes_list(state: State<AppState>) -> R<Vec<Note>> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    let mut s = sql(db.prepare("SELECT id, body, pinned, updated FROM notes ORDER BY pinned DESC, updated DESC"))?;
+    let rows = sql(s.query_map([], |r| Ok(Note { id: r.get(0)?, body: r.get(1)?, pinned: r.get::<_, i64>(2)? != 0, updated: r.get(3)? })))?;
+    sql(rows.collect())
+}
+
+#[tauri::command]
+pub fn note_save(state: State<AppState>, id: Option<i64>, body: String, pinned: bool) -> R<i64> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    let now = chrono::Utc::now().timestamp();
+    match id {
+        Some(id) => {
+            sql(db.execute("UPDATE notes SET body = ?2, pinned = ?3, updated = ?4 WHERE id = ?1", rusqlite::params![id, body, pinned as i64, now]))?;
+            Ok(id)
+        }
+        None => {
+            sql(db.execute("INSERT INTO notes(body, pinned, updated) VALUES (?1, ?2, ?3)", rusqlite::params![body, pinned as i64, now]))?;
+            Ok(db.last_insert_rowid())
+        }
+    }
+}
+
+#[tauri::command]
+pub fn note_delete(state: State<AppState>, id: i64) -> R<()> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(db.execute("DELETE FROM notes WHERE id = ?1", [id])).map(|_| ())
+}
+
+// ------------------------------------------------------------------- timers
+
+fn timers_changed(app: &AppHandle, state: &AppState) -> Vec<Timer> {
+    let list = state.timers.lock().map(|t| t.list.clone()).unwrap_or_default();
+    let _ = app.emit("timers:changed", &list);
+    list
+}
+
+#[tauri::command]
+pub fn timers_list(state: State<AppState>) -> Vec<Timer> {
+    state.timers.lock().map(|t| t.list.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn timer_start(app: AppHandle, state: State<AppState>, label: String, kind: String, secs: i64) -> R<Vec<Timer>> {
+    if !(1..=24 * 3600).contains(&secs) || !["timer", "focus", "break"].contains(&kind.as_str()) {
+        return Err("invalid timer".into());
+    }
+    state.timers.lock().map_err(|_| "busy")?.start(&label, &kind, secs * 1000, now_ms());
+    Ok(timers_changed(&app, &state))
+}
+
+#[tauri::command]
+pub fn timer_action(app: AppHandle, state: State<AppState>, id: u64, action: String) -> R<Vec<Timer>> {
+    {
+        let mut t = state.timers.lock().map_err(|_| "busy")?;
+        match action.as_str() {
+            "pause" => t.pause(id, now_ms()),
+            "resume" => t.resume(id, now_ms()),
+            "cancel" => t.cancel(id),
+            _ => return Err("unknown timer action".into()),
+        }
+    }
+    Ok(timers_changed(&app, &state))
+}
+
+// -------------------------------------------------------------------- water
+
+#[derive(Serialize)]
+pub struct Water {
+    pub today: i64,
+    pub goal: i64,
+}
+
+fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+#[tauri::command]
+pub fn water_get(state: State<AppState>) -> Water {
+    Water {
+        today: setting(&state, &format!("water.{}", today())).and_then(|s| s.parse().ok()).unwrap_or(0),
+        goal: setting(&state, "water.goal").and_then(|s| s.parse().ok()).unwrap_or(8),
+    }
+}
+
+#[tauri::command]
+pub fn water_add(state: State<AppState>, delta: i64) -> R<Water> {
+    {
+        let db = state.db.lock().map_err(|_| "database busy")?;
+        let key = format!("water.{}", today());
+        let cur: i64 = db::get_setting(&db, &key).and_then(|s| s.parse().ok()).unwrap_or(0);
+        sql(db::set_setting(&db, &key, &(cur + delta).clamp(0, 40).to_string()))?;
+    }
+    Ok(water_get(state))
+}
+
+// -------------------------------------------------------------------- notch
+
+#[tauri::command]
+pub fn notch_set_hit(state: State<NotchState>, rect: Rect) {
+    if let Ok(mut r) = state.hit.lock() {
+        *r = rect;
+    }
+}
+
+#[tauri::command]
+pub fn open_main(app: AppHandle, view: Option<String>) -> R<()> {
+    crate::show_main(&app);
+    if let Some(v) = view {
+        let _ = app.emit_to("main", "navigate", v);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn notch_drag_start(app: AppHandle) -> R<()> {
+    notch::drag_start(&app)
+}
+
+#[tauri::command]
+pub fn notch_open(app: AppHandle) {
+    notch::open_now(&app);
+}
+
+#[tauri::command]
+pub fn notch_test_alert(app: AppHandle) {
+    notch::alert(&app, "test", "Aru is ready", "Hover the pill to open it", None);
+}
+
+// -------------------------------------------------------------------- vault
+
+fn vault_roots(state: &AppState) -> Vec<String> {
+    vault::parse_roots(setting(state, "vault.roots").as_deref(), setting(state, "vault.root").as_deref())
+}
+
+fn save_vault_roots(state: &AppState, roots: &[String]) -> R<()> {
+    let json = serde_json::to_string(roots).map_err(|e| e.to_string())?;
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(db::set_setting(&db, "vault.roots", &json))
+}
+
+/// One of the saved vaults, by its path. The UI can't open an arbitrary folder.
+fn vault_root(state: &AppState, root: &str) -> R<PathBuf> {
+    if !vault_roots(state).iter().any(|r| r.eq_ignore_ascii_case(root)) {
+        return Err("That vault isn't in Aru's list. Add it first.".into());
+    }
+    let p = PathBuf::from(root);
+    if !p.is_dir() {
+        return Err("This vault folder no longer exists. Remove it, or add it again from its new place.".into());
+    }
+    Ok(p)
+}
+
+#[tauri::command]
+pub fn vault_list(state: State<AppState>) -> Vec<vault::VaultInfo> {
+    vault_roots(&state).iter().map(|r| vault::info(r)).collect()
+}
+
+#[tauri::command]
+pub fn vault_add(state: State<AppState>, path: String) -> R<()> {
+    if !PathBuf::from(&path).is_dir() {
+        return Err("That folder does not exist.".into());
+    }
+    let mut roots = vault_roots(&state);
+    if !roots.iter().any(|r| r.eq_ignore_ascii_case(&path)) {
+        roots.push(path);
+    }
+    save_vault_roots(&state, &roots)
+}
+
+/// Forget a vault. Its files are not touched.
+#[tauri::command]
+pub fn vault_remove(state: State<AppState>, path: String) -> R<()> {
+    let roots: Vec<String> = vault_roots(&state).into_iter().filter(|r| !r.eq_ignore_ascii_case(&path)).collect();
+    save_vault_roots(&state, &roots)
+}
+
+#[tauri::command]
+pub async fn vault_tree(state: State<'_, AppState>, root: String) -> R<Vec<vault::Node>> {
+    let root = vault_root(&state, &root)?;
+    tokio::task::spawn_blocking(move || vault::tree(&root)).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn vault_read(state: State<AppState>, root: String, rel: String) -> R<String> {
+    vault::read(&vault_root(&state, &root)?, &rel)
+}
+
+#[tauri::command]
+pub fn vault_write(state: State<AppState>, root: String, rel: String, body: String) -> R<()> {
+    vault::write(&vault_root(&state, &root)?, &rel, &body)
+}
+
+#[tauri::command]
+pub fn vault_create(state: State<AppState>, root: String, rel: String, body: String) -> R<()> {
+    vault::create(&vault_root(&state, &root)?, &rel, &body)
+}
+
+#[tauri::command]
+pub async fn vault_search(state: State<'_, AppState>, root: String, q: String) -> R<Vec<vault::Hit>> {
+    let root = vault_root(&state, &root)?;
+    tokio::task::spawn_blocking(move || vault::search(&root, &q)).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn app_quit(app: AppHandle) {
+    app.exit(0);
+}
+
+// -------------------------------------------------------------- system stats
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> R<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn stats_now() -> R<stats::Stats> {
+    blocking(stats::read).await
+}
+
+#[tauri::command]
+pub async fn claude_stats(state: State<'_, AppState>) -> R<claude_stats::ClaudeStats> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(claude_stats::stats(&db, chrono::Local::now().date_naive()))
+}
+
+// --------------------------------------------------------------------- audio
+
+#[tauri::command]
+pub async fn audio_mixer() -> R<audio::Mixer> {
+    blocking(audio::mixer).await?
+}
+
+#[tauri::command]
+pub async fn audio_set_master(volume: f32) -> R<()> {
+    blocking(move || audio::set_master(volume)).await?
+}
+
+#[tauri::command]
+pub async fn audio_set_master_mute(on: bool) -> R<()> {
+    blocking(move || audio::set_master_mute(on)).await?
+}
+
+#[tauri::command]
+pub async fn audio_set_mic_mute(on: bool) -> R<()> {
+    blocking(move || audio::set_mic_mute(on)).await?
+}
+
+#[tauri::command]
+pub async fn audio_set_app(pid: u32, volume: f32) -> R<()> {
+    blocking(move || audio::set_app_volume(pid, volume)).await?
+}
+
+#[tauri::command]
+pub async fn audio_set_app_mute(pid: u32, on: bool) -> R<()> {
+    blocking(move || audio::set_app_mute(pid, on)).await?
+}
+
+// ------------------------------------------------------------ quick controls
+
+/// `minutes`: 0 = off, -1 = until turned off. Returns the new state.
+#[tauri::command]
+pub fn awake_set(minutes: i64) -> i64 {
+    controls::keep_awake(minutes);
+    controls::awake_state()
+}
+
+#[tauri::command]
+pub fn awake_get() -> i64 {
+    controls::awake_state()
+}
+
+#[tauri::command]
+pub fn dark_mode_get() -> bool {
+    controls::dark_mode()
+}
+
+#[tauri::command]
+pub async fn dark_mode_set(dark: bool) -> R<()> {
+    blocking(move || controls::set_dark_mode(dark)).await?
+}
+
+#[tauri::command]
+pub fn lock_pc() -> R<()> {
+    controls::lock_pc()
+}
+
+// ----------------------------------------------------------------- files
+
+#[tauri::command]
+pub async fn downloads_list(days: u64) -> R<Vec<controls::Download>> {
+    let dir = controls::downloads_dir().ok_or("Can't find your Downloads folder.")?;
+    blocking(move || controls::recent_files(&dir, days.clamp(1, 30))).await
+}
+
+#[tauri::command]
+pub fn show_in_folder(path: String) -> R<()> {
+    controls::show_in_folder(&path)
+}
+
+#[tauri::command]
+pub fn file_open(app: AppHandle, path: String) -> R<()> {
+    if !std::path::Path::new(&path).exists() {
+        return Err("That file is no longer there.".into());
+    }
+    app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+pub struct Converted {
+    pub src: String,
+    pub out: Option<String>,
+    pub error: Option<String>,
+}
+
+#[tauri::command]
+pub async fn image_convert(paths: Vec<String>, format: String, quality: u8, max_side: u32) -> R<Vec<Converted>> {
+    blocking(move || {
+        paths
+            .into_iter()
+            .map(|src| match convert::convert(&src, &format, quality, max_side) {
+                Ok(out) => Converted { src, out: Some(out), error: None },
+                Err(e) => Converted { src, out: None, error: Some(e) },
+            })
+            .collect()
+    })
+    .await
+}
+
+// --------------------------------------------------------------- colour pick
+
+#[tauri::command]
+pub fn color_pick(app: AppHandle) -> R<()> {
+    color::pick(move |ev| {
+        let _ = match ev {
+            color::Event::Hover(p) => app.emit("color:hover", p),
+            color::Event::Picked(p) => app.emit("color:picked", p),
+            color::Event::Cancelled => app.emit("color:cancelled", ()),
+        };
+    })
+}

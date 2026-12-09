@@ -1,0 +1,387 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { Check, ExternalLink, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { api, errText, type Account } from "../lib/api";
+import { AddAccount, CalendarLink } from "./AddAccount";
+import { useAsync, useEvent, useJsonSetting, useSettings } from "../lib/hooks";
+import { CitySearch } from "../notch/panels/system";
+import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
+import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
+
+const ALERTS: { kind: string; label: string; hint: string }[] = [
+  { kind: "media", label: "New track", hint: "The pill grows for a few seconds when the song changes" },
+  { kind: "meeting", label: "Meetings", hint: "Five minutes before it starts" },
+  { kind: "agent", label: "Claude Code and Codex", hint: "When an agent finishes its turn" },
+  { kind: "money", label: "Money", hint: "When money comes in" },
+  { kind: "timer", label: "Timers", hint: "When a countdown or focus block ends" },
+  { kind: "hydration", label: "Water", hint: "At the interval you set in Timers" },
+];
+
+export function SettingsView() {
+  const { s, set } = useSettings();
+  const flag = (k: string, dflt = false) => (s[k] == null ? dflt : s[k] === "1");
+  const toggle = (k: string) => (v: boolean) => void set(k, v ? "1" : "0");
+  const [ticker, setTicker] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
+  const autostart = useAsync(() => api.autostartGet(), []);
+  const usage = useAsync(() => api.usage(), []);
+  const [city, setCity] = useState(false);
+  const [tested, setTested] = useState(false);
+  let place = "";
+  try {
+    place = s["weather.place"] ? (JSON.parse(s["weather.place"]) as { name: string }).name : "";
+  } catch {
+    place = "";
+  }
+
+  return (
+    <div className="settings">
+      <header className="view-head">
+        <h1>Settings</h1>
+      </header>
+      <div className="settings-body">
+        <AccountsSection />
+
+        <Group title="Notch" note="The notch sits off-centre by default so it can run beside another notch app. Drag the pill along the top edge to move it, or pick a spot here. Hold Ctrl and scroll over it to resize.">
+          <Row label="Position" hint="Where the pill hangs along the top edge">
+            <Seg
+              label="Notch position"
+              value={s["notch.position"] || "left"}
+              onChange={(v) => void set("notch.position", v)}
+              options={[
+                { value: "left", label: "Left" },
+                { value: "center", label: "Centre" },
+                { value: "right", label: "Right" },
+              ]}
+            />
+          </Row>
+          <Row label="Size" hint="Also: hold Ctrl (or Alt) and scroll over the notch">
+            <div className="row">
+              <Range
+                label="Notch size"
+                min={80}
+                max={130}
+                value={Math.round(Number(s["notch.scale"] || 1) * 100)}
+                onChange={(v) => void set("notch.scale", String(v / 100))}
+              />
+              <span className="num faint">{Math.round(Number(s["notch.scale"] || 1) * 100)}%</span>
+            </div>
+          </Row>
+          <Row label="Ticker" hint="What the pill cycles through when nothing else is happening">
+            <div className="chips">
+              {TICKER_KEYS.map((k) => {
+                const on = ticker.includes(k);
+                return (
+                  <button key={k} className={`chip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => void setTicker(on ? ticker.filter((x) => x !== k) : TICKER_KEYS.filter((x) => x === k || ticker.includes(x)))}>
+                    {on && <Check aria-hidden />}
+                    {TICKER_LABELS[k]}
+                  </button>
+                );
+              })}
+            </div>
+          </Row>
+          <Row label="Test it" hint="Sends a sample alert to the notch">
+            <button className="btn" onClick={() => void api.notchTestAlert().then(() => setTested(true))}>
+              {tested ? <Check /> : null} Send test alert
+            </button>
+          </Row>
+        </Group>
+
+        <Group title="Alerts" note="Which events may grow the pill.">
+          {ALERTS.map((a) => (
+            <Row key={a.kind} label={a.label} hint={a.hint}>
+              <Switch on={flag(`alert.${a.kind}`, true)} onChange={toggle(`alert.${a.kind}`)} label={`${a.label} alerts`} />
+            </Row>
+          ))}
+        </Group>
+
+        <Group title="Claude Code" note="Aru reads your Claude limits from Claude Code's status line, and activity from its local logs. Nothing leaves this PC.">
+          <Row label={usage.data?.claude_connected ? "Connected" : "Not connected"} hint={usage.data?.claude_connected ? `Plan: ${usage.data.claude_plan ?? "unknown"}` : "Adds a small status-line command to Claude Code's settings. Your current status line is saved and put back if you disconnect."}>
+            {usage.data?.claude_connected ? (
+              <button className="btn ghost" onClick={() => void api.claudeDisconnect().then(usage.reload)}>
+                Disconnect
+              </button>
+            ) : (
+              <button className="btn primary" onClick={() => void api.claudeConnect().then(usage.reload)}>
+                Connect Claude Code
+              </button>
+            )}
+          </Row>
+        </Group>
+
+        <Group title="Weather">
+          <Row label="City" hint={place || "Not set yet"}>
+            {!city && (
+              <button className="btn" onClick={() => setCity(true)}>
+                Change city
+              </button>
+            )}
+          </Row>
+          {city && (
+            <div className="row-full">
+              <CitySearch onDone={() => setCity(false)} onCancel={() => setCity(false)} />
+            </div>
+          )}
+          <Row label="Units">
+            <Seg label="Temperature unit" value={s["weather.unit"] === "F" ? "F" : "C"} onChange={(v) => void set("weather.unit", v)} options={[{ value: "C", label: "°C" }, { value: "F", label: "°F" }]} />
+          </Row>
+        </Group>
+
+        <Group title="Water">
+          <Row label="Reminders" hint="A gentle pill alert to drink water">
+            <Switch on={flag("hydration.on")} onChange={toggle("hydration.on")} label="Water reminders" />
+          </Row>
+          <Row label="Every">
+            <Seg label="Reminder interval" value={Number(s["hydration.minutes"]) || 45} onChange={(v) => void set("hydration.minutes", String(v))} options={[15, 30, 45, 60, 90].map((m) => ({ value: m, label: `${m} min` }))} />
+          </Row>
+          <Row label="Daily goal">
+            <Seg label="Glasses per day" value={Number(s["water.goal"]) || 8} onChange={(v) => void set("water.goal", String(v))} options={[6, 8, 10, 12].map((m) => ({ value: m, label: `${m} glasses` }))} />
+          </Row>
+        </Group>
+
+        <Group title="Clipboard">
+          <Row label="Clean copied links" hint="Strips tracking like utm_source and fbclid as you copy">
+            <Switch on={flag("clean_links")} onChange={toggle("clean_links")} label="Clean copied links" />
+          </Row>
+        </Group>
+
+        <Group title="Aru">
+          <Row label="Start with Windows" hint="The notch is there after you sign in">
+            {autostart.data == null ? <Spinner /> : <Switch on={autostart.data} onChange={(v) => void api.autostartSet(v).then(() => autostart.set(v))} label="Start with Windows" />}
+          </Row>
+          <Row label="Quit" hint="Closes the notch and stops background checks.">
+            <button className="btn danger" onClick={() => void api.quit()}>
+              Quit Aru
+            </button>
+          </Row>
+        </Group>
+      </div>
+    </div>
+  );
+}
+
+function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <section className="group">
+      <div className="group-h">
+        <h2>{title}</h2>
+        {note && <p className="muted">{note}</p>}
+      </div>
+      <div className="group-rows">{children}</div>
+    </section>
+  );
+}
+
+function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="srow">
+      <div className="grow">
+        <div className="srow-l">{label}</div>
+        {hint && <div className="faint srow-h">{hint}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------- accounts
+
+function AccountsSection() {
+  const ready = useAsync(() => api.googleClientReady(), []);
+  const accounts = useAsync(() => api.accounts(), []);
+  useEvent("accounts:changed", () => void accounts.reload());
+  const { s, set } = useSettings();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
+
+  const addGoogle = async (hint?: string) => {
+    setBusy(hint ?? "new");
+    setErr(null);
+    try {
+      await api.accountAdd(hint);
+      await accounts.reload();
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const list = accounts.data ?? [];
+  const moneyAcct = s["money.account"] || list[0]?.email;
+  const showForm = adding || (accounts.data !== undefined && list.length === 0);
+
+  return (
+    <Group title="Email accounts" note="Mail, Calendar and the money ledger come from here. Passwords and calendar links stay in Windows Credential Manager on this PC.">
+      {list.map((a: Account) => (
+        <div key={a.email} className="srow acct-row">
+          <span className="acct-dot" style={{ background: a.color }} aria-hidden />
+          <div className="grow">
+            <div className="srow-l truncate">{a.email}</div>
+            <div className="faint srow-h">
+              {a.needs_auth ? (
+                <span className="err">Google signed this account out. Sign in again to keep it syncing.</span>
+              ) : (
+                [
+                  a.kind === "google" ? "Google sign-in" : a.has_calendar ? "Mail and calendar" : "Mail only",
+                  a.calendar_default && "Default calendar",
+                  a.email === moneyAcct && "Money is read from this inbox",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              )}
+            </div>
+          </div>
+          {a.needs_auth && (
+            <button className="btn primary sm" onClick={() => void addGoogle(a.email)} disabled={!!busy}>
+              {busy === a.email ? <Spinner size={14} /> : <RefreshCw />} Sign in again
+            </button>
+          )}
+          {a.kind === "imap" && <CalendarLink email={a.email} has={a.has_calendar} onDone={() => void accounts.reload()} />}
+          {!a.calendar_default && (a.kind === "google" || a.has_calendar) && (
+            <button className="btn ghost sm" onClick={() => void set("calendar.default", a.email).then(accounts.reload)}>
+              Make default calendar
+            </button>
+          )}
+          {a.email !== moneyAcct && (
+            <button className="btn ghost sm" onClick={() => void set("money.account", a.email)}>
+              Read money here
+            </button>
+          )}
+          <RemoveButton email={a.email} onRemoved={() => void accounts.reload()} />
+        </div>
+      ))}
+      {showForm ? (
+        <AddAccount
+          first={list.length === 0}
+          onAdded={() => {
+            setAdding(false);
+            void accounts.reload();
+          }}
+          onCancel={list.length ? () => setAdding(false) : undefined}
+        />
+      ) : (
+        <div className="srow">
+          <button className="btn primary" onClick={() => setAdding(true)}>
+            <Plus /> Add email account
+          </button>
+        </div>
+      )}
+      <details className="add-advanced">
+        <summary className="faint">Advanced: sign in with your own Google Cloud app instead</summary>
+        <p className="faint srow-h">Only if you'd rather not use an app password. It needs a Google Cloud project, about five minutes, once.</p>
+        {ready.data === false || editing ? (
+          <ClientSetup
+            onSaved={() => {
+              setEditing(false);
+              void ready.reload();
+            }}
+            onCancel={ready.data ? () => setEditing(false) : undefined}
+          />
+        ) : (
+          <div className="srow">
+            <button className="btn" onClick={() => void addGoogle()} disabled={!!busy}>
+              {busy === "new" ? <Spinner /> : <Plus />} {busy === "new" ? "Finish signing in in your browser…" : "Add Google account"}
+            </button>
+            <span className="grow" />
+            <button className="btn ghost sm" onClick={() => setEditing(true)}>
+              Change Google app
+            </button>
+          </div>
+        )}
+      </details>
+      {err && <Notice>{err}</Notice>}
+    </Group>
+  );
+}
+
+function RemoveButton({ email, onRemoved }: { email: string; onRemoved: () => void }) {
+  const [sure, setSure] = useState(false);
+  if (!sure)
+    return (
+      <button className="icon-btn" aria-label={`Remove ${email}`} title="Remove" onClick={() => setSure(true)}>
+        <Trash2 />
+      </button>
+    );
+  return (
+    <span className="row">
+      <button className="btn danger sm" onClick={() => void api.accountRemove(email).then(onRemoved)}>
+        Remove
+      </button>
+      <button className="btn ghost sm" onClick={() => setSure(false)}>
+        Keep
+      </button>
+    </span>
+  );
+}
+
+const STEPS: { text: ReactNode; url?: string }[] = [
+  { text: "Create a project in Google Cloud (any name, e.g. Aru).", url: "https://console.cloud.google.com/projectcreate" },
+  { text: "Enable the Gmail API and the Google Calendar API for it.", url: "https://console.cloud.google.com/apis/library/gmail.googleapis.com" },
+  { text: "Set up the consent screen as External, add yourself as a test user, then Publish so sign-ins don't expire weekly.", url: "https://console.cloud.google.com/auth/overview" },
+  { text: "Create an OAuth client of type Desktop app, then download its JSON or copy the ID and secret.", url: "https://console.cloud.google.com/auth/clients/create" },
+  { text: "Paste it below." },
+];
+
+function ClientSetup({ onSaved, onCancel }: { onSaved: () => void; onCancel?: () => void }) {
+  const [id, setId] = useState("");
+  const [secret, setSecret] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const json = id.trim().startsWith("{");
+  return (
+    <div className="client-setup">
+      <ol className="steps">
+        {STEPS.map((st, i) => (
+          <li key={i}>
+            <span className="step-n num">{i + 1}</span>
+            <span className="grow">{st.text}</span>
+            {st.url && (
+              <button className="btn ghost sm" onClick={() => void openUrl(st.url!)}>
+                Open <ExternalLink />
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+      <form
+        className="client-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setSaving(true);
+          setErr(null);
+          try {
+            await api.googleClientSave(id.trim(), secret.trim());
+            onSaved();
+          } catch (x) {
+            setErr(errText(x));
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        <label>
+          <span className="srow-l">Client ID, or the whole downloaded JSON</span>
+          <textarea className="field mono" rows={json ? 5 : 2} value={id} onChange={(e) => setId(e.target.value)} placeholder="1234-abc.apps.googleusercontent.com" spellCheck={false} />
+        </label>
+        {!json && (
+          <label>
+            <span className="srow-l">Client secret</span>
+            <input className="field mono" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="GOCSPX-…" autoComplete="off" spellCheck={false} />
+          </label>
+        )}
+        {err && <Notice>{err}</Notice>}
+        <div className="row">
+          <button className="btn primary" disabled={!id.trim() || (!json && !secret.trim()) || saving}>
+            {saving ? <Spinner /> : null} Save Google app
+          </button>
+          {onCancel && (
+            <button type="button" className="btn ghost" onClick={onCancel}>
+              Cancel
+            </button>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+}

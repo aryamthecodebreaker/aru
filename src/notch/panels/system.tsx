@@ -1,0 +1,389 @@
+import {
+  Cloud,
+  CloudDrizzle,
+  CloudFog,
+  CloudLightning,
+  CloudRain,
+  CloudSun,
+  File,
+  Folder,
+  FolderOpen,
+  Lock,
+  Moon,
+  RefreshCw,
+  Search,
+  Snowflake,
+  Sun,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api, errText, type Place } from "../../lib/api";
+import { bytes, duration, isoDay, relative, tempC } from "../../lib/format";
+import { useAsync, useDebounced, useNow, useSettings } from "../../lib/hooks";
+import { Meter, Notice, Seg, Spinner, Switch } from "../../ui/controls";
+import { Led } from "../../ui/Led";
+import { useNotch } from "../data";
+
+// -------------------------------------------------------------------- stats
+
+function NetGraph({ samples }: { samples: [number, number][] }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current;
+    const ctx = c?.getContext("2d");
+    if (!c || !ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = c.clientWidth;
+    const h = c.clientHeight;
+    c.width = w * dpr;
+    c.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const max = Math.max(64 * 1024, ...samples.flat());
+    const n = 60;
+    const bw = w / n;
+    samples.forEach(([down, up], i) => {
+      const x = (n - samples.length + i) * bw;
+      const dh = (down / max) * (h / 2 - 2);
+      const uh = (up / max) * (h / 2 - 2);
+      ctx.fillStyle = "#ffb23f";
+      ctx.fillRect(x + 1, h / 2 - dh, bw - 2, dh);
+      ctx.fillStyle = "#82d6a6";
+      ctx.fillRect(x + 1, h / 2 + 1, bw - 2, uh);
+    });
+    ctx.fillStyle = "#26262b";
+    ctx.fillRect(0, h / 2, w, 1);
+  }, [samples]);
+  return <canvas ref={ref} className="netgraph" role="img" aria-label="Network traffic, last two minutes: downloads above the line, uploads below" />;
+}
+
+export function StatsPanel() {
+  const { stats: s, net } = useNotch();
+  if (!s) return <div className="empty"><Spinner /></div>;
+  const mem = (s.mem_used / s.mem_total) * 100;
+  const disk = (s.disk_used / s.disk_total) * 100;
+  return (
+    <div className="statsp">
+      <div className="stat">
+        <h2 className="bay-h">CPU</h2>
+        <Led text={`${Math.round(s.cpu)}%`} dot={5} />
+        <Meter value={s.cpu} label="CPU load" />
+      </div>
+      <div className="stat">
+        <h2 className="bay-h">Memory</h2>
+        <Led text={`${Math.round(mem)}%`} dot={5} />
+        <Meter value={mem} label="Memory used" />
+        <p className="faint">{bytes(s.mem_used)} of {bytes(s.mem_total)}</p>
+      </div>
+      <div className="stat">
+        <h2 className="bay-h">Disk C:</h2>
+        <Led text={`${Math.round(disk)}%`} dot={5} />
+        <Meter value={disk} label="Disk used" hot={92} />
+        <p className="faint">{bytes(s.disk_total - s.disk_used)} free</p>
+      </div>
+      <div className="stat">
+        <h2 className="bay-h">Battery</h2>
+        {s.battery != null ? (
+          <>
+            <Led text={`${s.battery}%`} dot={5} />
+            <Meter value={s.battery} label="Battery charge" hot={101} />
+            <p className="faint">{s.charging ? "Plugged in" : "On battery"}</p>
+          </>
+        ) : (
+          <p className="muted">No battery. Running on mains.</p>
+        )}
+      </div>
+      <div className="stat wide">
+        <div className="row">
+          <h2 className="bay-h grow">Network</h2>
+          <span className="num"><span className="amber">↓ {bytes(s.net_down)}/s</span> · <span>↑ {bytes(s.net_up)}/s</span></span>
+        </div>
+        <NetGraph samples={net} />
+        <p className="faint">Up for {duration(s.uptime_secs)}</p>
+      </div>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------- screen time
+
+export function ScreenTimePanel() {
+  const today = isoDay();
+  const [day, setDay] = useState(today);
+  const week = useAsync(() => api.screentimeWeek(today), [today]);
+  const apps = useAsync(() => api.screentimeDay(day), [day]);
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      void week.reload();
+      void apps.reload();
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [day]);
+  const w = week.data ?? [];
+  const sel = w.find((d) => d.day === day)?.seconds ?? 0;
+  const idx = w.findIndex((d) => d.day === day);
+  const prev = idx > 0 ? w[idx - 1].seconds : 0;
+  const delta = prev ? Math.round(((sel - prev) / prev) * 100) : null;
+  const max = Math.max(1, ...w.map((d) => d.seconds));
+  const list = apps.data ?? [];
+  const top = list[0];
+
+  return (
+    <div className="stp">
+      <div className="stp-head">
+        <div>
+          <h2 className="bay-h">{day === today ? "Today" : new Date(day + "T00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</h2>
+          <Led text={duration(sel).toUpperCase()} dot={5} />
+          <p className="faint">
+            {delta == null ? "No data the day before" : `${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)}% vs the day before`}
+            {top && ` · most: ${top.name}`} · {list.length} apps
+          </p>
+        </div>
+        <div className="stp-week" role="group" aria-label="Last 7 days">
+          {w.map((d) => (
+            <button key={d.day} className={`stp-bar ${d.day === day ? "on" : ""}`} onClick={() => setDay(d.day)} aria-pressed={d.day === day} aria-label={`${d.day}: ${duration(d.seconds)}`}>
+              <i style={{ height: `${Math.max(3, (d.seconds / max) * 100)}%` }} />
+              <span>{new Date(d.day + "T00:00").toLocaleDateString("en-GB", { weekday: "narrow" })}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {list.length === 0 ? (
+        <p className="muted">Nothing recorded {day === today ? "yet today" : "that day"}. Aru counts the app in front, and pauses after 2 minutes without input.</p>
+      ) : (
+        <ul className="list stp-apps">
+          {list.slice(0, 20).map((a) => (
+            <li key={a.app}>
+              <span className="truncate stp-name">{a.name}</span>
+              <span className="stp-track"><i style={{ width: `${(a.seconds / list[0].seconds) * 100}%` }} /></span>
+              <span className="num">{duration(a.seconds)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------- quick controls
+
+export function ControlsPanel() {
+  const now = useNow(10_000);
+  const awake = useAsync(() => api.awakeGet(), []);
+  const dark = useAsync(() => api.darkModeGet(), []);
+  const [err, setErr] = useState<string | null>(null);
+  const [chosen, setChosen] = useState(15);
+  const a = awake.data ?? 0;
+  const mode = a === 0 ? 0 : a === -1 ? -1 : chosen;
+  const setAwake = (m: number) => {
+    if (m > 0) setChosen(m);
+    return api
+      .awakeSet(m)
+      .then(awake.set)
+      .catch((e) => setErr(errText(e)));
+  };
+
+  return (
+    <div className="ctl">
+      <div className="ctl-row">
+        <Sun />
+        <div className="grow">
+          <h2 className="bay-h">Keep awake</h2>
+          <p className="faint">
+            {a === 0 ? "Screen and PC sleep as usual." : a === -1 ? "Staying awake until you turn it off." : `Staying awake, ${relative(a * 1000, now).replace("in ", "")} left.`}
+          </p>
+        </div>
+        <Seg
+          label="Keep awake"
+          value={mode}
+          onChange={(v) => void setAwake(v)}
+          options={[
+            { value: 0, label: "Off" },
+            { value: 15, label: "15 min" },
+            { value: 60, label: "1 hour" },
+            { value: -1, label: "Until off" },
+          ]}
+        />
+      </div>
+      <div className="ctl-row">
+        <Moon />
+        <div className="grow">
+          <h2 className="bay-h">Dark mode</h2>
+          <p className="faint">Windows and app theme</p>
+        </div>
+        {dark.data != null && (
+          <Switch
+            on={dark.data}
+            label="Dark mode"
+            onChange={(v) => {
+              dark.set(v);
+              api.darkModeSet(v).catch((e) => setErr(errText(e)));
+            }}
+          />
+        )}
+      </div>
+      <div className="ctl-row">
+        <Lock />
+        <div className="grow">
+          <h2 className="bay-h">Lock PC</h2>
+          <p className="faint">Same as Windows + L</p>
+        </div>
+        <button className="btn" onClick={() => api.lockPc().catch((e) => setErr(errText(e)))}>
+          Lock now
+        </button>
+      </div>
+      {err && <Notice>{err}</Notice>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- downloads
+
+export function DownloadsPanel() {
+  const [days, setDays] = useState(3);
+  const list = useAsync(() => api.downloads(days), [days]);
+  const [err, setErr] = useState<string | null>(null);
+  const now = useNow(60_000);
+  return (
+    <div className="dlp">
+      <div className="row">
+        <Seg label="How far back" value={days} onChange={setDays} options={[{ value: 1, label: "Today" }, { value: 3, label: "3 days" }, { value: 7, label: "Week" }]} />
+        <span className="grow" />
+        <button className="btn ghost sm" onClick={() => void list.reload()}>
+          <RefreshCw /> Refresh
+        </button>
+      </div>
+      {err && <Notice>{err}</Notice>}
+      {list.error && <Notice>{list.error}</Notice>}
+      {list.data?.length === 0 && <p className="muted">Nothing downloaded in this time.</p>}
+      <ul className="list">
+        {(list.data ?? []).map((d) => (
+          <li key={d.path} className="dl">
+            <button className="dl-open grow" onClick={() => api.fileOpen(d.path).catch((e) => setErr(errText(e)))} title={`Open ${d.name}`}>
+              {d.is_dir ? <Folder width={16} className="faint" /> : <File width={16} className="faint" />}
+              <span className="truncate grow">{d.name}</span>
+              <span className="faint num">{d.is_dir ? "Folder" : bytes(d.size)}</span>
+              <span className="faint">{relative(d.modified, now)}</span>
+            </button>
+            <button className="icon-btn" aria-label={`Show ${d.name} in Explorer`} title="Show in Explorer" onClick={() => api.showInFolder(d.path).catch((e) => setErr(errText(e)))}>
+              <FolderOpen />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ weather
+
+export function weatherIcon(code: number, day = true): LucideIcon {
+  if (code === 0 || code === 1) return day ? Sun : Moon;
+  if (code === 2) return CloudSun;
+  if (code === 3) return Cloud;
+  if (code === 45 || code === 48) return CloudFog;
+  if (code >= 51 && code <= 57) return CloudDrizzle;
+  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return CloudRain;
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return Snowflake;
+  if (code >= 95) return CloudLightning;
+  return Cloud;
+}
+
+export function WeatherPanel() {
+  const { weather: w, refreshWeather } = useNotch();
+  const { s, set } = useSettings();
+  const unit = s["weather.unit"] === "F" ? "F" : "C";
+  const [searching, setSearching] = useState(false);
+  if (!w || searching) return <CitySearch onDone={() => { setSearching(false); refreshWeather(true); }} onCancel={w ? () => setSearching(false) : undefined} />;
+  const Icon = weatherIcon(w.code, w.is_day);
+  const lo = Math.min(...w.days.map((d) => d.min_c));
+  const hi = Math.max(...w.days.map((d) => d.max_c));
+  return (
+    <div className="wp">
+      <div className="wp-now">
+        <div className="row">
+          <h2 className="bay-h grow truncate">{w.place}</h2>
+          <Seg label="Units" value={unit} onChange={(v) => void set("weather.unit", v)} options={[{ value: "C", label: "°C" }, { value: "F", label: "°F" }]} />
+        </div>
+        <div className="row wp-big">
+          <Icon width={40} height={40} className="amber" />
+          <Led text={tempC(w.temp_c, unit)} dot={7} className="wp-temp" />
+        </div>
+        <p>{w.label} · H {tempC(w.days[0]?.max_c ?? w.temp_c, unit)} L {tempC(w.days[0]?.min_c ?? w.temp_c, unit)}</p>
+        <dl className="wp-facts">
+          <div><dt>Feels like</dt><dd>{tempC(w.feels_c, unit)}</dd></div>
+          <div><dt>Humidity</dt><dd>{w.humidity}%</dd></div>
+          <div><dt>Wind</dt><dd>{Math.round(w.wind_kmh)} km/h</dd></div>
+          <div><dt>Rain</dt><dd>{w.rain_pct}%</dd></div>
+        </dl>
+        <button className="btn ghost sm" onClick={() => setSearching(true)}>Change city</button>
+      </div>
+      <div className="wp-side">
+        <ol className="wp-hours" aria-label="Next 12 hours">
+          {w.hours.map((h) => {
+            const HI = weatherIcon(h.code);
+            return (
+              <li key={h.time}>
+                <span className="faint">{h.time.slice(11, 13)}</span>
+                <HI width={16} />
+                <span className="num">{tempC(h.temp_c, unit)}</span>
+                {h.rain_pct >= 20 && <span className="wp-rain num">{h.rain_pct}%</span>}
+              </li>
+            );
+          })}
+        </ol>
+        <ul className="list wp-days" aria-label="Next 7 days">
+          {w.days.map((d, i) => {
+            const DI = weatherIcon(d.code);
+            const left = ((d.min_c - lo) / (hi - lo || 1)) * 100;
+            const width = ((d.max_c - d.min_c) / (hi - lo || 1)) * 100;
+            return (
+              <li key={d.date}>
+                <span className="wp-dow">{i === 0 ? "Today" : new Date(d.date + "T00:00").toLocaleDateString("en-GB", { weekday: "short" })}</span>
+                <DI width={16} />
+                <span className="num faint">{tempC(d.min_c, unit)}</span>
+                <span className="wp-range"><i style={{ left: `${left}%`, width: `${Math.max(width, 4)}%` }} /></span>
+                <span className="num">{tempC(d.max_c, unit)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+export function CitySearch({ onDone, onCancel }: { onDone: () => void; onCancel?: () => void }) {
+  const [q, setQ] = useState("");
+  const dq = useDebounced(q.trim(), 350);
+  const res = useAsync(() => (dq.length >= 2 ? api.weatherSearch(dq) : Promise.resolve([] as Place[])), [dq]);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="city">
+      <h2 className="bay-h">Which city?</h2>
+      <div className="row">
+        <Search width={16} className="faint" />
+        <input className="field" autoFocus placeholder="Search a city, e.g. London" value={q} onChange={(e) => setQ(e.target.value)} aria-label="City" />
+        {onCancel && <button className="btn ghost" onClick={onCancel}>Cancel</button>}
+      </div>
+      {res.loading && dq.length >= 2 && <Spinner />}
+      {(err || res.error) && <Notice>{err ?? res.error}</Notice>}
+      <ul className="list">
+        {(res.data ?? []).map((p) => (
+          <li key={`${p.lat},${p.lon}`}>
+            <button
+              className="city-opt"
+              onClick={() =>
+                api
+                  .weatherSetPlace(p)
+                  .then(onDone)
+                  .catch((e) => setErr(errText(e)))
+              }
+            >
+              {p.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

@@ -1,0 +1,375 @@
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import {
+  Bell,
+  CalendarDays,
+  Droplet,
+  IndianRupee,
+  LayoutGrid,
+  Music,
+  Pause,
+  Pin,
+  PinOff,
+  Pipette,
+  Play,
+  Settings,
+  SkipBack,
+  SkipForward,
+  SquareTerminal,
+  Timer as TimerIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, type Alert, type Picked } from "../lib/api";
+import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
+import { Led, type LedEffect } from "../ui/Led";
+import { NotchDataProvider, useNotch } from "./data";
+import { useHang } from "./hang";
+import { PANELS, panelById } from "./panels";
+import { droppedFiles } from "./panels/tools";
+import { dwell, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
+
+type Mode = "pill" | "peek" | "open";
+
+// Logical sizes of each state; the hover hit-test uses these, not the
+// mid-animation DOM box, so the board stays open while it grows.
+const SIZE: Record<Mode, { w: number; h: number }> = {
+  pill: { w: 240, h: 30 },
+  peek: { w: 420, h: 76 },
+  open: { w: 820, h: 448 },
+};
+// Beside Numa (left or right position) the board keeps the pill as a top
+// strip, so Numa's own pill, which stays on top, only ever covers that strip
+// and never the board's controls.
+const STRIP = 36;
+// The pill always hangs at the window's centre (notch.rs); beside Numa the
+// open board shifts this far so it opens away from the pill's outer end.
+const SHIFT = (SIZE.open.w - SIZE.pill.w) / 2;
+const shiftOf = (mode: Mode, side: string) => (mode !== "open" ? 0 : side === "left" ? SHIFT : side === "right" ? -SHIFT : 0);
+const sizeOf = (mode: Mode, beside: boolean) => (mode === "open" && beside ? { w: SIZE.open.w, h: SIZE.open.h + STRIP } : SIZE[mode]);
+
+const ALERT_ICON: Record<string, LucideIcon> = {
+  media: Music,
+  agent: SquareTerminal,
+  meeting: CalendarDays,
+  money: IndianRupee,
+  timer: TimerIcon,
+  hydration: Droplet,
+  color: Pipette,
+};
+
+export function NotchApp() {
+  return (
+    <NotchDataProvider>
+      <Notch />
+    </NotchDataProvider>
+  );
+}
+
+function Notch() {
+  const { s, set } = useSettings();
+  const [hover, setHover] = useState(false);
+  const [peek, setPeek] = useState<Alert | null>(null);
+  const [picking, setPicking] = useState<Picked | null | "start">(null);
+  const [apps, setApps] = useState(false);
+  // Hovering while a new track is showing opens straight to the player,
+  // without changing the panel the board normally opens on.
+  const [override, setOverride] = useState<string | null>(null);
+  const pinned = s["notch.pinned"] === "1";
+  const side = s["notch.position"] || "left";
+  const beside = side !== "center";
+  const panel = panelById(override ?? s["notch.panel"]) ?? PANELS[0];
+
+  const mode: Mode = picking ? "peek" : hover || pinned ? "open" : peek ? "peek" : "pill";
+  const hang = useHang(mode);
+
+  // Hold Ctrl (or Alt) and scroll over the notch to resize it (80% to 130%).
+  const scaleRef = useRef(1);
+  scaleRef.current = Number(s["notch.scale"] || 1);
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.altKey) return;
+      e.preventDefault();
+      const next = Math.min(1.3, Math.max(0.8, Math.round((scaleRef.current + (e.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100));
+      if (next !== scaleRef.current) void set("notch.scale", String(next));
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => window.removeEventListener("wheel", onWheel);
+  }, [set]);
+
+  useEvent<boolean>("notch:hover", (h) => {
+    setHover(h);
+    if (h && peek?.kind === "media") setOverride("media");
+    if (!h) {
+      setApps(false);
+      setOverride(null);
+    }
+  });
+
+  // Alerts: show for a few seconds, newest wins.
+  const peekTimer = useRef<number>(0);
+  useEvent<Alert>("notch:alert", (a) => {
+    setPeek(a);
+    window.clearTimeout(peekTimer.current);
+    peekTimer.current = window.setTimeout(() => setPeek(null), a.kind === "media" ? 4500 : 6000);
+  });
+
+  // Colour picking: the pill shows the colour under the cursor.
+  useEvent<Picked>("color:hover", (p) => setPicking(p));
+  useEvent<Picked>("color:picked", (p) => {
+    setPicking(null);
+    void api.clipCopy(p.hex);
+    showLocal({ kind: "color", title: p.hex, body: "Copied to clipboard", art: null });
+  });
+  useEvent("color:cancelled", () => setPicking(null));
+  const showLocal = (a: Alert) => {
+    setPeek(a);
+    window.clearTimeout(peekTimer.current);
+    peekTimer.current = window.setTimeout(() => setPeek(null), 4000);
+  };
+
+  // Files dropped on the notch go to the converter when it's open, else the shelf.
+  const panelRef = useRef(panel.id);
+  panelRef.current = panel.id;
+  useEffect(() => {
+    let un: (() => void) | undefined;
+    getCurrentWebview()
+      .onDragDropEvent((e) => {
+        if (e.payload.type !== "drop" || e.payload.paths.length === 0) return;
+        const paths = e.payload.paths;
+        if (panelRef.current === "converter") droppedFiles.set((f) => [...f, ...paths.filter((p) => !f.includes(p))]);
+        else {
+          void addToShelf(paths);
+          void set("notch.panel", "shelf");
+        }
+      })
+      .then((u) => (un = u));
+    return () => un?.();
+  }, [set]);
+  const [shelf, setShelf] = useJsonSetting<{ kind: "file" | "text"; value: string; at: number }[]>("shelf.items", []);
+  const shelfRef = useRef(shelf);
+  shelfRef.current = shelf;
+  const addToShelf = (paths: string[]) =>
+    setShelf([...paths.filter((p) => !shelfRef.current.some((i) => i.value === p)).map((p) => ({ kind: "file" as const, value: p, at: Date.now() })), ...shelfRef.current]);
+
+  // Report the visible area so Rust knows where hovering counts.
+  useLayoutEffect(() => {
+    const { w, h } = sizeOf(mode, beside);
+    const x = (window.innerWidth - w) / 2 + shiftOf(mode, side);
+    // The pill gets a few extra pixels below so it's easy to hit.
+    void api.notchSetHit({ x, y: 0, w, h: mode === "pill" ? h + 6 : h });
+  }, [mode, beside, side]);
+
+  return (
+    <div ref={hang.ref} className={`hang ${hang.carried ? "carried" : ""} ${hang.landed ? "landed" : ""}`} style={{ left: shiftOf(mode, side) }} {...hang.handlers}>
+      {mode === "pill" && (
+        <>
+          <i className="wire l" aria-hidden />
+          <i className="wire r" aria-hidden />
+        </>
+      )}
+      <div
+        className={`shell ${mode} ${beside ? `beside beside-${side}` : ""}`}
+        style={{ width: sizeOf(mode, beside).w, height: sizeOf(mode, beside).h }}
+        title={mode === "pill" ? "Drag along the top edge to move · Ctrl+scroll to resize" : undefined}
+      >
+        {mode === "open" && beside && (
+          <div className="board-strip">
+            <Pill />
+          </div>
+        )}
+        {mode === "pill" && <Pill />}
+        {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : peek && <Peek a={peek} />)}
+        {mode === "open" && (
+          <Board
+            panel={panel.id}
+            apps={apps}
+            pinned={pinned}
+            onApps={() => setApps((a) => !a)}
+            onPanel={(id) => {
+              setApps(false);
+              setOverride(null);
+              void set("notch.panel", id);
+            }}
+            onPin={() => void set("notch.pinned", pinned ? "0" : "1")}
+            onPickColor={() => {
+              setPicking("start");
+              api.colorPick().catch(() => setPicking(null));
+            }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------- pill
+
+function Pill() {
+  const d = useNotch();
+  const { s } = useSettings();
+  const now = useNow(1000);
+  const [enabled] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
+  const unit = s["weather.unit"] === "F" ? "F" : "C";
+  const items = tickerItems(enabled, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, weather: d.weather, media: d.media, unit });
+  const [i, setI] = useState(0);
+  const current = items.length ? items[i % items.length] : null;
+
+  useEffect(() => {
+    if (!current) return;
+    const id = window.setTimeout(() => setI((n) => n + 1), dwell(current.text, 15) * 1000);
+    return () => window.clearTimeout(id);
+  }, [current?.key, current && current.text.length > 15 ? current.text : null]);
+
+  const message = s["message.on"] === "1" && s["message.text"] ? s["message.text"] : null;
+  const playing = d.media?.playing;
+  return (
+    <div className="pill-face">
+      <span className={`pill-lamp ${playing ? "on" : ""}`} aria-hidden />
+      {message ? (
+        <Led
+          text={message}
+          dot={2.4}
+          effect={(s["message.effect"] as LedEffect) || "scroll"}
+          color={s["message.color"] || undefined}
+          speed={Number(s["message.speed"]) || 22}
+          align="center"
+          className="grow"
+        />
+      ) : (
+        <Led key={current?.key} text={current?.text ?? "ARU"} dot={2.4} align="center" className="grow pill-led" />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------- peek
+
+function Peek({ a }: { a: Alert }) {
+  const Icon = ALERT_ICON[a.kind] ?? Bell;
+  const color = a.kind === "color" ? a.title : null;
+  return (
+    <div className="peek-face" role="status">
+      {a.art ? (
+        <img className="peek-art" src={a.art} alt="" />
+      ) : color ? (
+        <span className="peek-art swatch" style={{ background: color }} />
+      ) : (
+        <span className="peek-art icon">
+          <Icon />
+        </span>
+      )}
+      <div className="grow peek-text">
+        <Led text={a.title} dot={3} label={a.title} />
+        {a.body && <div className="peek-body truncate">{a.body}</div>}
+      </div>
+    </div>
+  );
+}
+
+function PickPeek({ p }: { p: Picked | null }) {
+  return (
+    <div className="peek-face" role="status">
+      <span className="peek-art swatch" style={{ background: p?.hex ?? "transparent" }} />
+      <div className="grow peek-text">
+        <Led text={p ? p.hex : "PICK A COLOUR"} dot={3} />
+        <div className="peek-body">Click anywhere, or Enter to pick · Esc cancels</div>
+      </div>
+    </div>
+  );
+}
+
+// --------------------------------------------------------------------- board
+
+function Board(props: {
+  panel: string;
+  apps: boolean;
+  pinned: boolean;
+  onApps: () => void;
+  onPanel: (id: string) => void;
+  onPin: () => void;
+  onPickColor: () => void;
+}) {
+  const d = useNotch();
+  const now = useNow(15_000);
+  const p = panelById(props.panel) ?? PANELS[0];
+  const Icon = p.icon;
+  const guide = p.guide?.(now) ?? new Date(now).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  const Comp = p.Comp;
+  return (
+    <div className="board">
+      <header className="board-head">
+        <button className={`apps-btn ${props.apps ? "on" : ""}`} onClick={props.onApps} aria-expanded={props.apps}>
+          <LayoutGrid />
+          Apps
+        </button>
+        <div className="board-title">
+          <Icon aria-hidden />
+          <h1>{props.apps ? "All panels" : p.title}</h1>
+          {!props.apps && <span className="guide">{guide}</span>}
+        </div>
+        <MiniPlayer />
+        {d.stats?.battery != null && (
+          <span className="batt" title={d.stats.charging ? "Charging" : "On battery"}>
+            {d.stats.battery}%<i style={{ width: `${d.stats.battery}%` }} className={d.stats.charging ? "chg" : ""} />
+          </span>
+        )}
+        <button className={`icon-btn ${props.pinned ? "on" : ""}`} onClick={props.onPin} aria-label={props.pinned ? "Unpin, close when the mouse leaves" : "Pin open"} title={props.pinned ? "Unpin" : "Pin open"}>
+          {props.pinned ? <PinOff /> : <Pin />}
+        </button>
+        <button className="icon-btn" onClick={() => void api.openMain("settings")} aria-label="Open settings" title="Settings">
+          <Settings />
+        </button>
+      </header>
+      <main className="board-body">
+        {props.apps ? (
+          <div className="apps-grid">
+            {PANELS.map((x) => (
+              <button key={x.id} className={`app-tile ${x.id === p.id ? "on" : ""}`} onClick={() => props.onPanel(x.id)}>
+                <x.icon />
+                <span>{x.title}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <Comp go={props.onPanel} pickColor={props.onPickColor} />
+        )}
+      </main>
+      <nav className="dock" aria-label="Panels">
+        {PANELS.map((x) => (
+          <button
+            key={x.id}
+            className={`dock-btn ${x.id === p.id && !props.apps ? "on" : ""}`}
+            onClick={() => props.onPanel(x.id)}
+            aria-label={x.title}
+            aria-current={x.id === p.id && !props.apps ? "page" : undefined}
+            title={x.title}
+          >
+            <x.icon />
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+/** Transport controls in the header whenever something is playing. */
+function MiniPlayer() {
+  const { media } = useNotch();
+  if (!media?.title) return null;
+  return (
+    <div className="mini-player">
+      <span className="truncate" title={`${media.title} · ${media.artist}`}>
+        {media.title}
+      </span>
+      <button className="icon-btn" aria-label="Previous track" onClick={() => void api.mediaControl("prev")}>
+        <SkipBack />
+      </button>
+      <button className="icon-btn" aria-label={media.playing ? "Pause" : "Play"} onClick={() => void api.mediaControl("toggle")}>
+        {media.playing ? <Pause /> : <Play />}
+      </button>
+      <button className="icon-btn" aria-label="Next track" onClick={() => void api.mediaControl("next")}>
+        <SkipForward />
+      </button>
+    </div>
+  );
+}

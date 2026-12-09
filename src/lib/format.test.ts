@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { bytes, clock, count, duration, initials, isoDay, isUrl, mailDate, money, moneyShort, relative, tempC, textMeta } from "./format";
+
+describe("money", () => {
+  it("formats rupees with Indian grouping", () => {
+    expect(money(125000, "INR")).toBe("₹1,250");
+    expect(money(12345678, "INR")).toBe("₹1,23,456.78");
+    expect(money(-50000, "INR")).toBe("−₹500");
+    expect(money(50000, "INR", { sign: true })).toBe("+₹500");
+  });
+  it("keeps cents for dollars", () => {
+    expect(money(1250, "USD")).toBe("$12.50");
+    expect(money(2000, "XYZ")).toBe("XYZ 20");
+  });
+  it("shortens big amounts", () => {
+    expect(moneyShort(12_50_000_00, "INR")).toBe("₹12.5L");
+    expect(moneyShort(4_500_000, "INR")).toBe("₹45K");
+    expect(moneyShort(340_000, "USD")).toBe("$3.4K");
+    expect(moneyShort(99_900, "INR")).toBe("₹999");
+  });
+});
+
+describe("numbers and time", () => {
+  it("bytes and counts", () => {
+    expect(bytes(512)).toBe("512 B");
+    expect(bytes(706.8453269216842)).toBe("707 B");
+    expect(bytes(1536)).toBe("1.5 KB");
+    expect(bytes(5 * 1024 ** 3)).toBe("5.0 GB");
+    expect(count(2_400_000)).toBe("2.4M");
+    expect(count(15_300)).toBe("15.3K");
+    expect(count(950)).toBe("950");
+  });
+  it("durations and clocks", () => {
+    expect(duration(7500)).toBe("2h 05m");
+    expect(duration(161 * 3600 + 43 * 60)).toBe("6d 17h");
+    expect(duration(840)).toBe("14m");
+    expect(duration(40)).toBe("40s");
+    expect(clock(25 * 60_000)).toBe("25:00");
+    expect(clock(3_723_000)).toBe("1:02:03");
+    expect(clock(-5)).toBe("0:00");
+  });
+  it("relative times", () => {
+    const now = new Date(2026, 11, 3, 12, 0).getTime();
+    expect(relative(now + 12 * 60_000, now)).toBe("in 12m");
+    expect(relative(now - 3 * 3_600_000, now)).toBe("3h ago");
+    expect(relative(now + 10_000, now)).toBe("now");
+    expect(relative(new Date(2026, 11, 2, 9).getTime() - 86_400_000 * 0, now)).toBe("yesterday");
+    expect(relative(new Date(2026, 10, 20).getTime(), now)).toBe("20 Nov");
+  });
+  it("mail dates", () => {
+    const now = new Date(2026, 11, 3, 18, 0).getTime();
+    expect(mailDate(new Date(2026, 11, 1, 9).getTime(), now)).toBe("Tue");
+    expect(mailDate(new Date(2025, 0, 5).getTime(), now)).toBe("5 Jan 2025");
+  });
+  it("iso day is local", () => {
+    expect(isoDay(new Date(2026, 0, 9, 23, 59).getTime())).toBe("2026-01-09");
+  });
+});
+
+describe("text", () => {
+  it("initials", () => {
+    expect(initials("Google Play")).toBe("GP");
+    expect(initials("razorpay")).toBe("R");
+    expect(initials("  ")).toBe("?");
+  });
+  it("temperature units", () => {
+    expect(tempC(24.4, "C")).toBe("24°");
+    expect(tempC(0, "F")).toBe("32°");
+  });
+  it("clipboard meta and links", () => {
+    expect(textMeta("hello there  world")).toEqual({ words: 3, chars: 18 });
+    expect(textMeta("")).toEqual({ words: 0, chars: 0 });
+    expect(isUrl("https://x.com/a?b=1")).toBe(true);
+    expect(isUrl("see https://x.com")).toBe(false);
+  });
+});
