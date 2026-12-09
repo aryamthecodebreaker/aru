@@ -120,6 +120,76 @@ fn tls() -> TlsConnector {
     TlsConnector::from(Arc::new(config))
 }
 
+/// A mail bridge on this PC (Proton Bridge): the traffic never leaves the
+/// machine, and the bridge signs its own certificate.
+fn is_local(host: &str) -> bool {
+    matches!(host.to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]")
+}
+
+/// TLS for a local bridge: its self-signed certificate is accepted, but
+/// only ever for a loopback address (see `is_local`).
+fn tls_local() -> TlsConnector {
+    use tokio_rustls::rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use tokio_rustls::rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
+    use tokio_rustls::rustls::pki_types::{CertificateDer, UnixTime};
+    use tokio_rustls::rustls::{DigitallySignedStruct, Error, SignatureScheme};
+
+    #[derive(Debug)]
+    struct LocalBridge(Arc<CryptoProvider>);
+    impl ServerCertVerifier for LocalBridge {
+        fn verify_server_cert(&self, _: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime) -> Result<ServerCertVerified, Error> {
+            Ok(ServerCertVerified::assertion())
+        }
+        fn verify_tls12_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
+            verify_tls12_signature(m, c, d, &self.0.signature_verification_algorithms)
+        }
+        fn verify_tls13_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
+            verify_tls13_signature(m, c, d, &self.0.signature_verification_algorithms)
+        }
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            self.0.signature_verification_algorithms.supported_schemes()
+        }
+    }
+    let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
+    let config = ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .expect("TLS versions")
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(LocalBridge(provider)))
+        .with_no_client_auth();
+    TlsConnector::from(Arc::new(config))
+}
+
+/// One CRLF-terminated line, read a byte at a time so nothing meant for
+/// the TLS handshake is swallowed.
+async fn read_line(tcp: &mut TcpStream) -> Result<String, String> {
+    use tokio::io::AsyncReadExt;
+    let mut line = Vec::new();
+    loop {
+        let b = tcp.read_u8().await.map_err(|e| e.to_string())?;
+        line.push(b);
+        if b == b'\n' || line.len() > 8192 {
+            return Ok(String::from_utf8_lossy(&line).into_owned());
+        }
+    }
+}
+
+/// Plain IMAP until STARTTLS (what Proton Bridge speaks on port 1143).
+async fn starttls(tcp: &mut TcpStream, host: &str) -> Result<(), String> {
+    use tokio::io::AsyncWriteExt;
+    let greeting = read_line(tcp).await.map_err(|e| format!("No greeting from {host}: {e}"))?;
+    if !greeting.starts_with("* OK") && !greeting.starts_with("* PREAUTH") {
+        return Err(format!("{host} did not greet: {}", greeting.trim()));
+    }
+    tcp.write_all(b"a0 STARTTLS\r\n").await.map_err(|e| e.to_string())?;
+    loop {
+        let l = read_line(tcp).await.map_err(|e| format!("{host} closed the connection: {e}"))?;
+        if let Some(rest) = l.strip_prefix("a0 ") {
+            return if rest.to_ascii_uppercase().starts_with("OK") { Ok(()) } else { Err(format!("{host} refused a secure connection: {}", rest.trim())) };
+        }
+    }
+}
+
 fn friendly_login_error(cfg: &Config, raw: &str) -> String {
     let l = raw.to_ascii_lowercase();
     if l.contains("application-specific password") || l.contains("app password") || (cfg.is_gmail() && l.contains("invalid credentials")) {
@@ -136,17 +206,32 @@ fn friendly_login_error(cfg: &Config, raw: &str) -> String {
 
 async fn open(cfg: &Config) -> Result<Session, String> {
     let connect = async {
-        let tcp = TcpStream::connect((cfg.host.as_str(), cfg.port))
-            .await
-            .map_err(|e| format!("Could not reach {} ({e}). Check your connection, or the server under Advanced.", cfg.host))?;
-        let name = ServerName::try_from(cfg.host.clone()).map_err(|_| "That mail server name is not valid.".to_string())?;
-        let stream = tls().connect(name, tcp).await.map_err(|e| format!("Secure connection to {} failed: {e}", cfg.host))?;
+        let local = is_local(&cfg.host);
+        let mut tcp = TcpStream::connect((cfg.host.trim_matches(['[', ']']), cfg.port)).await.map_err(|e| {
+            if local {
+                format!("Could not reach the mail bridge on this PC ({e}). Is Proton Mail Bridge running?")
+            } else {
+                format!("Could not reach {} ({e}). Check your connection, or the server under Advanced.", cfg.host)
+            }
+        })?;
+        // Port 993 is TLS from the first byte; anything else on a local
+        // bridge starts plain and upgrades with STARTTLS.
+        let upgrade = local && cfg.port != 993;
+        if upgrade {
+            starttls(&mut tcp, &cfg.host).await?;
+        }
+        let name = ServerName::try_from(cfg.host.trim_matches(['[', ']']).to_string()).map_err(|_| "That mail server name is not valid.".to_string())?;
+        let connector = if local { tls_local() } else { tls() };
+        let stream = connector.connect(name, tcp).await.map_err(|e| format!("Secure connection to {} failed: {e}", cfg.host))?;
         let mut client = async_imap::Client::new(stream);
-        client
-            .read_response()
-            .await
-            .map_err(|e| format!("No greeting from {}: {e}", cfg.host))?
-            .ok_or_else(|| format!("{} closed the connection.", cfg.host))?;
+        // After STARTTLS the server doesn't greet again.
+        if !upgrade {
+            client
+                .read_response()
+                .await
+                .map_err(|e| format!("No greeting from {}: {e}", cfg.host))?
+                .ok_or_else(|| format!("{} closed the connection.", cfg.host))?;
+        }
         client.login(&cfg.user, &cfg.password).await.map_err(|(e, _)| friendly_login_error(cfg, &e.to_string()))
     };
     tokio::time::timeout(TIMEOUT, connect).await.map_err(|_| format!("{} took too long to answer.", cfg.host))?
@@ -604,6 +689,25 @@ pub async fn money_mail(
 
 #[cfg(test)]
 mod tests {
+    /// Against a real local bridge-like server (self-signed cert, STARTTLS):
+    /// ARU_LOCAL_IMAP_PORT=1143 ARU_LOCAL_IMAP_PASS=... cargo test local_bridge -- --ignored
+    #[tokio::test]
+    #[ignore]
+    async fn local_bridge_starttls() {
+        let port: u16 = std::env::var("ARU_LOCAL_IMAP_PORT").unwrap().parse().unwrap();
+        let password = std::env::var("ARU_LOCAL_IMAP_PASS").unwrap();
+        let cfg = Config { host: "127.0.0.1".into(), port, user: "me@proton.me".into(), password };
+        verify(&cfg).await.unwrap();
+        let bad = Config { password: "wrong".into(), ..cfg };
+        assert!(verify(&bad).await.is_err());
+    }
+
+    #[test]
+    fn local_hosts() {
+        assert!(is_local("127.0.0.1") && is_local("LOCALHOST") && is_local("::1"));
+        assert!(!is_local("imap.gmail.com") && !is_local("127.0.0.2.evil.com"));
+    }
+
     use super::*;
 
     #[test]
