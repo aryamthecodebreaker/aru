@@ -268,6 +268,13 @@ html.notch #root {
   opacity: 0.55;
   white-space: nowrap;
 }
+button.ver:not(.ready) {
+  cursor: pointer;
+}
+button.ver:not(.ready):hover:not(:disabled) {
+  color: var(--ink-2);
+  opacity: 1;
+}
 .ver.ready {
   height: 20px;
   padding: 0 8px;

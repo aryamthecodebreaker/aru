@@ -184,6 +184,8 @@ export const api = {
   autostartGet: () => call<boolean>("autostart_get"),
   autostartSet: (on: boolean) => call<void>("autostart_set", { on }),
   updateStatus: () => call<UpdateStatus>("update_status"),
+  /** Check GitHub now. Rejects when this copy can't update or GitHub can't be reached. */
+  updateCheck: () => call<UpdateStatus>("update_check"),
   updateInstall: () => call<void>("update_install"),
 
   googleClientReady: () => call<boolean>("google_client_ready"),

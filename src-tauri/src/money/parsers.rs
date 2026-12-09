@@ -369,7 +369,13 @@ pub fn money_query() -> String {
     format!("from:({}) OR subject:({})", MONEY_SENDERS.join(" OR "), subjects.join(" OR "))
 }
 
+/// The transaction in a money email, if any. A $0 receipt (a free plan, a
+/// trial) is not a transaction.
 pub fn parse(e: &Email) -> Option<Parsed> {
+    parse_any(e).filter(|p| p.amount_minor > 0)
+}
+
+fn parse_any(e: &Email) -> Option<Parsed> {
     let domain = domain_of(e.from);
     let from_l = e.from.to_lowercase();
     if domain.ends_with("famapp.in") {
@@ -416,6 +422,11 @@ mod tests {
         assert_eq!(to_minor("18"), Some(1_800));
         assert_eq!(to_minor("1.234"), None);
         assert_eq!(to_minor("abc"), None);
+    }
+
+    #[test]
+    fn zero_receipts_are_not_transactions() {
+        assert!(p("Vercel Inc <invoice+statements@vercel.com>", "Your receipt from Vercel Inc #1234-5678", "Receipt\nAmount paid $0.00\nPaid December 1, 2026").is_none());
     }
 
     #[test]

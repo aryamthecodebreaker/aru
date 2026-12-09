@@ -365,8 +365,18 @@ function Board(props: {
 function Version() {
   const [st, setSt] = useState<UpdateStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const flash = (text: string, why?: string) => {
+    if (why) console.warn(why);
+    setNote(text);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setNote(null), 4000);
+  };
   useEffect(() => {
     api.updateStatus().then(setSt).catch(() => {});
+    return () => window.clearTimeout(timer.current);
   }, []);
   useEvent<UpdateStatus>("update:status", setSt);
   if (!st) return null;
@@ -379,10 +389,27 @@ function Version() {
     );
   }
   if (!st.ready) {
+    const label = checking ? "Checking…" : note ?? `v${st.current}`;
     return (
-      <span className="ver" title={`Aru v${st.current}. Updates install by themselves.`}>
-        v{st.current}
-      </span>
+      <button
+        className="ver"
+        disabled={checking}
+        title={`Aru v${st.current}. Click to check for updates.`}
+        onClick={() => {
+          setChecking(true);
+          setNote(null);
+          api
+            .updateCheck()
+            .then((s) => {
+              setSt(s);
+              if (!s.ready && !s.manual) flash("Up to date");
+            })
+            .catch((e) => flash(errText(e).length > 40 ? "Couldn't check" : errText(e), errText(e)))
+            .finally(() => setChecking(false));
+        }}
+      >
+        {label}
+      </button>
     );
   }
   return (

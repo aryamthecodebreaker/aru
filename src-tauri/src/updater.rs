@@ -109,8 +109,8 @@ pub fn start(app: &AppHandle) {
         tokio::time::sleep(FIRST_CHECK).await;
         loop {
             let task = tauri::async_runtime::spawn(check(a.clone()));
-            if task.await.is_err() {
-                log("update check failed unexpectedly; trying again later");
+            if !matches!(task.await, Ok(Ok(()))) {
+                log("update check didn't finish; trying again later");
             }
             tokio::time::sleep(CHECK_EVERY).await;
         }
@@ -131,23 +131,39 @@ pub fn start(app: &AppHandle) {
         .expect("spawn update thread");
 }
 
-async fn check(app: AppHandle) {
+/// "Check for updates" on the notch: look now instead of waiting for the
+/// next six-hourly check. Err when this copy can't update itself or GitHub
+/// couldn't be reached, so "up to date" is never shown by mistake.
+pub async fn check_now(app: AppHandle) -> Result<Status, String> {
+    if crate::startup::packaged() {
+        return Err("The Microsoft Store keeps this copy up to date.".into());
+    }
+    if cfg!(debug_assertions) {
+        return Err("Development builds don't update.".into());
+    }
+    check(app.clone()).await?;
+    Ok(status(&app))
+}
+
+async fn check(app: AppHandle) -> Result<(), String> {
     if signed(&app).await {
-        return;
+        return Ok(());
     }
     // No signed update came through: see if GitHub has a newer release anyway.
-    let Some(rel) = latest_release(&app).await else { return };
+    let Some(rel) = latest_release(&app).await else {
+        return Err("Couldn't reach GitHub. Check your connection and try again.".into());
+    };
     let current = app.package_info().version.to_string();
     if !is_newer(&rel.version, &current) {
-        return;
+        return Ok(());
     }
     let st = app.state::<Pending>();
     if st.0.lock().is_ok_and(|p| p.is_some()) {
-        return;
+        return Ok(());
     }
     let known = st.1.lock().ok().and_then(|m| m.as_ref().map(|m| m.version.clone()));
     if known.as_deref() == Some(rel.version.as_str()) {
-        return;
+        return Ok(());
     }
     log(&format!("v{} is out but can't update by itself; asking the user to download it", rel.version));
     if let Ok(mut m) = st.1.lock() {
@@ -155,6 +171,7 @@ async fn check(app: AppHandle) {
     }
     crate::notch::alert(&app, "update", format!("Aru v{} is out", rel.version), "Open the notch and click it to download", None);
     let _ = app.emit("update:status", status(&app));
+    Ok(())
 }
 
 /// The signed path. True when an update is downloaded (now or earlier).

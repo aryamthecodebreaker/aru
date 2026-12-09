@@ -181,6 +181,7 @@ pub fn run() {
             commands::autostart_set,
             commands::autostart_get,
             commands::update_status,
+            commands::update_check,
             commands::update_install,
             commands::google_client_ready,
             commands::google_client_save,

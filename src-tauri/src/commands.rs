@@ -85,6 +85,11 @@ pub fn update_status(app: AppHandle) -> crate::updater::Status {
 }
 
 #[tauri::command]
+pub async fn update_check(app: AppHandle) -> Result<crate::updater::Status, String> {
+    crate::updater::check_now(app).await
+}
+
+#[tauri::command]
 pub fn update_install(app: AppHandle) -> R<()> {
     crate::updater::install(&app)
 }
