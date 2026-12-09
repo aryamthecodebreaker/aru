@@ -332,7 +332,7 @@ button.ver:not(.ready):hover:not(:disabled) {
   position: relative;
   display: grid;
   place-items: center;
-  width: 32px;
+  width: 30px;
   height: 32px;
   border: 0;
   border-radius: var(--r-1);

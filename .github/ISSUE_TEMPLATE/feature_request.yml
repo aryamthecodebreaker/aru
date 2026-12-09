@@ -1,0 +1,22 @@
+name: Feature idea
+description: A panel, an alert, or something Aru should do.
+labels: ["idea"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would it help you do?
+      description: The moment in your day where you'd use it.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How you picture it working. A sketch or screenshot helps.
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Fits Aru's rules
+      options:
+        - label: It works without an Aru account, server or API key, and keeps data on the PC.

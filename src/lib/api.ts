@@ -158,6 +158,20 @@ export type Mixer = { volume: number; muted: boolean; mic_muted: boolean | null;
 export type Download = { name: string; path: string; size: number; modified: number /* ms */; is_dir: boolean };
 export type Converted = { src: string; out: string | null; error: string | null };
 export type Picked = { hex: string; r: number; g: number; b: number; x: number; y: number };
+export type AgentAsk = { id: number; tool: string; detail: string; at: number; can_answer: boolean };
+export type Agent = {
+  id: string;
+  tool: "claude" | "codex";
+  project: string;
+  cwd: string;
+  state: "ready" | "working" | "waiting" | "done" | "failed";
+  prompt: string | null;
+  note: string | null;
+  started: number;
+  since: number;
+  updated: number;
+  ask: AgentAsk | null;
+};
 export type Alert = { kind: string; title: string; body: string; art: string | null };
 export type HitRect = { x: number; y: number; w: number; h: number };
 
@@ -219,6 +233,9 @@ export const api = {
   claudeConnect: () => call<void>("claude_connect"),
   claudeDisconnect: () => call<void>("claude_disconnect"),
   claudeStats: () => call<ClaudeStats>("claude_stats"),
+  agents: () => call<Agent[]>("agents_list"),
+  agentsDecide: (id: number, allow: boolean) => call<boolean>("agents_decide", { id, allow }),
+  agentsSetApprove: (on: boolean, hold?: number) => call<void>("agents_set_approve", { on, hold: hold ?? null }),
 
   clipHistory: () => call<Clip[]>("clip_history"),
   clipCopy: (text: string) => call<void>("clip_copy", { text }),

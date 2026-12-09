@@ -430,9 +430,57 @@ pub async fn usage_snapshot(state: State<'_, AppState>) -> R<usage::UsageSnapsho
     tokio::task::spawn_blocking(move || usage::snapshot(&dir)).await.map_err(|e| e.to_string())
 }
 
+fn exe_path() -> R<String> {
+    Ok(std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned())
+}
+
+/// Seconds a permission request may wait for the notch, if that's on.
+fn approve_plan(app: &AppHandle) -> Option<u64> {
+    crate::agents::approve_on(app).then(|| crate::agents::hold_secs(app))
+}
+
 #[tauri::command]
-pub fn claude_connect(state: State<AppState>) -> R<()> {
-    usage::connect_claude(&state.data_dir)
+pub fn claude_connect(app: AppHandle, state: State<AppState>) -> R<()> {
+    usage::connect_claude(&state.data_dir, &exe_path()?, approve_plan(&app))
+}
+
+/// At start: bring Claude Code's hooks up to this version of Aru.
+pub fn refresh_claude_hooks(app: &AppHandle) {
+    // A dev build's exe needs the dev server; never point Claude Code at it.
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let Ok(exe) = exe_path() else { return };
+    match usage::refresh_hooks(&app.state::<AppState>().data_dir, &exe, approve_plan(app)) {
+        Ok(true) => crate::life::log("Claude Code hooks updated"),
+        Ok(false) => {}
+        Err(e) => crate::life::log(&format!("Claude Code hooks not updated: {e}")),
+    }
+}
+
+#[tauri::command]
+pub fn agents_list() -> Vec<crate::agents::Agent> {
+    crate::agents::list()
+}
+
+#[tauri::command]
+pub fn agents_decide(app: AppHandle, id: u64, allow: bool) -> bool {
+    crate::agents::decide(&app, id, allow)
+}
+
+/// Turn "approve from the notch" on or off (and set how long to wait), then
+/// rewrite Claude Code's hooks to match.
+#[tauri::command]
+pub fn agents_set_approve(app: AppHandle, state: State<AppState>, on: bool, hold: Option<u64>) -> R<()> {
+    {
+        let db = state.db.lock().map_err(|_| "database busy")?;
+        db::set_setting(&db, "agents.approve", if on { "1" } else { "0" }).map_err(|e| e.to_string())?;
+        if let Some(h) = hold {
+            db::set_setting(&db, "agents.hold", &h.clamp(10, 300).to_string()).map_err(|e| e.to_string())?;
+        }
+    }
+    let _ = app.emit("settings:changed", ("agents.approve", if on { "1" } else { "0" }));
+    usage::refresh_hooks(&state.data_dir, &exe_path()?, approve_plan(&app)).map(|_| ())
 }
 
 #[tauri::command]

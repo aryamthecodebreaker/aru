@@ -3,7 +3,7 @@
 //! Every release on GitHub carries a `latest.json` (version, notes, installer
 //! URL and a minisign signature made with the release key; the public half is
 //! in tauri.conf.json). Aru checks it a minute after starting and then every
-//! six hours, downloads a newer installer in the background and verifies its
+//! two hours (by the wall clock, so sleep doesn't stall it), downloads a newer installer in the background and verifies its
 //! signature. The update is applied when the user clicks "Update" on the
 //! notch, or by itself once the PC has been idle for 15 minutes: the installer
 //! runs with a small progress bar and starts Aru again.
@@ -26,7 +26,12 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use crate::life::log;
 
 const FIRST_CHECK: Duration = Duration::from_secs(60);
-const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// Wall-clock gap between checks. Timed by the clock on the wall, not a
+/// sleeping timer: a laptop that mostly sleeps barely advances a monotonic
+/// timer, so a 6-hour sleep() could take days of use to fire.
+const CHECK_EVERY_SECS: i64 = 2 * 60 * 60;
+/// How often to look at the clock.
+const CLOCK_TICK: Duration = Duration::from_secs(5 * 60);
 const IDLE_TICK: Duration = Duration::from_secs(60);
 const APPLY_WHEN_IDLE_SECS: u64 = 15 * 60;
 
@@ -95,6 +100,12 @@ async fn latest_release(app: &AppHandle) -> Option<Manual> {
     Some(Manual { version: r.tag_name.trim_start_matches('v').to_string(), url: r.html_url })
 }
 
+/// Time for another check? `last` is the wall-clock time of the last one.
+/// A clock that jumped backwards (time zone fix, dead CMOS) also counts.
+fn due(last: i64, now: i64) -> bool {
+    last == i64::MIN || now - last >= CHECK_EVERY_SECS || now < last
+}
+
 /// Whether this build updates itself (installed NSIS builds only).
 fn enabled() -> bool {
     !cfg!(debug_assertions) && !crate::startup::packaged()
@@ -107,12 +118,17 @@ pub fn start(app: &AppHandle) {
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_CHECK).await;
+        let mut last = i64::MIN;
         loop {
-            let task = tauri::async_runtime::spawn(check(a.clone()));
-            if !matches!(task.await, Ok(Ok(()))) {
-                log("update check didn't finish; trying again later");
+            let now = chrono::Utc::now().timestamp();
+            if due(last, now) {
+                last = now;
+                let task = tauri::async_runtime::spawn(check(a.clone()));
+                if !matches!(task.await, Ok(Ok(()))) {
+                    log("update check didn't finish; trying again later");
+                }
             }
-            tokio::time::sleep(CHECK_EVERY).await;
+            tokio::time::sleep(CLOCK_TICK).await;
         }
     });
     let a = app.clone();
@@ -132,7 +148,7 @@ pub fn start(app: &AppHandle) {
 }
 
 /// "Check for updates" on the notch: look now instead of waiting for the
-/// next six-hourly check. Err when this copy can't update itself or GitHub
+/// next scheduled check. Err when this copy can't update itself or GitHub
 /// couldn't be reached, so "up to date" is never shown by mistake.
 pub async fn check_now(app: AppHandle) -> Result<Status, String> {
     if crate::startup::packaged() {
@@ -228,6 +244,14 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checks_by_wall_clock() {
+        assert!(due(i64::MIN, 0));
+        assert!(!due(1000, 1000 + 60));
+        assert!(due(1000, 1000 + CHECK_EVERY_SECS));
+        assert!(due(1000, 500));
+    }
 
     #[test]
     fn versions_compare() {

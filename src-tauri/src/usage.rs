@@ -276,22 +276,15 @@ fi
     )
 }
 
-fn stop_hook_command(data_dir: &Path) -> String {
-    format!(
-        "bash -c 'echo \"$(date +%s)\" >> \"{}\"'",
-        fwd(&data_dir.join("claude-stops.log"))
-    )
-}
-
 pub fn claude_connected(data_dir: &Path) -> bool {
     let Some(p) = claude_settings_path() else { return false };
     let Ok(text) = fs::read_to_string(p) else { return false };
     text.contains(&fwd(&status_script(data_dir)))
 }
 
-/// Wrap the user's status line and add a Stop hook. Backs up settings.json
+/// Wrap the user's status line and add Aru's hooks (agents.rs). Backs up settings.json
 /// first and keeps every other setting untouched.
-pub fn connect_claude(data_dir: &Path) -> Result<(), String> {
+pub fn connect_claude(data_dir: &Path, exe: &str, approve: Option<u64>) -> Result<(), String> {
     let path = claude_settings_path().ok_or("home folder not found")?;
     let text = fs::read_to_string(&path).unwrap_or_else(|_| "{}".into());
     let mut v: Value = serde_json::from_str(&text).map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
@@ -314,17 +307,7 @@ pub fn connect_claude(data_dir: &Path) -> Result<(), String> {
     }
     obj.insert("statusLine".into(), serde_json::json!({ "type": "command", "command": ours }));
 
-    let hook = stop_hook_command(data_dir);
-    let hooks = obj.entry("hooks").or_insert_with(|| serde_json::json!({}));
-    let stop = hooks
-        .as_object_mut()
-        .ok_or("hooks is not an object")?
-        .entry("Stop")
-        .or_insert_with(|| serde_json::json!([]));
-    let list = stop.as_array_mut().ok_or("Stop hooks is not a list")?;
-    if !serde_json::to_string(list).unwrap_or_default().contains("claude-stops.log") {
-        list.push(serde_json::json!({ "hooks": [{ "type": "command", "command": hook }] }));
-    }
+    crate::agents::install_hooks(obj, exe, approve)?;
     let out = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
     fs::write(&path, out).map_err(|e| format!("could not write Claude settings: {e}"))
 }
@@ -343,19 +326,71 @@ pub fn disconnect_claude(data_dir: &Path) -> Result<(), String> {
             obj.remove("statusLine");
         }
     }
-    if let Some(list) = obj.get_mut("hooks").and_then(|h| h.get_mut("Stop")).and_then(Value::as_array_mut) {
-        list.retain(|e| !e.to_string().contains("claude-stops.log"));
-    }
+    crate::agents::remove_hooks(obj);
     fs::write(&path, serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
-/// Claude Code turn ends recorded by the Stop hook, newer than `since`.
-pub fn claude_stops_since(data_dir: &Path, since: i64) -> Vec<i64> {
-    tail(&data_dir.join("claude-stops.log"), 16 * 1024)
-        .lines()
-        .filter_map(|l| l.trim().parse::<i64>().ok())
-        .filter(|t| *t > since)
+/// If Claude Code is connected but its hooks are from an older Aru (or the
+/// exe moved, or the approval setting changed), rewrite them. Backs up first.
+pub fn refresh_hooks(data_dir: &Path, exe: &str, approve: Option<u64>) -> Result<bool, String> {
+    if !claude_connected(data_dir) {
+        return Ok(false);
+    }
+    let path = claude_settings_path().ok_or("home folder not found")?;
+    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let mut v: Value = serde_json::from_str(&text).map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
+    if crate::agents::hooks_current(&v, exe, approve) {
+        return Ok(false);
+    }
+    fs::write(path.with_extension(format!("json.aru-backup-{}", now())), &text).map_err(|e| e.to_string())?;
+    let obj = v.as_object_mut().ok_or("not an object")?;
+    crate::agents::install_hooks(obj, exe, approve)?;
+    fs::write(&path, serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// Codex sessions active in the last 20 minutes, as agents for the notch.
+pub fn codex_live(at: i64) -> Vec<crate::agents::Agent> {
+    let Some(h) = home() else { return vec![] };
+    let cutoff = SystemTime::now() - std::time::Duration::from_secs(20 * 60);
+    newest_files(&h.join(".codex").join("sessions"), "jsonl", 4)
+        .into_iter()
+        .filter(|f| fs::metadata(f).and_then(|m| m.modified()).is_ok_and(|m| m >= cutoff))
+        .filter_map(|f| {
+            let text = tail(&f, 512 * 1024);
+            let (finished, t) = last_codex_turn(&text)?;
+            let meta = head_line(&f);
+            let cwd = meta.as_ref().and_then(|v| v.pointer("/payload/cwd")).and_then(Value::as_str).unwrap_or("").to_string();
+            let id = meta.as_ref().and_then(|v| v.pointer("/payload/id")).and_then(Value::as_str).map(str::to_string);
+            let done = finished && at - t >= CODEX_SETTLE;
+            let mut project = crate::agents::project_of(&cwd);
+            if cwd.is_empty() {
+                project = "Codex".into();
+            }
+            Some(crate::agents::Agent {
+                id: id.unwrap_or_else(|| f.to_string_lossy().into_owned()),
+                tool: "codex".into(),
+                project,
+                cwd,
+                state: if done { "done" } else { "working" }.into(),
+                prompt: None,
+                note: None,
+                started: t,
+                since: t,
+                updated: t,
+                ask: None,
+            })
+        })
         .collect()
+}
+
+/// The first line of a session log (Codex puts `session_meta` there).
+fn head_line(path: &Path) -> Option<Value> {
+    use std::io::BufRead;
+    let f = fs::File::open(path).ok()?;
+    let mut line = String::new();
+    std::io::BufReader::new(f).take(64 * 1024).read_line(&mut line).ok()?;
+    serde_json::from_str(&line).ok()
 }
 
 pub fn snapshot(data_dir: &Path) -> UsageSnapshot {

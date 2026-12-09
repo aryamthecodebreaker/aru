@@ -1,0 +1,655 @@
+//! Live coding agents in the notch.
+//!
+//! - Claude Code reports each session through its hooks: a tiny `curl` posts
+//!   the hook's JSON to Aru on `127.0.0.1:PORT`. If Aru isn't running the post
+//!   fails quietly (`; exit 0`), so Claude Code never notices. Installed only
+//!   when the user clicks "Connect Claude Code".
+//! - With "Approve from the notch" on, a `PermissionRequest` hook waits for an
+//!   Allow or Deny click in the notch. No click in time = an empty answer, and
+//!   Claude Code asks in the terminal as usual.
+//! - Codex sessions are read from `~/.codex/sessions` (no hooks needed).
+//!
+//! Everything stays in memory on this PC. Requests need a random token that
+//! only Claude Code's settings file and Aru's data folder know.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::notch::alert;
+use crate::AppState;
+
+/// Fixed so the hook URL in Claude Code's settings never needs rewriting.
+pub const PORT: u16 = 47_615;
+/// Default seconds a permission request waits for a click in the notch.
+pub const DEFAULT_HOLD: u64 = 45;
+/// A session with no news for this long is dropped from the list.
+const FORGET_AFTER: i64 = 3 * 3600;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Ask {
+    pub id: u64,
+    /// Tool name, e.g. "Bash", "Edit".
+    pub tool: String,
+    /// What it wants to do: the command, the file, the URL.
+    pub detail: String,
+    pub at: i64,
+    /// False once the wait ran out (answer in the terminal instead).
+    pub can_answer: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Agent {
+    pub id: String,
+    /// "claude" or "codex".
+    pub tool: String,
+    pub project: String,
+    pub cwd: String,
+    /// "ready", "working", "waiting" (needs you), "done" or "failed".
+    pub state: String,
+    /// First line of the last prompt, shortened.
+    pub prompt: Option<String>,
+    /// What it's waiting for, or why it failed.
+    pub note: Option<String>,
+    pub started: i64,
+    /// When `state` last changed.
+    pub since: i64,
+    pub updated: i64,
+    pub ask: Option<Ask>,
+}
+
+#[derive(Default)]
+struct Hub {
+    claude: Mutex<HashMap<String, Agent>>,
+    codex: Mutex<Vec<Agent>>,
+    waiting: Mutex<HashMap<u64, mpsc::Sender<bool>>>,
+    next: AtomicU64,
+}
+
+fn hub() -> &'static Hub {
+    static HUB: OnceLock<Hub> = OnceLock::new();
+    HUB.get_or_init(Hub::default)
+}
+
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Last folder name of a path, whichever slash it uses.
+pub fn project_of(cwd: &str) -> String {
+    cwd.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().filter(|s| !s.is_empty()).unwrap_or("Claude").to_string()
+}
+
+/// First non-empty line, at most `max` characters.
+pub fn first_line(text: &str, max: usize) -> String {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    if line.chars().count() > max {
+        format!("{}…", line.chars().take(max - 1).collect::<String>().trim_end())
+    } else {
+        line.to_string()
+    }
+}
+
+/// One readable line for a tool call: the command, the file or the URL.
+pub fn describe(tool: &str, input: &Value) -> String {
+    let s = |k: &str| input.get(k).and_then(Value::as_str);
+    let text = match tool {
+        "Bash" | "PowerShell" => s("command"),
+        "Edit" | "Write" | "MultiEdit" | "Read" | "NotebookEdit" => s("file_path").or(s("notebook_path")),
+        "WebFetch" => s("url"),
+        "WebSearch" => s("query"),
+        _ => None,
+    };
+    let text = text.map(str::to_string).or_else(|| s("description").map(str::to_string)).unwrap_or_else(|| {
+        let raw = input.to_string();
+        if raw == "{}" || raw == "null" {
+            String::new()
+        } else {
+            raw
+        }
+    });
+    first_line(&text, 160)
+}
+
+/// Apply one Claude Code hook event to the session list. Returns the alert
+/// to show, if any: (title, body).
+fn apply(map: &mut HashMap<String, Agent>, ev: &Value, at: i64) -> Option<(String, String)> {
+    let id = ev.get("session_id").and_then(Value::as_str)?.to_string();
+    let name = ev.get("hook_event_name").and_then(Value::as_str).unwrap_or("");
+    let cwd = ev.get("cwd").and_then(Value::as_str).unwrap_or("").to_string();
+    if name == "SessionEnd" {
+        map.remove(&id);
+        return None;
+    }
+    let a = map.entry(id.clone()).or_insert_with(|| Agent {
+        id,
+        tool: "claude".into(),
+        project: project_of(&cwd),
+        cwd: cwd.clone(),
+        state: "ready".into(),
+        prompt: None,
+        note: None,
+        started: at,
+        since: at,
+        updated: at,
+        ask: None,
+    });
+    if !cwd.is_empty() && cwd != a.cwd {
+        a.project = project_of(&cwd);
+        a.cwd = cwd;
+    }
+    a.updated = at;
+    let set = |a: &mut Agent, state: &str, note: Option<String>| {
+        if a.state != state {
+            a.state = state.into();
+            a.since = at;
+        }
+        a.note = note;
+    };
+    match name {
+        "SessionStart" => {
+            if a.state != "working" {
+                set(a, "ready", None);
+            }
+        }
+        "UserPromptSubmit" => {
+            a.prompt = ev.get("prompt").and_then(Value::as_str).map(|p| first_line(p, 120)).filter(|p| !p.is_empty());
+            a.ask = None;
+            set(a, "working", None);
+        }
+        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "SubagentStart" | "SubagentStop" => {
+            // Any tool activity means a pending question was answered.
+            a.ask = None;
+            set(a, "working", None);
+        }
+        "Notification" => {
+            let kind = ev.get("notification_type").and_then(Value::as_str).unwrap_or("");
+            let msg = ev.get("message").and_then(Value::as_str).map(|m| first_line(m, 120));
+            match kind {
+                "permission_prompt" | "elicitation_dialog" | "elicitation_url_dialog" | "agent_needs_input" => {
+                    let fresh = a.state != "waiting";
+                    set(a, "waiting", msg.clone());
+                    if fresh {
+                        return Some((format!("Claude needs you · {}", a.project), msg.unwrap_or_else(|| "Waiting for your answer".into())));
+                    }
+                }
+                // idle_prompt: done and waiting for the next prompt; already "done".
+                _ => {}
+            }
+        }
+        "Stop" => {
+            a.ask = None;
+            let was_working = a.state == "working" || a.state == "waiting";
+            set(a, "done", None);
+            if was_working {
+                return Some((format!("Claude finished · {}", a.project), a.prompt.clone().unwrap_or_else(|| "Your Claude Code turn is done".into())));
+            }
+        }
+        "StopFailure" => {
+            a.ask = None;
+            let err = ev.get("error").and_then(Value::as_str).unwrap_or("error").replace('_', " ");
+            set(a, "failed", Some(err.clone()));
+            return Some((format!("Claude stopped · {}", a.project), format!("It hit an error: {err}")));
+        }
+        _ => {}
+    }
+    None
+}
+
+/// Every live agent, Claude first, newest activity first.
+pub fn list() -> Vec<Agent> {
+    let h = hub();
+    let at = now();
+    let mut out: Vec<Agent> = {
+        let mut m = lock(&h.claude);
+        m.retain(|_, a| at - a.updated < FORGET_AFTER);
+        m.values().cloned().collect()
+    };
+    out.sort_by_key(|a| std::cmp::Reverse(a.updated));
+    out.extend(lock(&h.codex).iter().cloned());
+    out
+}
+
+fn changed(app: &AppHandle) {
+    let _ = app.emit("agents:changed", list());
+}
+
+/// The user clicked Allow or Deny. False if the request already timed out.
+pub fn decide(app: &AppHandle, id: u64, allow: bool) -> bool {
+    let tx = lock(&hub().waiting).remove(&id);
+    let sent = tx.is_some_and(|tx| tx.send(allow).is_ok());
+    if !sent {
+        // Too late: mark it as answer-in-terminal.
+        for a in lock(&hub().claude).values_mut() {
+            if let Some(ask) = a.ask.as_mut().filter(|k| k.id == id) {
+                ask.can_answer = false;
+            }
+        }
+        changed(app);
+    }
+    sent
+}
+
+fn setting(app: &AppHandle, key: &str) -> Option<String> {
+    let st = app.state::<AppState>();
+    let db = st.db.lock().ok()?;
+    crate::db::get_setting(&db, key)
+}
+
+pub fn approve_on(app: &AppHandle) -> bool {
+    setting(app, "agents.approve").as_deref() == Some("1")
+}
+
+pub fn hold_secs(app: &AppHandle) -> u64 {
+    setting(app, "agents.hold").and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_HOLD).clamp(10, 300)
+}
+
+/// A permission request: show it, wait for a click, answer Claude Code.
+fn permission(app: &AppHandle, ev: &Value) -> String {
+    let Some(sid) = ev.get("session_id").and_then(Value::as_str).map(str::to_string) else { return String::new() };
+    if !approve_on(app) {
+        return String::new();
+    }
+    let tool = ev.get("tool_name").and_then(Value::as_str).unwrap_or("a tool").to_string();
+    // Questions and plan approvals need a real answer, not a yes/no.
+    if tool == "AskUserQuestion" || tool == "ExitPlanMode" {
+        return String::new();
+    }
+    let detail = describe(&tool, ev.get("tool_input").unwrap_or(&Value::Null));
+    let id = hub().next.fetch_add(1, Ordering::Relaxed) + 1;
+    let (tx, rx) = mpsc::channel();
+    lock(&hub().waiting).insert(id, tx);
+    let at = now();
+    let project = {
+        let mut m = lock(&hub().claude);
+        apply(&mut m, &serde_json::json!({ "session_id": sid, "hook_event_name": "PreToolUse", "cwd": ev.get("cwd") }), at);
+        let a = m.get_mut(&sid).expect("just inserted");
+        a.state = "waiting".into();
+        a.since = at;
+        a.note = Some(format!("Allow {tool}?"));
+        a.ask = Some(Ask { id, tool: tool.clone(), detail: detail.clone(), at, can_answer: true });
+        a.project.clone()
+    };
+    changed(app);
+    alert(app, "agent-ask", format!("Claude asks · {project}"), format!("{tool}: {detail}"), None);
+
+    let answer = rx.recv_timeout(Duration::from_secs(hold_secs(app)));
+    lock(&hub().waiting).remove(&id);
+    {
+        let mut m = lock(&hub().claude);
+        if let Some(a) = m.get_mut(&sid) {
+            match answer {
+                Ok(_) => {
+                    a.ask = None;
+                    a.note = None;
+                    a.state = "working".into();
+                    a.since = now();
+                }
+                Err(_) => {
+                    if let Some(k) = a.ask.as_mut().filter(|k| k.id == id) {
+                        k.can_answer = false;
+                    }
+                }
+            }
+        }
+    }
+    changed(app);
+    match answer {
+        Ok(allow) => decision_json(allow),
+        Err(_) => String::new(),
+    }
+}
+
+pub fn decision_json(allow: bool) -> String {
+    let decision = if allow {
+        serde_json::json!({ "behavior": "allow" })
+    } else {
+        serde_json::json!({ "behavior": "deny", "message": "Denied from the Aru notch." })
+    };
+    serde_json::json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } }).to_string()
+}
+
+// ------------------------------------------------------------------ server
+
+/// Minimal HTTP/1.1: one POST, Content-Length body, then close.
+pub fn read_request(stream: &mut impl Read) -> Option<(String, HashMap<String, String>, Vec<u8>)> {
+    let mut r = BufReader::new(stream);
+    let mut line = String::new();
+    r.read_line(&mut line).ok()?;
+    let path = line.split_whitespace().nth(1)?.to_string();
+    let mut headers = HashMap::new();
+    loop {
+        let mut h = String::new();
+        if r.read_line(&mut h).ok()? == 0 {
+            break;
+        }
+        let h = h.trim_end();
+        if h.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+        if headers.len() > 64 {
+            return None;
+        }
+    }
+    let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    if len > 2 * 1024 * 1024 {
+        return None;
+    }
+    let mut body = vec![0; len];
+    r.read_exact(&mut body).ok()?;
+    Some((path, headers, body))
+}
+
+fn respond(stream: &mut TcpStream, status: &str, body: &str) {
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.flush();
+}
+
+fn handle(app: &AppHandle, mut stream: TcpStream, token: &str) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let Some((path, headers, body)) = read_request(&mut stream) else { return };
+    if !path.starts_with("/claude") || headers.get("x-aru-token").map(String::as_str) != Some(token) {
+        respond(&mut stream, "403 Forbidden", "");
+        return;
+    }
+    let Ok(ev) = serde_json::from_slice::<Value>(&body) else {
+        respond(&mut stream, "200 OK", "");
+        return;
+    };
+    if ev.get("hook_event_name").and_then(Value::as_str) == Some("PermissionRequest") {
+        let out = permission(app, &ev);
+        respond(&mut stream, "200 OK", &out);
+        return;
+    }
+    // Answer first: Claude Code shouldn't wait on the notch.
+    respond(&mut stream, "200 OK", "");
+    let note = apply(&mut lock(&hub().claude), &ev, now());
+    changed(app);
+    if let Some((title, body)) = note {
+        let kind = if title.starts_with("Claude needs") { "agent-ask" } else { "agent" };
+        alert(app, kind, title, body, None);
+    }
+}
+
+pub fn token_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("agents.token")
+}
+
+/// The shared secret for hook requests, made once.
+pub fn token(data_dir: &Path) -> String {
+    let path = token_file(data_dir);
+    if let Ok(t) = fs::read_to_string(&path) {
+        let t = t.trim();
+        if t.len() >= 32 && t.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return t.to_string();
+        }
+    }
+    use rand::Rng;
+    let t: String = rand::thread_rng().sample_iter(&rand::distributions::Alphanumeric).take(40).map(char::from).collect();
+    let _ = fs::create_dir_all(data_dir);
+    let _ = fs::write(&path, &t);
+    t
+}
+
+pub fn start(app: &AppHandle) {
+    let token = token(&app.state::<AppState>().data_dir);
+    let listener = match TcpListener::bind(("127.0.0.1", PORT)) {
+        Ok(l) => l,
+        Err(e) => {
+            crate::life::log(&format!("agents: can't listen on 127.0.0.1:{PORT}: {e}"));
+            return;
+        }
+    };
+    {
+        let app = app.clone();
+        std::thread::Builder::new()
+            .name("aru-agents-http".into())
+            .spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let app = app.clone();
+                    let token = token.clone();
+                    // Own thread: a permission request can wait for minutes.
+                    let _ = std::thread::Builder::new().name("aru-agents-req".into()).spawn(move || {
+                        crate::life::guarded(|| handle(&app, stream, &token));
+                    });
+                }
+            })
+            .expect("spawn agents server");
+    }
+    // Codex: poll its session logs.
+    let app = app.clone();
+    std::thread::Builder::new()
+        .name("aru-agents-codex".into())
+        .spawn(move || loop {
+            crate::life::guarded(|| {
+                let fresh = crate::usage::codex_live(now());
+                let differs = *lock(&hub().codex) != fresh;
+                if differs {
+                    *lock(&hub().codex) = fresh;
+                    changed(&app);
+                }
+            });
+            std::thread::sleep(Duration::from_secs(4));
+        })
+        .expect("spawn codex poll");
+}
+
+// -------------------------------------------------------------- the hook
+
+/// Aru's data folder without a running app (same place Tauri uses).
+fn data_dir_guess() -> Option<PathBuf> {
+    const ID: &str = "dev.aru.app";
+    if let Some(d) = std::env::var_os("APPDATA") {
+        return Some(PathBuf::from(d).join(ID));
+    }
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    if cfg!(target_os = "macos") {
+        return Some(home.join("Library").join("Application Support").join(ID));
+    }
+    Some(std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local").join("share")).join(ID))
+}
+
+/// `aru --aru-hook`: what Claude Code runs for each hook event. Forwards the
+/// event to the running Aru and prints its answer. Never fails: if Aru isn't
+/// running, Claude Code carries on as if there were no hook.
+pub fn run_hook() {
+    let mut input = Vec::new();
+    let _ = std::io::stdin().take(2 * 1024 * 1024).read_to_end(&mut input);
+    let Some(dir) = data_dir_guess() else { return };
+    let Ok(token) = fs::read_to_string(token_file(&dir)) else { return };
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], PORT));
+    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) else { return };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(320)));
+    let head = format!(
+        "POST /claude HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Aru-Token: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        token.trim(),
+        input.len()
+    );
+    if s.write_all(head.as_bytes()).and_then(|_| s.write_all(&input)).is_err() {
+        return;
+    }
+    let mut resp = Vec::new();
+    let _ = s.read_to_end(&mut resp);
+    let resp = String::from_utf8_lossy(&resp);
+    if let Some((status, body)) = resp.split_once("\r\n\r\n") {
+        if status.starts_with("HTTP/1.1 200") && body.trim_start().starts_with('{') {
+            print!("{body}");
+        }
+    }
+}
+
+/// Events the notch listens to. All run in the background except the
+/// permission request, which is the one that waits for an answer.
+const EVENTS: [&str; 6] = ["SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop", "SessionEnd"];
+
+fn is_ours(entry: &Value) -> bool {
+    let s = entry.to_string();
+    s.contains("--aru-hook") || s.contains("claude-stops.log")
+}
+
+/// Put Aru's hooks into Claude Code's settings (replacing older ones of
+/// Aru's, leaving everyone else's alone). `approve`: seconds a permission
+/// request may wait for the notch, or None to not ask the notch at all.
+pub fn install_hooks(settings: &mut serde_json::Map<String, Value>, exe: &str, approve: Option<u64>) -> Result<(), String> {
+    remove_hooks(settings);
+    let hooks = settings.entry("hooks").or_insert_with(|| serde_json::json!({}));
+    let hooks = hooks.as_object_mut().ok_or("hooks is not an object")?;
+    let mut add = |event: &str, hook: Value| -> Result<(), String> {
+        let list = hooks.entry(event).or_insert_with(|| serde_json::json!([]));
+        list.as_array_mut().ok_or(format!("{event} hooks is not a list"))?.push(serde_json::json!({ "hooks": [hook] }));
+        Ok(())
+    };
+    for ev in EVENTS {
+        add(ev, serde_json::json!({ "type": "command", "command": exe, "args": ["--aru-hook"], "async": true, "timeout": 10 }))?;
+    }
+    if let Some(hold) = approve {
+        add("PermissionRequest", serde_json::json!({ "type": "command", "command": exe, "args": ["--aru-hook"], "timeout": hold + 20 }))?;
+    }
+    Ok(())
+}
+
+/// Take every hook of Aru's out of Claude Code's settings.
+pub fn remove_hooks(settings: &mut serde_json::Map<String, Value>) {
+    let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else { return };
+    for list in hooks.values_mut() {
+        if let Some(list) = list.as_array_mut() {
+            list.retain(|e| !is_ours(e));
+        }
+    }
+    hooks.retain(|_, v| v.as_array().is_none_or(|l| !l.is_empty()));
+}
+
+/// True when the installed hooks are this version's (exe path and plan).
+pub fn hooks_current(settings: &Value, exe: &str, approve: Option<u64>) -> bool {
+    let mut want = settings.as_object().cloned().unwrap_or_default();
+    if install_hooks(&mut want, exe, approve).is_err() {
+        return false;
+    }
+    settings.get("hooks") == want.get("hooks")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn ev(name: &str, extra: Value) -> Value {
+        let mut v = json!({ "session_id": "s1", "cwd": "C:\\Users\\me\\code\\aru", "hook_event_name": name });
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v
+    }
+
+    #[test]
+    fn session_lifecycle() {
+        let mut m = HashMap::new();
+        assert!(apply(&mut m, &ev("SessionStart", json!({})), 1).is_none());
+        assert_eq!(m["s1"].state, "ready");
+        assert_eq!(m["s1"].project, "aru");
+        apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "\n  fix the login bug\nmore" })), 2);
+        assert_eq!(m["s1"].state, "working");
+        assert_eq!(m["s1"].prompt.as_deref(), Some("fix the login bug"));
+        let n = apply(&mut m, &ev("Notification", json!({ "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash" })), 3);
+        assert_eq!(n.unwrap().0, "Claude needs you · aru");
+        assert_eq!(m["s1"].state, "waiting");
+        // A second reminder doesn't alert again.
+        assert!(apply(&mut m, &ev("Notification", json!({ "notification_type": "permission_prompt" })), 4).is_none());
+        apply(&mut m, &ev("PostToolUse", json!({})), 5);
+        assert_eq!(m["s1"].state, "working");
+        let n = apply(&mut m, &ev("Stop", json!({})), 6).unwrap();
+        assert_eq!(n, ("Claude finished · aru".into(), "fix the login bug".into()));
+        assert_eq!(m["s1"].state, "done");
+        // Stop twice: no second alert.
+        assert!(apply(&mut m, &ev("Stop", json!({})), 7).is_none());
+        apply(&mut m, &ev("SessionEnd", json!({})), 8);
+        assert!(m.is_empty());
+    }
+
+    #[test]
+    fn failure_and_idle() {
+        let mut m = HashMap::new();
+        apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "go" })), 1);
+        assert!(apply(&mut m, &ev("Notification", json!({ "notification_type": "idle_prompt" })), 2).is_none());
+        let n = apply(&mut m, &ev("StopFailure", json!({ "error": "rate_limit" })), 3).unwrap();
+        assert!(n.1.contains("rate limit"));
+        assert_eq!(m["s1"].state, "failed");
+    }
+
+    #[test]
+    fn describes_tools() {
+        assert_eq!(describe("Bash", &json!({ "command": "npm test\n--watch" })), "npm test");
+        assert_eq!(describe("Edit", &json!({ "file_path": "/a/b.rs", "old_string": "x" })), "/a/b.rs");
+        assert_eq!(describe("mcp__x__y", &json!({ "description": "Do it" })), "Do it");
+        assert_eq!(describe("Odd", &json!({})), "");
+        assert_eq!(project_of("/home/me/proj/"), "proj");
+        assert_eq!(project_of(""), "Claude");
+        assert_eq!(first_line(&"x".repeat(10), 5).chars().count(), 5);
+    }
+
+    #[test]
+    fn parses_http_post() {
+        let raw = b"POST /claude HTTP/1.1\r\nHost: x\r\nX-Aru-Token: abc\r\nContent-Length: 2\r\n\r\n{}";
+        let (path, h, body) = read_request(&mut &raw[..]).unwrap();
+        assert_eq!(path, "/claude");
+        assert_eq!(h["x-aru-token"], "abc");
+        assert_eq!(body, b"{}");
+    }
+
+    #[test]
+    fn hooks_install_and_remove() {
+        let mut v = json!({
+            "model": "x",
+            "hooks": {
+                "Stop": [
+                    { "hooks": [{ "type": "command", "command": "bash -c 'echo 1 >> \"C:/a/claude-stops.log\"'" }] },
+                    { "hooks": [{ "type": "command", "command": "mine.sh" }] }
+                ]
+            }
+        });
+        let o = v.as_object_mut().unwrap();
+        install_hooks(o, "C:\\Aru\\aru.exe", None).unwrap();
+        let stop = o["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 2, "old Aru hook replaced, user's kept");
+        assert!(stop[0].to_string().contains("mine.sh"));
+        assert!(o["hooks"].get("PermissionRequest").is_none());
+        assert!(hooks_current(&v, "C:\\Aru\\aru.exe", None));
+        assert!(!hooks_current(&v, "C:\\Aru\\aru.exe", Some(45)));
+        let o = v.as_object_mut().unwrap();
+        install_hooks(o, "C:\\Aru\\aru.exe", Some(45)).unwrap();
+        assert_eq!(o["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"], 65);
+        assert_eq!(o["hooks"]["Stop"].as_array().unwrap().len(), 2, "installing twice doesn't duplicate");
+        remove_hooks(o);
+        assert_eq!(o["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        assert!(o["hooks"].get("SessionStart").is_none());
+        assert_eq!(o["model"], "x");
+    }
+
+    #[test]
+    fn decision_shape() {
+        let v: Value = serde_json::from_str(&decision_json(true)).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["decision"]["behavior"], "allow");
+        let v: Value = serde_json::from_str(&decision_json(false)).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "PermissionRequest");
+        assert_eq!(v["hookSpecificOutput"]["decision"]["behavior"], "deny");
+    }
+}

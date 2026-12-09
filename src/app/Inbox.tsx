@@ -3,7 +3,8 @@ import { Archive, ExternalLink, MailOpen, Paperclip, Plus, RefreshCw, Search, St
 import { useEffect, useRef, useState } from "react";
 import { api, errText, type FullMessage, type MessageSummary, type Unread } from "../lib/api";
 import { mailDate } from "../lib/format";
-import { useAsync, useDebounced, useEvent, useNow } from "../lib/hooks";
+import { useAsync, useDebounced, useEvent, useNow, useSettings } from "../lib/hooks";
+import { hasRemoteContent, mailCsp } from "../lib/mailbody";
 import { Notice, Seg, Spinner } from "../ui/controls";
 import { AddAccount } from "./AddAccount";
 
@@ -291,7 +292,7 @@ function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: (
           <Spinner />
         </div>
       )}
-      {f && <MailBody html={f.html} text={f.text} />}
+      {f && <MailBody key={f.summary.id} html={f.html} text={f.text} from={f.summary.from} />}
     </article>
   );
 }
@@ -299,11 +300,25 @@ function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: (
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
 
 /** The email renders in a sandboxed frame: no scripts, links open in the
- *  default browser, on white paper because that's what senders design for. */
-function MailBody({ html, text }: { html: string; text: string }) {
+ *  default browser, on white paper because that's what senders design for.
+ *  Remote images (and other remote content) stay blocked until you ask, so
+ *  senders can't tell when you opened their email. */
+function MailBody({ html, text, from }: { html: string; text: string; from: string }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [h, setH] = useState(400);
-  const doc = `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>
+  const { s, set } = useSettings();
+  const trusted: string[] = (() => {
+    try {
+      return JSON.parse(s["mail.images.senders"] || "[]") as string[];
+    } catch {
+      return [];
+    }
+  })();
+  const sender = from.toLowerCase();
+  const [shown, setShown] = useState(false);
+  const remote = hasRemoteContent(html);
+  const load = shown || s["mail.images"] === "always" || trusted.includes(sender);
+  const doc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${mailCsp(load)}"><base target="_blank"><style>
     html,body{margin:0;background:#fff;color:#1b1b1f;font:14px/1.55 "Segoe UI",system-ui,sans-serif;word-wrap:break-word}
     body{padding:20px 24px}img{max-width:100%;height:auto}pre{white-space:pre-wrap;font:inherit}a{color:#0b57d0}
     blockquote{margin:0 0 0 8px;padding-left:12px;border-left:3px solid #d0d0d6;color:#55555e}
@@ -322,5 +337,22 @@ function MailBody({ html, text }: { html: string; text: string }) {
     fit();
     d.querySelectorAll("img").forEach((img) => img.addEventListener("load", fit));
   };
-  return <iframe ref={ref} className="msg-body" title="Message body" sandbox="allow-same-origin" srcDoc={doc} onLoad={onLoad} style={{ height: h }} />;
+  return (
+    <>
+      {remote && !load && (
+        <div className="img-bar">
+          <span className="grow">Images hidden to stop tracking.</span>
+          <button className="btn sm" onClick={() => setShown(true)}>
+            Show images
+          </button>
+          {sender && (
+            <button className="btn sm ghost" onClick={() => void set("mail.images.senders", JSON.stringify([...trusted, sender].slice(-500)))}>
+              Always for sender
+            </button>
+          )}
+        </div>
+      )}
+      <iframe ref={ref} className="msg-body" title="Message body" sandbox="allow-same-origin" srcDoc={doc} onLoad={onLoad} style={{ height: h }} />
+    </>
+  );
 }

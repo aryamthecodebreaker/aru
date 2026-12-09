@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CalEvent, Stats } from "../lib/api";
-import { dwell, TICKER_KEYS, tickerItems, type TickerInput } from "./ticker";
+import { agentsText, dwell, TICKER_KEYS, tickerItems, type TickerInput } from "./ticker";
 
 const now = new Date(2026, 11, 3, 14, 5).getTime();
 const stats: Stats = {
@@ -82,6 +82,15 @@ describe("ticker", () => {
 
   it("respects the user's choice of readings", () => {
     expect(tickerItems(["cpu"], { ...base, stats }).map((i) => i.text)).toEqual(["CPU 23%"]);
+  });
+
+  it("says which agent needs you, else how many are working", () => {
+    const a = (project: string, state: string) => ({ project, state }) as Parameters<typeof agentsText>[0][number];
+    expect(agentsText([])).toBeNull();
+    expect(agentsText([a("x", "done")])).toBeNull();
+    expect(agentsText([a("x", "working"), a("y", "working")])).toBe("2 AGENTS WORKING");
+    expect(agentsText([a("x", "working"), a("aru", "waiting")])).toBe("ARU NEEDS YOU");
+    expect(agentsText([a("x", "waiting"), a("aru", "waiting")])).toBe("2 AGENTS NEED YOU");
   });
 
   it("gives long text time to crawl", () => {

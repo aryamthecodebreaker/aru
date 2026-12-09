@@ -1,11 +1,12 @@
 {
   "name": "aru",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.2.4",
   "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "demo": "vite --open /dev/demo/",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
