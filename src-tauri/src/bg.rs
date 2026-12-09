@@ -2,6 +2,7 @@
 //! agent alerts (fast local polls on threads) and Google sync (async).
 
 use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
@@ -208,80 +209,91 @@ pub fn start(app: &AppHandle) {
     crate::system::controls::start_awake_thread();
 
     // Google: unread counts + upcoming events (2 min), meeting alerts (20 s),
-    // money sync (20 min) with "money received" alerts.
+    // money sync (20 min) with "money received" alerts. Each tick runs as its
+    // own task, so a panic in one (a malformed email, an odd calendar) is
+    // logged and the loop carries on, like the thread loops above.
     {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            let mut alerted: HashSet<String> = HashSet::new();
+            let alerted: Arc<Mutex<HashSet<String>>> = Arc::default();
             let mut tick: u64 = 0;
             loop {
-                let st = app.state::<AppState>();
-                let accounts = commands::list_accounts(&st).unwrap_or_default();
-                if !accounts.is_empty() {
-                    if tick.is_multiple_of(6) {
-                        let unread = commands::unread_all(&st).await;
-                        let _ = app.emit("mail:unread", &unread);
-
-                        let hidden: Vec<String> = setting(&app, "calendar.hidden")
-                            .and_then(|s| serde_json::from_str(&s).ok())
-                            .unwrap_or_default();
-                        let visible: Vec<String> = accounts
-                            .iter()
-                            .filter(|a| !hidden.contains(&a.email) && !a.needs_auth)
-                            .map(|a| a.email.clone())
-                            .collect();
-                        let now = chrono::Utc::now().timestamp();
-                        let page = commands::events_for(&st, &visible, now - 3600, now + 7 * 86_400).await;
-                        if let Ok(mut c) = st.cache.lock() {
-                            c.events = page.events;
-                        }
-                        let _ = app.emit("calendar:changed", ());
-                    }
-                    if tick % 60 == 3 {
-                        let before = chrono::Utc::now().timestamp();
-                        for a in commands::money_accounts(&st) {
-                            if money::sync(&st, &a).await.is_ok() {
-                                let _ = app.emit("money:changed", ());
-                            }
-                        }
-                        let fresh: Vec<money::Txn> = st
-                            .db
-                            .lock()
-                            .ok()
-                            .and_then(|db| money::recent(&db, 20).ok())
-                            .unwrap_or_default()
-                            .into_iter()
-                            .filter(|t| t.direction == "in")
-                            .collect();
-                        let last_alerted: i64 = setting(&app, "money.alerted_at").and_then(|s| s.parse().ok()).unwrap_or(before);
-                        let mut newest = last_alerted;
-                        for t in fresh.iter().filter(|t| t.date > last_alerted) {
-                            newest = newest.max(t.date);
-                            alert(&app, "money", format!("{} received", rupees(t.amount_minor, &t.currency)), format!("from {}", t.counterparty), None);
-                        }
-                        if let Ok(db) = st.db.lock() {
-                            let _ = db::set_setting(&db, "money.alerted_at", &newest.max(before - 86_400).to_string());
-                        }
-                    }
-                    // Meeting alerts.
-                    let lead: i64 = setting(&app, "meeting.minutes").and_then(|s| s.parse().ok()).unwrap_or(5);
-                    let now = chrono::Utc::now().timestamp();
-                    let soon: Vec<_> = st
-                        .cache
-                        .lock()
-                        .map(|c| c.events.iter().filter(|e| !e.all_day && e.start > now && e.start - now <= lead * 60).cloned().collect())
-                        .unwrap_or_default();
-                    for e in soon {
-                        if alerted.insert(format!("{}:{}", e.id, e.start)) {
-                            let mins = ((e.start - now) as f64 / 60.0).ceil() as i64;
-                            alert(&app, "meeting", e.title.clone(), format!("Starts in {mins} min"), None);
-                        }
-                    }
+                let task = tauri::async_runtime::spawn(google_tick(app.clone(), tick, alerted.clone()));
+                if task.await.is_err() {
+                    crate::life::log("google background tick failed; continuing");
                 }
                 tick += 1;
                 tokio::time::sleep(Duration::from_secs(20)).await;
             }
         });
+    }
+}
+
+async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<String>>>) {
+    let st = app.state::<AppState>();
+    let accounts = commands::list_accounts(&st).unwrap_or_default();
+    if accounts.is_empty() {
+        return;
+    }
+    if tick.is_multiple_of(6) {
+        let unread = commands::unread_all(&st).await;
+        let _ = app.emit("mail:unread", &unread);
+
+        let hidden: Vec<String> = setting(&app, "calendar.hidden").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let visible: Vec<String> = accounts.iter().filter(|a| !hidden.contains(&a.email) && !a.needs_auth).map(|a| a.email.clone()).collect();
+        let now = chrono::Utc::now().timestamp();
+        let page = commands::events_for(&st, &visible, now - 3600, now + 7 * 86_400).await;
+        if let Ok(mut c) = st.cache.lock() {
+            c.events = page.events;
+        }
+        let _ = app.emit("calendar:changed", ());
+    }
+    if tick % 60 == 3 {
+        let before = chrono::Utc::now().timestamp();
+        for a in commands::money_accounts(&st) {
+            if money::sync(&st, &a).await.is_ok() {
+                let _ = app.emit("money:changed", ());
+            }
+        }
+        let fresh: Vec<money::Txn> = st
+            .db
+            .lock()
+            .ok()
+            .and_then(|db| money::recent(&db, 20).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|t| t.direction == "in")
+            .collect();
+        let last_alerted: i64 = setting(&app, "money.alerted_at").and_then(|s| s.parse().ok()).unwrap_or(before);
+        let mut newest = last_alerted;
+        for t in fresh.iter().filter(|t| t.date > last_alerted) {
+            newest = newest.max(t.date);
+            alert(&app, "money", format!("{} received", rupees(t.amount_minor, &t.currency)), format!("from {}", t.counterparty), None);
+        }
+        if let Ok(db) = st.db.lock() {
+            let _ = db::set_setting(&db, "money.alerted_at", &newest.max(before - 86_400).to_string());
+        }
+    }
+    // Meeting alerts.
+    let lead: i64 = setting(&app, "meeting.minutes").and_then(|s| s.parse().ok()).unwrap_or(5);
+    let now = chrono::Utc::now().timestamp();
+    let soon: Vec<_> = st
+        .cache
+        .lock()
+        .map(|c| c.events.iter().filter(|e| !e.all_day && e.start > now && e.start - now <= lead * 60).cloned().collect())
+        .unwrap_or_default();
+    for e in soon {
+        let fresh = alerted.lock().map(|mut a| {
+            // Keep the set small: only meetings still ahead need remembering.
+            if a.len() > 500 {
+                a.clear();
+            }
+            a.insert(format!("{}:{}", e.id, e.start))
+        });
+        if fresh.unwrap_or(false) {
+            let mins = ((e.start - now) as f64 / 60.0).ceil() as i64;
+            alert(&app, "meeting", e.title.clone(), format!("Starts in {mins} min"), None);
+        }
     }
 }
 

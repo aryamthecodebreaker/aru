@@ -238,6 +238,8 @@ pub struct SyncResult {
     pub account: String,
     pub scanned: usize,
     pub added: usize,
+    /// False when more mail is left for the next sync.
+    pub complete: bool,
 }
 
 fn seen_ids(state: &AppState) -> Result<std::collections::HashSet<String>, String> {
@@ -247,25 +249,45 @@ fn seen_ids(state: &AppState) -> Result<std::collections::HashSet<String>, Strin
     Ok(rows.filter_map(Result::ok).collect())
 }
 
+/// Most money emails fetched in one sync. A bigger backlog is finished by
+/// the next syncs, which skip what is already seen.
+pub const BATCH: usize = 1500;
+
+/// Money mail for one sync, and whether it covered everything: false when
+/// the batch cap was hit or some messages failed to load. An incomplete
+/// sync must not move the sync time forward, or the rest is never fetched.
+pub struct Fetched {
+    pub scanned: usize,
+    pub mails: Vec<MoneyMail>,
+    pub complete: bool,
+}
+
 /// Money mail through the Gmail API (Google sign-in accounts).
-async fn gmail_money_mail(state: &AppState, account: &str, since: Option<i64>) -> Result<(usize, Vec<MoneyMail>), String> {
+async fn gmail_money_mail(state: &AppState, account: &str, since: Option<i64>) -> Result<Fetched, String> {
     let window = match since {
         Some(t) => format!(" after:{t}"),
         None => " newer_than:365d".to_string(),
     };
     let q = format!("({}){window}", parsers::money_query());
-    let mut ids = vec![];
+    let seen = seen_ids(state)?;
+    // Skip seen ids while listing, so the cap counts only new mail and a
+    // backlog bigger than one batch still moves forward run after run.
+    let mut fresh: Vec<String> = vec![];
     let mut page: Option<String> = None;
+    let mut capped = false;
     loop {
-        let (batch, next) = gmail::list_ids(state, account, &q, page.as_deref(), 100).await?;
-        ids.extend(batch);
-        if next.is_none() || ids.len() >= 1500 {
+        let (batch, next) = gmail::list_ids(state, account, &q, page.as_deref(), 500).await?;
+        fresh.extend(batch.into_iter().filter(|id| !seen.contains(id)));
+        if fresh.len() >= BATCH {
+            capped = next.is_some() || fresh.len() > BATCH;
+            fresh.truncate(BATCH);
             break;
         }
-        page = next;
+        match next {
+            Some(n) => page = Some(n),
+            None => break,
+        }
     }
-    let seen = seen_ids(state)?;
-    let fresh: Vec<String> = ids.into_iter().filter(|id| !seen.contains(id)).collect();
 
     use futures_util::stream::{self, StreamExt};
     let scanned = fresh.len();
@@ -275,23 +297,31 @@ async fn gmail_money_mail(state: &AppState, account: &str, since: Option<i64>) -
         .collect()
         .await;
     let mut out = vec![];
+    let mut failed = false;
     for (id, res) in fetched {
-        let Ok(m) = res else { continue };
-        let Some(p) = m.payload.as_ref() else { continue };
+        let m = match res {
+            Ok(m) => m,
+            Err(_) => {
+                // Not marked seen: the next sync tries it again.
+                failed = true;
+                continue;
+            }
+        };
+        let p = m.payload.as_ref();
         out.push(MoneyMail {
-            from: gmail::header(p, "From").to_string(),
-            subject: gmail::header(p, "Subject").to_string(),
-            body: gmail::plain_text(p),
+            from: p.map(|p| gmail::header(p, "From").to_string()).unwrap_or_default(),
+            subject: p.map(|p| gmail::header(p, "Subject").to_string()).unwrap_or_default(),
+            body: p.map(gmail::plain_text).unwrap_or_default(),
             date: m.internal_date.as_deref().and_then(|d| d.parse::<i64>().ok()).unwrap_or(0) / 1000,
             id,
         });
     }
-    Ok((scanned, out))
+    Ok(Fetched { scanned, mails: out, complete: !capped && !failed })
 }
 
 /// Fetch new money emails for `account` and store what parses. First run
-/// looks back a year; later runs only look at mail since the last sync.
-/// Works for Google sign-in and app-password (IMAP) accounts alike.
+/// looks back a year; later runs only look at mail since the last complete
+/// sync. Works for Google sign-in and app-password (IMAP) accounts alike.
 pub async fn sync(state: &AppState, account: &str) -> Result<SyncResult, String> {
     let key = format!("money.synced.{account}");
     let since = {
@@ -301,7 +331,7 @@ pub async fn sync(state: &AppState, account: &str) -> Result<SyncResult, String>
     let started = chrono::Utc::now().timestamp();
     let since = since.map(|t| t - 2 * 86_400);
 
-    let (scanned, mails) = match crate::mail::imap_config_for(state, account) {
+    let got = match crate::mail::imap_config_for(state, account) {
         Some(cfg) => {
             let seen = seen_ids(state)?;
             crate::mail::imap::money_mail(&cfg, account, since.unwrap_or(started - 365 * 86_400), move |id| seen.contains(id)).await?
@@ -311,7 +341,7 @@ pub async fn sync(state: &AppState, account: &str) -> Result<SyncResult, String>
 
     let mut added = 0;
     let db = state.db.lock().map_err(|_| "database busy")?;
-    for m in mails {
+    for m in &got.mails {
         if let Some(parsed) = parsers::parse(&Email { from: &m.from, subject: &m.subject, body: &m.body }) {
             if insert(&db, account, &m.id, m.date, &m.subject, &parsed).unwrap_or(false) {
                 added += 1;
@@ -320,8 +350,10 @@ pub async fn sync(state: &AppState, account: &str) -> Result<SyncResult, String>
         let _ = db.execute("INSERT OR IGNORE INTO money_seen(msg_id) VALUES (?1)", [&m.id]);
     }
     let _ = link_duplicates(&db);
-    let _ = crate::db::set_setting(&db, &key, &started.to_string());
-    Ok(SyncResult { account: account.to_string(), scanned, added })
+    if got.complete {
+        let _ = crate::db::set_setting(&db, &key, &started.to_string());
+    }
+    Ok(SyncResult { account: account.to_string(), scanned: got.scanned, added, complete: got.complete })
 }
 
 #[cfg(test)]

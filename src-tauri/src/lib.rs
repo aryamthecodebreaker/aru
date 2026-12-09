@@ -13,6 +13,7 @@ mod notch;
 mod secrets;
 mod snippets;
 mod startup;
+mod updater;
 mod system;
 mod timers;
 mod usage;
@@ -138,7 +139,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--background"])))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(notch::NotchState::default())
+        .manage(updater::Pending::default())
         .setup(|app| {
             // Logged here, not before the builder: a second copy (from the
             // sign-in or unlock task) exits in the single-instance plugin.
@@ -156,7 +159,8 @@ pub fn run() {
             }
             notch::start_hover_loop(app.handle().clone());
             bg::start(app.handle());
-            let background = std::env::args().any(|a| a == "--background");
+            updater::start(app.handle());
+            let background = std::env::args().any(|a| a == "--background") || startup::launched_at_startup();
             if !background {
                 show_main(app.handle());
             }
@@ -176,6 +180,8 @@ pub fn run() {
             commands::settings_set,
             commands::autostart_set,
             commands::autostart_get,
+            commands::update_status,
+            commands::update_install,
             commands::google_client_ready,
             commands::google_client_save,
             commands::accounts_list,

@@ -26,6 +26,11 @@ type Session = async_imap::Session<TlsStream<TcpStream>>;
 
 const PAGE: usize = 25;
 const TIMEOUT: Duration = Duration::from_secs(40);
+/// Money sync downloads whole messages, so it gets longer than TIMEOUT and
+/// a smaller batch than the Gmail API path: a run that times out saves
+/// nothing, so each run must fit comfortably.
+const MONEY_TIMEOUT: Duration = Duration::from_secs(300);
+const MONEY_BATCH: usize = 400;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Config {
@@ -156,8 +161,15 @@ async fn with_session<T, F>(cfg: &Config, f: F) -> Result<T, String>
 where
     F: for<'a> FnOnce(&'a mut Session) -> futures_util::future::BoxFuture<'a, Result<T, String>>,
 {
+    with_session_for(cfg, TIMEOUT, f).await
+}
+
+async fn with_session_for<T, F>(cfg: &Config, limit: Duration, f: F) -> Result<T, String>
+where
+    F: for<'a> FnOnce(&'a mut Session) -> futures_util::future::BoxFuture<'a, Result<T, String>>,
+{
     let mut s = open(cfg).await?;
-    let r = tokio::time::timeout(TIMEOUT, f(&mut s)).await.unwrap_or_else(|_| Err("The mail server took too long to answer.".into()));
+    let r = tokio::time::timeout(limit, f(&mut s)).await.unwrap_or_else(|_| Err("The mail server took too long to answer.".into()));
     close(s).await;
     r
 }
@@ -527,8 +539,9 @@ pub struct MoneyMail {
     pub date: i64,
 }
 
-/// Money mail since `since`, skipping ids `seen` already has. Capped at
-/// 1500 messages per run, newest first. Gmail ids are Gmail's own message
+/// Money mail since `since`, skipping ids `seen` already has. At most
+/// MONEY_BATCH new messages per run, newest first; the rest wait for the
+/// next run (`complete` is false then). Gmail ids are Gmail's own message
 /// ids (the same ones its web API uses), so switching an account between
 /// Google sign-in and an app password never counts a payment twice.
 pub async fn money_mail(
@@ -536,16 +549,15 @@ pub async fn money_mail(
     account: &str,
     since: i64,
     seen: impl Fn(&str) -> bool + Send + 'static,
-) -> Result<(usize, Vec<MoneyMail>), String> {
+) -> Result<crate::money::Fetched, String> {
     let keys = money_keys(cfg, since);
     let cfg2 = cfg.clone();
     let account = account.to_string();
-    with_session(cfg, move |s| {
+    with_session_for(cfg, MONEY_TIMEOUT, move |s| {
         Box::pin(async move {
             home_folder(&cfg2, s).await?;
             let mut uids: Vec<u32> = s.uid_search(&keys).await.map_err(|e| format!("Search failed: {e}"))?.into_iter().collect();
             uids.sort_unstable_by(|a, b| b.cmp(a));
-            uids.truncate(1500);
             let mut ids: std::collections::HashMap<u32, String> = uids.iter().map(|u| (*u, format!("imap:{account}:{u}"))).collect();
             if cfg2.is_gmail() {
                 for chunk in uids.chunks(500) {
@@ -558,7 +570,11 @@ pub async fn money_mail(
                     }
                 }
             }
-            let fresh: Vec<u32> = uids.into_iter().filter(|u| !seen(&ids[u])).collect();
+            // Drop seen mail before capping, so a backlog bigger than one
+            // batch keeps moving forward.
+            let mut fresh: Vec<u32> = uids.into_iter().filter(|u| !seen(&ids[u])).collect();
+            let capped = fresh.len() > MONEY_BATCH;
+            fresh.truncate(MONEY_BATCH);
             let scanned = fresh.len();
             let mut out = vec![];
             for chunk in fresh.chunks(50) {
@@ -580,7 +596,7 @@ pub async fn money_mail(
                     });
                 }
             }
-            Ok((scanned, out))
+            Ok(crate::money::Fetched { scanned, mails: out, complete: !capped })
         })
     })
     .await

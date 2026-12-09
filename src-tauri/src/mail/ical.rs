@@ -115,7 +115,8 @@ fn local_ts(n: NaiveDateTime) -> Option<i64> {
 fn parse_when(p: &Prop) -> Option<When> {
     let v = p.value.trim();
     if p.param("VALUE").is_some_and(|x| x.eq_ignore_ascii_case("DATE")) || v.len() == 8 {
-        let d = NaiveDate::parse_from_str(&v[..8.min(v.len())], "%Y%m%d").ok()?;
+        // get(): a stray non-ASCII byte must not panic the slice.
+        let d = NaiveDate::parse_from_str(v.get(..8).unwrap_or(v), "%Y%m%d").ok()?;
         return Some(When { ts: local_ts(d.and_hms_opt(0, 0, 0)?)?, all_day: true });
     }
     if let Some(u) = v.strip_suffix('Z') {
@@ -198,7 +199,7 @@ fn events(ics: &str) -> Vec<VEvent> {
                 }
             }
             ("BEGIN", _) if cur.is_some() => nested += 1,
-            ("END", _) if cur.is_some() => nested -= 1,
+            ("END", _) if cur.is_some() => nested = (nested - 1).max(0),
             _ => {
                 if let Some(e) = cur.as_mut() {
                     if nested == 0 {
@@ -367,6 +368,12 @@ mod tests {
     }
 
     const SAMPLE: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:one@x\r\nDTSTART:20261203T100000Z\r\nDTEND:20261203T110000Z\r\nSUMMARY:Stand\\, up\r\nDESCRIPTION:line one\\nline two that is folded\r\n  across lines\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nSUMMARY:alarm text\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:weekly@x\r\nDTSTART;TZID=Asia/Kolkata:20261201T093000\r\nDTEND;TZID=Asia/Kolkata:20261201T100000\r\nRRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20261231T000000Z\r\nEXDATE;TZID=Asia/Kolkata:20261215T093000\r\nSUMMARY:Weekly\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:weekly@x\r\nRECURRENCE-ID;TZID=Asia/Kolkata:20261208T093000\r\nDTSTART;TZID=Asia/Kolkata:20261208T120000\r\nDTEND;TZID=Asia/Kolkata:20261208T123000\r\nSUMMARY:Weekly (moved)\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:gone@x\r\nSTATUS:CANCELLED\r\nDTSTART:20261204T100000Z\r\nSUMMARY:Cancelled\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:day@x\r\nDTSTART;VALUE=DATE:20261205\r\nDTEND;VALUE=DATE:20261206\r\nSUMMARY:Holiday\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    #[test]
+    fn odd_dates_do_not_panic() {
+        let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART;VALUE=DATE:2026120\u{e9}9\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        assert!(occurrences(ics, 0, i64::MAX / 2).is_empty());
+    }
 
     #[test]
     fn single_event_text_and_folding() {

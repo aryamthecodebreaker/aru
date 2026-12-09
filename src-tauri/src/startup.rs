@@ -11,6 +11,11 @@
 //! Every start of an installed build checks both and repairs what's missing,
 //! unless the user switched startup off in Aru (`autostart.off`) or in
 //! Windows' own Startup apps list, which Aru leaves alone.
+//!
+//! The Microsoft Store build (MSIX) can't use either: its exe path changes with
+//! every update and the package owns its own startup. It declares a
+//! `windows.startupTask` ("AruStartup") in its manifest instead, and Windows
+//! shows it in Startup apps like any other entry.
 
 use tauri::AppHandle;
 use tauri_plugin_autostart::ManagerExt;
@@ -80,8 +85,30 @@ fn exe_path() -> Option<String> {
     std::env::current_exe().ok().map(|p| p.display().to_string())
 }
 
+/// Whether Aru runs as the Microsoft Store (MSIX) package.
+pub fn packaged() -> bool {
+    imp::packaged()
+}
+
+/// Whether Windows started the Store build at sign-in (the startup task
+/// can't pass `--background`, so ask how this process was activated).
+pub fn launched_at_startup() -> bool {
+    packaged() && imp::store_task_activation()
+}
+
+/// Whether Aru starts with Windows.
+pub fn enabled(app: &AppHandle) -> bool {
+    if packaged() {
+        return imp::store_task_enabled();
+    }
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
 /// Turn startup on (both ways) or off (both ways). Used by Settings.
 pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
+    if packaged() {
+        return imp::store_task_set(on);
+    }
     let l = app.autolaunch();
     if on {
         l.enable().map_err(|e| e.to_string())?;
@@ -100,6 +127,14 @@ pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
 
 /// On every start of an installed build: put back whatever is missing.
 pub fn repair(app: &AppHandle, switched_off_in_aru: bool) {
+    if packaged() {
+        // The manifest turns the startup task on; Windows remembers if the
+        // user turns it off in Startup apps. Only Aru's own switch needs us.
+        if switched_off_in_aru {
+            let _ = imp::store_task_set(false);
+        }
+        return;
+    }
     if cfg!(debug_assertions) || switched_off_in_aru {
         return;
     }
@@ -187,6 +222,43 @@ mod imp {
     pub fn delete_task() {
         let _ = Command::new("schtasks.exe").args(["/Delete", "/TN", super::TASK, "/F"]).creation_flags(NO_WINDOW).output();
     }
+
+    /// True when this process has package identity (the Store build).
+    pub fn packaged() -> bool {
+        use windows::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
+        use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+        let mut len = 0u32;
+        let r = unsafe { GetCurrentPackageFullName(&mut len, None) };
+        r != APPMODEL_ERROR_NO_PACKAGE
+    }
+
+    /// The `windows.startupTask` declared in packaging/AppxManifest.xml.
+    fn store_task() -> windows::core::Result<windows::ApplicationModel::StartupTask> {
+        windows::ApplicationModel::StartupTask::GetAsync(windows::core::h!("AruStartup"))?.get()
+    }
+
+    pub fn store_task_activation() -> bool {
+        use windows::ApplicationModel::Activation::ActivationKind;
+        windows::ApplicationModel::AppInstance::GetActivatedEventArgs().and_then(|a| a.Kind()).is_ok_and(|k| k == ActivationKind::StartupTask)
+    }
+
+    pub fn store_task_enabled() -> bool {
+        use windows::ApplicationModel::StartupTaskState;
+        store_task().and_then(|t| t.State()).is_ok_and(|s| s == StartupTaskState::Enabled || s == StartupTaskState::EnabledByPolicy)
+    }
+
+    pub fn store_task_set(on: bool) -> Result<(), String> {
+        use windows::ApplicationModel::StartupTaskState;
+        let t = store_task().map_err(|e| e.to_string())?;
+        if !on {
+            return t.Disable().map_err(|e| e.to_string());
+        }
+        match t.RequestEnableAsync().and_then(|op| op.get()).map_err(|e| e.to_string())? {
+            StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy => Ok(()),
+            StartupTaskState::DisabledByUser => Err("Startup is switched off in Windows Settings > Apps > Startup. Turn Aru on there.".into()),
+            _ => Err("Windows didn't allow Aru to start with it.".into()),
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -204,6 +276,18 @@ mod imp {
         Ok(())
     }
     pub fn delete_task() {}
+    pub fn packaged() -> bool {
+        false
+    }
+    pub fn store_task_activation() -> bool {
+        false
+    }
+    pub fn store_task_enabled() -> bool {
+        false
+    }
+    pub fn store_task_set(_on: bool) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]

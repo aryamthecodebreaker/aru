@@ -96,6 +96,14 @@ Build an installer: `npm run tauri build` (NSIS).
 
 Design notes: [DESIGN.md](DESIGN.md).
 
+## Privacy
+
+Aru has no account, no server and no telemetry. It connects only to the services you set up: your mail provider, your calendar link, and Open-Meteo for weather. Read the full [privacy policy](PRIVACY.md).
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Only installers built from this repository by its release workflow are signed, and each signing is approved by hand. Team roles and details are in [CODE_SIGNING.md](CODE_SIGNING.md). (Applied for; v0.2.0 is not signed yet.)
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

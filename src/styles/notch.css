@@ -255,6 +255,33 @@ html.notch #root {
   height: 14px;
 }
 
+/* Version: barely there until an update is ready. */
+.ver {
+  margin: 0 2px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  opacity: 0.55;
+  white-space: nowrap;
+}
+.ver.ready {
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--amber);
+  border-radius: 10px;
+  background: var(--amber-wash);
+  color: var(--amber);
+  opacity: 1;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ver.ready:hover {
+  background: rgba(255, 178, 63, 0.18);
+}
 .batt {
   position: relative;
   isolation: isolate;

@@ -1,0 +1,225 @@
+//! Keeping Aru up to date by itself.
+//!
+//! Every release on GitHub carries a `latest.json` (version, notes, installer
+//! URL and a minisign signature made with the release key; the public half is
+//! in tauri.conf.json). Aru checks it a minute after starting and then every
+//! six hours, downloads a newer installer in the background and verifies its
+//! signature. The update is applied when the user clicks "Update" on the
+//! notch, or by itself once the PC has been idle for 15 minutes: the installer
+//! runs with a small progress bar and starts Aru again.
+//!
+//! Fallback: Aru also asks GitHub's releases API for the newest version on
+//! its own. If that is newer but no signed update could be downloaded (the
+//! manifest is missing, or its signature doesn't match because the signing
+//! key changed), the notch shows "vX available" and an alert, and a click
+//! opens the release page to download it by hand.
+//!
+//! The Microsoft Store build (MSIX) skips all of this: the Store updates it.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_updater::{Update, UpdaterExt};
+
+use crate::life::log;
+
+const FIRST_CHECK: Duration = Duration::from_secs(60);
+const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const IDLE_TICK: Duration = Duration::from_secs(60);
+const APPLY_WHEN_IDLE_SECS: u64 = 15 * 60;
+
+const REPO: &str = "aryamthecodebreaker/aru";
+
+/// A downloaded, verified update waiting to be installed, and a newer release
+/// that can only be downloaded by hand.
+#[derive(Default)]
+pub struct Pending(Mutex<Option<(Update, Vec<u8>)>>, Mutex<Option<Manual>>);
+
+#[derive(Clone, Serialize)]
+pub struct Manual {
+    pub version: String,
+    pub url: String,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Status {
+    /// The version running now.
+    pub current: String,
+    /// A newer version that is downloaded and ready to install.
+    pub ready: Option<String>,
+    /// A newer release that couldn't update automatically.
+    pub manual: Option<Manual>,
+}
+
+pub fn status(app: &AppHandle) -> Status {
+    let p = app.state::<Pending>();
+    let ready = p.0.lock().ok().and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
+    let manual = if ready.is_some() { None } else { p.1.lock().ok().and_then(|m| m.clone()) };
+    Status { current: app.package_info().version.to_string(), ready, manual }
+}
+
+/// "v1.2.3" or "1.2.3" -> (1, 2, 3). None for anything else.
+pub fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
+    let v = v.trim().trim_start_matches('v');
+    let core = v.split(['-', '+']).next()?;
+    let mut it = core.split('.').map(|n| n.parse::<u64>().ok());
+    let r = (it.next()??, it.next().flatten().unwrap_or(0), it.next().flatten().unwrap_or(0));
+    Some(r)
+}
+
+pub fn is_newer(latest: &str, current: &str) -> bool {
+    matches!((parse_version(latest), parse_version(current)), (Some(l), Some(c)) if l > c)
+}
+
+/// The newest release on GitHub, straight from the API (no signature).
+async fn latest_release(app: &AppHandle) -> Option<Manual> {
+    #[derive(serde::Deserialize)]
+    struct Rel {
+        tag_name: String,
+        html_url: String,
+    }
+    let http = app.state::<crate::AppState>().http.clone();
+    let r = http
+        .get(format!("https://api.github.com/repos/{REPO}/releases/latest"))
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json::<Rel>()
+        .await
+        .ok()?;
+    Some(Manual { version: r.tag_name.trim_start_matches('v').to_string(), url: r.html_url })
+}
+
+/// Whether this build updates itself (installed NSIS builds only).
+fn enabled() -> bool {
+    !cfg!(debug_assertions) && !crate::startup::packaged()
+}
+
+pub fn start(app: &AppHandle) {
+    if !enabled() {
+        return;
+    }
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(FIRST_CHECK).await;
+        loop {
+            let task = tauri::async_runtime::spawn(check(a.clone()));
+            if task.await.is_err() {
+                log("update check failed unexpectedly; trying again later");
+            }
+            tokio::time::sleep(CHECK_EVERY).await;
+        }
+    });
+    let a = app.clone();
+    std::thread::Builder::new()
+        .name("aru-update-idle".into())
+        .spawn(move || loop {
+            std::thread::sleep(IDLE_TICK);
+            let ready = a.state::<Pending>().0.lock().is_ok_and(|p| p.is_some());
+            if ready && crate::system::screentime::idle_secs() >= APPLY_WHEN_IDLE_SECS {
+                log("PC idle; installing the downloaded update");
+                if let Err(e) = install(&a) {
+                    log(&format!("update could not be installed: {e}"));
+                }
+            }
+        })
+        .expect("spawn update thread");
+}
+
+async fn check(app: AppHandle) {
+    if signed(&app).await {
+        return;
+    }
+    // No signed update came through: see if GitHub has a newer release anyway.
+    let Some(rel) = latest_release(&app).await else { return };
+    let current = app.package_info().version.to_string();
+    if !is_newer(&rel.version, &current) {
+        return;
+    }
+    let st = app.state::<Pending>();
+    if st.0.lock().is_ok_and(|p| p.is_some()) {
+        return;
+    }
+    let known = st.1.lock().ok().and_then(|m| m.as_ref().map(|m| m.version.clone()));
+    if known.as_deref() == Some(rel.version.as_str()) {
+        return;
+    }
+    log(&format!("v{} is out but can't update by itself; asking the user to download it", rel.version));
+    if let Ok(mut m) = st.1.lock() {
+        *m = Some(rel.clone());
+    }
+    crate::notch::alert(&app, "update", format!("Aru v{} is out", rel.version), "Open the notch and click it to download", None);
+    let _ = app.emit("update:status", status(&app));
+}
+
+/// The signed path. True when an update is downloaded (now or earlier).
+async fn signed(app: &AppHandle) -> bool {
+    let updater = match app.updater() {
+        Ok(u) => u,
+        Err(e) => {
+            log(&format!("updater unavailable: {e}"));
+            return false;
+        }
+    };
+    let update = match updater.check().await {
+        Ok(Some(u)) => u,
+        Ok(None) => return app.state::<Pending>().0.lock().is_ok_and(|p| p.is_some()),
+        Err(e) => {
+            log(&format!("update check failed: {e}"));
+            return false;
+        }
+    };
+    let already = app.state::<Pending>().0.lock().ok().and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
+    if already.as_deref() == Some(update.version.as_str()) {
+        return true;
+    }
+    log(&format!("update {} found; downloading", update.version));
+    // download() verifies the signature against the public key before it returns.
+    match update.download(|_, _| {}, || {}).await {
+        Ok(bytes) => {
+            let version = update.version.clone();
+            if let Ok(mut p) = app.state::<Pending>().0.lock() {
+                *p = Some((update, bytes));
+            }
+            log(&format!("update {version} downloaded and verified"));
+            let _ = app.emit("update:status", status(app));
+            true
+        }
+        Err(e) => {
+            log(&format!("update download failed: {e}"));
+            false
+        }
+    }
+}
+
+/// Run the downloaded installer. On Windows this ends Aru; the installer
+/// starts it again when it's done.
+pub fn install(app: &AppHandle) -> Result<(), String> {
+    let taken = app.state::<Pending>().0.lock().map_err(|e| e.to_string())?.take();
+    let Some((update, bytes)) = taken else { return Err("No update is ready yet.".into()) };
+    log(&format!("installing update {}", update.version));
+    update.install(bytes).map_err(|e| e.to_string())?;
+    // Reached only where install doesn't exit the process itself.
+    app.restart();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_compare() {
+        assert!(is_newer("v0.2.2", "0.2.1"));
+        assert!(is_newer("0.10.0", "0.9.9"));
+        assert!(is_newer("1.0", "0.9.9"));
+        assert!(!is_newer("v0.2.1", "0.2.1"));
+        assert!(!is_newer("0.2.0", "0.2.1"));
+        assert!(!is_newer("nightly", "0.2.1"));
+        assert_eq!(parse_version("v1.2.3-beta.1"), Some((1, 2, 3)));
+    }
+}

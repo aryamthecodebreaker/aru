@@ -1,25 +1,48 @@
-# Builds the Windows installer and publishes it as a GitHub Release.
+# Builds Aru for Windows and publishes it as a GitHub Release.
 # Push a tag like v0.3.0 (matching the version in tauri.conf.json), or run
 # it by hand from the Actions tab. Download counts show on each release.
+#
+# Code signing (optional): once the SignPath Foundation accepts the project,
+# set the repository variables SIGNPATH_ORGANIZATION_ID and
+# SIGNPATH_PROJECT_SLUG and the secret SIGNPATH_API_TOKEN (see
+# CODE_SIGNING.md). aru.exe is signed first, then the installer built around
+# it is signed too. Each signing waits for a person to approve it in SignPath.
+# Without those settings the release is built unsigned, as before.
+#
+# Microsoft Store (optional): set MSIX_IDENTITY_NAME, MSIX_PUBLISHER and
+# MSIX_PUBLISHER_DISPLAY_NAME (Partner Center > Product identity) and the run
+# also produces an "aru-msix" artifact to upload in Partner Center.
 name: Release
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the GitHub Release (untick for a test build)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+  PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+  # Test builds also pack an MSIX (with a placeholder identity) to check it.
+  STORE: ${{ vars.MSIX_IDENTITY_NAME != '' || (github.event_name == 'workflow_dispatch' && !inputs.publish) }}
+
 jobs:
   windows:
     name: Windows installer
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
 
@@ -37,17 +60,168 @@ jobs:
         with:
           workspaces: src-tauri
 
-      # Builds the NSIS installer (Aru_<version>_x64-setup.exe) and uploads it.
-      - uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: v__VERSION__
-          releaseName: Aru v__VERSION__
-          releaseBody: |
-            Download the **x64-setup.exe** file below and run it. It installs for your user only, no admin needed.
+      - name: Read version
+        id: v
+        shell: pwsh
+        run: |
+          $v = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          "version=$v" >> $env:GITHUB_OUTPUT
 
-            First launch: type your email, make an app password when Aru asks, and you're in. Nothing leaves your PC.
-          releaseDraft: false
-          prerelease: false
-          args: --bundles nsis
+      - name: Build aru.exe
+        run: npx tauri build --no-bundle
+
+      # ---------------------------------------------- sign aru.exe (SignPath)
+      - name: Upload unsigned aru.exe
+        if: env.SIGN == 'true'
+        id: unsigned-exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: aru-exe-unsigned
+          path: src-tauri/target/release/aru.exe
+          if-no-files-found: error
+
+      - name: Sign aru.exe
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: exe
+          github-artifact-id: ${{ steps.unsigned-exe.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-exe
+          parameters: |
+            version: ${{ toJSON(steps.v.outputs.version) }}
+
+      - name: Use the signed aru.exe
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: Copy-Item signed-exe/aru.exe src-tauri/target/release/aru.exe -Force
+
+      # ------------------------------------------------- installer (NSIS)
+      - name: Build the installer
+        run: npx tauri bundle --bundles nsis
+
+      - name: Keep the installer (test builds)
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: aru-setup-test
+          path: src-tauri/target/release/bundle/nsis/*_x64-setup.exe
+
+      - name: Find the installer
+        id: setup
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem src-tauri/target/release/bundle/nsis/*_x64-setup.exe | Select-Object -First 1
+          "path=$($f.FullName)" >> $env:GITHUB_OUTPUT
+          "name=$($f.Name)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload unsigned installer
+        if: env.SIGN == 'true'
+        id: unsigned-setup
+        uses: actions/upload-artifact@v7
+        with:
+          name: aru-setup-unsigned
+          path: ${{ steps.setup.outputs.path }}
+          if-no-files-found: error
+
+      - name: Sign the installer
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-setup
+          parameters: |
+            version: ${{ toJSON(steps.v.outputs.version) }}
+
+      - name: Use the signed installer
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: Copy-Item "signed-setup/${{ steps.setup.outputs.name }}" "${{ steps.setup.outputs.path }}" -Force
+
+      # ------------------------------------------------- auto-update manifest
+      # Installed copies of Aru read latest.json from the newest release and
+      # update themselves. The installer is signed with the updater key
+      # (secret TAURI_SIGNING_PRIVATE_KEY) after any code signing above, so
+      # the signature matches the exact file users download.
+      - name: Sign the update and write latest.json
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "TAURI_SIGNING_PRIVATE_KEY is not set: existing installs would not get this update." }
+          $setup = "${{ steps.setup.outputs.path }}"
+          npx tauri signer sign "$setup"
+          if ($LASTEXITCODE -ne 0) { throw "signing the update failed" }
+          $sig = (Get-Content "$setup.sig" -Raw).Trim()
+          $v = "${{ steps.v.outputs.version }}"
+          $url = "https://github.com/${{ github.repository }}/releases/download/v$v/${{ steps.setup.outputs.name }}"
+          $entry = @{ signature = $sig; url = $url }
+          $manifest = [ordered]@{
+            version   = $v
+            notes     = "See https://github.com/${{ github.repository }}/releases/tag/v$v"
+            pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = [ordered]@{ "windows-x86_64" = $entry; "windows-x86_64-nsis" = $entry }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content src-tauri/target/release/bundle/nsis/latest.json -Encoding utf8NoBOM
+          Get-Content src-tauri/target/release/bundle/nsis/latest.json
+
+      - name: Keep the update files (test builds)
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: aru-update-test
+          path: |
+            src-tauri/target/release/bundle/nsis/latest.json
+            src-tauri/target/release/bundle/nsis/*.sig
+
+      # ------------------------------------------------------ GitHub Release
+      - name: Publish the release
+        if: env.PUBLISH == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v${{ steps.v.outputs.version }}"
+          $notes = @"
+          Download **${{ steps.setup.outputs.name }}** below and run it. It installs for your user only, no admin needed.
+
+          First launch: type your email, make an app password when Aru asks, and you're in. Nothing leaves your PC.
+          "@
+          $files = @("${{ steps.setup.outputs.path }}", "${{ steps.setup.outputs.path }}.sig", "src-tauri/target/release/bundle/nsis/latest.json")
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --clobber
+          } else {
+            gh release create $tag @files --title "Aru $tag" --notes $notes --target $env:GITHUB_SHA
+          }
+
+      # ------------------------------------------------ Microsoft Store MSIX
+      - name: Pack the MSIX
+        if: env.STORE == 'true'
+        shell: pwsh
+        run: >
+          ./packaging/make-msix.ps1
+          -IdentityName "${{ vars.MSIX_IDENTITY_NAME || 'Aru.TestBuild' }}"
+          -Publisher "${{ vars.MSIX_PUBLISHER || 'CN=Aru Test' }}"
+          -PublisherDisplayName "${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || 'Aru Test' }}"
+
+      - name: Upload the MSIX
+        if: env.STORE == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: aru-msix
+          path: src-tauri/target/release/msix/*.msix
+          if-no-files-found: error

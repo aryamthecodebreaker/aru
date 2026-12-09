@@ -53,7 +53,8 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
       const res = await api.moneySync();
       const added = res.reduce((n, x) => n + x.added, 0);
       const scanned = res.reduce((n, x) => n + x.scanned, 0);
-      setNote({ text: added ? `Found ${added} new ${added === 1 ? "transaction" : "transactions"} in ${scanned} emails.` : `Checked ${scanned} emails. Nothing new.` });
+      const more = res.some((x) => !x.complete) ? " More is left: Aru keeps going in the background, or sync again." : "";
+      setNote({ text: (added ? `Found ${added} new ${added === 1 ? "transaction" : "transactions"} in ${scanned} emails.` : `Checked ${scanned} emails. Nothing new.`) + more });
       reload();
     } catch (e) {
       setNote({ text: errText(e), err: true });
@@ -73,7 +74,9 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
       </div>
     );
 
-  const source = s["money.account"] || accounts.data?.[0]?.email || "";
+  // Same choice the sync makes: the chosen account if it still exists, else the default one.
+  const accts = accounts.data ?? [];
+  const source = accts.find((a) => a.email === s["money.account"])?.email ?? accts.find((a) => a.calendar_default)?.email ?? accts[0]?.email ?? "";
   const totals = summary.data?.totals ?? [];
   const inr = totals.find((t) => t.currency === "INR") ?? totals[0];
   const outCats = (summary.data?.categories ?? []).filter((c) => c.direction === "out" && c.currency === (inr?.currency ?? "INR")).sort((a, b) => b.amount_minor - a.amount_minor);

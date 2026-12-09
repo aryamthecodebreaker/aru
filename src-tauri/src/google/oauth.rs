@@ -242,7 +242,9 @@ pub async fn add_account(
             rusqlite::params![email, now(), color],
         )
         .map_err(|e| e.to_string())?;
-        if crate::db::get_setting(&db, "calendar.default").is_none() {
+        // Removing the last account leaves the setting as "", so empty
+        // counts as unset too.
+        if crate::db::get_setting(&db, "calendar.default").is_none_or(|s| s.is_empty()) {
             let _ = crate::db::set_setting(&db, "calendar.default", &email);
         }
     }
@@ -264,6 +266,10 @@ pub fn remove_account(state: &AppState, email: &str) -> Result<(), String> {
     if crate::db::get_setting(&db, "calendar.default").as_deref() == Some(email) {
         let next: Option<String> = db.query_row("SELECT email FROM accounts ORDER BY added_at LIMIT 1", [], |r| r.get(0)).ok();
         let _ = crate::db::set_setting(&db, "calendar.default", next.as_deref().unwrap_or(""));
+    }
+    // Money would otherwise keep syncing (and failing on) the removed account.
+    if crate::db::get_setting(&db, "money.account").as_deref() == Some(email) {
+        let _ = crate::db::set_setting(&db, "money.account", "");
     }
     Ok(())
 }

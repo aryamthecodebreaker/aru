@@ -76,8 +76,17 @@ pub fn autostart_set(app: AppHandle, state: State<'_, AppState>, on: bool) -> R<
 
 #[tauri::command]
 pub fn autostart_get(app: AppHandle) -> bool {
-    use tauri_plugin_autostart::ManagerExt;
-    app.autolaunch().is_enabled().unwrap_or(false)
+    crate::startup::enabled(&app)
+}
+
+#[tauri::command]
+pub fn update_status(app: AppHandle) -> crate::updater::Status {
+    crate::updater::status(&app)
+}
+
+#[tauri::command]
+pub fn update_install(app: AppHandle) -> R<()> {
+    crate::updater::install(&app)
 }
 
 // ----------------------------------------------------------------- accounts
@@ -107,7 +116,15 @@ pub fn google_client_save(id_or_json: String, secret: String) -> R<()> {
 
 pub fn list_accounts(state: &AppState) -> R<Vec<Account>> {
     let db = state.db.lock().map_err(|_| "database busy")?;
-    let default = db::get_setting(&db, "calendar.default").unwrap_or_default();
+    let mut default = db::get_setting(&db, "calendar.default").unwrap_or_default();
+    // Repair a blank default left behind by older builds (remove the last
+    // account, then add one back): the first account becomes the default.
+    if default.is_empty() {
+        if let Ok(first) = db.query_row("SELECT email FROM accounts ORDER BY added_at LIMIT 1", [], |r| r.get::<_, String>(0)) {
+            let _ = db::set_setting(&db, "calendar.default", &first);
+            default = first;
+        }
+    }
     let mut s = sql(db.prepare("SELECT email, color, needs_auth, kind FROM accounts ORDER BY added_at"))?;
     let rows = sql(s.query_map([], |r| {
         let email: String = r.get(0)?;
@@ -345,8 +362,12 @@ pub fn calendar_upcoming(state: State<AppState>) -> Vec<calendar::Event> {
 // -------------------------------------------------------------------- money
 
 pub fn money_accounts(state: &AppState) -> Vec<String> {
-    let configured = setting(state, "money.account").filter(|s| !s.is_empty());
-    let default = setting(state, "calendar.default").filter(|s| !s.is_empty());
+    // list_accounts also repairs a blank calendar default.
+    let accounts = list_accounts(state).unwrap_or_default();
+    let exists = |e: &String| accounts.iter().any(|a| &a.email == e);
+    // A Money account that was since removed falls back to the default.
+    let configured = setting(state, "money.account").filter(|s| !s.is_empty()).filter(exists);
+    let default = accounts.iter().find(|a| a.calendar_default).map(|a| a.email.clone());
     configured.or(default).into_iter().collect()
 }
 

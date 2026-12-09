@@ -208,7 +208,8 @@ function AccountsSection() {
     }
   };
   const list = accounts.data ?? [];
-  const moneyAcct = s["money.account"] || list[0]?.email;
+  // Same choice the sync makes: the chosen account if it still exists, else the default one.
+  const moneyAcct = list.find((a) => a.email === s["money.account"])?.email ?? list.find((a) => a.calendar_default)?.email ?? list[0]?.email;
   const showForm = adding || (accounts.data !== undefined && list.length === 0);
 
   return (

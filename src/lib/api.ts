@@ -76,7 +76,7 @@ export type Subscription = {
   charges: number;
   ai: boolean;
 };
-export type SyncResult = { account: string; scanned: number; added: number };
+export type SyncResult = { account: string; scanned: number; added: number; complete: boolean };
 
 export type UsageWindow = { used_percent: number; resets_at: number | null; window_minutes: number | null };
 export type Limits = { five_hour: UsageWindow | null; weekly: UsageWindow | null; read_at: number };
@@ -168,6 +168,14 @@ export function errText(e: unknown): string {
   return "Something went wrong.";
 }
 
+/** The running version, and a newer one that's downloaded and ready. */
+export type UpdateStatus = {
+  current: string;
+  ready: string | null;
+  /** A newer release that has to be downloaded by hand. */
+  manual: { version: string; url: string } | null;
+};
+
 const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
 
 export const api = {
@@ -175,6 +183,8 @@ export const api = {
   settingsSet: (key: string, value: string) => call<void>("settings_set", { key, value }),
   autostartGet: () => call<boolean>("autostart_get"),
   autostartSet: (on: boolean) => call<void>("autostart_set", { on }),
+  updateStatus: () => call<UpdateStatus>("update_status"),
+  updateInstall: () => call<void>("update_install"),
 
   googleClientReady: () => call<boolean>("google_client_ready"),
   googleClientSave: (idOrJson: string, secret: string) => call<void>("google_client_save", { idOrJson, secret }),

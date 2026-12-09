@@ -205,18 +205,33 @@ function Editor({ root, rel }: { root: string; rel: string }) {
   const text = body ?? file.data ?? "";
   const settled = useDebounced(body, 700);
   const last = useRef<string | null>(null);
+  // Latest text, so unmount (switching notes or vaults, leaving the tab) can
+  // write whatever the debounce hasn't saved yet.
+  const latest = useRef<string | null>(null);
+  latest.current = body;
+  // Writes run one at a time, in order, so an older save can't land last.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const alive = useRef(true);
 
-  const save = async (b: string) => {
-    if (b === last.current) return;
-    setState("saving");
-    try {
-      await api.vaultWrite(root, rel, b);
-      last.current = b;
-      setState("saved");
-    } catch (e) {
-      setErr(errText(e));
-      setState("error");
-    }
+  const save = (b: string) => {
+    queue.current = queue.current.then(async () => {
+      if (b === last.current) return;
+      if (alive.current) setState("saving");
+      try {
+        await api.vaultWrite(root, rel, b);
+        last.current = b;
+        if (alive.current) {
+          setErr(null);
+          setState("saved");
+        }
+      } catch (e) {
+        if (alive.current) {
+          setErr(errText(e));
+          setState("error");
+        }
+      }
+    });
+    return queue.current;
   };
   useEffect(() => {
     if (file.data != null && last.current == null) last.current = file.data;
@@ -225,6 +240,14 @@ function Editor({ root, rel }: { root: string; rel: string }) {
     if (settled != null) void save(settled);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settled]);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      if (latest.current != null) void save(latest.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const html = useMemo(() => (mode === "read" ? renderNote(text) : ""), [text, mode]);
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
@@ -260,6 +283,10 @@ function Editor({ root, rel }: { root: string; rel: string }) {
         <div className="empty">
           <Spinner />
         </div>
+      ) : file.error && file.data == null ? (
+        // Never show an empty editor for a note that failed to load: typing
+        // into it would save over the real file.
+        <Notice>{file.error}</Notice>
       ) : mode === "edit" ? (
         <textarea
           className="md-edit"

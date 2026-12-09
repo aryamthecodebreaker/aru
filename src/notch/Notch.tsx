@@ -1,4 +1,5 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Bell,
   CalendarDays,
@@ -19,7 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, type Alert, type Picked } from "../lib/api";
+import { api, errText, type Alert, type Picked, type UpdateStatus } from "../lib/api";
 import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { Led, type LedEffect } from "../ui/Led";
 import { NotchDataProvider, useNotch } from "./data";
@@ -313,6 +314,7 @@ function Board(props: {
             {d.stats.battery}%<i style={{ width: `${d.stats.battery}%` }} className={d.stats.charging ? "chg" : ""} />
           </span>
         )}
+        <Version />
         <button className={`icon-btn ${props.pinned ? "on" : ""}`} onClick={props.onPin} aria-label={props.pinned ? "Unpin, close when the mouse leaves" : "Pin open"} title={props.pinned ? "Unpin" : "Pin open"}>
           {props.pinned ? <PinOff /> : <Pin />}
         </button>
@@ -349,6 +351,50 @@ function Board(props: {
         ))}
       </nav>
     </div>
+  );
+}
+
+/** The running version, quietly. When a newer one is downloaded it turns
+ *  amber and installs on click (it also installs by itself when the PC has
+ *  been idle for a while). */
+function Version() {
+  const [st, setSt] = useState<UpdateStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.updateStatus().then(setSt).catch(() => {});
+  }, []);
+  useEvent<UpdateStatus>("update:status", setSt);
+  if (!st) return null;
+  if (!st.ready && st.manual) {
+    const m = st.manual;
+    return (
+      <button className="ver ready" title={`Aru v${m.version} is out. Click to download it.`} onClick={() => void openUrl(m.url)}>
+        v{m.version} available
+      </button>
+    );
+  }
+  if (!st.ready) {
+    return (
+      <span className="ver" title={`Aru v${st.current}. Updates install by themselves.`}>
+        v{st.current}
+      </span>
+    );
+  }
+  return (
+    <button
+      className="ver ready"
+      disabled={busy}
+      title={`Aru v${st.ready} is downloaded. Click to restart Aru with it.`}
+      onClick={() => {
+        setBusy(true);
+        api.updateInstall().catch((e) => {
+          setBusy(false);
+          console.error(errText(e));
+        });
+      }}
+    >
+      {busy ? "Updating…" : `Update to v${st.ready}`}
+    </button>
   );
 }
 
