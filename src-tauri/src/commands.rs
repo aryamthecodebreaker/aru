@@ -219,6 +219,21 @@ pub fn clipboard_app_password() -> Option<String> {
     }
 }
 
+/// The clipboard's text when it's a calendar feed link (see
+/// `ical::looks_like_calendar_link`), for the same fill-in-on-copy trick.
+#[tauri::command]
+pub fn clipboard_calendar_link() -> Option<String> {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let t = crate::system::clipboard::native::read_text()?;
+        mail::ical::looks_like_calendar_link(&t).then(|| t.trim().to_string())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        None
+    }
+}
+
 #[tauri::command]
 pub fn account_remove(app: AppHandle, state: State<AppState>, email: String) -> R<()> {
     if mail::kind_of(&state, &email) == "imap" {

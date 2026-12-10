@@ -1,0 +1,65 @@
+# Installs Aru the way a visitor to tryaru.app does, against the live site and
+# the latest release, on a real Windows PC and a real Mac:
+#   Windows: powershell -c "irm https://tryaru.app/install.ps1|iex"  (the Run box line)
+#   Mac:     curl -fsSL https://tryaru.app/install.sh | bash
+# Runs after every release, once a day, and by hand from the Actions tab.
+name: Install from tryaru.app
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  schedule:
+    - cron: "17 6 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Win+R line on Windows
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Run the exact line the site tells people to paste into Win+R
+        shell: cmd
+        run: powershell -c "irm https://tryaru.app/install.ps1|iex"
+      - name: Aru is installed and running
+        shell: powershell
+        run: |
+          Start-Sleep 8
+          $p = Get-Process -Name Aru -ErrorAction Stop | Select-Object -First 1
+          $p | Select-Object Name, Path
+          (Get-Item $p.Path).VersionInfo.ProductVersion
+      - name: Installed version matches the latest release
+        shell: powershell
+        run: |
+          $tag = (Invoke-RestMethod https://api.github.com/repos/${{ github.repository }}/releases/latest).tag_name.TrimStart('v')
+          $p = Get-Process -Name Aru | Select-Object -First 1
+          $v = (Get-Item $p.Path).VersionInfo.ProductVersion
+          Write-Host "latest $tag, installed $v"
+          if (-not $v.StartsWith($tag)) { throw "installed $v, expected $tag" }
+
+  mac:
+    name: Terminal line on a Mac
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Run the exact line the site tells people to paste into Terminal
+        run: curl -fsSL https://tryaru.app/install.sh | bash
+      - name: Aru is installed, unquarantined and running
+        run: |
+          set -x
+          app=/Applications/Aru.app
+          test -d "$app" || app="$HOME/Applications/Aru.app"
+          test -d "$app"
+          ! xattr -p com.apple.quarantine "$app" 2>/dev/null
+          sleep 8
+          pgrep -xil aru
+          tag=$(curl -fsSL https://api.github.com/repos/${{ github.repository }}/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')
+          v=$(defaults read "$app/Contents/Info" CFBundleShortVersionString)
+          echo "latest $tag, installed $v"
+          [ "$v" = "$tag" ]

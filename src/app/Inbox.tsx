@@ -21,15 +21,19 @@ export function InboxView({ account, unread, onAccount, goSettings }: Props) {
   const accounts = useAsync(() => api.accounts(), []);
   useEvent("accounts:changed", () => void accounts.reload());
 
-  // First launch: connect an email right here.
-  if (accounts.data?.length === 0)
+  // First launch: connect an email right here. Stays up after mail connects
+  // so the calendar step that follows isn't swapped out from under the user.
+  const [setup, setSetup] = useState(false);
+  if (accounts.data?.length === 0 || setup)
     return (
       <div className="empty first-run">
         <h3>Add your email</h3>
         <p className="muted first-run-note">Optional. The notch and everything else in Aru work without it.</p>
         <AddAccount
           first
+          onConnected={() => setSetup(true)}
           onAdded={(email) => {
+            setSetup(false);
             void accounts.reload();
             onAccount(email);
           }}

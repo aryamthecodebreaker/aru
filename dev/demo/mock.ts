@@ -205,6 +205,7 @@ const responses: Record<string, (a: any) => unknown> = {
     return a.email;
   },
   clipboard_app_password: () => (window as any).__aruClipboard ?? null,
+  clipboard_calendar_link: () => (window as any).__aruCalClipboard ?? null,
   accounts_list: () => ACCOUNTS,
   mail_list: (a) => ({ messages: MAIL.filter((m) => a.accounts.includes(m.account)), pages: {}, errors: {} }),
   mail_get: (a) => {

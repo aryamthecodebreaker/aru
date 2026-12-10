@@ -222,6 +222,7 @@ pub fn run() {
             commands::imap_account_add,
             commands::account_set_calendar,
             commands::clipboard_app_password,
+            commands::clipboard_calendar_link,
             commands::mail_list,
             commands::mail_get,
             commands::mail_modify,

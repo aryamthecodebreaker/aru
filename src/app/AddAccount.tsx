@@ -8,17 +8,44 @@ import { THIS_COMPUTER } from "../lib/platform";
 
 const TWO_STEP = "https://myaccount.google.com/signinoptions/twosv";
 const GCAL_SETTINGS = "https://calendar.google.com/calendar/r/settings";
+const ICLOUD_CAL = "https://www.icloud.com/calendar/";
+
+/** Straight to this account's own calendar in Google Calendar settings, where
+ * "Secret address in iCal format" lives. Google names a calendar's settings
+ * page by the base64 of its id, which for the main calendar is the address. */
+export function gcalSettingsFor(email: string): string {
+  const e = email.trim();
+  let id = "";
+  try {
+    id = btoa(unescape(encodeURIComponent(e))).replace(/=+$/, "");
+  } catch {
+    return GCAL_SETTINGS;
+  }
+  return `${GCAL_SETTINGS}/calendar/${id}?authuser=${encodeURIComponent(e)}`;
+}
 
 /**
  * Add a mail account with an email and an app password. No Google Cloud,
  * no keys: Aru logs in over IMAP. While the password box is empty, Aru
  * watches the clipboard and fills in an app password the moment it's copied.
  */
-export function AddAccount({ onAdded, onCancel, first }: { onAdded: (email: string) => void; onCancel?: () => void; first?: boolean }) {
+export function AddAccount({
+  onAdded,
+  onConnected,
+  onCancel,
+  first,
+}: {
+  /** After mail and the calendar step (added or skipped). */
+  onAdded: (email: string) => void;
+  /** As soon as mail connects, before the calendar step. */
+  onConnected?: (email: string) => void;
+  onCancel?: () => void;
+  first?: boolean;
+}) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [picked, setPicked] = useState(false);
-  const [calendar, setCalendar] = useState("");
+  const [added, setAdded] = useState<string | null>(null);
   const [host, setHost] = useState("");
   const [port, setPort] = useState("");
   const [guess, setGuess] = useState<MailGuess | null>(null);
@@ -63,8 +90,10 @@ export function AddAccount({ onAdded, onCancel, first }: { onAdded: (email: stri
     setBusy(true);
     setErr(null);
     try {
-      const added = await api.imapAccountAdd(email.trim(), password, host.trim() || null, port.trim() ? Number(port) : null, calendar.trim() || null);
-      onAdded(added);
+      const who = await api.imapAccountAdd(email.trim(), password, host.trim() || null, port.trim() ? Number(port) : null, null);
+      // Mail works now. Calendar is one copy away: ask for it next.
+      onConnected?.(who);
+      setAdded(who);
     } catch (e) {
       setErr(errText(e));
     } finally {
@@ -83,6 +112,8 @@ export function AddAccount({ onAdded, onCancel, first }: { onAdded: (email: stri
     void submit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked, password, emailOk, unsupported, typed, email]);
+
+  if (added) return <CalendarStep email={added} gmail={gmail} provider={guess?.provider ?? null} onDone={() => onAdded(added)} />;
 
   return (
     <form
@@ -144,22 +175,6 @@ export function AddAccount({ onAdded, onCancel, first }: { onAdded: (email: stri
             )}
           </div>
 
-          <label>
-            <span className="srow-l">Calendar link (optional)</span>
-            <span className="faint srow-h">
-              {gmail ? 'Google Calendar: Settings, click your calendar, then copy "Secret address in iCal format".' : "Your calendar's private iCal or webcal link, if it has one."}
-              {gmail && (
-                <>
-                  {" "}
-                  <button type="button" className="link-btn" onClick={() => void openUrl(GCAL_SETTINGS)}>
-                    Open calendar settings
-                  </button>
-                </>
-              )}
-            </span>
-            <input className="field mono" value={calendar} onChange={(e) => setCalendar(e.target.value)} placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" spellCheck={false} />
-          </label>
-
           <details className="add-advanced">
             <summary className="faint">Mail server</summary>
             <div className="row">
@@ -180,6 +195,115 @@ export function AddAccount({ onAdded, onCancel, first }: { onAdded: (email: stri
             Cancel
           </button>
         )}
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Right after mail connects: the calendar. Aru can't reach calendars with an
+ * app password, so it asks for the private iCal link, opens the exact page
+ * that has it, and fills it in the moment it's copied.
+ */
+export function CalendarStep({ email, gmail, provider, onDone }: { email: string; gmail: boolean; provider: string | null; onDone: () => void }) {
+  const [url, setUrl] = useState("");
+  const [picked, setPicked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const tried = useRef("");
+  const icloud = /icloud/i.test(provider ?? "") || /@(icloud|me|mac)\.com$/i.test(email);
+
+  const save = async (value: string) => {
+    if (busy) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.accountSetCalendar(email, value.trim());
+      onDone();
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Watch the clipboard for the link, and save it as soon as it shows up.
+  useEffect(() => {
+    if (url) return;
+    const t = window.setInterval(() => {
+      void api
+        .clipboardCalendarLink()
+        .then((link) => {
+          if (link && tried.current !== link) {
+            tried.current = link;
+            setUrl(link);
+            setPicked(true);
+            void save(link);
+          }
+        })
+        .catch(() => undefined);
+    }, 1000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url]);
+
+  return (
+    <form
+      className="client-form add-account"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save(url);
+      }}
+    >
+      <p className="add-done">
+        <Check size={14} aria-hidden /> {email} is connected. Your mail is on its way.
+      </p>
+      <div className="add-step">
+        <span className="srow-l">Now your calendar</span>
+        <p className="faint srow-h">
+          {gmail
+            ? 'In the page that opens, scroll to "Integrate calendar" and copy "Secret address in iCal format". Aru fills it in and connects.'
+            : icloud
+              ? "On iCloud.com, open Calendar, click the share icon next to your calendar, tick Public Calendar and copy the link. Aru fills it in and connects."
+              : "Copy your calendar's private iCal (.ics) or webcal link from its settings. Aru fills it in and connects."}
+        </p>
+        <div className="row">
+          {gmail && (
+            <button type="button" className="btn sm" onClick={() => void openUrl(gcalSettingsFor(email))}>
+              Open my calendar settings <ExternalLink />
+            </button>
+          )}
+          {icloud && (
+            <button type="button" className="btn sm" onClick={() => void openUrl(ICLOUD_CAL)}>
+              Open iCloud Calendar <ExternalLink />
+            </button>
+          )}
+        </div>
+        <input
+          className="field mono"
+          value={url}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setPicked(false);
+          }}
+          placeholder={gmail ? "https://calendar.google.com/calendar/ical/…/basic.ics" : "https://… .ics or webcal://…"}
+          aria-label="Calendar link"
+          spellCheck={false}
+        />
+        {picked && (
+          <span className="faint srow-h">
+            <Check size={12} aria-hidden /> Picked up from your clipboard{busy ? ", connecting…" : ""}
+          </span>
+        )}
+      </div>
+      {err && <Notice>{err}</Notice>}
+      <div className="row">
+        <button className="btn primary" disabled={!url.trim() || busy}>
+          {busy ? <Spinner /> : null} {busy ? "Checking…" : "Add calendar"}
+        </button>
+        <button type="button" className="btn ghost" onClick={onDone} disabled={busy}>
+          Skip for now
+        </button>
       </div>
     </form>
   );

@@ -100,9 +100,11 @@ Code signing: free code signing provided by [SignPath.io](https://about.signpath
 
 Aru needs no account of its own, no API keys and no server. It reads your mail over IMAP with an **app password**, and your calendar from its private iCal link. Everything stays on your computer: passwords and links sit in Windows Credential Manager or the macOS Keychain, and data in a local SQLite file.
 
-1. Type your email on the first screen.
-2. Click **Get an app password**. For Gmail, that's myaccount.google.com/apppasswords (it needs 2-Step Verification on). Name it Aru, press Create and copy the code. Aru picks it up from your clipboard by itself.
-3. Optional: paste your calendar's private link. In Google Calendar, go to Settings, click your calendar, then copy **Secret address in iCal format**.
+The last stop of the first-run tour does this for you, or find it later in Settings → Email accounts.
+
+1. Type your email.
+2. Click **Get an app password**. For Gmail, that's myaccount.google.com/apppasswords (it needs 2-Step Verification on). Name it Aru, press Create and copy the code. Aru picks it up from your clipboard and connects by itself.
+3. Calendar: click **Open my calendar settings**, which opens the right page in Google Calendar, and copy **Secret address in iCal format**. Aru picks that up from your clipboard too. On iCloud, share your calendar as a public calendar and copy its link. You can skip this step.
 
 This works with Gmail, Zoho, iCloud, Yahoo, Fastmail, AOL and most other IMAP mail. Outlook.com doesn't work yet, because Microsoft no longer accepts app passwords from other apps.
 
