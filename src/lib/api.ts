@@ -225,6 +225,7 @@ export const api = {
     call<string>("imap_account_add", { email, password, host, port, calendar }),
   accountSetCalendar: (email: string, url: string) => call<void>("account_set_calendar", { email, url }),
   clipboardAppPassword: () => call<string | null>("clipboard_app_password"),
+  clipboardCalendarLink: () => call<string | null>("clipboard_calendar_link"),
 
   mailList: (accounts: string[], q: string, pages: Record<string, string>) => call<MailPage>("mail_list", { accounts, q, pages }),
   mailGet: (account: string, id: string) => call<FullMessage>("mail_get", { account, id }),

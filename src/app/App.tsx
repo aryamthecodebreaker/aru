@@ -72,7 +72,7 @@ export function App() {
         {section === "vault" && <VaultView />}
         {section === "settings" && <SettingsView />}
       </main>
-      {tour && <Tour onClose={closeTour} goSettings={() => setRoute("settings")} />}
+      {tour && <Tour onClose={closeTour} goInbox={() => setRoute("inbox:all")} />}
     </div>
   );
 }

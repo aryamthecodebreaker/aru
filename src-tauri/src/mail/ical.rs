@@ -354,6 +354,26 @@ pub fn normalize_url(input: &str) -> Result<String, String> {
     Ok(u.to_string())
 }
 
+/// True when clipboard text is a private calendar feed link (Google's "Secret
+/// address in iCal format", an iCloud public calendar, Outlook's ICS link or
+/// any .ics URL), so the setup screen can fill it in by itself. Ordinary web
+/// pages are left alone.
+pub fn looks_like_calendar_link(text: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() || t.len() > 2048 || t.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let lower = t.to_ascii_lowercase();
+    if lower.starts_with("webcal://") || lower.starts_with("webcals://") {
+        return true;
+    }
+    if !lower.starts_with("https://") {
+        return false;
+    }
+    let path = lower.split(['?', '#']).next().unwrap_or("");
+    path.ends_with(".ics") || path.contains("/calendar/ical/")
+}
+
 /// Quick check that a download really is a calendar.
 pub fn looks_like_ics(body: &str) -> bool {
     body.trim_start_matches('\u{feff}').trim_start().to_ascii_uppercase().starts_with("BEGIN:VCALENDAR")
@@ -362,6 +382,30 @@ pub fn looks_like_ics(body: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spots_calendar_links_on_the_clipboard() {
+        for yes in [
+            "https://calendar.google.com/calendar/ical/me%40gmail.com/private-abc123/basic.ics",
+            "  webcal://p52-caldav.icloud.com/published/2/MTIzNDU2  ",
+            "https://outlook.office365.com/owa/calendar/abc@x.com/def/calendar.ics",
+            "https://example.com/feeds/team.ics?token=1",
+            "https://calendar.google.com/calendar/ical/x/private-y/basic",
+        ] {
+            assert!(looks_like_calendar_link(yes), "{yes}");
+        }
+        for no in [
+            "",
+            "https://calendar.google.com/calendar/r/settings",
+            "https://example.com/",
+            "abcd efgh ijkl mnop",
+            "http://example.com/x.ics",
+            "see https://example.com/x.ics",
+            "https://example.com/x.ics.html",
+        ] {
+            assert!(!looks_like_calendar_link(no), "{no}");
+        }
+    }
 
     fn utc(y: i32, m: u32, d: u32, h: u32, mi: u32) -> i64 {
         Utc.with_ymd_and_hms(y, m, d, h, mi, 0).unwrap().timestamp()
