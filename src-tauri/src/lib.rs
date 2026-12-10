@@ -62,6 +62,16 @@ pub fn show_main(app: &tauri::AppHandle) {
     }
 }
 
+/// Hide the main window; Aru and its notch keep running. On a Mac the Dock
+/// icon goes too.
+pub fn hide_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Aru", true, None::<&str>)?;
     let notch = MenuItem::with_id(app, "notch", "Show / hide notch", true, None::<&str>)?;
@@ -169,6 +179,7 @@ pub fn run() {
             {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
                 system::macos::measure_notch();
+                system::macos::keep_running_on_quit(app.handle());
             }
             let state = init_state(app)?;
             let after_update = updater::take_quiet_relaunch(&state.data_dir);
@@ -199,9 +210,7 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();
-                    let _ = window.hide();
-                    #[cfg(target_os = "macos")]
-                    let _ = window.app_handle().set_activation_policy(tauri::ActivationPolicy::Accessory);
+                    hide_main(window.app_handle());
                 }
             }
         })
