@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { calc, formatCalc } from "./calc";
+import { fuzzy, parseDuration, parseTimer } from "./fuzzy";
+
+describe("calc", () => {
+  it("does arithmetic with precedence and brackets", () => {
+    expect(calc("2+3*4")).toBe(14);
+    expect(calc("(2+3)*4")).toBe(20);
+    expect(calc("2^10")).toBe(1024);
+    expect(calc("-2^2")).toBe(-4);
+    expect(calc("10/4")).toBe(2.5);
+    expect(calc("= 7 - 10")).toBe(-3);
+  });
+  it("reads friendly input", () => {
+    expect(calc("12,500 * 2")).toBe(25000);
+    expect(calc("3 x 4")).toBe(12);
+    expect(calc("3×4")).toBe(12);
+    expect(calc("200 * 15%")).toBe(30);
+    expect(calc("sqrt(16) + pi")).toBeCloseTo(4 + Math.PI);
+  });
+  it("ignores things that aren't sums", () => {
+    expect(calc("42")).toBeNull();
+    expect(calc("spotify")).toBeNull();
+    expect(calc("2+")).toBeNull();
+    expect(calc("(1+2")).toBeNull();
+    expect(calc("1/0")).toBeNull();
+    expect(calc("alert(1)")).toBeNull();
+  });
+  it("formats without float noise", () => {
+    expect(formatCalc(0.1 + 0.2)).toBe("0.3");
+    expect(formatCalc(25000)).toBe("25,000");
+    expect(formatCalc(1 / 3)).toBe("0.3333333333");
+  });
+});
+
+describe("fuzzy", () => {
+  it("prefers exact, then prefix, then word, then initials, then letters", () => {
+    const s = (q: string, t: string) => fuzzy(q, t) ?? -1;
+    expect(s("spotify", "Spotify")).toBeGreaterThan(s("spot", "Spotify"));
+    expect(s("spot", "Spotify")).toBeGreaterThan(s("code", "Visual Studio Code"));
+    expect(s("code", "Visual Studio Code")).toBeGreaterThan(s("vsc", "Visual Studio Code"));
+    expect(s("vsc", "Visual Studio Code")).toBeGreaterThan(s("vscd", "Visual Studio Code"));
+    expect(fuzzy("zzz", "Spotify")).toBeNull();
+    expect(fuzzy("café", "Cafe Menu")).not.toBeNull();
+  });
+});
+
+describe("durations", () => {
+  it("parses common forms", () => {
+    expect(parseDuration("25m")).toBe(1500);
+    expect(parseDuration("1h30m")).toBe(5400);
+    expect(parseDuration("1h 30 min")).toBe(5400);
+    expect(parseDuration("90s")).toBe(90);
+    expect(parseDuration("1.5h")).toBe(5400);
+    expect(parseDuration("tea")).toBeNull();
+    expect(parseDuration("25")).toBeNull();
+    expect(parseDuration("48h")).toBeNull();
+  });
+  it("splits a timer from its label", () => {
+    expect(parseTimer("timer 10m tea")).toEqual({ secs: 600, label: "tea" });
+    expect(parseTimer("25m")).toEqual({ secs: 1500, label: "" });
+    expect(parseTimer("5 min for pasta")).toEqual({ secs: 300, label: "pasta" });
+    expect(parseTimer("spotify")).toBeNull();
+    expect(parseTimer("2 tickets")).toBeNull();
+  });
+});
+
+describe("command bar extras", () => {
+  it("does per cent of", () => {
+    expect(calc("15% of 80")).toBe(12);
+    expect(calc("50 % of (100+100)")).toBe(100);
+    expect(calc("x% of 3")).toBeNull();
+  });
+  it("takes the label before the duration", () => {
+    expect(parseTimer("tea 5m")).toEqual({ secs: 300, label: "tea" });
+    expect(parseTimer("boil the pasta 8 min")).toEqual({ secs: 480, label: "boil the pasta" });
+    expect(parseTimer("windows 11")).toBeNull();
+    expect(parseTimer("chrome")).toBeNull();
+  });
+});

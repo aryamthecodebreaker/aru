@@ -14,6 +14,7 @@ import {
   PinOff,
   Pipette,
   Play,
+  Search,
   Settings,
   SkipBack,
   Sparkles,
@@ -23,9 +24,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, errText, type Alert, type Picked, type UpdateStatus } from "../lib/api";
+import { api, errText, type Alert, type CommandStatus, type Picked, type UpdateStatus } from "../lib/api";
 import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { Led, type LedEffect } from "../ui/Led";
+import { BackToSearch, CommandBar, prettyHotkey } from "./command";
 import { NotchDataProvider, useNotch } from "./data";
 import { useHang } from "./hang";
 import { PANELS, panelById } from "./panels";
@@ -61,6 +63,7 @@ const ALERT_ICON: Record<string, LucideIcon> = {
   hydration: Droplet,
   color: Pipette,
   tour: Sparkles,
+  command: Search,
 };
 
 export function NotchApp() {
@@ -80,13 +83,48 @@ function Notch() {
   // Hovering while a new track is showing opens straight to the player,
   // without changing the panel the board normally opens on.
   const [override, setOverride] = useState<string | null>(null);
+  // The command bar (Alt+Space), and a panel opened from it.
+  const [command, setCommand] = useState(false);
+  const [cmdPanel, setCmdPanel] = useState<string | null>(null);
   const pinned = s["notch.pinned"] === "1";
   const side = s["notch.position"] || "left";
   const beside = side !== "center";
-  const panel = panelById(override ?? s["notch.panel"]) ?? PANELS[0];
+  const panel = panelById(cmdPanel ?? override ?? s["notch.panel"]) ?? PANELS[0];
 
-  const mode: Mode = picking ? "peek" : hover || pinned ? "open" : peek ? "peek" : "pill";
+  const mode: Mode = picking ? "peek" : command || hover || pinned ? "open" : peek ? "peek" : "pill";
   const hang = useHang(mode);
+
+  useEvent<boolean>("notch:command", (on) => {
+    setCommand(on);
+    setCmdPanel(null);
+    setApps(false);
+  });
+  const closeCommand = (refocus: boolean) => void api.commandClose(refocus).catch(() => {});
+  // While the command bar is open: Esc in a panel goes back to the search,
+  // a click outside the board or switching to another app closes it.
+  const cmdPanelRef = useRef(cmdPanel);
+  cmdPanelRef.current = cmdPanel;
+  useEffect(() => {
+    if (!command) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && cmdPanelRef.current) {
+        e.preventDefault();
+        setCmdPanel(null);
+      }
+    };
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as Element).closest?.(".shell")) closeCommand(true);
+    };
+    const onBlur = () => closeCommand(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [command]);
 
   // Hold Ctrl (or Alt) and scroll over the notch to resize it (80% to 130%).
   const scaleRef = useRef(1);
@@ -196,16 +234,30 @@ function Notch() {
         )}
         {mode === "pill" && <Pill />}
         {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : peek && <Peek a={peek} />)}
-        {mode === "open" && (
+        {mode === "open" && command && !cmdPanel && (
+          <CommandBar
+            onClose={closeCommand}
+            onPanel={setCmdPanel}
+            onPickColor={() => {
+              closeCommand(false);
+              setPicking("start");
+              api.colorPick().catch(() => setPicking(null));
+            }}
+            flash={(title, body) => showLocal({ kind: "command", title, body, art: null })}
+          />
+        )}
+        {mode === "open" && !(command && !cmdPanel) && (
           <Board
             panel={panel.id}
             apps={apps}
             pinned={pinned}
+            onBack={command ? () => setCmdPanel(null) : undefined}
             onApps={() => setApps((a) => !a)}
             onPanel={(id) => {
               setApps(false);
               setOverride(null);
-              void set("notch.panel", id);
+              if (command) setCmdPanel(id);
+              else void set("notch.panel", id);
             }}
             onPin={() => void set("notch.pinned", pinned ? "0" : "1")}
             onPickColor={() => {
@@ -301,6 +353,8 @@ function Board(props: {
   panel: string;
   apps: boolean;
   pinned: boolean;
+  /** Opened from the command bar: a way back to the search. */
+  onBack?: () => void;
   onApps: () => void;
   onPanel: (id: string) => void;
   onPin: () => void;
@@ -312,9 +366,13 @@ function Board(props: {
   const Icon = p.icon;
   const guide = p.guide?.(now) ?? new Date(now).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
   const Comp = p.Comp;
+  const [hotkey, setHotkey] = useState<CommandStatus | null>(null);
+  useEffect(() => void api.commandStatus().then(setHotkey).catch(() => {}), []);
+  const searchTitle = hotkey?.active ? `Search apps and commands (${prettyHotkey(hotkey.active)})` : "Search apps and commands";
   return (
     <div className="board">
       <header className="board-head">
+        {props.onBack && <BackToSearch onBack={props.onBack} />}
         <button className={`apps-btn ${props.apps ? "on" : ""}`} onClick={props.onApps} aria-expanded={props.apps}>
           <LayoutGrid />
           Apps
@@ -331,6 +389,9 @@ function Board(props: {
           </span>
         )}
         <Version />
+        <button className="icon-btn" onClick={() => void api.commandOpen()} aria-label="Search apps and commands" title={searchTitle}>
+          <Search />
+        </button>
         <button className={`icon-btn ${props.pinned ? "on" : ""}`} onClick={props.onPin} aria-label={props.pinned ? "Unpin, close when the mouse leaves" : "Pin open"} title={props.pinned ? "Unpin" : "Pin open"}>
           {props.pinned ? <PinOff /> : <Pin />}
         </button>

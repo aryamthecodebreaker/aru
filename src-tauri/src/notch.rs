@@ -59,12 +59,27 @@ pub struct NotchState {
     /// The board is open because of hover or a click (not pinning).
     pub open: AtomicBool,
     pub drag: Mutex<Option<Drag>>,
+    /// The command bar is open (the global shortcut): the board stays open
+    /// and takes keys until it's closed, wherever the pointer goes.
+    pub command: AtomicBool,
+    /// Tells the hover loop to forget whether the pointer was inside.
+    pub reset: AtomicBool,
+    /// The window that had the keyboard before the command bar took it.
+    pub prev_focus: Mutex<isize>,
 }
 
 impl Default for NotchState {
     fn default() -> Self {
         // Matches the collapsed pill in the UI until it reports its real size.
-        NotchState { hit: Mutex::new(Rect { x: 620.0, y: 0.0, w: 240.0, h: 36.0 }), zoom: Mutex::new(1.0), open: AtomicBool::new(false), drag: Mutex::new(None) }
+        NotchState {
+            hit: Mutex::new(Rect { x: 620.0, y: 0.0, w: 240.0, h: 36.0 }),
+            zoom: Mutex::new(1.0),
+            open: AtomicBool::new(false),
+            drag: Mutex::new(None),
+            command: AtomicBool::new(false),
+            reset: AtomicBool::new(false),
+            prev_focus: Mutex::new(0),
+        }
     }
 }
 
@@ -280,6 +295,92 @@ pub fn open_now(app: &AppHandle) {
     let _ = app.emit_to(LABEL, "notch:hover", true);
 }
 
+#[cfg(windows)]
+fn foreground() -> isize {
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize }
+}
+
+#[cfg(windows)]
+fn give_focus_back(h: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow};
+    let hwnd = HWND(h as *mut _);
+    if h != 0 && unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        let _ = unsafe { SetForegroundWindow(hwnd) };
+    }
+}
+
+#[cfg(windows)]
+fn handle_of(w: &WebviewWindow) -> isize {
+    w.hwnd().map(|h| h.0 as isize).unwrap_or(0)
+}
+
+#[cfg(not(windows))]
+fn handle_of(_w: &WebviewWindow) -> isize {
+    0
+}
+
+#[cfg(not(windows))]
+fn foreground() -> isize {
+    0
+}
+
+#[cfg(not(windows))]
+fn give_focus_back(_h: isize) {}
+
+/// The global shortcut: open the command bar, or close it if it's open.
+pub fn command_toggle(app: &AppHandle) {
+    if app.state::<NotchState>().command.load(Ordering::SeqCst) {
+        command_close(app, true);
+    } else {
+        command_open(app);
+    }
+}
+
+/// Open the board as a search box and give it the keyboard.
+pub fn command_open(app: &AppHandle) {
+    let Some(w) = app.get_webview_window(LABEL) else { return };
+    let st = app.state::<NotchState>();
+    if st.drag.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return;
+    }
+    let prev = foreground();
+    let own = handle_of(&w);
+    if prev != own {
+        *st.prev_focus.lock().unwrap_or_else(|e| e.into_inner()) = prev;
+    }
+    st.command.store(true, Ordering::SeqCst);
+    st.open.store(true, Ordering::SeqCst);
+    if !w.is_visible().unwrap_or(false) {
+        let _ = place(app);
+    }
+    let _ = w.set_ignore_cursor_events(false);
+    raise(&w);
+    let _ = w.set_focus();
+    keep_out_of_alt_tab(&w);
+    let _ = app.emit_to(LABEL, "notch:command", true);
+}
+
+/// Close the command bar. `refocus`: hand the keyboard back to the window
+/// that had it (not when the user clicked somewhere else to close it).
+pub fn command_close(app: &AppHandle, refocus: bool) {
+    let st = app.state::<NotchState>();
+    if !st.command.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    st.open.store(false, Ordering::SeqCst);
+    st.reset.store(true, Ordering::SeqCst);
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.set_ignore_cursor_events(true);
+    }
+    let _ = app.emit_to(LABEL, "notch:command", false);
+    let _ = app.emit_to(LABEL, "notch:hover", false);
+    let prev = std::mem::take(&mut *st.prev_focus.lock().unwrap_or_else(|e| e.into_inner()));
+    if refocus {
+        give_focus_back(prev);
+    }
+}
+
 /// Cursor poll. Emits `notch:hover` (bool): true once the pointer has rested
 /// on the visible area for `DWELL` with no button held, false when it leaves
 /// (debounced, so moving from the pill into the opening board doesn't
@@ -318,6 +419,16 @@ pub fn start_hover_loop(app: AppHandle) {
                         drag_end(&app, d, cur.x as i32);
                         hold = true;
                     }
+                    return;
+                }
+                if st.reset.swap(false, Ordering::SeqCst) {
+                    inside = false;
+                    entered = None;
+                    left_at = None;
+                }
+                // The command bar keeps the board open and clickable until
+                // it closes itself (Esc, a pick, or a click elsewhere).
+                if st.command.load(Ordering::SeqCst) {
                     return;
                 }
                 // Hit rect is in the page's CSS px: undo DPI and notch zoom.

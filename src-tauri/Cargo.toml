@@ -1,6 +1,6 @@
 [package]
 name = "aru"
-version = "0.2.4"
+version = "0.2.5"
 description = "Aru: a hover notch plus mail, calendar, money and AI usage in one place."
 authors = ["Aru contributors"]
 edition = "2021"
@@ -63,6 +63,7 @@ windows = { version = "0.61", features = [
   "Win32_System_Threading",
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
   "Win32_NetworkManagement_IpHelper",

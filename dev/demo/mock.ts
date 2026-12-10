@@ -163,6 +163,18 @@ const responses: Record<string, (a: any) => unknown> = {
     agentsChanged();
     return true;
   },
+  command_status: () => ({ hotkey: "auto", active: "Alt+Space" }),
+  command_open: () => { void emit("notch:command", true); return null; },
+  command_close: () => { void emit("notch:command", false); void emit("notch:hover", false); return null; },
+  launcher_apps: () => [
+    { name: "Code editor", id: "demo.code" },
+    { name: "Browser", id: "demo.browser" },
+    { name: "Terminal", id: "demo.terminal" },
+    { name: "Music", id: "demo.music" },
+    { name: "Calculator", id: "demo.calc" },
+  ],
+  launcher_icon: () => null,
+  launcher_open: () => null,
   agents_set_approve: (a) => { SETTINGS["agents.approve"] = a.on ? "1" : "0"; return null; },
   update_status: () => ({ current: "0.2.4", ready: null, manual: null }),
   settings_all: () => SETTINGS,

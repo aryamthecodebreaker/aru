@@ -7,6 +7,7 @@ mod claude_stats;
 mod commands;
 mod db;
 mod google;
+mod launcher;
 pub mod life;
 mod mail;
 mod money;
@@ -171,6 +172,7 @@ pub fn run() {
                 eprintln!("notch: {e}");
             }
             notch::start_hover_loop(app.handle().clone());
+            launcher::start_hotkey(app.handle());
             bg::start(app.handle());
             agents::start(app.handle());
             commands::refresh_claude_hooks(app.handle());
@@ -250,6 +252,12 @@ pub fn run() {
             commands::notch_test_alert,
             commands::notch_drag_start,
             commands::notch_open,
+            commands::command_open,
+            commands::command_close,
+            commands::command_status,
+            commands::launcher_apps,
+            commands::launcher_icon,
+            commands::launcher_open,
             commands::vault_list,
             commands::vault_add,
             commands::vault_remove,
