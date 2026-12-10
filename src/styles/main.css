@@ -1236,6 +1236,22 @@
   flex: none;
   font-weight: 600;
 }
+.tour-kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--rule);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font: 600 12px/1.4 var(--font);
+  color: var(--amber);
+  white-space: nowrap;
+}
+.tour-inline {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+  color: var(--amber);
+}
 .tour-status {
   display: flex;
   align-items: center;
@@ -1327,4 +1343,17 @@
   background: var(--panel);
   color: var(--ink-2);
   font-size: 12px;
+}
+
+/* A button with a message under it, right-aligned in a settings row. */
+.stack-end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 320px;
+  text-align: right;
+}
+.stack-end .err {
+  margin: 0;
 }

@@ -146,8 +146,11 @@ export function MoneyPanel() {
     void subs.reload();
   });
   if (!accounts.length) return <NotConnected what="money in and out from your receipts" />;
-  const inr = sum.data?.totals.find((t) => t.currency === "INR");
-  const others = sum.data?.totals.filter((t) => t.currency !== "INR") ?? [];
+  // Rupees first (the receipt readers are Indian banks), else whatever there is.
+  const totals = sum.data?.totals ?? [];
+  const inr = totals.find((t) => t.currency === "INR") ?? totals[0];
+  const cur = inr?.currency ?? "INR";
+  const others = totals.filter((t) => t.currency !== cur);
   const renewals = (subs.data ?? []).filter((x) => x.next_renewal * 1000 > now).sort((a, b) => a.next_renewal - b.next_renewal).slice(0, 3);
 
   return (
@@ -155,11 +158,11 @@ export function MoneyPanel() {
       <div className="moneyp-totals">
         <div>
           <h2 className="bay-h">In this month</h2>
-          <Led text={inr ? moneyShort(inr.income_minor, "INR") : "₹0"} dot={4.5} />
+          <Led text={moneyShort(inr?.income_minor ?? 0, cur)} dot={4.5} />
         </div>
         <div>
           <h2 className="bay-h">Spent this month</h2>
-          <Led text={inr ? moneyShort(inr.spent_minor, "INR") : "₹0"} dot={4.5} />
+          <Led text={moneyShort(inr?.spent_minor ?? 0, cur)} dot={4.5} />
         </div>
         {others.map((t) => (
           <p key={t.currency} className="faint">

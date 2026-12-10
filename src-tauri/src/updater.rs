@@ -137,7 +137,9 @@ pub fn start(app: &AppHandle) {
         .spawn(move || loop {
             std::thread::sleep(IDLE_TICK);
             let ready = a.state::<Pending>().0.lock().is_ok_and(|p| p.is_some());
-            if ready && crate::system::screentime::idle_secs() >= APPLY_WHEN_IDLE_SECS {
+            // No input for a while isn't "away" if a film or a call is
+            // playing: don't pop an installer over it.
+            if ready && crate::system::screentime::idle_secs() >= APPLY_WHEN_IDLE_SECS && !crate::system::media::now_playing(false).is_some_and(|m| m.playing) {
                 log("PC idle; installing the downloaded update");
                 if let Err(e) = install(&a) {
                     log(&format!("update could not be installed: {e}"));
@@ -230,13 +232,34 @@ async fn signed(app: &AppHandle) -> bool {
     }
 }
 
+const QUIET_RELAUNCH: &str = "relaunch-quiet";
+
+/// Whether this start is the installer bringing Aru back after an update
+/// (in the last ten minutes). Reading it clears it.
+pub fn take_quiet_relaunch(data_dir: &std::path::Path) -> bool {
+    let p = data_dir.join(QUIET_RELAUNCH);
+    let Ok(text) = std::fs::read_to_string(&p) else { return false };
+    let _ = std::fs::remove_file(&p);
+    text.trim().parse::<i64>().is_ok_and(|t| (chrono::Utc::now().timestamp() - t).abs() < 600)
+}
+
 /// Run the downloaded installer. On Windows this ends Aru; the installer
 /// starts it again when it's done.
 pub fn install(app: &AppHandle) -> Result<(), String> {
     let taken = app.state::<Pending>().0.lock().map_err(|e| e.to_string())?.take();
     let Some((update, bytes)) = taken else { return Err("No update is ready yet.".into()) };
     log(&format!("installing update {}", update.version));
-    update.install(bytes).map_err(|e| e.to_string())?;
+    // The installer starts Aru again with no arguments; this note tells that
+    // copy to come back quietly (notch only) rather than open its window.
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = std::fs::write(dir.join(QUIET_RELAUNCH), chrono::Utc::now().timestamp().to_string());
+    }
+    if let Err(e) = update.install(bytes) {
+        if let Ok(dir) = app.path().app_data_dir() {
+            let _ = std::fs::remove_file(dir.join(QUIET_RELAUNCH));
+        }
+        return Err(e.to_string());
+    }
     // Reached only where install doesn't exit the process itself.
     app.restart();
 }

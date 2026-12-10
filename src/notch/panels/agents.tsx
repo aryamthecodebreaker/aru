@@ -4,6 +4,7 @@ import { duration } from "../../lib/format";
 import { useNow, useSettings } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
+import { ConnectClaude } from "./ai";
 
 const WORD: Record<Agent["state"], string> = {
   ready: "READY",
@@ -29,9 +30,7 @@ export function AgentsPanel() {
         ) : (
           <>
             <p className="muted">Codex sessions show up by themselves. For Claude Code, connect it once: Aru adds a few small hooks to Claude Code's settings and keeps a backup.</p>
-            <button className="btn sm" onClick={() => void api.claudeConnect().then(refreshUsage).catch(() => {})}>
-              Connect Claude Code
-            </button>
+            <ConnectClaude onDone={refreshUsage} />
           </>
         )}
       </div>

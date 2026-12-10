@@ -286,11 +286,18 @@ pub fn claude_connected(data_dir: &Path) -> bool {
 /// first and keeps every other setting untouched.
 pub fn connect_claude(data_dir: &Path, exe: &str, approve: Option<u64>) -> Result<(), String> {
     let path = claude_settings_path().ok_or("home folder not found")?;
-    let text = fs::read_to_string(&path).unwrap_or_else(|_| "{}".into());
+    // No ~/.claude at all: Claude Code was never run here. Say so plainly
+    // instead of failing on the backup.
+    if !path.parent().is_some_and(Path::is_dir) {
+        return Err("Claude Code isn't set up on this PC yet. Install it, run `claude` once, then connect.".into());
+    }
+    let existing = fs::read_to_string(&path).ok();
+    let text = existing.clone().unwrap_or_else(|| "{}".into());
     let mut v: Value = serde_json::from_str(&text).map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
     fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let backup = path.with_extension(format!("json.aru-backup-{}", now()));
-    fs::write(&backup, &text).map_err(|e| format!("could not back up Claude settings: {e}"))?;
+    if existing.is_some() {
+        backup_settings(&path, &text).map_err(|e| format!("could not back up Claude settings: {e}"))?;
+    }
 
     let script = status_script(data_dir);
     fs::write(&script, script_body(data_dir)).map_err(|e| e.to_string())?;
@@ -310,6 +317,33 @@ pub fn connect_claude(data_dir: &Path, exe: &str, approve: Option<u64>) -> Resul
     crate::agents::install_hooks(obj, exe, approve)?;
     let out = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
     fs::write(&path, out).map_err(|e| format!("could not write Claude settings: {e}"))
+}
+
+/// Copy Claude's settings.json aside before changing it, keeping only the
+/// newest few of Aru's copies (every Aru update rewrites the hooks, and the
+/// copies would otherwise pile up in ~/.claude).
+fn backup_settings(path: &Path, text: &str) -> std::io::Result<()> {
+    fs::write(path.with_extension(format!("json.aru-backup-{}", now())), text)?;
+    prune_backups(path, 5);
+    Ok(())
+}
+
+fn prune_backups(path: &Path, keep: usize) {
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else { return };
+    let prefix = format!("{stem}.aru-backup-");
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    let mut found: Vec<(i64, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let ts: i64 = name.strip_prefix(&prefix)?.parse().ok()?;
+            Some((ts, e.path()))
+        })
+        .collect();
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
+    for (_, p) in found.into_iter().skip(keep) {
+        let _ = fs::remove_file(p);
+    }
 }
 
 /// Undo `connect_claude`: restore the previous status line, drop our hook.
@@ -342,7 +376,7 @@ pub fn refresh_hooks(data_dir: &Path, exe: &str, approve: Option<u64>) -> Result
     if crate::agents::hooks_current(&v, exe, approve) {
         return Ok(false);
     }
-    fs::write(path.with_extension(format!("json.aru-backup-{}", now())), &text).map_err(|e| e.to_string())?;
+    backup_settings(&path, &text).map_err(|e| e.to_string())?;
     let obj = v.as_object_mut().ok_or("not an object")?;
     crate::agents::install_hooks(obj, exe, approve)?;
     fs::write(&path, serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
@@ -404,6 +438,23 @@ pub fn snapshot(data_dir: &Path) -> UsageSnapshot {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn old_settings_backups_are_pruned() {
+        let dir = std::env::temp_dir().join(format!("aru-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings = dir.join("settings.json");
+        for ts in [100, 300, 200, 400] {
+            std::fs::write(dir.join(format!("settings.json.aru-backup-{ts}")), "{}").unwrap();
+        }
+        std::fs::write(dir.join("settings.json.bak"), "{}").unwrap();
+        super::prune_backups(&settings, 2);
+        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["settings.json.aru-backup-300", "settings.json.aru-backup-400", "settings.json.bak"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     const CODEX_LINE: &str = r#"{"timestamp":"2026-12-03T12:34:45.437Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","limit_name":null,"primary":{"used_percent":100.0,"window_minutes":300,"resets_at":1796313541},"secondary":{"used_percent":16.0,"window_minutes":10080,"resets_at":1796900341},"credits":{"has_credits":false,"unlimited":false,"balance":"0"}}}}"#;

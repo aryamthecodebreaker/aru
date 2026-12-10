@@ -1,6 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import {
   ArrowUp,
+  Bot,
   CalendarDays,
   Check,
   ClipboardList,
@@ -14,12 +15,14 @@ import {
   PackageOpen,
   Pin,
   Pipette,
+  Search,
   Settings,
   StickyNote,
   Timer,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api } from "../lib/api";
 import { useEvent } from "../lib/hooks";
 import { createStore } from "../lib/store";
 import { Led } from "../ui/Led";
@@ -40,6 +43,7 @@ const wave = (title: string, body: string) => void emit("notch:alert", { kind: "
 
 const PANELS: [LucideIcon, string, string][] = [
   [House, "Home", "Your day at a glance"],
+  [Bot, "Agents", "Claude Code and Codex: working, waiting on you, done"],
   [Music, "Now playing", "Controls for whatever is playing"],
   [Timer, "Timers", "Countdowns, focus blocks, water"],
   [ClipboardList, "Clipboard", "Everything you copied lately"],
@@ -68,6 +72,14 @@ export function Tour({ onClose, goSettings }: { onClose: () => void; goSettings:
   const [opened, setOpened] = useState(false);
   const next = useRef<HTMLButtonElement>(null);
   useEvent("tour:notch-opened", () => setOpened(true));
+  // The command bar's shortcut is whichever one was free on this PC.
+  const [hotkey, setHotkey] = useState<string | null>(null);
+  useEffect(() => {
+    api
+      .commandStatus()
+      .then((c) => setHotkey(c.active ? pretty(c.active) : null))
+      .catch(() => {});
+  }, []);
 
   const steps: Step[] = [
     {
@@ -135,6 +147,32 @@ export function Tour({ onClose, goSettings }: { onClose: () => void; goSettings:
         <>
           <p>Switch panels from the dock along the bottom of the board. A few to start with:</p>
           <List rows={PANELS} />
+        </>
+      ),
+    },
+    {
+      id: "search",
+      board: "SEARCH",
+      title: hotkey ? `Press ${hotkey} to search anything` : "Search apps and commands from the board",
+      body: (
+        <>
+          <p>
+            {hotkey ? (
+              <>
+                From any app, press <kbd className="tour-kbd">{hotkey}</kbd> and the notch drops open as a search box.
+              </>
+            ) : (
+              <>
+                Click <Search aria-hidden className="tour-inline" /> on the board and the notch turns into a search box.
+              </>
+            )}{" "}
+            Type to open an app, do a sum, start a timer or jump to a panel. Esc closes it.
+          </p>
+          <ul className="tour-tips">
+            <li>12*7 or 15% of 80 gives the answer; Enter copies it.</li>
+            <li>tea 5m starts a five minute timer.</li>
+            <li>:fire finds an emoji, note buy milk saves a note.</li>
+          </ul>
         </>
       ),
     },
@@ -243,6 +281,13 @@ export function Tour({ onClose, goSettings }: { onClose: () => void; goSettings:
     </div>
   );
 }
+
+/** "win+alt+space" -> "Win+Alt+Space". */
+const pretty = (h: string) =>
+  h
+    .split("+")
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join("+");
 
 function List({ rows }: { rows: [LucideIcon, string, string][] }) {
   return (

@@ -95,3 +95,27 @@ export function parseTimer(src: string): { secs: number; label: string } | null 
   }
   return null;
 }
+
+/** How well an emoji fits ":query": whole label, a whole word of it, a tag,
+ *  the start of the label, anywhere in it. 0 = no match. */
+export function emojiScore(e: { label: string; tags?: string[] }, t: string): number {
+  const label = e.label.toLowerCase();
+  if (label === t) return 100;
+  if (e.tags?.includes(t)) return 80;
+  if (label.split(/[\s:-]+/).includes(t)) return 60;
+  if (label.startsWith(t)) return 50;
+  if (e.tags?.some((x) => x.startsWith(t))) return 30;
+  if (label.includes(t)) return 10;
+  return 0;
+}
+
+/** File endings that are also (rare) domain endings: "notes.md" or
+ *  "node.js" is a file name, not a site. */
+const FILE_ENDINGS = new Set("js ts jsx tsx mjs cjs py rs go md txt json yml yaml toml lock exe msi dll bat sh ps1 cmd pdf png jpg jpeg gif webp svg mp3 mp4 mov zip rar csv doc docx xls xlsx ppt pptx log ini cfg c h cpp cs java kt rb php".split(" "));
+
+/** "github.com", "news.ycombinator.com/item" — a bare site name to open. */
+export function looksLikeDomain(text: string): boolean {
+  const m = /^[\w-]+(\.[\w-]+)*\.([a-z][a-z0-9-]*[a-z0-9])(\/\S*)?$/i.exec(text);
+  if (!m) return false;
+  return /^www\./i.test(text) || !!m[3] || !FILE_ENDINGS.has(m[2].toLowerCase());
+}
