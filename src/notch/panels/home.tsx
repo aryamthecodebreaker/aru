@@ -19,8 +19,10 @@ export function HomePanel({ go }: PanelProps) {
   useEvent("money:changed", () => void recent.reload());
   const startToday = new Date(now).setHours(0, 0, 0, 0) / 1000;
   const today = (recent.data ?? []).filter((t) => t.date >= startToday && !t.hidden);
-  const inToday = today.filter((t) => t.direction === "in" && t.currency === "INR").reduce((n, t) => n + t.amount_minor, 0);
-  const outToday = today.filter((t) => t.direction === "out" && t.currency === "INR").reduce((n, t) => n + t.amount_minor, 0);
+  // Rupees unless today only has another currency.
+  const cur = today.some((t) => t.currency === "INR") || !today.length ? "INR" : today[0].currency;
+  const inToday = today.filter((t) => t.direction === "in" && t.currency === cur).reduce((n, t) => n + t.amount_minor, 0);
+  const outToday = today.filter((t) => t.direction === "out" && t.currency === cur).reduce((n, t) => n + t.amount_minor, 0);
   const c5 = d.usage?.claude?.five_hour?.used_percent;
   const x5 = d.usage?.codex?.five_hour?.used_percent;
 
@@ -65,7 +67,7 @@ export function HomePanel({ go }: PanelProps) {
             <p className="muted">across {d.accounts.length === 1 ? "1 account" : `${d.accounts.length} accounts`}</p>
           </>
         ) : (
-          <p className="muted">No Gmail connected yet.</p>
+          <p className="muted">No email added yet.</p>
         )}
       </button>
 
@@ -73,8 +75,8 @@ export function HomePanel({ go }: PanelProps) {
         <h2 className="bay-h">Today's money</h2>
         {d.accounts.length ? (
           <>
-            <Led text={`${money(inToday, "INR", { sign: inToday > 0 })} IN`} dot={2.6} />
-            <p className="muted">{money(outToday, "INR")} spent</p>
+            <Led text={`${money(inToday, cur, { sign: inToday > 0 })} IN`} dot={2.6} />
+            <p className="muted">{money(outToday, cur)} spent</p>
           </>
         ) : (
           <p className="muted">Add your email in Settings to read receipts.</p>

@@ -1,9 +1,41 @@
-import { api, type Limits, type UsageSnapshot, type UsageWindow } from "../../lib/api";
+import { useState } from "react";
+import { api, errText, type Limits, type UsageSnapshot, type UsageWindow } from "../../lib/api";
 import { count, dayMonth, duration, isoDay } from "../../lib/format";
 import { useAsync, useNow } from "../../lib/hooks";
 import { Meter } from "../../ui/controls";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
+
+/** "Connect Claude Code", saying why when it can't (e.g. Claude Code was
+ *  never run on this PC) instead of doing nothing. */
+export function ConnectClaude({ onDone, primary }: { onDone: () => unknown; primary?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <>
+      <button
+        className={`btn ${primary ? "primary" : "sm"}`}
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setErr(null);
+          api
+            .claudeConnect()
+            .then(onDone)
+            .catch((e) => setErr(errText(e)))
+            .finally(() => setBusy(false));
+        }}
+      >
+        Connect Claude Code
+      </button>
+      {err && (
+        <p className="err" role="alert">
+          {err}
+        </p>
+      )}
+    </>
+  );
+}
 
 function WindowRow({ name, w, now }: { name: string; w: UsageWindow | null | undefined; now: number }) {
   if (!w) return null;
@@ -65,17 +97,7 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
             ) : (
               <div>
                 <p className="muted">Aru reads Claude's limits through Claude Code's status line.</p>
-                <button
-                  className="btn sm"
-                  onClick={() =>
-                    void api
-                      .claudeConnect()
-                      .then(refreshUsage)
-                      .catch(() => {})
-                  }
-                >
-                  Connect Claude Code
-                </button>
+                <ConnectClaude onDone={refreshUsage} />
               </div>
             )
           }

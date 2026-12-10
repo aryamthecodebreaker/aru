@@ -6,6 +6,7 @@ import { AddAccount, CalendarLink } from "./AddAccount";
 import { tourOpen } from "./Tour";
 import { useAsync, useEvent, useJsonSetting, useSettings } from "../lib/hooks";
 import { prettyHotkey } from "../notch/command";
+import { ConnectClaude } from "../notch/panels/ai";
 import { useAgentApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
@@ -108,9 +109,9 @@ export function SettingsView() {
                 Disconnect
               </button>
             ) : (
-              <button className="btn primary" onClick={() => void api.claudeConnect().then(usage.reload)}>
-                Connect Claude Code
-              </button>
+              <div className="stack-end">
+                <ConnectClaude primary onDone={usage.reload} />
+              </div>
             )}
           </Row>
           {usage.data?.claude_connected && (

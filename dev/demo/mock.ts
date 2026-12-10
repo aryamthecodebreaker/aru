@@ -3,12 +3,15 @@
 //
 //   npm run demo   then open http://localhost:1420/dev/demo/ (main window)
 //                  or http://localhost:1420/dev/demo/?w=notch (the notch)
+//                  add ?fresh (or &fresh) for a brand-new install with the tour
 //
 // Handy for UI work without Rust or a Windows PC, and for screenshots.
 // In the console, window.__aruEmit("notch:hover", true) opens the board.
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 
+// ?fresh: a brand-new install (no settings, accounts or history, tour not done).
+const FRESH = new URLSearchParams(location.search).has("fresh");
 const NOW = Date.now();
 const S = Math.floor(NOW / 1000);
 const H = 3600;
@@ -286,8 +289,39 @@ const responses: Record<string, (a: any) => unknown> = {
   ],
 };
 
+if (FRESH) {
+  for (const k of Object.keys(SETTINGS)) delete SETTINGS[k];
+  AGENTS.length = 0;
+  ACCOUNTS.length = 0;
+}
+const FRESH_EMPTY: Record<string, unknown> = {
+  mail_list: { messages: [], pages: {}, errors: {} },
+  mail_unread: [],
+  calendar_events: { events: [], errors: {} },
+  calendar_upcoming: [],
+  money_summary: { totals: [], categories: [] },
+  money_list: [],
+  money_recent: [],
+  subs_list: [],
+  usage_snapshot: { claude: null, codex: null, claude_connected: false, claude_plan: null },
+  claude_stats: null,
+  clip_history: [],
+  notes_list: [],
+  timers_list: [],
+  water_get: { today: 0, goal: 8 },
+  vault_list: [],
+  vault_tree: [],
+  screentime_day: [],
+  screentime_week: [],
+  downloads_list: [],
+  media_now: null,
+  weather_get: null,
+  update_status: { current: "0.2.5", ready: null, manual: null },
+};
+
 mockIPC(
   (cmd, args) => {
+    if (FRESH && cmd in FRESH_EMPTY) return FRESH_EMPTY[cmd];
     const f = responses[cmd];
     if (f) return f(args);
     if (cmd.startsWith("plugin:window|") || cmd.startsWith("plugin:webview|")) return null;

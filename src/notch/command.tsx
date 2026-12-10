@@ -32,7 +32,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText, type Clip, type LauncherApp, type Note } from "../lib/api";
 import { calc, formatCalc } from "../lib/calc";
 import { isUrl } from "../lib/format";
-import { fuzzy, fuzzyAny, parseTimer } from "../lib/fuzzy";
+import { emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useSettings } from "../lib/hooks";
 import { useNotch } from "./data";
 import { PANELS } from "./panels";
@@ -148,8 +148,11 @@ export function CommandBar(props: {
     // Emoji: ":fire"
     if (text.startsWith(":")) {
       const t = text.slice(1).toLowerCase();
-      for (const e of (emoji ?? []).filter((e) => t && (e.label.includes(t) || e.tags?.some((x) => x.startsWith(t)))).slice(0, 30)) {
-        push({ id: `emoji:${e.unicode}`, title: `${e.unicode}  ${e.label}`, kind: "Emoji", icon: Smile, score: 600, run: () => copy(e.unicode, e.label) });
+      const found = t ? (emoji ?? []).map((e) => ({ e, s: emojiScore(e, t) })).filter((x) => x.s > 0) : [];
+      // Best match first: ":fire" is 🔥, not "heart on fire".
+      found.sort((a, b) => b.s - a.s || a.e.label.length - b.e.label.length);
+      for (const { e, s } of found.slice(0, 30)) {
+        push({ id: `emoji:${e.unicode}`, title: `${e.unicode}  ${e.label}`, kind: "Emoji", icon: Smile, score: 600 + s, run: () => copy(e.unicode, e.label) });
       }
       return out.sort((a, b) => b.score - a.score);
     }
@@ -176,7 +179,7 @@ export function CommandBar(props: {
             .catch((e) => setErr(errText(e))),
       });
     }
-    if (isUrl(text) || /^[\w-]+(\.[\w-]+)*\.[a-z][a-z0-9-]*[a-z0-9](\/\S*)?$/i.test(text)) {
+    if (isUrl(text) || looksLikeDomain(text)) {
       const url = /^https?:\/\//i.test(text) ? text : `https://${text}`;
       push({ id: "url", title: `Open ${text}`, kind: "Link", icon: Globe, score: 2800, run: () => void openUrl(url).then(() => done()) });
     }
@@ -345,13 +348,13 @@ export function CommandBar(props: {
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") {
               e.preventDefault();
-              setSel((s) => Math.min(items.length - 1, s + 1));
+              setSel((s) => Math.max(0, Math.min(items.length - 1, s + 1)));
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setSel((s) => Math.max(0, s - 1));
             } else if (e.key === "Enter") {
               e.preventDefault();
-              run(items[sel]);
+              run(items[Math.min(sel, items.length - 1)]);
             } else if (e.key === "Escape") {
               e.preventDefault();
               if (q) setQ("");

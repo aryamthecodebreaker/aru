@@ -161,6 +161,7 @@ pub fn run() {
             // sign-in or unlock task) exits in the single-instance plugin.
             life::log(&format!("Aru {} starting {:?}", env!("CARGO_PKG_VERSION"), std::env::args().skip(1).collect::<Vec<_>>()));
             let state = init_state(app)?;
+            let after_update = updater::take_quiet_relaunch(&state.data_dir);
             commands::apply_snippets(&state);
             repair_startup(app.handle(), &state);
             life::start_watchdog();
@@ -177,7 +178,7 @@ pub fn run() {
             agents::start(app.handle());
             commands::refresh_claude_hooks(app.handle());
             updater::start(app.handle());
-            let background = std::env::args().any(|a| a == "--background") || startup::launched_at_startup();
+            let background = std::env::args().any(|a| a == "--background") || startup::launched_at_startup() || after_update;
             if !background {
                 show_main(app.handle());
             }

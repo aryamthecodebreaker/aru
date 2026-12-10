@@ -8,6 +8,7 @@ export function UsageView() {
   const usage = usePoll(() => api.usage(), 60_000);
   const subs = useAsync(() => api.subs(), []);
   const now = useNow(60_000);
+  const readAt = Math.max(usage.data?.claude?.read_at ?? 0, usage.data?.codex?.read_at ?? 0);
   const ai = (subs.data ?? []).filter((x) => x.ai);
   // Rough monthly cost: yearly plans divided by 12.
   const monthly = ai.reduce((n, x) => n + (x.currency === "INR" ? (x.period === "year" ? x.amount_minor / 12 : x.amount_minor) : 0), 0);
@@ -17,7 +18,7 @@ export function UsageView() {
       <header className="view-head">
         <h1>AI usage</h1>
         <span className="grow" />
-        <span className="faint">{usage.data ? `Read ${relative(Math.max(usage.data.claude?.read_at ?? 0, usage.data.codex?.read_at ?? 0) * 1000, now)}` : ""}</span>
+        <span className="faint">{readAt > 0 ? `Read ${relative(readAt * 1000, now)}` : ""}</span>
         <button className="icon-btn" aria-label="Refresh" onClick={() => void usage.reload()}>
           <RefreshCw className={usage.loading ? "spin" : ""} />
         </button>
