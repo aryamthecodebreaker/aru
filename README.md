@@ -77,11 +77,25 @@ Everything stays on your computer. Passwords and tokens live in Windows Credenti
 
 ## Install
 
-Download `Aru_<version>_x64-setup.exe` from [Releases](../../releases/latest) (or [tryaru.app](https://tryaru.app)) and run it. It installs for your user only, so no admin is needed. Windows may show "Windows protected your PC" because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
+The quickest way, with no security warnings, is one line. It downloads the latest release from GitHub, checks its SHA-256, installs Aru for your user only (no admin) and opens it. Read the scripts first if you like: [install.sh](https://tryaru.app/install.sh), [install.ps1](https://tryaru.app/install.ps1).
+
+```sh
+# Mac (Terminal)
+curl -fsSL https://tryaru.app/install.sh | bash
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://tryaru.app/install.ps1 | iex
+```
+
+### Windows
+
+Or download `Aru_<version>_x64-setup.exe` from [Releases](../../releases/latest) (or [tryaru.app](https://tryaru.app)) and run it. It installs for your user only, so no admin is needed. Windows may show "Windows protected your PC" because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 
 ### Mac
 
-Aru runs on macOS 11 Big Sur or later, on Apple silicon and Intel Macs. Download `Aru_<version>_universal.dmg` from [Releases](../../releases/latest), open it and drag Aru into Applications.
+Aru runs on macOS 11 Big Sur or later, on Apple silicon and Intel Macs. The one-line install above is easiest. Or download `Aru_<version>_universal.dmg` from [Releases](../../releases/latest), open it and drag Aru into Applications.
 
 Aru isn't notarised by Apple (that needs a paid Apple Developer ID), so the first time you open it macOS says it can't check it for malicious software. To open it anyway:
 
@@ -90,7 +104,7 @@ Aru isn't notarised by Apple (that needs a paid Apple Developer ID), so the firs
 
 Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Aru.app`
 
-You only do this once; updates install by themselves. On a Mac the pill sits in the menu bar, beside the camera notch if your Mac has one. Aru also shows a menu bar icon, and a Dock icon only while its window is open. The first time Aru reads what's playing, changes dark mode or volume, macOS asks whether Aru may control Spotify, Music or System Events.
+You only do this once; updates install by themselves. Closing the window, Cmd+Q or Quit in the Dock only hides Aru's window: the notch keeps running. To stop Aru completely, choose **Quit Aru** from its menu bar icon. On a Mac the pill sits in the menu bar, beside the camera notch if your Mac has one. Aru also shows a menu bar icon, and a Dock icon only while its window is open. The first time Aru reads what's playing, changes dark mode or volume, macOS asks whether Aru may control Spotify, Music or System Events.
 
 What's different on a Mac: Now playing follows Spotify and Apple Music (macOS doesn't share other apps' media), the Volume panel has no per-app list (macOS has one volume for all apps), the colour picker uses macOS's own magnifier, Lock sleeps the display, and Snippets aren't available yet. Passwords live in the login Keychain.
 

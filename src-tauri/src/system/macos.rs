@@ -210,3 +210,66 @@ pub fn measure_notch() {
 pub fn notch() -> Option<Notch> {
     NOTCH.get().copied().flatten()
 }
+
+/// Keep Aru (and its notch) running when someone "quits" it on a Mac.
+///
+/// Cmd+Q, Quit in the app menu and Quit in the Dock all ask AppKit to
+/// terminate. Aru answers that the way it answers closing the window: the
+/// window hides, the Dock icon goes, and the notch stays. Only the tray's
+/// "Quit Aru" (which ends the event loop directly, not through AppKit) really
+/// quits. Logging out, restarting and shutting down still quit at once: macOS
+/// posts NSWorkspaceWillPowerOffNotification first, and Aru lets the
+/// terminate through after that.
+///
+/// `applicationShouldTerminate:` is added to tao's own app-delegate class
+/// (tao doesn't define it), the same way as `unconstrain`. Main thread only.
+pub fn keep_running_on_quit(app: &tauri::AppHandle) {
+    use objc2::ffi;
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+    static POWERING_OFF: AtomicBool = AtomicBool::new(false);
+    const TERMINATE_CANCEL: usize = 0;
+    const TERMINATE_NOW: usize = 1;
+
+    type ShouldTerminate = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize;
+    unsafe extern "C-unwind" fn should_terminate(_this: *mut AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> usize {
+        if POWERING_OFF.load(Ordering::SeqCst) {
+            crate::life::log("macOS is logging out or shutting down; quitting");
+            return TERMINATE_NOW;
+        }
+        crate::life::log("Quit from the menu or Dock: hiding the window, keeping the notch");
+        if let Some(app) = APP.get() {
+            crate::hide_main(app);
+        }
+        TERMINATE_CANCEL
+    }
+
+    if APP.set(app.clone()).is_err() {
+        return;
+    }
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let nsapp = objc2_app_kit::NSApplication::sharedApplication(mtm);
+    // SAFETY: plain runtime calls on the live shared application and its delegate.
+    unsafe {
+        let delegate: *mut AnyObject = objc2::msg_send![&*nsapp, delegate];
+        if delegate.is_null() {
+            crate::life::log("quit guard: no app delegate; Cmd+Q will quit");
+            return;
+        }
+        let cls: &AnyClass = (*delegate).class();
+        let imp: Imp = std::mem::transmute::<ShouldTerminate, Imp>(should_terminate as ShouldTerminate);
+        let added = ffi::class_addMethod(cls as *const AnyClass as *mut AnyClass, objc2::sel!(applicationShouldTerminate:), imp, c"Q@:@".as_ptr()).as_bool();
+        crate::life::log(&format!("quit guard on {}: {}", cls.name().to_string_lossy(), if added { "on" } else { "class already had one" }));
+
+        let center: *mut AnyObject = objc2::msg_send![&*NSWorkspace::sharedWorkspace(), notificationCenter];
+        let name = objc2_foundation::NSString::from_str("NSWorkspaceWillPowerOffNotification");
+        let block = block2::RcBlock::new(|_note: *mut AnyObject| {
+            POWERING_OFF.store(true, Ordering::SeqCst);
+        });
+        let nil: *mut AnyObject = std::ptr::null_mut();
+        let observer: *mut AnyObject = objc2::msg_send![center, addObserverForName: &*name, object: nil, queue: nil, usingBlock: &*block];
+        let _ = observer; // kept by the centre for the life of the app
+    }
+}

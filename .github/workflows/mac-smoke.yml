@@ -173,6 +173,28 @@ jobs:
           grep -q aru-smoke-public clips.txt || echo "::error::a normal copy did not reach clipboard history"
           if grep -q aru-smoke-secret clips.txt; then echo "::error::a concealed (password manager) copy was saved"; fi
 
+      - name: Quitting from the menu or Dock keeps the notch running
+        if: success() || failure()
+        run: |
+          set -x
+          fail=0
+          notch_ok() { osascript -l JavaScript /tmp/windows.js | python3 -c 'import json,sys; sys.exit(0 if any(w.get("name") == "Aru notch" and w.get("onscreen") for w in json.load(sys.stdin)) else 1)'; }
+          # Open the window (a second launch shows it), then quit the way a Mac user would.
+          open /Applications/Aru.app; sleep 4
+          screencapture -x shots/6-window-open.png
+          osascript -e 'tell application "Aru" to quit' || true   # same as Dock > Quit
+          sleep 4
+          pgrep -fl Aru.app || { fail=1; echo "::error::Quit (Apple event / Dock) ended Aru and its notch"; }
+          notch_ok || { fail=1; echo "::error::no notch on screen after Quit"; }
+          open /Applications/Aru.app; sleep 4
+          python3 /tmp/ui.py key 12 100000   # Cmd+Q
+          sleep 4
+          screencapture -x shots/7-after-cmd-q.png
+          pgrep -fl Aru.app || { fail=1; echo "::error::Cmd+Q ended Aru and its notch"; }
+          notch_ok || { fail=1; echo "::error::no notch on screen after Cmd+Q"; }
+          grep -c "keeping the notch" "$HOME/Library/Application Support/dev.aru.app/aru.log" || { fail=1; echo "::error::the quit guard never ran"; }
+          exit $fail
+
       - name: Aru's log and state
         if: always()
         run: |
