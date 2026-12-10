@@ -169,6 +169,7 @@ const responses: Record<string, (a: any) => unknown> = {
   command_status: () => ({ hotkey: "auto", active: "Alt+Space" }),
   command_open: () => { void emit("notch:command", true); return null; },
   command_close: () => { void emit("notch:command", false); void emit("notch:hover", false); return null; },
+  notch_open: () => { void emit("notch:hover", true); return null; },
   launcher_apps: () => [
     { name: "Code editor", id: "demo.code" },
     { name: "Browser", id: "demo.browser" },
@@ -247,7 +248,11 @@ const responses: Record<string, (a: any) => unknown> = {
   claude_stats: () => ({
     today: { messages: 412, input: 1_820_000, output: 96_000, cache_read: 14_200_000, tool_calls: 388 },
     sessions_today: 7,
-    days: Array.from({ length: 14 }, (_, i) => ({ day: new Date(NOW - (13 - i) * 86400000).toISOString().slice(0, 10), messages: [120, 340, 280, 90, 0, 410, 380, 300, 520, 260, 180, 450, 390, 412][i] })),
+    // 16 weeks, like the real app: quiet at first, busier lately.
+    days: Array.from({ length: 112 }, (_, i) => ({
+      day: new Date(NOW - (111 - i) * 86400000).toISOString().slice(0, 10),
+      messages: i >= 98 ? [120, 340, 280, 90, 0, 410, 380, 300, 520, 260, 180, 450, 390, 412][i - 98] : (i * 37) % 11 < 4 ? 0 : ((i * 53) % 9) * 20 + i * 2,
+    })),
     streak: 9,
     active_days: 13,
     busiest: { day: new Date(NOW - 5 * 86400000).toISOString().slice(0, 10), messages: 520 },

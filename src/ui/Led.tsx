@@ -51,6 +51,10 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
     let fit = 0;
     const gap = 10;
     const start = performance.now();
+    // What the last frame showed. A crawl moves one column at a time (about
+    // 22 a second), so most animation frames would redraw the same picture;
+    // skipping those keeps a scrolling notch off the CPU and GPU.
+    let last = "";
 
     const resize = () => {
       const dpr = window.devicePixelRatio || 1;
@@ -81,7 +85,6 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
 
     const draw = (now: number) => {
       const t = (now - start) / 1000;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
       // Offset of the text's first column from the left edge.
       let shift = 0;
       const span = cols.length + gap;
@@ -102,6 +105,15 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
       } else if (align === "center" && cols.length < fit) {
         shift = Math.floor((fit - cols.length) / 2);
       }
+      // Smooth effects change every frame; 30 a second is plenty for dots.
+      const smooth = !still && (effect === "wave" || effect === "pulse" || effect === "rainbow" || effect === "sparkle");
+      const key = `${shift}|${smooth ? Math.floor(t * (effect === "sparkle" ? 12 : 30)) : ""}`;
+      if (key === last) {
+        if (moving()) raf = requestAnimationFrame(draw);
+        return;
+      }
+      last = key;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
       const pulse = effect === "pulse" && !still ? 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 4)) : 1;
       for (let x = 0; x < fit; x++) {
         let ci = x - shift;
@@ -132,6 +144,7 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
     draw(performance.now());
     const ro = new ResizeObserver(() => {
       cancelAnimationFrame(raf);
+      last = "";
       resize();
       draw(performance.now());
     });

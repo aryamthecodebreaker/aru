@@ -28,6 +28,40 @@ html.notch #root {
   border-radius: 0 0 12px 12px;
   cursor: grab;
 }
+/* Folding away is quicker than opening: the board gets out of the way. */
+.shell.pill,
+.shell.peek,
+.hang.pill,
+.hang.peek {
+  transition-duration: 240ms;
+}
+
+/* Faces keep their final size (--face-w/h, set per mode) and hang from the
+   top of the housing, which clips them while it grows or shrinks. */
+.shell > .pill-face,
+.shell > .peek-face,
+.shell > .board,
+.shell > .cmd {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--face-w);
+  height: var(--face-h);
+  margin-left: calc(var(--face-w) / -2);
+}
+.shell.beside.open > .board,
+.shell.beside.open > .cmd {
+  top: 36px;
+}
+.shell.edge.beside-left > * {
+  left: 0;
+  margin-left: 0;
+}
+.shell.edge.beside-right > * {
+  left: auto;
+  right: 0;
+  margin-left: 0;
+}
 .board-head,
 .board-strip {
   cursor: grab;
@@ -43,7 +77,13 @@ html.notch #root {
   position: relative;
   left: 0;
   transform-origin: 50% 0;
-  transition: left 320ms var(--ease);
+  transition: left 320ms var(--ease), translate 260ms var(--ease), opacity 200ms;
+}
+/* Tucked above the top edge while a full-screen app is in front. */
+.hang.away {
+  translate: 0 -110%;
+  opacity: 0;
+  pointer-events: none;
 }
 .wire {
   position: absolute;
@@ -161,19 +201,20 @@ html.notch #root {
   height: 100%;
   animation: face-in 260ms var(--ease);
 }
-.shell.beside.open {
-  display: grid;
-  grid-template-rows: 36px 1fr;
-}
 .shell.beside .board {
   min-height: 0;
   border-top: 1px solid var(--rule);
 }
 .board-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 240px;
+  height: 36px;
 }
 .beside-right .board-strip {
-  justify-self: end;
+  left: auto;
+  right: 0;
 }
 
 .board-head {

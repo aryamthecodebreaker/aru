@@ -23,7 +23,7 @@ import {
   Timer as TimerIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { api, errText, type Alert, type CommandStatus, type Picked, type UpdateStatus } from "../lib/api";
 import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { Led, type LedEffect } from "../ui/Led";
@@ -53,6 +53,11 @@ const STRIP = 36;
 const SHIFT = (SIZE.open.w - SIZE.pill.w) / 2;
 const shiftOf = (mode: Mode, side: string) => (mode !== "open" ? 0 : side === "left" ? SHIFT : side === "right" ? -SHIFT : 0);
 const sizeOf = (mode: Mode, beside: boolean) => (mode === "open" && beside ? { w: SIZE.open.w, h: SIZE.open.h + STRIP } : SIZE[mode]);
+// Each face is laid out at its final size from the first frame, and the
+// housing grows or shrinks around it. Letting the face follow the housing
+// reflowed every panel (and resized every LED canvas) on each frame of the
+// animation, and squashed the layout while it opened.
+const faceVars = (mode: Mode) => ({ "--face-w": `${SIZE[mode].w}px`, "--face-h": `${SIZE[mode].h}px` }) as CSSProperties;
 
 const ALERT_ICON: Record<string, LucideIcon> = {
   media: Music,
@@ -94,6 +99,21 @@ function Notch() {
 
   const mode: Mode = picking ? "peek" : command || hover || pinned ? "open" : peek ? "peek" : "pill";
   const hang = useHang(mode);
+  // A full-screen app (a game, a video, a presentation) is in front on the
+  // notch's screen: the pill tucks away above the edge, like the taskbar.
+  // Alerts still drop down; the shortcut still opens the command bar.
+  const [fullscreen, setFullscreen] = useState(false);
+  useEvent<boolean>("notch:fullscreen", setFullscreen);
+  const away = fullscreen && mode === "pill";
+  // Beside Numa the board grows from the pill's outer end, so the faces
+  // hang from that end too (opening, and folding back into the pill), not
+  // from the middle, or they'd slide across while the housing moves.
+  const lastMode = useRef(mode);
+  const edge = useRef(beside && mode === "open");
+  if (lastMode.current !== mode) {
+    edge.current = beside && (mode === "open" || lastMode.current === "open");
+    lastMode.current = mode;
+  }
 
   useEvent<boolean>("notch:command", (on) => {
     setCommand(on);
@@ -156,7 +176,11 @@ function Notch() {
 
   // Alerts: show for a few seconds, newest wins.
   const peekTimer = useRef<number>(0);
+  const fullscreenRef = useRef(fullscreen);
+  fullscreenRef.current = fullscreen;
   useEvent<Alert>("notch:alert", (a) => {
+    // A new track isn't worth dropping over a film or a game.
+    if (fullscreenRef.current && a.kind === "media") return;
     setPeek(a);
     window.clearTimeout(peekTimer.current);
     // A question from an agent stays up longer: it's waiting on you.
@@ -190,6 +214,13 @@ function Notch() {
     let un: (() => void) | undefined;
     getCurrentWebview()
       .onDragDropEvent((e) => {
+        // Files carried onto the pill open the board, on the Shelf unless the
+        // image converter is up, so you can see where they'll land.
+        if (e.payload.type === "enter") {
+          if (panelRef.current !== "converter") setOverride("shelf");
+          void api.notchOpen().catch(() => {});
+          return;
+        }
         if (e.payload.type !== "drop" || e.payload.paths.length === 0) return;
         const paths = e.payload.paths;
         if (panelRef.current === "converter") droppedFiles.set((f) => [...f, ...paths.filter((p) => !f.includes(p))]);
@@ -209,14 +240,22 @@ function Notch() {
 
   // Report the visible area so Rust knows where hovering counts.
   useLayoutEffect(() => {
+    // Tucked away: nothing to hover.
+    if (away) return void api.notchSetHit({ x: 0, y: 0, w: 0, h: 0 });
     const { w, h } = sizeOf(mode, beside);
     const x = (window.innerWidth - w) / 2 + shiftOf(mode, side);
     // The pill gets a few extra pixels below so it's easy to hit.
     void api.notchSetHit({ x, y: 0, w, h: mode === "pill" ? h + 6 : h });
-  }, [mode, beside, side]);
+  }, [mode, beside, side, away]);
 
   return (
-    <div ref={hang.ref} className={`hang ${hang.carried ? "carried" : ""} ${hang.landed ? "landed" : ""}`} style={{ left: shiftOf(mode, side) }} {...hang.handlers}>
+    <div
+      ref={hang.ref}
+      className={`hang ${mode} ${hang.carried ? "carried" : ""} ${hang.landed ? "landed" : ""} ${away ? "away" : ""}`}
+      style={{ left: shiftOf(mode, side) }}
+      aria-hidden={away || undefined}
+      {...hang.handlers}
+    >
       {mode === "pill" && (
         <>
           <i className="wire l" aria-hidden />
@@ -224,8 +263,8 @@ function Notch() {
         </>
       )}
       <div
-        className={`shell ${mode} ${beside ? `beside beside-${side}` : ""}`}
-        style={{ width: sizeOf(mode, beside).w, height: sizeOf(mode, beside).h }}
+        className={`shell ${mode} ${beside ? `beside beside-${side}` : ""} ${beside && edge.current ? "edge" : ""}`}
+        style={{ width: sizeOf(mode, beside).w, height: sizeOf(mode, beside).h, ...faceVars(mode) }}
         title={mode === "pill" ? `Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
       >
         {mode === "open" && beside && (
@@ -234,7 +273,7 @@ function Notch() {
           </div>
         )}
         {mode === "pill" && <Pill />}
-        {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : peek && <Peek a={peek} />)}
+        {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : peek && <Peek a={peek} onOpen={() => void api.notchOpen().catch(() => {})} />)}
         {mode === "open" && command && !cmdPanel && (
           <CommandBar
             onClose={closeCommand}
@@ -314,11 +353,13 @@ function Pill() {
 
 // ---------------------------------------------------------------------- peek
 
-function Peek({ a }: { a: Alert }) {
+function Peek({ a, onOpen }: { a: Alert; onOpen: () => void }) {
   const Icon = ALERT_ICON[a.kind] ?? Bell;
   const color = a.kind === "color" ? a.title : null;
+  // A click opens the board straight away (to the player for a new track,
+  // the agents board for a question), without waiting for the hover.
   return (
-    <div className="peek-face" role="status">
+    <div className="peek-face" role="status" onClick={onOpen}>
       {a.art ? (
         <img className="peek-art" src={a.art} alt="" />
       ) : color ? (
