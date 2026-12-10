@@ -9,7 +9,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::google::{calendar, gmail, oauth};
 use crate::notch::{self, NotchState, Rect};
-use crate::system::{audio, clipboard, color, controls, convert, media, screentime, stats, weather};
+use crate::system::{audio, clipboard, color, controls, convert, fx, media, screentime, stats, weather};
 use crate::{claude_stats, db, mail, money, timers::Timer, usage, vault, AppState};
 
 type R<T> = Result<T, String>;
@@ -1013,5 +1013,30 @@ pub fn color_pick(app: AppHandle) -> R<()> {
     {
         let _ = &app;
         start()
+    }
+}
+
+// -------------------------------------------------------------------- rates
+
+/// Currency rates for the command bar. Fresh ones every 6 hours; if the
+/// network is down, the last saved ones (the caller shows their date).
+#[tauri::command]
+pub async fn fx_rates(state: State<'_, AppState>) -> R<Option<fx::Rates>> {
+    let saved: Option<fx::Rates> = setting(&state, "fx.rates").and_then(|s| serde_json::from_str(&s).ok());
+    let now = chrono::Utc::now().timestamp();
+    if let Some(r) = &saved {
+        if now - r.fetched_at < 6 * 3600 {
+            return Ok(saved);
+        }
+    }
+    match fx::fetch(&state.http).await {
+        Ok(r) => {
+            if let Ok(db) = state.db.lock() {
+                let _ = db::set_setting(&db, "fx.rates", &serde_json::to_string(&r).unwrap_or_default());
+            }
+            Ok(Some(r))
+        }
+        Err(e) if saved.is_none() => Err(e),
+        Err(_) => Ok(saved),
     }
 }

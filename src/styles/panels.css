@@ -125,6 +125,21 @@ button.bay:hover {
   width: 28px;
   height: 28px;
 }
+.home-cal {
+  position: relative;
+  min-width: 0;
+  background: var(--panel);
+}
+.home-cal > .bay {
+  width: 100%;
+  height: 100%;
+  text-align: left;
+}
+.home-join {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+}
 .home-big {
   margin: 2px 0 4px !important;
   font: 600 18px/1.25 var(--font-display);

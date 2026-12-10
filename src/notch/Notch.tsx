@@ -148,6 +148,8 @@ function Notch() {
     if (h && peek?.kind === "media") setOverride("media");
     // An agent asking for you opens straight to the agents board.
     if (h && peek?.kind === "agent-ask") setOverride("agents");
+    // A meeting alert opens to the calendar, where Join is one click.
+    if (h && peek?.kind === "meeting") setOverride("calendar");
     if (!h) {
       setApps(false);
       setOverride(null);

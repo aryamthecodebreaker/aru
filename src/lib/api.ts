@@ -263,6 +263,7 @@ export const api = {
   screentimeDay: (day: string) => call<AppTime[]>("screentime_day", { day }),
   screentimeWeek: (day: string) => call<DayTotal[]>("screentime_week", { day }),
 
+  fxRates: () => call<import("./convert").Rates | null>("fx_rates"),
   weather: (force = false) => call<Weather | null>("weather_get", { force }),
   weatherSearch: (q: string) => call<Place[]>("weather_search", { q }),
   weatherSetPlace: (place: Place) => call<void>("weather_set_place", { place }),

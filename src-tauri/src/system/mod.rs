@@ -3,6 +3,7 @@ pub mod clipboard;
 pub mod color;
 pub mod controls;
 pub mod convert;
+pub mod fx;
 pub mod media;
 pub mod screentime;
 pub mod stats;

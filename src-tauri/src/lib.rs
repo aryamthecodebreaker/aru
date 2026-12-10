@@ -261,6 +261,7 @@ pub fn run() {
             commands::weather_get,
             commands::weather_search,
             commands::weather_set_place,
+            commands::fx_rates,
             commands::notes_list,
             commands::note_save,
             commands::note_delete,
