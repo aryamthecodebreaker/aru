@@ -1,0 +1,37 @@
+# Adds the .zip copy of the installer and SHA256SUMS.txt to a release that
+# was published before release.yml made them. Nothing is rebuilt: it zips the
+# exact installer already on the release, so hashes and updates are unchanged.
+name: Release extras
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. v0.2.4
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  extras:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Zip the installer and write SHA256SUMS
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          gh release download $env:TAG --repo ${{ github.repository }} --pattern "*_x64-setup.exe" --dir out
+          if ($LASTEXITCODE -ne 0) { throw "no installer on $env:TAG" }
+          $setup = (Get-ChildItem out/*_x64-setup.exe | Select-Object -First 1).FullName
+          $zip = [IO.Path]::ChangeExtension($setup, ".zip")
+          Compress-Archive -Path $setup -DestinationPath $zip -Force
+          $sums = "out/SHA256SUMS.txt"
+          (@($setup, $zip) | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), (Split-Path $_ -Leaf) }) -join "`n" | Set-Content $sums -Encoding utf8NoBOM
+          Get-Content $sums
+          gh release upload $env:TAG $zip $sums --repo ${{ github.repository }} --clobber
+          if ($LASTEXITCODE -ne 0) { throw "upload failed" }

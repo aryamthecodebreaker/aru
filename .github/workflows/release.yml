@@ -203,9 +203,18 @@ jobs:
           if ($env:SIGN -eq 'true') {
             $notes += "`n`nFree code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See [CODE_SIGNING.md](https://github.com/${{ github.repository }}/blob/main/CODE_SIGNING.md)."
           } else {
-            $notes += "`n`nThis installer is not code-signed yet (applied for with [SignPath Foundation](https://signpath.org), see [CODE_SIGNING.md](https://github.com/${{ github.repository }}/blob/main/CODE_SIGNING.md)), so Windows may say it doesn't know the publisher: choose More info, then Run anyway."
+            $notes += "`n`nThis installer is not code-signed yet (applied for with [SignPath Foundation](https://signpath.org), see [CODE_SIGNING.md](https://github.com/${{ github.repository }}/blob/main/CODE_SIGNING.md)), so your browser may warn about it and Windows may say it doesn't know the publisher: choose More info, then Run anyway."
           }
-          $files = @("${{ steps.setup.outputs.path }}", "${{ steps.setup.outputs.path }}.sig", "src-tauri/target/release/bundle/nsis/latest.json")
+          # Some browsers block a new, unsigned .exe outright; the same
+          # installer in a .zip gets through. SHA256SUMS lets people check it.
+          $setup = "${{ steps.setup.outputs.path }}"
+          $zip = [IO.Path]::ChangeExtension($setup, ".zip")
+          Compress-Archive -Path $setup -DestinationPath $zip -Force
+          $sums = Join-Path (Split-Path $setup) "SHA256SUMS.txt"
+          (@($setup, $zip) | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), (Split-Path $_ -Leaf) }) -join "`n" | Set-Content $sums -Encoding utf8NoBOM
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
+          $notes += "`n`nDownload blocked by your browser? Get **$(Split-Path $zip -Leaf)** instead, or see [tryaru.app/#install-help](https://tryaru.app/#install-help).`n`nSHA-256 of the installer: ``$hash``"
+          $files = @($setup, "$setup.sig", "src-tauri/target/release/bundle/nsis/latest.json", $zip, $sums)
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @files --clobber
