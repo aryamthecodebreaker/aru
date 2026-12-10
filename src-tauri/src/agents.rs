@@ -96,12 +96,38 @@ pub fn project_of(cwd: &str) -> String {
 
 /// First non-empty line, at most `max` characters.
 pub fn first_line(text: &str, max: usize) -> String {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    // Prompts sent by tools often arrive wrapped in markup
+    // (`<wake ...><message ...>do the thing</message>`): show the words.
+    let words: Vec<String> = text.lines().map(strip_tags).collect();
+    let line = words.iter().map(|l| l.trim()).find(|l| !l.is_empty()).or_else(|| text.lines().map(str::trim).find(|l| !l.is_empty())).unwrap_or("");
     if line.chars().count() > max {
         format!("{}…", line.chars().take(max - 1).collect::<String>().trim_end())
     } else {
         line.to_string()
     }
+}
+
+/// A line with its `<tag ...>` and `</tag>` markup and `<!-- -->` comments taken out.
+fn strip_tags(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(i) = rest.find('<') {
+        let after = &rest[i + 1..];
+        let is_tag = after.starts_with('/') || after.starts_with('!') || after.starts_with(|c: char| c.is_ascii_alphabetic());
+        match (is_tag, after.find('>')) {
+            (true, Some(j)) => {
+                out.push_str(&rest[..i]);
+                out.push(' ');
+                rest = &after[j + 1..];
+            }
+            _ => {
+                out.push_str(&rest[..=i]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// One readable line for a tool call: the command, the file or the URL.
@@ -569,6 +595,9 @@ mod tests {
         apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "\n  fix the login bug\nmore" })), 2);
         assert_eq!(m["s1"].state, "working");
         assert_eq!(m["s1"].prompt.as_deref(), Some("fix the login bug"));
+        assert_eq!(first_line("<wake reason=\"x\">\n  <message id=\"1\">can you add a test?</message>\n</wake>", 120), "can you add a test?");
+        assert_eq!(first_line("is 2 < 3 and a<b>c?", 120), "is 2 < 3 and a c?");
+        assert_eq!(first_line("<only/><tags/>", 120), "<only/><tags/>");
         let n = apply(&mut m, &ev("Notification", json!({ "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash" })), 3);
         assert_eq!(n.unwrap().0, "Claude needs you · aru");
         assert_eq!(m["s1"].state, "waiting");

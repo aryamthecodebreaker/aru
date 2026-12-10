@@ -5,6 +5,7 @@ import { api, errText, type Account } from "../lib/api";
 import { AddAccount, CalendarLink } from "./AddAccount";
 import { tourOpen } from "./Tour";
 import { useAsync, useEvent, useJsonSetting, useSettings } from "../lib/hooks";
+import { prettyHotkey } from "../notch/command";
 import { useAgentApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
@@ -89,6 +90,8 @@ export function SettingsView() {
             </button>
           </Row>
         </Group>
+
+        <CommandSection />
 
         <Group title="Alerts" note="Which events may grow the pill.">
           {ALERTS.map((a) => (
@@ -201,6 +204,50 @@ export function SettingsView() {
         </Group>
       </div>
     </div>
+  );
+}
+
+const HOTKEYS = ["auto", "alt+space", "ctrl+space", "ctrl+alt+space", "off"];
+
+function CommandSection() {
+  const { s, set } = useSettings();
+  const status = useAsync(() => api.commandStatus(), []);
+  const hotkey = s["command.hotkey"] || "auto";
+  const active = status.data?.hotkey === hotkey ? status.data.active : undefined;
+  return (
+    <Group title="Command bar" note="One search box for your apps, sums, timers, panels, quick actions, snippets, notes, clipboard and emoji. It opens from the search button on the notch, or with a shortcut from anywhere.">
+      <Row
+        label="Shortcut"
+        hint={
+          hotkey === "off"
+            ? "Off. Use the search button on the notch."
+            : active
+              ? `Press ${prettyHotkey(active)} anywhere${hotkey === "auto" && active !== "alt+space" ? " (Alt+Space belongs to another app here)" : ""}`
+              : active === null
+                ? "Another app already uses that shortcut (ChatGPT and PowerToys Run take Alt+Space). Pick another."
+                : " "
+        }
+      >
+        <Seg
+          label="Command bar shortcut"
+          value={hotkey}
+          onChange={(v) => void set("command.hotkey", v).then(() => window.setTimeout(() => void status.reload(), 300))}
+          options={HOTKEYS.map((h) => ({ value: h, label: h === "off" ? "Off" : h === "auto" ? "Automatic" : prettyHotkey(h) }))}
+        />
+      </Row>
+      <Row label="Web search" hint="Enter on anything that isn't an app or command searches here. Type yt, gh, g or p first to pick another.">
+        <Seg
+          label="Web search engine"
+          value={s["command.engine"] || "google"}
+          onChange={(v) => void set("command.engine", v)}
+          options={[
+            { value: "google", label: "Google" },
+            { value: "ddg", label: "DuckDuckGo" },
+            { value: "perplexity", label: "Perplexity" },
+          ]}
+        />
+      </Row>
+    </Group>
   );
 }
 

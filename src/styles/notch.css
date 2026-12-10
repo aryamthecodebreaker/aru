@@ -391,3 +391,143 @@ button.ver:not(.ready):hover:not(:disabled) {
 .app-tile.on svg {
   color: var(--ink);
 }
+
+/* ----------------------------------------------------------- command bar */
+/* Alt+Space: the board becomes one search box. Selection is white on
+   charcoal like every other control; amber stays for live readings. */
+
+.cmd {
+  /* Flex, not grid rows: the error line comes and goes, and a fixed row
+     template shifted the list into the error's row and the footer to 1fr. */
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  animation: face-in 200ms var(--ease);
+}
+.shell.beside .cmd {
+  border-top: 1px solid var(--rule);
+}
+.cmd-head {
+  flex: none;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px 0 16px;
+  border-bottom: 1px solid var(--rule);
+}
+.cmd-head > svg {
+  width: 18px;
+  height: 18px;
+  color: var(--ink-3);
+  flex: none;
+}
+.cmd-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink-hi);
+  font: 400 17px/1 var(--font-display);
+  user-select: text;
+}
+.cmd-input::placeholder {
+  color: var(--ink-3);
+}
+.cmd kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 5px;
+  border: 1px solid var(--rule-2);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink-2);
+  font: 500 10.5px/1.4 var(--font);
+  text-align: center;
+}
+.cmd-err {
+  margin: 0;
+  padding: 6px 16px;
+  color: var(--danger);
+  background: var(--danger-wash);
+  font-size: 12px;
+}
+.cmd-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+.cmd-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: var(--r-1);
+  color: var(--ink);
+  cursor: pointer;
+}
+.cmd-row.on {
+  background: var(--panel-3);
+  color: var(--ink-hi);
+}
+.cmd-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  color: var(--ink-2);
+}
+.cmd-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.cmd-icon img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+.cmd-title {
+  flex: 1;
+  font-size: 13.5px;
+}
+.cmd-sub {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.cmd-kind {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.cmd-enter {
+  width: 14px;
+  height: 14px;
+  color: var(--ink-2);
+  flex: none;
+}
+.cmd-empty {
+  padding: 18px 12px;
+  color: var(--ink-3);
+}
+.cmd-foot {
+  flex: none;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+  border-top: 1px solid var(--rule);
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+.cmd-foot kbd + kbd {
+  margin-left: 2px;
+}

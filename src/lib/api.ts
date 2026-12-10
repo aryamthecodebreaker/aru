@@ -174,6 +174,10 @@ export type Agent = {
 };
 export type Alert = { kind: string; title: string; body: string; art: string | null };
 export type HitRect = { x: number; y: number; w: number; h: number };
+/** An app from the Start menu, for the command bar. */
+export type LauncherApp = { name: string; id: string };
+/** The command bar shortcut setting ("auto", "off" or a chord) and the chord registered now. */
+export type CommandStatus = { hotkey: string; active: string | null };
 
 /** Tauri rejects with a plain string from Rust; normalise to a message. */
 export function errText(e: unknown): string {
@@ -269,6 +273,12 @@ export const api = {
   notchTestAlert: () => call<void>("notch_test_alert"),
   notchDragStart: () => call<void>("notch_drag_start"),
   notchOpen: () => call<void>("notch_open"),
+  commandOpen: () => call<void>("command_open"),
+  commandClose: (refocus: boolean) => call<void>("command_close", { refocus }),
+  commandStatus: () => call<CommandStatus>("command_status"),
+  launcherApps: () => call<LauncherApp[]>("launcher_apps"),
+  launcherIcon: (id: string) => call<string | null>("launcher_icon", { id }),
+  launcherOpen: (id: string) => call<void>("launcher_open", { id }),
 
   vaultList: () => call<VaultInfo[]>("vault_list"),
   vaultAdd: (path: string) => call<void>("vault_add", { path }),

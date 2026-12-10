@@ -58,6 +58,9 @@ pub fn settings_set(app: AppHandle, state: State<AppState>, key: String, value: 
     if key.starts_with("snippets.") {
         apply_snippets(&state);
     }
+    if key == "command.hotkey" {
+        crate::launcher::reload_hotkey();
+    }
     let _ = app.emit("settings:changed", (&key, &value));
     Ok(())
 }
@@ -738,6 +741,46 @@ pub fn notch_drag_start(app: AppHandle) -> R<()> {
 #[tauri::command]
 pub fn notch_open(app: AppHandle) {
     notch::open_now(&app);
+}
+
+// -------------------------------------------------------------- command bar
+
+#[tauri::command]
+pub fn command_open(app: AppHandle) {
+    notch::command_open(&app);
+}
+
+#[tauri::command]
+pub fn command_close(app: AppHandle, refocus: bool) {
+    notch::command_close(&app, refocus);
+}
+
+#[derive(Serialize)]
+pub struct CommandStatus {
+    /// The shortcut setting: "auto", "off" or a chord like "ctrl+space".
+    pub hotkey: String,
+    /// The chord registered now; None when off, or another app owns it.
+    pub active: Option<String>,
+}
+
+#[tauri::command]
+pub fn command_status(app: AppHandle) -> CommandStatus {
+    CommandStatus { hotkey: crate::launcher::hotkey_setting(&app), active: crate::launcher::active_hotkey() }
+}
+
+#[tauri::command]
+pub async fn launcher_apps() -> R<Vec<crate::launcher::App>> {
+    blocking(crate::launcher::apps).await
+}
+
+#[tauri::command]
+pub async fn launcher_icon(id: String) -> R<Option<String>> {
+    blocking(move || crate::launcher::icon(&id)).await
+}
+
+#[tauri::command]
+pub async fn launcher_open(id: String) -> R<()> {
+    blocking(move || crate::launcher::open(&id)).await?
 }
 
 #[tauri::command]
