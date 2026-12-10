@@ -195,7 +195,11 @@ mod tests {
         let root = Path::new("C:/vault");
         assert!(resolve(root, "notes/a.md").is_ok());
         assert!(resolve(root, "../secret.md").is_err());
-        assert!(resolve(root, "C:/Windows/x.md").is_err());
+        // A drive letter only means "elsewhere" on Windows; on a Mac "C:" is
+        // just a folder name inside the vault.
+        if cfg!(windows) {
+            assert!(resolve(root, "C:/Windows/x.md").is_err());
+        }
         assert!(resolve(root, "/etc/x.md").is_err());
         assert!(resolve(root, "").is_err());
     }

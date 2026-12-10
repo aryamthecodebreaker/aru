@@ -15,9 +15,15 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// Same folder Tauri uses for app data (identifier `dev.aru.app`).
+/// Same folder Tauri uses for app data (identifier `dev.aru.app`):
+/// %APPDATA% on Windows, ~/Library/Application Support on macOS.
 fn log_path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("dev.aru.app").join("aru.log"))
+    let base = if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"))
+    } else {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    }?;
+    Some(base.join("dev.aru.app").join("aru.log"))
 }
 
 /// Append one timestamped line to aru.log. Keeps the file under ~256 KB.
@@ -65,9 +71,10 @@ pub fn should_restart(exit_code: u32, lived: Duration) -> bool {
 }
 
 /// Start the watchdog for this process. Installed builds only: a dev build's
-/// exe can't run without the dev server.
+/// exe can't run without the dev server. Windows only: elsewhere a process
+/// can't read another's exit code, so there is nothing for it to go on.
 pub fn start_watchdog() {
-    if cfg!(debug_assertions) {
+    if cfg!(debug_assertions) || !cfg!(windows) {
         return;
     }
     let Ok(exe) = std::env::current_exe() else { return };

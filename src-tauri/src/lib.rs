@@ -6,6 +6,7 @@ mod bg;
 mod claude_stats;
 mod commands;
 mod db;
+pub mod diagnose;
 mod google;
 mod launcher;
 pub mod life;
@@ -50,6 +51,10 @@ pub struct AppState {
 }
 
 pub fn show_main(app: &tauri::AppHandle) {
+    // On a Mac, Aru lives in the menu bar; it gets a Dock icon (and Cmd-Tab
+    // entry) only while its window is open.
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -160,6 +165,11 @@ pub fn run() {
             // Logged here, not before the builder: a second copy (from the
             // sign-in or unlock task) exits in the single-instance plugin.
             life::log(&format!("Aru {} starting {:?}", env!("CARGO_PKG_VERSION"), std::env::args().skip(1).collect::<Vec<_>>()));
+            #[cfg(target_os = "macos")]
+            {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                system::macos::measure_notch();
+            }
             let state = init_state(app)?;
             let after_update = updater::take_quiet_relaunch(&state.data_dir);
             commands::apply_snippets(&state);
@@ -190,6 +200,8 @@ pub fn run() {
                 if window.label() == "main" {
                     api.prevent_close();
                     let _ = window.hide();
+                    #[cfg(target_os = "macos")]
+                    let _ = window.app_handle().set_activation_policy(tauri::ActivationPolicy::Accessory);
                 }
             }
         })

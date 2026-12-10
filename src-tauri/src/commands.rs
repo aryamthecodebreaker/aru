@@ -208,12 +208,12 @@ pub async fn account_set_calendar(app: AppHandle, state: State<'_, AppState>, em
 /// screen can fill it in as soon as it's copied. Nothing else is returned.
 #[tauri::command]
 pub fn clipboard_app_password() -> Option<String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
-        let t = crate::system::clipboard::win::read_text()?;
+        let t = crate::system::clipboard::native::read_text()?;
         mail::imap::looks_like_app_password(&t).then(|| t.trim().to_string())
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         None
     }
@@ -501,9 +501,9 @@ pub fn clip_history(state: State<AppState>) -> R<Vec<clipboard::Clip>> {
 
 #[tauri::command]
 pub fn clip_copy(text: String) -> R<()> {
-    #[cfg(windows)]
-    return clipboard::win::write_text(&text);
-    #[cfg(not(windows))]
+    #[cfg(any(windows, target_os = "macos"))]
+    return clipboard::native::write_text(&text);
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = text;
         Err("clipboard needs Windows".into())
@@ -992,11 +992,26 @@ pub async fn image_convert(paths: Vec<String>, format: String, quality: u8, max_
 
 #[tauri::command]
 pub fn color_pick(app: AppHandle) -> R<()> {
-    color::pick(move |ev| {
-        let _ = match ev {
-            color::Event::Hover(p) => app.emit("color:hover", p),
-            color::Event::Picked(p) => app.emit("color:picked", p),
-            color::Event::Cancelled => app.emit("color:cancelled", ()),
-        };
-    })
+    let a = app.clone();
+    let start = move || {
+        color::pick(move |ev| {
+            let _ = match ev {
+                color::Event::Hover(p) => a.emit("color:hover", p),
+                color::Event::Picked(p) => a.emit("color:picked", p),
+                color::Event::Cancelled => a.emit("color:cancelled", ()),
+            };
+        })
+    };
+    // macOS shows its sampler from the main thread.
+    #[cfg(target_os = "macos")]
+    return app
+        .run_on_main_thread(move || {
+            let _ = start();
+        })
+        .map_err(|e| e.to_string());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = &app;
+        start()
+    }
 }

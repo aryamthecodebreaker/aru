@@ -105,13 +105,6 @@ jobs:
       - name: Build the installer
         run: npx tauri bundle --bundles nsis
 
-      - name: Keep the installer (test builds)
-        if: env.PUBLISH != 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: aru-setup-test
-          path: src-tauri/target/release/bundle/nsis/*_x64-setup.exe
-
       - name: Find the installer
         id: setup
         shell: pwsh
@@ -150,77 +143,30 @@ jobs:
         shell: pwsh
         run: Copy-Item "signed-setup/${{ steps.setup.outputs.name }}" "${{ steps.setup.outputs.path }}" -Force
 
-      # ------------------------------------------------- auto-update manifest
+      # ------------------------------------------------- auto-update files
       # Installed copies of Aru read latest.json from the newest release and
       # update themselves. The installer is signed with the updater key
       # (secret TAURI_SIGNING_PRIVATE_KEY) after any code signing above, so
-      # the signature matches the exact file users download.
-      - name: Sign the update and write latest.json
+      # the signature matches the exact file users download. The publish job
+      # below writes latest.json from every platform's signature.
+      - name: Sign the update
         shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "TAURI_SIGNING_PRIVATE_KEY is not set: existing installs would not get this update." }
-          $setup = "${{ steps.setup.outputs.path }}"
-          npx tauri signer sign "$setup"
+          npx tauri signer sign "${{ steps.setup.outputs.path }}"
           if ($LASTEXITCODE -ne 0) { throw "signing the update failed" }
-          $sig = (Get-Content "$setup.sig" -Raw).Trim()
-          $v = "${{ steps.v.outputs.version }}"
-          $url = "https://github.com/${{ github.repository }}/releases/download/v$v/${{ steps.setup.outputs.name }}"
-          $entry = @{ signature = $sig; url = $url }
-          $manifest = [ordered]@{
-            version   = $v
-            notes     = "See https://github.com/${{ github.repository }}/releases/tag/v$v"
-            pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-            platforms = [ordered]@{ "windows-x86_64" = $entry; "windows-x86_64-nsis" = $entry }
-          }
-          $manifest | ConvertTo-Json -Depth 5 | Set-Content src-tauri/target/release/bundle/nsis/latest.json -Encoding utf8NoBOM
-          Get-Content src-tauri/target/release/bundle/nsis/latest.json
 
-      - name: Keep the update files (test builds)
-        if: env.PUBLISH != 'true'
+      - name: Keep the Windows files
         uses: actions/upload-artifact@v7
         with:
-          name: aru-update-test
+          name: aru-windows
           path: |
-            src-tauri/target/release/bundle/nsis/latest.json
-            src-tauri/target/release/bundle/nsis/*.sig
-
-      # ------------------------------------------------------ GitHub Release
-      - name: Publish the release
-        if: env.PUBLISH == 'true'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $tag = "v${{ steps.v.outputs.version }}"
-          $notes = @"
-          Download **${{ steps.setup.outputs.name }}** below and run it. It installs for your user only, no admin needed.
-
-          First launch: type your email, make an app password when Aru asks, and you're in. Nothing leaves your PC.
-          "@
-          if ($env:SIGN -eq 'true') {
-            $notes += "`n`nFree code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See [CODE_SIGNING.md](https://github.com/${{ github.repository }}/blob/main/CODE_SIGNING.md)."
-          } else {
-            $notes += "`n`nThis installer is not code-signed yet (applied for with [SignPath Foundation](https://signpath.org), see [CODE_SIGNING.md](https://github.com/${{ github.repository }}/blob/main/CODE_SIGNING.md)), so your browser may warn about it and Windows may say it doesn't know the publisher: choose More info, then Run anyway."
-          }
-          # Some browsers block a new, unsigned .exe outright; the same
-          # installer in a .zip gets through. SHA256SUMS lets people check it.
-          $setup = "${{ steps.setup.outputs.path }}"
-          $zip = [IO.Path]::ChangeExtension($setup, ".zip")
-          Compress-Archive -Path $setup -DestinationPath $zip -Force
-          $sums = Join-Path (Split-Path $setup) "SHA256SUMS.txt"
-          (@($setup, $zip) | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), (Split-Path $_ -Leaf) }) -join "`n" | Set-Content $sums -Encoding utf8NoBOM
-          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
-          $notes += "`n`nDownload blocked by your browser? Get **$(Split-Path $zip -Leaf)** instead, or see [tryaru.app/#install-help](https://tryaru.app/#install-help).`n`nSHA-256 of the installer: ``$hash``"
-          $files = @($setup, "$setup.sig", "src-tauri/target/release/bundle/nsis/latest.json", $zip, $sums)
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag @files --clobber
-          } else {
-            gh release create $tag @files --title "Aru $tag" --notes $notes --target $env:GITHUB_SHA
-          }
+            src-tauri/target/release/bundle/nsis/*_x64-setup.exe
+            src-tauri/target/release/bundle/nsis/*_x64-setup.exe.sig
+          if-no-files-found: error
 
       # ------------------------------------------------ Microsoft Store MSIX
       - name: Pack the MSIX
@@ -239,3 +185,150 @@ jobs:
           name: aru-msix
           path: src-tauri/target/release/msix/*.msix
           if-no-files-found: error
+
+  macos:
+    name: Mac disk image
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm packages
+        run: npm ci
+
+      # One universal app runs natively on Apple silicon and Intel Macs.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # Not notarised (no Apple Developer ID): the app is signed ad hoc
+      # (bundle.macOS.signingIdentity "-"), which Apple silicon needs to run
+      # it at all. Users open it once via Privacy & Security; see README.
+      - name: Build Aru.app and the disk image
+        run: npx tauri build --target universal-apple-darwin --bundles app,dmg
+
+      - name: Sign the update
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then echo "TAURI_SIGNING_PRIVATE_KEY is not set: existing installs would not get this update." >&2; exit 1; fi
+          b=src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir -p out
+          cp "$(ls $b/dmg/*.dmg | head -1)" out/
+          # The updater downloads this archive and swaps Aru.app for the one inside.
+          COPYFILE_DISABLE=1 tar -czf out/Aru_universal.app.tar.gz -C "$b/macos" Aru.app
+          npx tauri signer sign out/Aru_universal.app.tar.gz
+          ls -l out
+
+      - name: Keep the Mac files
+        uses: actions/upload-artifact@v7
+        with:
+          name: aru-macos
+          path: out/*
+          if-no-files-found: error
+
+  # ------------------------------------------------------- GitHub Release
+  # One release per version holding every platform's files, plus the
+  # latest.json that installed copies of Aru check for updates. A Mac build
+  # failure doesn't hold back the Windows release (Macs then just keep their
+  # current version until the next one).
+  publish:
+    name: Publish the release
+    needs: [windows, macos]
+    if: always() && needs.windows.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: aru-*
+          path: files
+          merge-multiple: true
+
+      - name: Write latest.json
+        id: files
+        run: |
+          set -euo pipefail
+          v=$(jq -r .version src-tauri/tauri.conf.json)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          base="https://github.com/${{ github.repository }}/releases/download/v$v"
+          setup=$(cd files && ls *_x64-setup.exe | head -1)
+          platforms=$(jq -n --arg sig "$(cat "files/$setup.sig")" --arg url "$base/$setup" \
+            '{"windows-x86_64": {signature: $sig, url: $url}, "windows-x86_64-nsis": {signature: $sig, url: $url}}')
+          if [ -f files/Aru_universal.app.tar.gz.sig ]; then
+            platforms=$(jq --arg sig "$(cat files/Aru_universal.app.tar.gz.sig)" --arg url "$base/Aru_universal.app.tar.gz" \
+              '. + {"darwin-aarch64": {signature: $sig, url: $url}, "darwin-x86_64": {signature: $sig, url: $url}}' <<<"$platforms")
+            echo "mac=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No Mac build: this release is Windows only."
+            echo "mac=false" >> "$GITHUB_OUTPUT"
+          fi
+          jq -n --arg v "$v" --arg notes "See https://github.com/${{ github.repository }}/releases/tag/v$v" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$platforms" \
+            '{version: $v, notes: $notes, pub_date: $date, platforms: $p}' > files/latest.json
+          cat files/latest.json
+          ls -l files
+
+      - name: Keep the update manifest (test builds)
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-manifest-test
+          path: files/latest.json
+
+      - name: Publish
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAC: ${{ steps.files.outputs.mac }}
+        run: |
+          set -euo pipefail
+          tag="v${{ steps.files.outputs.version }}"
+          repo="https://github.com/${{ github.repository }}"
+          # Some browsers block a new, unsigned .exe outright; the same
+          # installer in a .zip gets through. SHA256SUMS lets people check files.
+          setup=$(cd files && ls *_x64-setup.exe | head -1)
+          (cd files && zip -q "${setup%.exe}.zip" "$setup")
+          sumfiles=("$setup" "${setup%.exe}.zip")
+          if [ "$MAC" = "true" ]; then sumfiles+=($(cd files && ls *.dmg) Aru_universal.app.tar.gz); fi
+          (cd files && sha256sum "${sumfiles[@]}" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          {
+            echo "**Windows:** download the \`_x64-setup.exe\` below and run it. It installs for your user only, no admin needed."
+            if [ "$SIGN" = "true" ]; then
+              echo "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See [CODE_SIGNING.md]($repo/blob/main/CODE_SIGNING.md)."
+            else
+              echo "The installer is not code-signed yet (applied for with [SignPath Foundation](https://signpath.org), see [CODE_SIGNING.md]($repo/blob/main/CODE_SIGNING.md)), so your browser may warn about it and Windows may say it doesn't know the publisher: choose More info, then Run anyway."
+            fi
+            if [ "$MAC" = "true" ]; then
+              echo
+              echo "**Mac** (macOS 11 or later, Apple silicon and Intel): download the \`_universal.dmg\`, open it and drag Aru to Applications. Aru isn't notarised by Apple, so the first time you open it macOS says it can't check it: open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. ([More help]($repo#mac))"
+            fi
+            echo
+            echo "Download blocked by your browser? Get **${setup%.exe}.zip** instead, or see [tryaru.app/#install-help](https://tryaru.app/#install-help)."
+            echo
+            echo "SHA-256 checksums for every file are in **SHA256SUMS.txt**."
+            echo
+            echo "First launch: type your email, make an app password when Aru asks, and you're in. Nothing leaves your computer."
+            echo
+            echo "Already have Aru? It updates itself."
+          } > notes.md
+          files=(files/*_x64-setup.exe files/*_x64-setup.exe.sig files/latest.json "files/${setup%.exe}.zip" files/SHA256SUMS.txt)
+          if [ "$MAC" = "true" ]; then files+=(files/*.dmg files/Aru_universal.app.tar.gz files/Aru_universal.app.tar.gz.sig); fi
+          if gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$tag" "${files[@]}" --title "Aru $tag" --notes-file notes.md --target "$GITHUB_SHA" --repo "${{ github.repository }}"
+          fi

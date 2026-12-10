@@ -110,11 +110,6 @@ pub fn process_exe(pid: u32) -> Option<String> {
     }
 }
 
-#[cfg(not(windows))]
-pub fn process_exe(_pid: u32) -> Option<String> {
-    None
-}
-
 #[cfg(windows)]
 pub fn idle_secs() -> u64 {
     use windows::Win32::System::SystemInformation::GetTickCount;
@@ -128,12 +123,22 @@ pub fn idle_secs() -> u64 {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn foreground_app() -> Option<String> {
+    crate::system::macos::frontmost()
+}
+
+#[cfg(target_os = "macos")]
+pub fn idle_secs() -> u64 {
+    crate::system::macos::idle_secs()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn foreground_app() -> Option<String> {
     None
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn idle_secs() -> u64 {
     0
 }

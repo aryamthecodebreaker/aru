@@ -116,6 +116,9 @@ pub fn open(id: &str) -> Result<(), String> {
     if !known {
         return Err("That app isn't installed any more.".into());
     }
+    #[cfg(target_os = "macos")]
+    return imp::open_app(id);
+    #[cfg(not(target_os = "macos"))]
     std::process::Command::new("explorer.exe")
         .arg(format!("shell:AppsFolder\\{id}"))
         .spawn()
@@ -341,7 +344,141 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS: apps are the .app bundles in the Applications folders (opened
+/// with `open`, icons from Finder), and the shortcut is a Carbon hot key
+/// through the global-hotkey crate, which needs no Accessibility permission.
+/// Option+Space is the default, as on Windows Alt+Space.
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::*;
+    use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+    use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+    use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
+
+    fn app_dirs() -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> =
+            ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities"].iter().map(PathBuf::from).collect();
+        if let Some(h) = std::env::var_os("HOME") {
+            dirs.push(PathBuf::from(h).join("Applications"));
+        }
+        dirs
+    }
+
+    /// `.app` bundles in `dir`, and one folder deeper (e.g. "Microsoft Office").
+    fn bundles_in(dir: &Path, depth: u8, out: &mut Vec<App>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            if let Some(stem) = name.strip_suffix(".app") {
+                out.push(App { name: stem.to_string(), id: p.to_string_lossy().to_string() });
+            } else if depth > 0 && p.is_dir() {
+                bundles_in(&p, depth - 1, out);
+            }
+        }
+    }
+
+    pub fn list_apps() -> Vec<App> {
+        let mut out = Vec::new();
+        for d in app_dirs() {
+            bundles_in(&d, 1, &mut out);
+        }
+        out
+    }
+
+    pub fn icon_png(id: &str, px: i32) -> Option<Vec<u8>> {
+        crate::system::macos::icon_png(id, px.max(16) as u32)
+    }
+
+    pub fn open_app(id: &str) -> Result<(), String> {
+        std::process::Command::new("/usr/bin/open").arg(id).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    struct Registered {
+        manager: GlobalHotKeyManager,
+        key: Option<HotKey>,
+    }
+
+    static REG: Mutex<Option<Registered>> = Mutex::new(None);
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+
+    fn to_hotkey(k: Hotkey) -> HotKey {
+        let mut m = Modifiers::empty();
+        if k.ctrl {
+            m |= Modifiers::CONTROL;
+        }
+        if k.alt {
+            m |= Modifiers::ALT;
+        }
+        if k.shift {
+            m |= Modifiers::SHIFT;
+        }
+        if k.win {
+            m |= Modifiers::SUPER;
+        }
+        HotKey::new(Some(m), Code::Space)
+    }
+
+    /// (Re)register the shortcut. AppKit wants this on the main thread.
+    fn apply(app: &AppHandle) {
+        let mut reg = REG.lock().unwrap_or_else(|e| e.into_inner());
+        if reg.is_none() {
+            match GlobalHotKeyManager::new() {
+                Ok(manager) => *reg = Some(Registered { manager, key: None }),
+                Err(e) => {
+                    crate::life::log(&format!("command bar shortcut unavailable: {e}"));
+                    return;
+                }
+            }
+        }
+        let Some(r) = reg.as_mut() else { return };
+        if let Some(old) = r.key.take() {
+            let _ = r.manager.unregister(old);
+        }
+        let setting = hotkey_setting(app);
+        let tries = candidates(&setting);
+        let mut got = None;
+        for t in &tries {
+            let Some(k) = parse_hotkey(t) else { continue };
+            let hk = to_hotkey(k);
+            if r.manager.register(hk).is_ok() {
+                r.key = Some(hk);
+                got = Some(t.to_string());
+                break;
+            }
+        }
+        if got.is_none() && !tries.is_empty() {
+            crate::life::log(&format!("command bar shortcut ({}) is taken by another app", tries.join(", ")));
+        }
+        *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = got;
+    }
+
+    pub fn hotkey_loop(app: &AppHandle) {
+        let _ = APP.set(app.clone());
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || apply(&a));
+        let rx = GlobalHotKeyEvent::receiver();
+        while let Ok(ev) = rx.recv() {
+            if ev.state == HotKeyState::Pressed {
+                let app = app.clone();
+                crate::life::guarded(move || crate::notch::command_toggle(&app));
+            }
+        }
+    }
+
+    pub fn poke(_thread: u32) {
+        if let Some(app) = APP.get() {
+            let a = app.clone();
+            let _ = app.run_on_main_thread(move || apply(&a));
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::*;
     pub fn list_apps() -> Vec<App> {

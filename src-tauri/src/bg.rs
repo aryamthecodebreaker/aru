@@ -56,21 +56,21 @@ pub fn start(app: &AppHandle) {
     // Clipboard history + clean links.
     {
         let app = app.clone();
-        #[cfg(windows)]
-        let mut last_seq = clipboard::win::sequence();
+        #[cfg(any(windows, target_os = "macos"))]
+        let mut last_seq = clipboard::native::sequence();
         spawn_loop("aru-clipboard", Duration::from_millis(600), move || {
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             {
-                let seq = clipboard::win::sequence();
+                let seq = clipboard::native::sequence();
                 if seq == last_seq {
                     return;
                 }
                 last_seq = seq;
-                let Some(text) = clipboard::win::read_text() else { return };
+                let Some(text) = clipboard::native::read_text() else { return };
                 if flag(&app, "clean_links", false) {
                     if let Some(clean) = clipboard::clean_url(&text) {
-                        if clipboard::win::write_text(&clean).is_ok() {
-                            last_seq = clipboard::win::sequence();
+                        if clipboard::native::write_text(&clean).is_ok() {
+                            last_seq = clipboard::native::sequence();
                             alert(&app, "links", "Link cleaned", "Tracking removed from the copied link", None);
                         }
                         let st = app.state::<AppState>();
@@ -87,7 +87,7 @@ pub fn start(app: &AppHandle) {
                 }
                 let _ = app.emit("clipboard:changed", ());
             }
-            #[cfg(not(windows))]
+            #[cfg(not(any(windows, target_os = "macos")))]
             let _ = &app;
         });
     }

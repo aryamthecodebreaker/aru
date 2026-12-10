@@ -36,6 +36,7 @@ import { emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib
 import { useJsonSetting, useSettings } from "../lib/hooks";
 import { useNotch } from "./data";
 import { PANELS } from "./panels";
+import { IS_MAC } from "../lib/platform";
 
 export type CommandItem = {
   id: string;
@@ -420,9 +421,11 @@ export function BackToSearch({ onBack }: { onBack: () => void }) {
   );
 }
 
-/** "ctrl+alt+space" -> "Ctrl+Alt+Space". */
+const MAC_KEYS: Record<string, string> = { ctrl: "Control", alt: "Option", win: "Command", shift: "Shift" };
+
+/** "ctrl+alt+space" -> "Ctrl+Alt+Space" (on a Mac, "Control+Option+Space"). */
 export const prettyHotkey = (h: string) =>
   h
     .split("+")
-    .map((p) => (p === "win" ? "Win" : p.charAt(0).toUpperCase() + p.slice(1)))
+    .map((p) => (IS_MAC && MAC_KEYS[p]) || (p === "win" ? "Win" : p.charAt(0).toUpperCase() + p.slice(1)))
     .join("+");

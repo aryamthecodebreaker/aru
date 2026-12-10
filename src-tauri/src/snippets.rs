@@ -7,6 +7,9 @@
 //! installed while snippets are on and at least one is saved, and it ignores
 //! typing in Aru's own windows.
 
+// The keyboard hook is Windows-only; elsewhere only the tests use the rest.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use serde::Deserialize;
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

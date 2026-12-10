@@ -1,4 +1,7 @@
 //! Starting Aru with Windows, two ways, so one failing isn't the end of it.
+//! (On macOS only the first applies: tauri-plugin-autostart writes a
+//! LaunchAgent in ~/Library/LaunchAgents, which macOS lists under Login
+//! Items; the Windows-only parts below are no-ops there.)
 //!
 //! - The startup list entry (`HKCU\...\Run`, via tauri-plugin-autostart).
 //!   On 8 Dec Windows skipped this entry at sign-in for reasons the records
@@ -22,6 +25,7 @@ use tauri_plugin_autostart::ManagerExt;
 
 use crate::life::log;
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const TASK: &str = "Aru start";
 const ARG: &str = "--background";
 
@@ -85,6 +89,14 @@ fn exe_path() -> Option<String> {
     std::env::current_exe().ok().map(|p| p.display().to_string())
 }
 
+/// On macOS, a copy run straight from the .dmg (or one Gatekeeper moved to
+/// a random App Translocation folder) would leave a login item pointing at
+/// a path that's gone after the next restart. Only add it from a real
+/// install. Everywhere else every path counts.
+pub fn installed_location(exe: &str) -> bool {
+    !cfg!(target_os = "macos") || !(exe.starts_with("/Volumes/") || exe.contains("/AppTranslocation/"))
+}
+
 /// Whether Aru runs as the Microsoft Store (MSIX) package.
 pub fn packaged() -> bool {
     imp::packaged()
@@ -111,6 +123,9 @@ pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
     }
     let l = app.autolaunch();
     if on {
+        if exe_path().is_some_and(|e| !installed_location(&e)) {
+            return Err("Move Aru to Applications first, then switch this on.".into());
+        }
         l.enable().map_err(|e| e.to_string())?;
         if !cfg!(debug_assertions) {
             if let Some(exe) = exe_path() {
@@ -139,6 +154,10 @@ pub fn repair(app: &AppHandle, switched_off_in_aru: bool) {
         return;
     }
     let Some(exe) = exe_path() else { return };
+    if !installed_location(&exe) {
+        log("running from the disk image or a quarantined copy; not adding a login item until Aru is in Applications");
+        return;
+    }
     if approved_off(imp::approved_bytes().as_deref()) {
         log("startup is switched off in Windows' Startup apps; leaving it off");
         imp::delete_task();
@@ -293,6 +312,15 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_item_only_from_a_real_install() {
+        assert!(installed_location("/Applications/Aru.app/Contents/MacOS/aru"));
+        let from_dmg = installed_location("/Volumes/Aru/Aru.app/Contents/MacOS/aru");
+        let translocated = installed_location("/private/var/folders/x/T/AppTranslocation/1/d/Aru.app/Contents/MacOS/aru");
+        assert_eq!(from_dmg, !cfg!(target_os = "macos"));
+        assert_eq!(translocated, !cfg!(target_os = "macos"));
+    }
 
     const EXE: &str = r"C:\Users\me\AppData\Local\Aru\aru.exe";
 

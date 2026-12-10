@@ -1,0 +1,215 @@
+# Starts the real Aru.app on a GitHub Mac and checks it the way a person
+# would: it launches, its native readings work (--diagnose), the notch sits
+# above the menu bar, hovering opens the board, Option+Space opens the
+# command bar, clipboard history skips password-manager copies, and nothing
+# panics. Screenshots are printed into the log as base64 JPEGs, so the Mac
+# build can be checked without a Mac.
+name: Mac smoke test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/mac-smoke.yml
+      - src-tauri/src/system/**
+      - src-tauri/src/notch.rs
+      - src-tauri/src/launcher.rs
+      - src-tauri/src/lib.rs
+      - src-tauri/tauri.conf.json
+      - src-tauri/Cargo.toml
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Launch Aru on macOS (${{ matrix.os }})
+    # Apple-silicon runners are often short; the Intel image runs the same
+    # test so one of them gets through.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm packages
+        run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build Aru.app
+        run: npx tauri build --bundles app
+
+      - name: Install and check the bundle
+        run: |
+          cp -R src-tauri/target/release/bundle/macos/Aru.app /Applications/
+          codesign --verify --deep --strict --verbose=2 /Applications/Aru.app
+          /usr/libexec/PlistBuddy -c Print /Applications/Aru.app/Contents/Info.plist
+          file /Applications/Aru.app/Contents/MacOS/*
+
+      - name: Native readings (aru --diagnose)
+        run: |
+          printf 'aru-diagnose-clip' | pbcopy
+          /Applications/Aru.app/Contents/MacOS/aru --diagnose | tee diag.json
+          python3 - <<'EOF'
+          import json
+          d = json.load(open("diag.json"))
+          s = d["stats"]
+          problems = []
+          if not (s["mem_total"] > 0 and 0 < s["mem_used"] <= s["mem_total"]): problems.append("memory")
+          if not (s["disk_total"] > 0 and s["disk_used"] > 0): problems.append("disk")
+          if s["uptime_secs"] <= 0: problems.append("uptime")
+          if d["apps"]["count"] < 5: problems.append("apps list")
+          if not d["app_icon"]: problems.append("app icon")
+          if not (d["clipboard"] and d["clipboard"]["text"] == "aru-diagnose-clip"): problems.append("clipboard read")
+          if "Ok" not in d["mixer"]: print("::warning::volume: %s" % d["mixer"])
+          if d["secret_store"] != "ok": print("::warning::Keychain: %s" % d["secret_store"])
+          for p in problems: print("::error::--diagnose: %s" % p)
+          raise SystemExit(1 if problems else 0)
+          EOF
+
+      - name: Launch, hover the notch, open the command bar
+        if: success() || failure()
+        run: |
+          set -x
+          cat > /tmp/ui.py <<'EOF'
+          import ctypes, ctypes.util, sys, time
+          cg = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreGraphics"))
+          class P(ctypes.Structure):
+              _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+          cg.CGMainDisplayID.restype = ctypes.c_uint32
+          cg.CGDisplayPixelsWide.restype = ctypes.c_size_t
+          cg.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+          cg.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, P, ctypes.c_uint32]
+          cg.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
+          cg.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
+          cg.CGEventSetFlags.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+          cg.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+          if sys.argv[1] == "move":
+              w = cg.CGDisplayPixelsWide(cg.CGMainDisplayID())
+              x, y = float(sys.argv[2]) * w, float(sys.argv[3])
+              for i in range(8):
+                  cg.CGEventPost(0, cg.CGEventCreateMouseEvent(None, 5, P(x + i, y), 0))
+                  time.sleep(0.08)
+              print("display width", w, "mouse at", x, y)
+          elif sys.argv[1] == "key":
+              code, flags = int(sys.argv[2]), int(sys.argv[3], 16)
+              for down in (True, False):
+                  ev = cg.CGEventCreateKeyboardEvent(None, code, down)
+                  cg.CGEventSetFlags(ev, flags)
+                  cg.CGEventPost(0, ev)
+                  time.sleep(0.05)
+          EOF
+          cat > /tmp/windows.js <<'EOF'
+          ObjC.import('CoreGraphics');
+          var arr = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll, 0));
+          var out = [];
+          for (var i = 0; i < arr.count; i++) {
+            var d = ObjC.deepUnwrap(arr.objectAtIndex(i));
+            if (String(d.kCGWindowOwnerName).toLowerCase() === 'aru')
+              out.push({ name: d.kCGWindowName, layer: d.kCGWindowLayer, onscreen: d.kCGWindowIsOnscreen, bounds: d.kCGWindowBounds });
+          }
+          JSON.stringify(out, null, 1);
+          EOF
+          mkdir -p shots
+          open --stdout /tmp/aru-out.txt --stderr /tmp/aru-err.txt /Applications/Aru.app
+          sleep 30
+          pgrep -fl Aru.app || { screencapture -x shots/0-dead.png; echo "::error::Aru is not running"; exit 1; }
+          screencapture -x shots/1-start.png
+          osascript -l JavaScript /tmp/windows.js | tee windows.json || true
+          python3 -c '
+          import json
+          ws = [w for w in json.load(open("windows.json")) if w.get("name") == "Aru notch"]
+          if not ws: print("::error::no notch window")
+          for w in ws:
+              if w["layer"] < 25: print("::error::notch window level %s is below the menu bar" % w["layer"])
+              if w["bounds"]["Y"] != 0: print("::error::notch window starts at y=%s, not the top edge" % w["bounds"]["Y"])
+          ' || true
+          python3 /tmp/ui.py move 0.5 12
+          sleep 3
+          screencapture -x shots/2-hover.png
+          python3 /tmp/ui.py move 0.5 700
+          sleep 2
+          screencapture -x shots/3-after-hover.png
+          # Option+Space (key 49, alternate flag), then a sum
+          python3 /tmp/ui.py key 49 80000
+          sleep 2
+          screencapture -x shots/4-command-bar.png
+          for k in 19 20 28 26; do python3 /tmp/ui.py key $k 0; done  # "2", "3", "*" needs shift; keep it simple: types 2 3 8 7
+          sleep 1
+          screencapture -x shots/5-command-typed.png
+          # Escape closes it
+          python3 /tmp/ui.py key 53 0
+          sleep 1
+          pgrep -fl Aru.app || echo "::error::Aru stopped during the UI checks"
+
+      - name: Clipboard history skips concealed copies
+        if: success() || failure()
+        run: |
+          db="$HOME/Library/Application Support/dev.aru.app/aru.db"
+          printf 'aru-smoke-public' | pbcopy
+          sleep 2
+          osascript -l JavaScript -e '
+            ObjC.import("AppKit");
+            var pb = $.NSPasteboard.generalPasteboard;
+            pb.clearContents;
+            pb.setStringForType($("aru-smoke-secret"), $.NSPasteboardTypeString);
+            pb.setStringForType($(""), $("org.nspasteboard.ConcealedType"));
+            "ok"'
+          sleep 2
+          sqlite3 "$db" "SELECT text FROM clipboard ORDER BY at DESC LIMIT 5;" | tee clips.txt
+          grep -q aru-smoke-public clips.txt || echo "::error::a normal copy did not reach clipboard history"
+          if grep -q aru-smoke-secret clips.txt; then echo "::error::a concealed (password manager) copy was saved"; fi
+
+      - name: Aru's log and state
+        if: always()
+        run: |
+          d="$HOME/Library/Application Support/dev.aru.app"
+          ls -la "$d" || true
+          echo "----- aru.log"; cat "$d/aru.log" || true
+          echo "----- LaunchAgents"; ls -la ~/Library/LaunchAgents || true
+          cat ~/Library/LaunchAgents/Aru.plist 2>/dev/null || true
+          if grep -qi panic "$d/aru.log" 2>/dev/null; then echo "::error::Aru logged a panic"; fi
+          pgrep -fl Aru.app || echo "::error::Aru is not running at the end"
+          echo "----- stdout/stderr"; cat /tmp/aru-out.txt /tmp/aru-err.txt 2>/dev/null | tail -60 || true
+          for f in ~/Library/Logs/DiagnosticReports/*ru*.ips ~/Library/Logs/DiagnosticReports/*ru*.crash; do
+            [ -f "$f" ] || continue
+            echo "----- crash report $f"
+            python3 - "$f" <<'PY' || head -c 20000 "$f"
+          import json, sys
+          raw = open(sys.argv[1]).read()
+          head, _, body = raw.partition("\n")
+          r = json.loads(body)
+          print(json.dumps(r.get("exception"), indent=1), r.get("termination", {}).get("indicator"))
+          for k in ("asi", "lastExceptionBacktrace"):
+              if k in r: print(k, json.dumps(r[k])[:4000])
+          imgs = r.get("usedImages", [])
+          for t in r.get("threads", []):
+              if not t.get("triggered"): continue
+              for fr in t.get("frames", [])[:40]:
+                  img = imgs[fr["imageIndex"]].get("name", "?") if fr.get("imageIndex", -1) < len(imgs) else "?"
+                  print(img, fr.get("symbol", hex(fr.get("imageOffset", 0))))
+          PY
+          done
+
+      - name: Print screenshots (base64 JPEG)
+        if: always()
+        run: |
+          for f in shots/*.png; do
+            sips -s format jpeg -s formatOptions 45 --resampleWidth 1100 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "=====BEGIN $(basename "${f%.png}")"
+            base64 -i "${f%.png}.jpg" | fold -w 1000
+            echo "=====END"
+          done

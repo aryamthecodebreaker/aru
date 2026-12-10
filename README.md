@@ -3,20 +3,21 @@
 <h1 align="center">Aru</h1>
 
 <p align="center"><b>Your whole day in a notch.</b><br>
-A hover notch and a quiet main window for Windows: mail, calendar, money, AI limits and music, all in one place.<br>
-Free, open source, and everything stays on your PC.</p>
+A hover notch and a quiet main window for Windows and Mac: mail, calendar, money, AI limits and music, all in one place.<br>
+Free, open source, and everything stays on your computer.</p>
 
 <p align="center">
   <a href="https://github.com/aryamthecodebreaker/aru/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/aryamthecodebreaker/aru?label=release&color=ffb23f&labelColor=141416"></a>
   <a href="https://github.com/aryamthecodebreaker/aru/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/aryamthecodebreaker/aru/total?color=ffb23f&labelColor=141416"></a>
   <a href="https://github.com/aryamthecodebreaker/aru/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/aryamthecodebreaker/aru?style=flat&color=ffb23f&labelColor=141416"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-ececee?labelColor=141416">
+  <img alt="macOS 11 and later" src="https://img.shields.io/badge/macOS-11%2B-ececee?labelColor=141416">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-ececee?labelColor=141416"></a>
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-ececee?labelColor=141416">
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><b>Download for Windows</b></a> ·
+  <a href="../../releases/latest"><b>Download for Windows or Mac</b></a> ·
   <a href="https://tryaru.app">tryaru.app</a> ·
   <a href="https://tryaru.app/assets/aru-launch.mp4?v=2">Watch the launch film</a>
 </p>
@@ -72,17 +73,32 @@ There's no Aru account, no server and no API keys. Aru talks straight to your ma
 - **Vaults:** add as many Obsidian vaults as you like, then browse, search, read and edit their notes in place.
 - **Settings.**
 
-Everything stays on this PC. Passwords and tokens live in Windows Credential Manager, and data sits in a local SQLite file.
+Everything stays on your computer. Passwords and tokens live in Windows Credential Manager (or the macOS Keychain), and data sits in a local SQLite file.
 
 ## Install
 
 Download `Aru_<version>_x64-setup.exe` from [Releases](../../releases/latest) (or [tryaru.app](https://tryaru.app)) and run it. It installs for your user only, so no admin is needed. Windows may show "Windows protected your PC" because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 
+### Mac
+
+Aru runs on macOS 11 Big Sur or later, on Apple silicon and Intel Macs. Download `Aru_<version>_universal.dmg` from [Releases](../../releases/latest), open it and drag Aru into Applications.
+
+Aru isn't notarised by Apple (that needs a paid Apple Developer ID), so the first time you open it macOS says it can't check it for malicious software. To open it anyway:
+
+1. Open Aru once from Applications and close the warning.
+2. Open **System Settings → Privacy & Security**, scroll down to the message about Aru and click **Open Anyway**, then confirm. (On macOS 14 and earlier you can instead right-click Aru in Applications and choose **Open**.)
+
+Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Aru.app`
+
+You only do this once; updates install by themselves. On a Mac the pill sits in the menu bar, beside the camera notch if your Mac has one. Aru also shows a menu bar icon, and a Dock icon only while its window is open. The first time Aru reads what's playing, changes dark mode or volume, macOS asks whether Aru may control Spotify, Music or System Events.
+
+What's different on a Mac: Now playing follows Spotify and Apple Music (macOS doesn't share other apps' media), the Volume panel has no per-app list (macOS has one volume for all apps), the colour picker uses macOS's own magnifier, Lock sleeps the display, and Snippets aren't available yet. Passwords live in the login Keychain.
+
 Code signing: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) (applied for, see [Code signing policy](#code-signing-policy)).
 
 ## Connect your email (about a minute)
 
-Aru needs no account of its own, no API keys and no server. It reads your mail over IMAP with an **app password**, and your calendar from its private iCal link. Everything stays on your PC: passwords and links sit in Windows Credential Manager, and data in a local SQLite file.
+Aru needs no account of its own, no API keys and no server. It reads your mail over IMAP with an **app password**, and your calendar from its private iCal link. Everything stays on your computer: passwords and links sit in Windows Credential Manager or the macOS Keychain, and data in a local SQLite file.
 
 1. Type your email on the first screen.
 2. Click **Get an app password**. For Gmail, that's myaccount.google.com/apppasswords (it needs 2-Step Verification on). Name it Aru, press Create and copy the code. Aru picks it up from your clipboard by itself.
@@ -99,7 +115,7 @@ npm install
 npm run tauri dev
 ```
 
-Requirements: Node 20+, Rust stable, and the Visual Studio Build Tools (Desktop C++). WebView2 is already on Windows 11.
+Requirements: Node 20+, Rust stable, and on Windows the Visual Studio Build Tools (Desktop C++) (WebView2 is already on Windows 11), or on a Mac the Xcode Command Line Tools (`xcode-select --install`).
 
 Checks:
 
@@ -107,7 +123,7 @@ Checks:
 npx tsc -b; npx vitest run; cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-Build an installer: `npm run tauri build` (NSIS).
+Build an installer: `npm run tauri build` (NSIS on Windows). On a Mac: `npm run tauri build -- --target universal-apple-darwin --bundles app,dmg` (needs `rustup target add aarch64-apple-darwin x86_64-apple-darwin`).
 
 **No Windows PC or Rust?** `npm run demo` runs the real interface in your browser against made-up data (`dev/demo/mock.ts`). Open `/dev/demo/?w=notch` for the notch. It's the fastest way to work on panels and styles. See [CONTRIBUTING.md](CONTRIBUTING.md).
 

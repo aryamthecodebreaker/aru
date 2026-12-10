@@ -15,12 +15,14 @@ pub struct Picked {
 }
 
 /// Windows COLORREF is 0x00BBGGRR.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn from_colorref(c: u32, x: i32, y: i32) -> Picked {
     let (r, g, b) = ((c & 0xff) as u8, ((c >> 8) & 0xff) as u8, ((c >> 16) & 0xff) as u8);
     Picked { hex: format!("#{r:02X}{g:02X}{b:02X}"), r, g, b, x, y }
 }
 
 pub enum Event {
+    #[cfg_attr(not(windows), allow(dead_code))]
     Hover(Picked),
     Picked(Picked),
     Cancelled,
@@ -130,7 +132,36 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS has its own colour sampler (the magnifier loupe from the system
+/// colour panel). It reports only the final pick, no live hover. Call on
+/// the main thread.
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::*;
+    use block2::RcBlock;
+    use objc2_app_kit::{NSColor, NSColorSampler, NSColorSpace};
+
+    fn channel(v: f64) -> u8 {
+        (v.clamp(0.0, 1.0) * 255.0).round() as u8
+    }
+
+    pub fn pick(on: impl Fn(Event) + Send + 'static) -> Result<(), String> {
+        let handler = RcBlock::new(move |color: *mut NSColor| {
+            // SAFETY: AppKit passes a valid NSColor, or nil on cancel.
+            let picked = unsafe { color.as_ref() }.and_then(|c| c.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())).map(|c| {
+                let (r, g, b) = (channel(c.redComponent()), channel(c.greenComponent()), channel(c.blueComponent()));
+                Picked { hex: format!("#{r:02X}{g:02X}{b:02X}"), r, g, b, x: 0, y: 0 }
+            });
+            on(picked.map_or(Event::Cancelled, Event::Picked));
+        });
+        let sampler = NSColorSampler::new();
+        // SAFETY: the block lives as long as the session (AppKit copies it).
+        unsafe { sampler.showSamplerWithSelectionHandler(&handler) };
+        Ok(())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::*;
     pub fn pick(_on: impl Fn(Event) + Send + 'static) -> Result<(), String> {
