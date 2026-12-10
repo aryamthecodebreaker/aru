@@ -5,6 +5,7 @@ import { useAsync, useEvent, useNow } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
 import type { PanelProps } from "./index";
+import { IS_MAC } from "../../lib/platform";
 
 /** Glance at everything live, then jump in. */
 export function HomePanel({ go }: PanelProps) {
@@ -94,7 +95,7 @@ export function HomePanel({ go }: PanelProps) {
       </button>
 
       <button className="bay" onClick={() => go("stats")}>
-        <h2 className="bay-h">This PC</h2>
+        <h2 className="bay-h">{IS_MAC ? "This Mac" : "This PC"}</h2>
         <div className="home-limits">
           <span>CPU</span>
           <Led text={d.stats ? `${Math.round(d.stats.cpu)}%` : "--"} dot={2.6} color={d.stats ? undefined : "var(--ink-3)"} />

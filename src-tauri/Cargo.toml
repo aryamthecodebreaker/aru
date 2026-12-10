@@ -1,6 +1,6 @@
 [package]
 name = "aru"
-version = "0.2.6"
+version = "0.2.7"
 description = "Aru: a hover notch plus mail, calendar, money and AI usage in one place."
 authors = ["Aru contributors"]
 edition = "2021"
@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
@@ -25,8 +25,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
-# keyring v3 ships no platform backend by default; opt into Credential Manager.
-keyring = { version = "3", features = ["windows-native"] }
+# keyring v3 ships no platform backend by default; opt into Credential
+# Manager on Windows and the login Keychain on macOS.
+keyring = { version = "3", features = ["windows-native", "apple-native"] }
 base64 = "0.22"
 rand = "0.8"
 sha2 = "0.10"
@@ -78,6 +79,14 @@ windows = { version = "0.61", features = [
   "Win32_System_Shutdown",
   "Win32_System_Variant",
 ] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSEnumerator", "NSObject", "NSData", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSWorkspace", "NSRunningApplication", "NSWindow", "NSResponder", "NSScreen", "NSApplication", "NSGraphics", "NSColor", "NSColorSampler", "NSColorSpace", "NSImage", "NSBitmapImageRep", "NSImageRep", "block2"] }
+block2 = "0.6"
+global-hotkey = "0.7"
 
 # Dev builds: no debug info for dependencies (it was ~5 GB of target/), and
 # only line tables for Aru itself, enough for panic locations in aru.log.

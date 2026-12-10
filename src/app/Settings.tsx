@@ -11,6 +11,7 @@ import { useAgentApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
+import { IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
 
 const ALERTS: { kind: string; label: string; hint: string }[] = [
   { kind: "media", label: "New track", hint: "The pill grows for a few seconds when the song changes" },
@@ -47,11 +48,18 @@ export function SettingsView() {
       <div className="settings-body">
         <AccountsSection />
 
-        <Group title="Notch" note="The notch sits off-centre by default so it can run beside another notch app. Drag the pill along the top edge to move it, or pick a spot here. Hold Ctrl and scroll over it to resize.">
+        <Group
+          title="Notch"
+          note={
+            IS_MAC
+              ? "The pill sits in the menu bar, beside the camera notch if your Mac has one. Drag it along the top edge to move it, or pick a spot here. Pinch, or hold Control and scroll, over it to resize."
+              : "The notch sits off-centre by default so it can run beside another notch app. Drag the pill along the top edge to move it, or pick a spot here. Hold Ctrl and scroll over it to resize."
+          }
+        >
           <Row label="Position" hint="Where the pill hangs along the top edge">
             <Seg
               label="Notch position"
-              value={s["notch.position"] || "left"}
+              value={s["notch.position"] || (IS_MAC ? "center" : "left")}
               onChange={(v) => void set("notch.position", v)}
               options={[
                 { value: "left", label: "Left" },
@@ -102,7 +110,7 @@ export function SettingsView() {
           ))}
         </Group>
 
-        <Group title="Claude Code" note="Aru reads your Claude limits from Claude Code's status line, activity from its local logs, and live sessions from small hooks that talk only to Aru on this PC. Nothing leaves this PC.">
+        <Group title="Claude Code" note={`Aru reads your Claude limits from Claude Code's status line, activity from its local logs, and live sessions from small hooks that talk only to Aru on ${THIS_COMPUTER}. Nothing leaves ${THIS_COMPUTER}.`}>
           <Row label={usage.data?.claude_connected ? "Connected" : "Not connected"} hint={usage.data?.claude_connected ? `Plan: ${usage.data.claude_plan ?? "unknown"}` : "Adds a small status-line command and a few hooks to Claude Code's settings, after a backup. Your current status line is put back if you disconnect."}>
             {usage.data?.claude_connected ? (
               <button className="btn ghost" onClick={() => void api.claudeDisconnect().then(usage.reload)}>
@@ -194,8 +202,8 @@ export function SettingsView() {
               Show the tour again
             </button>
           </Row>
-          <Row label="Start with Windows" hint="The notch is there after you sign in">
-            {autostart.data == null ? <Spinner /> : <Switch on={autostart.data} onChange={(v) => void api.autostartSet(v).then(() => autostart.set(v))} label="Start with Windows" />}
+          <Row label={IS_MAC ? "Open at login" : "Start with Windows"} hint={IS_MAC ? "The notch is there after you log in. Move Aru to Applications first." : "The notch is there after you sign in"}>
+            {autostart.data == null ? <Spinner /> : <Switch on={autostart.data} onChange={(v) => void api.autostartSet(v).then(() => autostart.set(v))} label={IS_MAC ? "Open at login" : "Start with Windows"} />}
           </Row>
           <Row label="Quit" hint="Closes the notch and stops background checks.">
             <button className="btn danger" onClick={() => void api.quit()}>
@@ -223,9 +231,9 @@ function CommandSection() {
           hotkey === "off"
             ? "Off. Use the search button on the notch."
             : active
-              ? `Press ${prettyHotkey(active)} anywhere${hotkey === "auto" && active !== "alt+space" ? " (Alt+Space belongs to another app here)" : ""}`
+              ? `Press ${prettyHotkey(active)} anywhere${hotkey === "auto" && active !== "alt+space" ? ` (${prettyHotkey("alt+space")} belongs to another app here)` : ""}`
               : active === null
-                ? "Another app already uses that shortcut (ChatGPT and PowerToys Run take Alt+Space). Pick another."
+                ? `Another app already uses that shortcut (${IS_MAC ? "ChatGPT and Raycast" : "ChatGPT and PowerToys Run"} take ${prettyHotkey("alt+space")}). Pick another.`
                 : " "
         }
       >
@@ -306,7 +314,7 @@ function AccountsSection() {
   const showForm = adding || (accounts.data !== undefined && list.length === 0);
 
   return (
-    <Group title="Email accounts" note="Mail, Calendar and the money ledger come from here. Passwords and calendar links stay in Windows Credential Manager on this PC.">
+    <Group title="Email accounts" note={`Mail, Calendar and the money ledger come from here. Passwords and calendar links stay in ${SECRET_STORE} on ${THIS_COMPUTER}.`}>
       {list.map((a: Account) => (
         <div key={a.email} className="srow acct-row">
           <span className="acct-dot" style={{ background: a.color }} aria-hidden />

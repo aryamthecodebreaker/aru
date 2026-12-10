@@ -83,6 +83,10 @@ impl Default for NotchState {
     }
 }
 
+/// Space between the pill and the MacBook camera notch, as a fraction of
+/// the screen width (about 8 pt on a 14" MacBook Pro).
+const NOTCH_GAP: f64 = 0.005;
+
 /// How long the pointer must rest on the pill before the board opens, so
 /// passing over it on the way to a browser tab doesn't open it.
 const DWELL: Duration = Duration::from_millis(180);
@@ -96,7 +100,12 @@ fn primary_button_down() -> bool {
     unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn primary_button_down() -> bool {
+    crate::system::macos::left_button_down()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn primary_button_down() -> bool {
     false
 }
@@ -119,7 +128,46 @@ fn keep_out_of_alt_tab(w: &WebviewWindow) {
     }
 }
 
-#[cfg(not(windows))]
+/// On macOS: float above the menu bar (the pill sits in it, beside the
+/// camera notch), show on every Space and over full-screen apps, and stay
+/// out of Cmd-Tab and Mission Control. AppKit wants this on the main thread.
+#[cfg(target_os = "macos")]
+fn keep_out_of_alt_tab(w: &WebviewWindow) {
+    let w2 = w.clone();
+    let _ = w.run_on_main_thread(move || {
+        use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+        let Ok(ptr) = w2.ns_window() else { return };
+        if ptr.is_null() {
+            return;
+        }
+        // SAFETY: Tauri hands out the live NSWindow, and this runs on the
+        // main thread as AppKit requires.
+        let ns: &NSWindow = unsafe { &*(ptr as *const NSWindow) };
+        crate::system::macos::unconstrain(ns);
+        // NSMainMenuWindowLevel + 1 (NSStatusWindowLevel): above the menu bar.
+        if ns.level() != 25 {
+            ns.setLevel(25);
+            crate::life::log(&format!("notch window level now {}", ns.level()));
+        }
+        ns.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+        ns.setHidesOnDeactivate(false);
+        // Hang from the very top of the screen, in the menu bar.
+        if let Some(screen) = ns.screen() {
+            let (sf, f) = (screen.frame(), ns.frame());
+            let top = sf.origin.y + sf.size.height;
+            if (f.origin.y + f.size.height - top).abs() > 0.5 {
+                ns.setFrameTopLeftPoint(objc2_foundation::NSPoint::new(f.origin.x, top));
+            }
+        }
+    });
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn keep_out_of_alt_tab(_w: &WebviewWindow) {}
 
 /// Bring the notch to the front of the always-on-top band. Numa's notch is
@@ -135,8 +183,52 @@ fn raise(w: &WebviewWindow) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn raise(w: &WebviewWindow) {
+    let w2 = w.clone();
+    let _ = w.run_on_main_thread(move || {
+        let Ok(ptr) = w2.ns_window() else { return };
+        if ptr.is_null() {
+            return;
+        }
+        // SAFETY: as in keep_out_of_alt_tab.
+        let ns: &objc2_app_kit::NSWindow = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+        ns.orderFrontRegardless();
+    });
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn raise(_w: &WebviewWindow) {}
+
+/// The MacBook camera notch as (left, right) fractions of the screen width.
+fn camera_notch() -> Option<(f64, f64)> {
+    #[cfg(target_os = "macos")]
+    return crate::system::macos::notch().map(|n| (n.left, n.right));
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+/// Keep the pill (centre `frac`, half-width `half`, both as fractions of the
+/// screen width) clear of the camera notch: if it would overlap, move it to
+/// the nearer side, `gap` away. Without a notch it stays where it is.
+pub fn avoid_notch(frac: f64, half: f64, notch: Option<(f64, f64)>, gap: f64) -> f64 {
+    let Some((l, r)) = notch else { return frac };
+    if frac + half <= l || frac - half >= r {
+        return frac;
+    }
+    if frac < (l + r) / 2.0 {
+        (l - gap - half).max(half)
+    } else {
+        (r + gap + half).min(1.0 - half)
+    }
+}
+
+/// Where the pill goes with nothing saved: on a Mac, the middle of the menu
+/// bar (beside the camera notch, if there is one); on Windows, the left
+/// quarter so it can run beside Numa.
+fn default_position(position: Option<String>) -> Option<String> {
+    position.or_else(|| cfg!(target_os = "macos").then(|| "center".to_string()))
+}
 
 /// Where along the top edge the pill's centre sits, as a fraction of the
 /// screen width: the dragged spot if there is one, else the named position.
@@ -209,7 +301,7 @@ fn settings_of(app: &AppHandle) -> (Option<String>, Option<String>) {
 /// Put the notch at the top of the primary monitor and show it.
 pub fn place(app: &AppHandle) -> Result<(), String> {
     let (x_setting, position) = settings_of(app);
-    let frac = anchor(x_setting.as_deref(), position.as_deref());
+    let frac = anchor(x_setting.as_deref(), default_position(position).as_deref());
     let zoom = {
         let st = app.state::<crate::AppState>();
         let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -231,9 +323,15 @@ pub fn place(app: &AppHandle) -> Result<(), String> {
     let size = w.outer_size().map_err(|e| e.to_string())?;
     let pos = mon.position();
     let pill = (PILL_W * zoom * w.scale_factor().unwrap_or(1.0)) as i32;
-    let x = window_x(pos.x, mon.size().width as i32, size.width as i32, pill, frac);
+    let mon_w = mon.size().width as i32;
+    let frac = avoid_notch(frac, pill as f64 / 2.0 / mon_w.max(1) as f64, camera_notch(), NOTCH_GAP);
+    let x = window_x(pos.x, mon_w, size.width as i32, pill, frac);
     w.set_position(PhysicalPosition::new(x, pos.y)).map_err(|e| e.to_string())?;
-    let _ = w.set_always_on_top(true);
+    // On a Mac the window level is set in keep_out_of_alt_tab (above the
+    // menu bar); "always on top" would put it back to the floating level.
+    if !cfg!(target_os = "macos") {
+        let _ = w.set_always_on_top(true);
+    }
     let _ = w.set_ignore_cursor_events(true);
     keep_out_of_alt_tab(&w);
     w.show().map_err(|e| e.to_string())?;
@@ -274,7 +372,15 @@ pub fn drag_start(app: &AppHandle) -> Result<(), String> {
 /// window is already in place, so nothing jumps.
 fn drag_end(app: &AppHandle, d: Drag, cursor_x: i32) {
     let c = drag_centre(cursor_x, &d);
-    let frac = (c - d.mon_x) as f64 / d.mon_w.max(1) as f64;
+    let raw = (c - d.mon_x) as f64 / d.mon_w.max(1) as f64;
+    // Dropped on the camera notch: slide to the nearer side of it.
+    let frac = avoid_notch(raw, d.pill as f64 / 2.0 / d.mon_w.max(1) as f64, camera_notch(), NOTCH_GAP);
+    let c = d.mon_x + (frac * d.mon_w as f64) as i32;
+    if frac != raw {
+        if let Some(w) = app.get_webview_window(LABEL) {
+            let _ = w.set_position(PhysicalPosition::new(c - d.half, d.mon_y));
+        }
+    }
     let scale = app.get_webview_window(LABEL).and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
     let side = side_for(c, d.mon_x, d.mon_w, (BOARD_W * zoom_of(app) * scale) as i32, d.pill);
     let x = format!("{frac:.4}");
@@ -315,17 +421,33 @@ fn handle_of(w: &WebviewWindow) -> isize {
     w.hwnd().map(|h| h.0 as isize).unwrap_or(0)
 }
 
-#[cfg(not(windows))]
+// On macOS the "handle" is the app's process id: focus goes back to an app.
+#[cfg(target_os = "macos")]
+fn handle_of(_w: &WebviewWindow) -> isize {
+    std::process::id() as isize
+}
+
+#[cfg(target_os = "macos")]
+fn foreground() -> isize {
+    crate::system::macos::frontmost_pid() as isize
+}
+
+#[cfg(target_os = "macos")]
+fn give_focus_back(pid: isize) {
+    crate::system::macos::activate_pid(pid as i32);
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn handle_of(_w: &WebviewWindow) -> isize {
     0
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn foreground() -> isize {
     0
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn give_focus_back(_h: isize) {}
 
 /// The global shortcut: open the command bar, or close it if it's open.
@@ -539,6 +661,20 @@ mod tests {
         assert_eq!(side_for(420, 0, 1100, 820, 240), "center");
         // and if nothing fits, centre
         assert_eq!(side_for(300, 0, 600, 820, 240), "center");
+    }
+
+    #[test]
+    fn pill_keeps_clear_of_the_camera_notch() {
+        let notch = Some((0.45, 0.55));
+        // no notch, or clear of it: unchanged
+        assert_eq!(avoid_notch(0.5, 0.05, None, 0.0), 0.5);
+        assert_eq!(avoid_notch(0.3, 0.05, notch, 0.0), 0.3);
+        assert_eq!(avoid_notch(0.7, 0.05, notch, 0.0), 0.7);
+        // on it: to the nearer side (the middle goes right)
+        assert!((avoid_notch(0.47, 0.05, notch, 0.01) - 0.39).abs() < 1e-9);
+        assert!((avoid_notch(0.5, 0.05, notch, 0.01) - 0.61).abs() < 1e-9);
+        // and never off the screen
+        assert!((avoid_notch(0.5, 0.05, Some((0.02, 0.98)), 0.0) - 0.95).abs() < 1e-9);
     }
 
     #[test]

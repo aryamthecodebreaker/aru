@@ -66,6 +66,21 @@ pub fn read() -> Stats {
     s
 }
 
+/// Battery level and charging from `pmset -g batt`, e.g.
+/// ` -InternalBattery-0 (id=1)<tab>83%; charging; 1:02 remaining`.
+/// Desktops print no InternalBattery line.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn parse_pmset(out: &str) -> (Option<u8>, bool) {
+    let ac = out.contains("'AC Power'");
+    let Some(line) = out.lines().find(|l| l.contains("InternalBattery")) else { return (None, ac) };
+    let pct = line
+        .split(|c: char| c.is_whitespace() || c == ';')
+        .find_map(|w| w.strip_suffix('%').and_then(|n| n.parse::<u8>().ok()))
+        .filter(|p| *p <= 100);
+    let charging = line.contains("; charging") || line.contains("; charged") || (ac && !line.contains("discharging"));
+    (pct, charging)
+}
+
 #[cfg(windows)]
 mod imp {
     use windows::core::w;
@@ -156,7 +171,131 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[allow(deprecated)] // libc points at the mach2 crate for mach_host_self; same call.
+mod imp {
+    use std::ffi::CString;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    fn sysctl<T: Copy + Default>(name: &str) -> Option<T> {
+        let name = CString::new(name).ok()?;
+        let mut v = T::default();
+        let mut len = std::mem::size_of::<T>();
+        let r = unsafe { libc::sysctlbyname(name.as_ptr(), &mut v as *mut T as *mut _, &mut len, std::ptr::null_mut(), 0) };
+        (r == 0 && len == std::mem::size_of::<T>()).then_some(v)
+    }
+
+    /// (idle, total) ticks summed over all cores.
+    pub fn cpu_times() -> (u64, u64) {
+        let mut info = libc::host_cpu_load_info { cpu_ticks: [0; 4] };
+        let mut count = (std::mem::size_of::<libc::host_cpu_load_info>() / std::mem::size_of::<libc::integer_t>()) as libc::mach_msg_type_number_t;
+        let r = unsafe {
+            libc::host_statistics(
+                libc::mach_host_self(),
+                libc::HOST_CPU_LOAD_INFO,
+                &mut info as *mut _ as libc::host_info_t,
+                &mut count,
+            )
+        };
+        if r != 0 {
+            return (0, 0);
+        }
+        let t = info.cpu_ticks.map(|v| v as u64);
+        (t[libc::CPU_STATE_IDLE as usize], t.iter().sum())
+    }
+
+    /// Used = what Activity Monitor calls "memory used": app (active +
+    /// wired) plus compressed.
+    pub fn memory() -> (u64, u64) {
+        let total: u64 = sysctl("hw.memsize").unwrap_or(0);
+        let mut vm: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
+        let mut count = (std::mem::size_of::<libc::vm_statistics64>() / std::mem::size_of::<libc::integer_t>()) as libc::mach_msg_type_number_t;
+        let r = unsafe {
+            libc::host_statistics64(libc::mach_host_self(), libc::HOST_VM_INFO64, &mut vm as *mut _ as libc::host_info64_t, &mut count)
+        };
+        if r != 0 || total == 0 {
+            return (0, total);
+        }
+        let page: u64 = sysctl::<u64>("hw.pagesize").or_else(|| sysctl::<u32>("hw.pagesize").map(u64::from)).unwrap_or(4096);
+        let used = (vm.active_count as u64 + vm.wire_count as u64 + vm.compressor_page_count as u64) * page;
+        (used.min(total), total)
+    }
+
+    /// The Data volume holds everything the user stores (APFS shares free
+    /// space between volumes, so used = total - available).
+    pub fn disk() -> (u64, u64) {
+        for path in ["/System/Volumes/Data", "/"] {
+            let Ok(c) = CString::new(path) else { continue };
+            let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+            if unsafe { libc::statfs(c.as_ptr(), &mut st) } == 0 {
+                let bs = st.f_bsize as u64;
+                let total = st.f_blocks * bs;
+                let avail = st.f_bavail * bs;
+                return (total.saturating_sub(avail), total);
+            }
+        }
+        (0, 0)
+    }
+
+    type Battery = (Option<u8>, bool);
+    static BATTERY: Mutex<Option<(Instant, Battery)>> = Mutex::new(None);
+
+    /// From `pmset -g batt`, cached for 30 s.
+    pub fn battery() -> (Option<u8>, bool) {
+        let mut cache = BATTERY.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, v)) = *cache {
+            if at.elapsed() < Duration::from_secs(30) {
+                return v;
+            }
+        }
+        let v = std::process::Command::new("/usr/bin/pmset")
+            .args(["-g", "batt"])
+            .output()
+            .ok()
+            .map(|o| super::parse_pmset(&String::from_utf8_lossy(&o.stdout)))
+            .unwrap_or((None, false));
+        *cache = Some((Instant::now(), v));
+        v
+    }
+
+    pub fn uptime() -> u64 {
+        let boot: libc::timeval = sysctl("kern.boottime").unwrap_or(libc::timeval { tv_sec: 0, tv_usec: 0 });
+        if boot.tv_sec <= 0 {
+            return 0;
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        now.saturating_sub(boot.tv_sec as u64)
+    }
+
+    /// Bytes in and out on every interface but loopback. These counters are
+    /// 32-bit and wrap; a wrapped reading shows as 0 for one tick.
+    pub fn net_bytes() -> (u64, u64) {
+        let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+        if unsafe { libc::getifaddrs(&mut head) } != 0 {
+            return (0, 0);
+        }
+        let (mut rx, mut tx) = (0u64, 0u64);
+        let mut p = head;
+        while !p.is_null() {
+            let a = unsafe { &*p };
+            p = a.ifa_next;
+            if a.ifa_addr.is_null() || a.ifa_data.is_null() || a.ifa_flags & libc::IFF_LOOPBACK as u32 != 0 {
+                continue;
+            }
+            if unsafe { (*a.ifa_addr).sa_family } as i32 != libc::AF_LINK {
+                continue;
+            }
+            let d = unsafe { &*(a.ifa_data as *const libc::if_data) };
+            rx += d.ifi_ibytes as u64;
+            tx += d.ifi_obytes as u64;
+        }
+        unsafe { libc::freeifaddrs(head) };
+        (rx, tx)
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     pub fn cpu_times() -> (u64, u64) {
         (0, 0)
@@ -192,9 +331,18 @@ mod tests {
     }
 
     #[test]
+    fn battery_from_pmset() {
+        let lap = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4653155)\t83%; discharging; 4:12 remaining present: true\n";
+        assert_eq!(parse_pmset(lap), (Some(83), false));
+        let plugged = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=4653155)\t100%; charged; 0:00 remaining present: true\n";
+        assert_eq!(parse_pmset(plugged), (Some(100), true));
+        assert_eq!(parse_pmset("Now drawing from 'AC Power'\n"), (None, true));
+    }
+
+    #[test]
     fn readings_are_sane_on_this_machine() {
         let s = read();
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "macos")) {
             assert!(s.mem_total > 0 && s.mem_used <= s.mem_total);
             assert!(s.disk_total > 0);
         }

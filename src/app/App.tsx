@@ -11,6 +11,7 @@ import { SettingsView } from "./Settings";
 import { Tour, TOUR_DONE, tourOpen } from "./Tour";
 import { UsageView } from "./Usage";
 import { VaultView } from "./Vault";
+import { IS_MAC } from "../lib/platform";
 
 const NAV: { id: string; label: string; icon: LucideIcon }[] = [
   { id: "inbox", label: "Inbox", icon: InboxIcon },
@@ -97,7 +98,7 @@ function TitleBar() {
       <button className="tb-btn" aria-label={max ? "Restore" : "Maximise"} onClick={() => void w.toggleMaximize()}>
         {max ? <Copy /> : <Square />}
       </button>
-      <button className="tb-btn close" aria-label="Close to tray" title="Close (Aru keeps running in the tray)" onClick={() => void w.close()}>
+      <button className="tb-btn close" aria-label={IS_MAC ? "Close to menu bar" : "Close to tray"} title={IS_MAC ? "Close (Aru keeps running in the menu bar)" : "Close (Aru keeps running in the tray)"} onClick={() => void w.close()}>
         <X />
       </button>
     </header>

@@ -143,7 +143,61 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+/// `get volume settings` prints e.g. "output volume:50, input volume:75,
+/// alert volume:100, output muted:false" (output volume is "missing value"
+/// on outputs macOS can't set, like some HDMI screens).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn parse_volume_settings(s: &str) -> (Option<f32>, Option<f32>, bool) {
+    let field = |name: &str| {
+        s.split(',').find_map(|p| p.trim().strip_prefix(name).map(|v| v.trim_start_matches(':').trim().to_string()))
+    };
+    let pct = |v: Option<String>| v.and_then(|v| v.parse::<f32>().ok()).map(|n| (n / 100.0).clamp(0.0, 1.0));
+    (pct(field("output volume")), pct(field("input volume")), field("output muted").as_deref() == Some("true"))
+}
+
+/// macOS has no per-app volume, so the mixer lists no apps there; the
+/// speaker and microphone go through AppleScript's `volume` commands.
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::*;
+    use crate::system::macos::osascript;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// Microphone level to go back to when unmuted (percent).
+    static MIC_BEFORE: AtomicU32 = AtomicU32::new(75);
+
+    pub fn mixer() -> Result<Mixer, String> {
+        let (out, input, muted) = parse_volume_settings(&osascript("get volume settings")?);
+        Ok(Mixer { volume: out.unwrap_or(0.0), muted, mic_muted: input.map(|v| v <= 0.0), apps: vec![] })
+    }
+    pub fn set_master(v: f32) -> Result<(), String> {
+        let v = (v.clamp(0.0, 1.0) * 100.0).round() as u32;
+        osascript(&format!("set volume output volume {v} without output muted")).map(|_| ())
+    }
+    pub fn set_master_mute(on: bool) -> Result<(), String> {
+        osascript(&format!("set volume output muted {on}")).map(|_| ())
+    }
+    pub fn set_mic_mute(on: bool) -> Result<(), String> {
+        if on {
+            if let (_, Some(now), _) = parse_volume_settings(&osascript("get volume settings")?) {
+                if now > 0.0 {
+                    MIC_BEFORE.store((now * 100.0).round() as u32, Ordering::SeqCst);
+                }
+            }
+            osascript("set volume input volume 0").map(|_| ())
+        } else {
+            osascript(&format!("set volume input volume {}", MIC_BEFORE.load(Ordering::SeqCst).max(1))).map(|_| ())
+        }
+    }
+    pub fn set_app_volume(_pid: u32, _v: f32) -> Result<(), String> {
+        Err("macOS has no per-app volume".into())
+    }
+    pub fn set_app_mute(_pid: u32, _on: bool) -> Result<(), String> {
+        Err("macOS has no per-app volume".into())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::*;
     pub fn mixer() -> Result<Mixer, String> {
@@ -163,5 +217,22 @@ mod imp {
     }
     pub fn set_app_mute(_pid: u32, _on: bool) -> Result<(), String> {
         Err("Only on Windows".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mac_volume_settings() {
+        assert_eq!(
+            parse_volume_settings("output volume:50, input volume:75, alert volume:100, output muted:false"),
+            (Some(0.5), Some(0.75), false)
+        );
+        assert_eq!(
+            parse_volume_settings("output volume:missing value, input volume:0, alert volume:100, output muted:true"),
+            (None, Some(0.0), true)
+        );
     }
 }

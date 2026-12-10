@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api, errText, type MailGuess } from "../lib/api";
 import { useDebounced } from "../lib/hooks";
 import { Notice, Spinner } from "../ui/controls";
+import { THIS_COMPUTER } from "../lib/platform";
 
 const TWO_STEP = "https://myaccount.google.com/signinoptions/twosv";
 const GCAL_SETTINGS = "https://calendar.google.com/calendar/r/settings";
@@ -74,7 +75,7 @@ export function AddAccount({ onAdded, onCancel, first }: { onAdded: (email: stri
         void submit();
       }}
     >
-      {first && <p className="muted">Mail, calendar and money come from your email. Everything stays on this PC.</p>}
+      {first && <p className="muted">Mail, calendar and money come from your email. Everything stays on {THIS_COMPUTER}.</p>}
       <label>
         <span className="srow-l">Email</span>
         <input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@gmail.com" autoComplete="email" spellCheck={false} autoFocus />

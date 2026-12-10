@@ -36,6 +36,7 @@ import { ControlsPanel, DownloadsPanel, ScreenTimePanel, StatsPanel, WeatherPane
 import { TimersPanel } from "./timers";
 import { ClipboardPanel, ColorPanel, ConverterPanel, EmojiPanel, LinksPanel, ShelfPanel } from "./tools";
 import { MessagePanel, NotesPanel, ScratchpadPanel, SnippetsPanel } from "./write";
+import { IS_MAC } from "../../lib/platform";
 
 export type PanelProps = { go: (id: string) => void; pickColor: () => void };
 
@@ -46,11 +47,13 @@ export type PanelDef = {
   Comp: FC<PanelProps>;
   /** Guide words for the header: the span the panel is showing. */
   guide?: (now: number) => string;
+  /** Hidden on macOS, where it can't work (snippets need a Windows keyboard hook). */
+  windowsOnly?: boolean;
 };
 
 const short = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
-export const PANELS: PanelDef[] = [
+const ALL_PANELS: PanelDef[] = [
   { id: "home", title: "Home", icon: House, Comp: HomePanel },
   { id: "agents", title: "Agents", icon: Bot, Comp: AgentsPanel, guide: () => "Claude Code · Codex" },
   { id: "media", title: "Now playing", icon: Music, Comp: MediaPanel },
@@ -75,7 +78,9 @@ export const PANELS: PanelDef[] = [
   { id: "sounds", title: "Sounds", icon: Headphones, Comp: SoundsPanel, guide: () => "Synthesised" },
   { id: "scratch", title: "Scratchpad", icon: PenLine, Comp: ScratchpadPanel, guide: () => "Saved as you type" },
   { id: "notes", title: "Notes", icon: StickyNote, Comp: NotesPanel },
-  { id: "snippets", title: "Snippets", icon: TextCursorInput, Comp: SnippetsPanel, guide: () => "Type a shortcut anywhere" },
+  { id: "snippets", title: "Snippets", icon: TextCursorInput, Comp: SnippetsPanel, guide: () => "Type a shortcut anywhere", windowsOnly: true },
 ];
+
+export const PANELS: PanelDef[] = ALL_PANELS.filter((p) => !(IS_MAC && p.windowsOnly));
 
 export const panelById = (id: string | undefined) => PANELS.find((p) => p.id === id);

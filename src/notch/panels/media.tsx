@@ -27,6 +27,7 @@ import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
 import { fadeOutIn, setVolume, soundState, SOUNDS, toggleSound, type SoundId } from "../sounds";
+import { IS_MAC } from "../../lib/platform";
 
 // ------------------------------------------------------------------ now playing
 
@@ -47,7 +48,11 @@ export function MediaPanel() {
       <div className="empty">
         <Music width={28} height={28} className="faint" />
         <h3>Nothing playing</h3>
-        <p>Start a song or video in Spotify, a browser or any media app. Aru follows whatever Windows shows in its media controls.</p>
+        <p>
+          {IS_MAC
+            ? "Play something in Spotify or Apple Music. The first time, macOS asks whether Aru may see what's playing: allow it."
+            : "Start a song or video in Spotify, a browser or any media app. Aru follows whatever Windows shows in its media controls."}
+        </p>
       </div>
     );
   }
@@ -145,6 +150,9 @@ export function VolumePanel() {
         )}
         {err && <Notice>{err}</Notice>}
       </div>
+      {IS_MAC ? (
+        <p className="muted">macOS sets one volume for every app, so there is no per-app list here.</p>
+      ) : (
       <div className="vol-apps">
         <div className="row">
           <h2 className="bay-h grow">Apps</h2>
@@ -177,6 +185,7 @@ export function VolumePanel() {
           ))}
         </ul>
       </div>
+      )}
     </div>
   );
 }

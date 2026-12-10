@@ -15,5 +15,10 @@ fn main() {
         aru_lib::agents::run_hook();
         return;
     }
+    // `aru --diagnose`: print what each platform integration reads, as JSON.
+    if args.get(1).map(String::as_str) == Some("--diagnose") {
+        aru_lib::diagnose::run();
+        return;
+    }
     aru_lib::run()
 }

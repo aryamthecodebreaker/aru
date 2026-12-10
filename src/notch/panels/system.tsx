@@ -23,6 +23,7 @@ import { useAsync, useDebounced, useNow, useSettings } from "../../lib/hooks";
 import { Meter, Notice, Seg, Spinner, Switch } from "../../ui/controls";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
+import { FILE_MANAGER, IS_MAC } from "../../lib/platform";
 
 // -------------------------------------------------------------------- stats
 
@@ -189,7 +190,7 @@ export function ControlsPanel() {
         <div className="grow">
           <h2 className="bay-h">Keep awake</h2>
           <p className="faint">
-            {a === 0 ? "Screen and PC sleep as usual." : a === -1 ? "Staying awake until you turn it off." : `Staying awake, ${relative(a * 1000, now).replace("in ", "")} left.`}
+            {a === 0 ? `Screen and ${IS_MAC ? "Mac" : "PC"} sleep as usual.` : a === -1 ? "Staying awake until you turn it off." : `Staying awake, ${relative(a * 1000, now).replace("in ", "")} left.`}
           </p>
         </div>
         <Seg
@@ -208,7 +209,7 @@ export function ControlsPanel() {
         <Moon />
         <div className="grow">
           <h2 className="bay-h">Dark mode</h2>
-          <p className="faint">Windows and app theme</p>
+          <p className="faint">{IS_MAC ? "macOS appearance" : "Windows and app theme"}</p>
         </div>
         {dark.data != null && (
           <Switch
@@ -224,8 +225,8 @@ export function ControlsPanel() {
       <div className="ctl-row">
         <Lock />
         <div className="grow">
-          <h2 className="bay-h">Lock PC</h2>
-          <p className="faint">Same as Windows + L</p>
+          <h2 className="bay-h">{IS_MAC ? "Lock Mac" : "Lock PC"}</h2>
+          <p className="faint">{IS_MAC ? "Same as Control-Command-Q" : "Same as Windows + L"}</p>
         </div>
         <button className="btn" onClick={() => api.lockPc().catch((e) => setErr(errText(e)))}>
           Lock now
@@ -264,7 +265,7 @@ export function DownloadsPanel() {
               <span className="faint num">{d.is_dir ? "Folder" : bytes(d.size)}</span>
               <span className="faint">{relative(d.modified, now)}</span>
             </button>
-            <button className="icon-btn" aria-label={`Show ${d.name} in Explorer`} title="Show in Explorer" onClick={() => api.showInFolder(d.path).catch((e) => setErr(errText(e)))}>
+            <button className="icon-btn" aria-label={`Show ${d.name} in ${FILE_MANAGER}`} title={`Show in ${FILE_MANAGER}`} onClick={() => api.showInFolder(d.path).catch((e) => setErr(errText(e)))}>
               <FolderOpen />
             </button>
           </li>

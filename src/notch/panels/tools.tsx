@@ -24,6 +24,7 @@ import { useAsync, useEvent, useJsonSetting, useNow, useSettings } from "../../l
 import { createStore } from "../../lib/store";
 import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
 import type { PanelProps } from "./index";
+import { FILE_MANAGER } from "../../lib/platform";
 
 /** Files dropped on the notch while the converter is open. */
 export const droppedFiles = createStore<string[]>([]);
@@ -175,7 +176,7 @@ export function ShelfPanel() {
                   <button className="btn sm" onClick={() => api.fileOpen(i.value).catch((e) => setErr(errText(e)))}>
                     Open
                   </button>
-                  <button className="icon-btn" aria-label="Show in Explorer" title="Show in Explorer" onClick={() => api.showInFolder(i.value).catch((e) => setErr(errText(e)))}>
+                  <button className="icon-btn" aria-label={`Show in ${FILE_MANAGER}`} title={`Show in ${FILE_MANAGER}`} onClick={() => api.showInFolder(i.value).catch((e) => setErr(errText(e)))}>
                     <FolderOpen />
                   </button>
                 </>

@@ -66,7 +66,7 @@ pub struct Download {
 }
 
 pub fn downloads_dir() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Downloads"))
+    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join("Downloads"))
 }
 
 /// Files in `dir` changed in the last `days`, newest first. Partial browser
@@ -101,14 +101,16 @@ pub fn recent_files(dir: &Path, days: u64) -> Vec<Download> {
     out
 }
 
-/// Open Explorer with the file selected.
+/// Open Explorer (or Finder) with the file selected.
 pub fn show_in_folder(path: &str) -> Result<(), String> {
     if !Path::new(path).exists() {
         return Err("That file is no longer there.".into());
     }
-    std::process::Command::new("explorer.exe")
-        .arg(format!("/select,{path}"))
-        .spawn()
+    #[cfg(target_os = "macos")]
+    let child = std::process::Command::new("/usr/bin/open").arg("-R").arg(path).spawn();
+    #[cfg(not(target_os = "macos"))]
+    let child = std::process::Command::new("explorer.exe").arg(format!("/select,{path}")).spawn();
+    child
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
@@ -179,7 +181,54 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod imp {
+    use std::process::{Child, Command};
+    use std::sync::Mutex;
+
+    use crate::system::macos::osascript;
+
+    /// `caffeinate` keeps the Mac and display awake while it runs; `-w`
+    /// ends it with Aru, so a crash can't leave the Mac awake forever.
+    static CAFFEINATE: Mutex<Option<Child>> = Mutex::new(None);
+
+    pub fn set_awake(on: bool) {
+        let mut c = CAFFEINATE.lock().unwrap_or_else(|e| e.into_inner());
+        if on {
+            let running = c.as_mut().is_some_and(|ch| matches!(ch.try_wait(), Ok(None)));
+            if !running {
+                *c = Command::new("/usr/bin/caffeinate").args(["-di", "-w", &std::process::id().to_string()]).spawn().ok();
+            }
+        } else if let Some(mut ch) = c.take() {
+            let _ = ch.kill();
+            let _ = ch.wait();
+        }
+    }
+
+    pub fn dark_mode() -> bool {
+        Command::new("/usr/bin/defaults")
+            .args(["read", "-g", "AppleInterfaceStyle"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().eq_ignore_ascii_case("dark"))
+            .unwrap_or(false)
+    }
+
+    /// macOS asks once whether Aru may control System Events.
+    pub fn set_dark_mode(dark: bool) -> Result<(), String> {
+        osascript(&format!("tell application \"System Events\" to tell appearance preferences to set dark mode to {dark}"))
+            .map(|_| ())
+            .map_err(|_| "macOS didn't allow the change. Allow Aru under System Settings > Privacy & Security > Automation.".to_string())
+    }
+
+    /// Sleeps the display, which locks the Mac when "Require password
+    /// after screen saver begins or display is turned off" is immediate
+    /// (the default).
+    pub fn lock_pc() -> Result<(), String> {
+        Command::new("/usr/bin/pmset").arg("displaysleepnow").status().map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     pub fn set_awake(_on: bool) {}
     pub fn dark_mode() -> bool {

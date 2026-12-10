@@ -1,16 +1,21 @@
-//! Windows Credential Manager wrapper. Secrets are only ever read by Rust;
+//! Windows Credential Manager / macOS Keychain wrapper. Secrets are only ever read by Rust;
 //! no command returns a secret to the webview.
 
 use keyring::Entry;
 
 const PREFIX: &str = "dev.aru.app/";
 
+#[cfg(target_os = "macos")]
+const STORE: &str = "the macOS Keychain";
+#[cfg(not(target_os = "macos"))]
+const STORE: &str = "Windows Credential Manager";
+
 fn entry(name: &str) -> Result<Entry, String> {
     if name.is_empty() || name.len() > 200 {
         return Err("invalid credential name".into());
     }
     Entry::new(&format!("{PREFIX}{name}"), "default")
-        .map_err(|_| "Windows Credential Manager is unavailable".to_string())
+        .map_err(|_| format!("{STORE} is unavailable"))
 }
 
 pub fn read(name: &str) -> Option<String> {
@@ -23,7 +28,7 @@ pub fn write(name: &str, secret: &str) -> Result<(), String> {
     }
     entry(name)?
         .set_password(secret)
-        .map_err(|_| "could not save to Windows Credential Manager".to_string())
+        .map_err(|_| format!("could not save to {STORE}"))
 }
 
 pub fn delete(name: &str) -> Result<(), String> {

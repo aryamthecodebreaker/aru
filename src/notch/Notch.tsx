@@ -33,6 +33,7 @@ import { useHang } from "./hang";
 import { PANELS, panelById } from "./panels";
 import { droppedFiles } from "./panels/tools";
 import { dwell, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
+import { IS_MAC } from "../lib/platform";
 
 type Mode = "pill" | "peek" | "open";
 
@@ -87,7 +88,7 @@ function Notch() {
   const [command, setCommand] = useState(false);
   const [cmdPanel, setCmdPanel] = useState<string | null>(null);
   const pinned = s["notch.pinned"] === "1";
-  const side = s["notch.position"] || "left";
+  const side = s["notch.position"] || (IS_MAC ? "center" : "left");
   const beside = side !== "center";
   const panel = panelById(cmdPanel ?? override ?? s["notch.panel"]) ?? PANELS[0];
 
@@ -225,7 +226,7 @@ function Notch() {
       <div
         className={`shell ${mode} ${beside ? `beside beside-${side}` : ""}`}
         style={{ width: sizeOf(mode, beside).w, height: sizeOf(mode, beside).h }}
-        title={mode === "pill" ? "Drag along the top edge to move · Ctrl+scroll to resize" : undefined}
+        title={mode === "pill" ? `Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
       >
         {mode === "open" && beside && (
           <div className="board-strip">
