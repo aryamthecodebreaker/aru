@@ -315,6 +315,35 @@ export function CalendarLink({ email, has, onDone }: { email: string; has: boole
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [gmail, setGmail] = useState(false);
+  const tried = useRef("");
+  // While open: know whether it's Google (for the settings shortcut), and
+  // save a calendar link the moment it's copied, like the setup screen does.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void api
+      .mailGuess(email)
+      .then((g) => live && setGmail(g.gmail))
+      .catch(() => undefined);
+    const t = window.setInterval(() => {
+      void api
+        .clipboardCalendarLink()
+        .then((link) => {
+          if (live && link && tried.current !== link) {
+            tried.current = link;
+            setUrl(link);
+            void save(link);
+          }
+        })
+        .catch(() => undefined);
+    }, 1000);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, email]);
   if (!open)
     return (
       <button className="btn ghost sm" onClick={() => setOpen(true)}>
@@ -343,7 +372,12 @@ export function CalendarLink({ email, has, onDone }: { email: string; has: boole
         void save(url.trim());
       }}
     >
-      <input className="field mono" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Secret address in iCal format" aria-label="Calendar link" spellCheck={false} autoFocus />
+      {gmail && (
+        <button type="button" className="btn sm" onClick={() => void openUrl(gcalSettingsFor(email))}>
+          Open my calendar settings <ExternalLink />
+        </button>
+      )}
+      <input className="field mono" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste or copy the iCal link: Aru picks it up" aria-label="Calendar link" spellCheck={false} autoFocus />
       <button className="btn primary sm" disabled={!url.trim() || busy}>
         {busy ? <Spinner size={14} /> : null} Save
       </button>
