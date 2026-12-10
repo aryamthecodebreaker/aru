@@ -1,4 +1,6 @@
-import { Music } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { Music, Video } from "lucide-react";
+import { meetingUrl } from "../../lib/links";
 import { api } from "../../lib/api";
 import { money, relative, time } from "../../lib/format";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";
@@ -15,6 +17,8 @@ export function HomePanel({ go }: PanelProps) {
   const live = d.events.filter((e) => e.end * 1000 > now).sort((a, b) => a.start - b.start);
   const next = live.find((e) => !e.all_day) ?? live[0];
   const ongoing = next && !next.all_day && next.start * 1000 <= now;
+  // One tap into the call once it's close: on now, or within 15 minutes.
+  const join = next && !next.all_day && next.start * 1000 - now <= 15 * 60_000 ? meetingUrl(next) : "";
   const unread = d.unread.reduce((n, u) => n + (u.error ? 0 : u.primary), 0);
   const recent = useAsync(() => api.moneyRecent(20), []);
   useEvent("money:changed", () => void recent.reload());
@@ -46,19 +50,26 @@ export function HomePanel({ go }: PanelProps) {
         </div>
       </button>
 
-      <button className="bay" onClick={() => go("calendar")}>
-        <h2 className="bay-h">{ongoing ? "Now" : "Up next"}</h2>
-        {next ? (
-          <>
-            <p className="home-big truncate">{next.title}</p>
-            <p className="muted">
-              {next.all_day ? "All day" : ongoing ? `Until ${time(next.end * 1000)}` : `${time(next.start * 1000)} · ${relative(next.start * 1000, now)}`}
-            </p>
-          </>
-        ) : (
-          <p className="muted">{d.accounts.length ? "Nothing in the next 7 days." : "Add your email and calendar link in Settings to see your calendar."}</p>
+      <div className="home-cal">
+        <button className="bay" onClick={() => go("calendar")}>
+          <h2 className="bay-h">{ongoing ? "Now" : "Up next"}</h2>
+          {next ? (
+            <>
+              <p className="home-big truncate">{next.title}</p>
+              <p className="muted">
+                {next.all_day ? "All day" : ongoing ? `Until ${time(next.end * 1000)}` : `${time(next.start * 1000)} · ${relative(next.start * 1000, now)}`}
+              </p>
+            </>
+          ) : (
+            <p className="muted">{d.accounts.length ? "Nothing in the next 7 days." : "Add your email and calendar link in Settings to see your calendar."}</p>
+          )}
+        </button>
+        {join && (
+          <button className="btn sm primary home-join" title={join} onClick={() => void openUrl(join)}>
+            <Video /> Join
+          </button>
         )}
-      </button>
+      </div>
 
       <button className="bay" onClick={() => go("mail")}>
         <h2 className="bay-h">Mail</h2>

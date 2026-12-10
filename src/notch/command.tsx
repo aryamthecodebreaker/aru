@@ -6,7 +6,9 @@ import {
   Hand,
   AppWindow,
   ArrowLeft,
+  ArrowRightLeft,
   Calculator,
+  Clock,
   ClipboardList,
   CornerDownLeft,
   Globe,
@@ -24,6 +26,7 @@ import {
   Sun,
   TextCursorInput,
   Timer as TimerIcon,
+  Video,
   Volume2,
   Zap,
   type LucideIcon,
@@ -31,6 +34,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText, type Clip, type LauncherApp, type Note } from "../lib/api";
 import { calc, formatCalc } from "../lib/calc";
+import { convert, homeCurrency, parseConvert, zoneAnswer, type Rates } from "../lib/convert";
+import { meetingUrl } from "../lib/links";
+import { relative } from "../lib/format";
 import { isUrl } from "../lib/format";
 import { emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useSettings } from "../lib/hooks";
@@ -95,8 +101,19 @@ export function CommandBar(props: {
   onPickColor: () => void;
   flash: (title: string, body: string) => void;
 }) {
-  const { agents } = useNotch();
+  const { agents, events } = useNotch();
   const [q, setQ] = useState("");
+  // Currency rates load the first time a money conversion is typed.
+  const [rates, setRates] = useState<Rates | null>(null);
+  const [ratesErr, setRatesErr] = useState(false);
+  const wantsRates = !rates && !ratesErr && parseConvert(q)?.kind === "money";
+  useEffect(() => {
+    if (!wantsRates) return;
+    api
+      .fxRates()
+      .then((r) => (r ? setRates(r) : setRatesErr(true)))
+      .catch(() => setRatesErr(true));
+  }, [wantsRates]);
   const [sel, setSel] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [apps, setApps] = useState<LauncherApp[]>([]);
@@ -162,6 +179,26 @@ export function CommandBar(props: {
     if (sum != null) {
       const shown = formatCalc(sum);
       push({ id: "calc", title: `= ${shown}`, sub: text, kind: "Copy answer", icon: Calculator, score: 3000, run: () => copy(String(Number(sum.toPrecision(12))), `${text} = ${shown}`) });
+    }
+    const home = s["convert.currency"] || homeCurrency();
+    convert(text, rates, home).forEach((c, i) => {
+      const old = rates && parseConvert(text, rates)?.kind === "money" && Date.now() / 1000 - rates.fetched_at > 2 * 86_400;
+      push({
+        id: `convert:${i}`,
+        title: c.title,
+        sub: `${c.sub}${old ? ` · rates from ${rates!.date}` : ""}`,
+        kind: "Copy answer",
+        icon: ArrowRightLeft,
+        score: 2950 - i,
+        run: () => copy(c.copy, `${c.sub} ${c.title}`),
+      });
+    });
+    if (ratesErr && parseConvert(text)?.kind === "money") {
+      push({ id: "convert:offline", title: "Exchange rates need the internet once", sub: "Aru keeps them after that", kind: "Rates", icon: ArrowRightLeft, score: 2940, run: () => setRatesErr(false) });
+    }
+    const zone = zoneAnswer(text, now);
+    if (zone) {
+      push({ id: "zone", title: zone.title, sub: zone.sub, kind: "Copy time", icon: Clock, score: 2950, run: () => copy(zone.copy, `${zone.sub} ${zone.title}`) });
     }
     const timer = parseTimer(text);
     if (timer) {
@@ -233,6 +270,22 @@ export function CommandBar(props: {
       push({ id: "web", title: `Search ${e.label} for “${query}”`, kind: "Web", icon: Search, score: -1000, run: () => void openUrl(e.url + encodeURIComponent(query)).then(() => done()) });
     }
 
+    // The next call you can join: on now, or starting within 15 minutes.
+    const call = events
+      .filter((e) => !e.all_day && e.end * 1000 > now && e.start * 1000 - now <= 15 * 60_000)
+      .sort((a, b) => a.start - b.start)
+      .map((e) => ({ e, url: meetingUrl(e) }))
+      .find((x) => x.url);
+    if (call) {
+      const when = call.e.start * 1000 <= now ? "on now" : relative(call.e.start * 1000, now);
+      const join = { id: "join", title: `Join ${call.e.title}`, sub: when, kind: "Meeting", icon: Video, run: () => void openUrl(call.url).then(() => done()) };
+      if (!text) push({ ...join, score: 4000 });
+      else {
+        const sc = fuzzyAny(text, ["join", "join meeting", "meeting", "call", call.e.title]);
+        if (sc != null) push({ ...join, score: sc + 500 });
+      }
+    }
+
     if (!text) {
       // An agent waiting on you comes first.
       for (const a of agents.filter((x) => x.state === "waiting")) {
@@ -254,7 +307,7 @@ export function CommandBar(props: {
     }
     return out.sort((a, b) => b.score - a.score).slice(0, 40);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, apps, clips, notes, snippets, usage, emoji, engine, agents]);
+  }, [q, apps, clips, notes, snippets, usage, emoji, engine, agents, events, rates, ratesErr, s]);
 
   function launch(a: LauncherApp) {
     api

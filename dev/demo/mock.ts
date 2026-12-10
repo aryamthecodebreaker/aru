@@ -273,6 +273,7 @@ const responses: Record<string, (a: any) => unknown> = {
     { app: "terminal", name: "Terminal", seconds: 1500 },
   ],
   screentime_week: () => Array.from({ length: 7 }, (_, i) => ({ day: new Date(NOW - (6 - i) * 86400000).toISOString().slice(0, 10), seconds: [5.2, 6.8, 4.1, 7.3, 6.0, 2.4, 6.4][i] * H })),
+  fx_rates: () => ({ base: "EUR", date: "2026-12-09", fetched_at: S, rates: { EUR: 1, USD: 1.16, INR: 98.4, GBP: 0.86, JPY: 178.2, AUD: 1.77, CAD: 1.6, SGD: 1.52 } }),
   weather_get: () => ({
     place: "Lisbon", temp_c: 18, feels_c: 17, code: 1, label: "Mostly sunny", is_day: true, humidity: 62, wind_kmh: 12, rain_pct: 5,
     hours: Array.from({ length: 12 }, (_, i) => ({ time: new Date(NOW + i * 3600000).toISOString(), temp_c: [18, 19, 20, 20, 21, 20, 19, 17, 16, 15, 15, 14][i], code: i < 7 ? 1 : 2, rain_pct: i < 8 ? 5 : 20 })),
