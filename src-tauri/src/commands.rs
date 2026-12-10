@@ -174,8 +174,8 @@ pub async fn account_add(app: AppHandle, state: State<'_, AppState>, hint: Optio
 
 /// Server and app-password page for a typed email (setup screen).
 #[tauri::command]
-pub fn mail_guess(email: String) -> mail::Guess {
-    mail::guess(&email)
+pub async fn mail_guess(state: State<'_, AppState>, email: String) -> R<mail::Guess> {
+    Ok(mail::guess_online(&state, &email).await)
 }
 
 /// Add an email + app-password account (no Google Cloud needed). The

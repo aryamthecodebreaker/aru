@@ -47,49 +47,82 @@ impl Config {
 }
 
 /// IMAP server for well-known mail domains; anything else guesses
-/// `imap.<domain>`, which the user can change under Advanced.
+/// `imap.<domain>` (`mail::discover` looks further, over the network).
+#[cfg(test)]
 pub fn server_for(email: &str) -> (String, u16) {
-    let domain = email.rsplit_once('@').map(|(_, d)| d.trim().to_ascii_lowercase()).unwrap_or_default();
-    let host = match domain.as_str() {
+    let domain = domain_of(email);
+    known_server(&domain).unwrap_or_else(|| (format!("imap.{domain}"), 993))
+}
+
+pub fn domain_of(email: &str) -> String {
+    email.trim().rsplit_once('@').map(|(_, d)| d.trim().trim_end_matches('.').to_ascii_lowercase()).unwrap_or_default()
+}
+
+/// The IMAP server for a mail domain Aru knows by name.
+pub fn known_server(domain: &str) -> Option<(String, u16)> {
+    let first = domain.split('.').next().unwrap_or("");
+    let host = match domain {
         "gmail.com" | "googlemail.com" => "imap.gmail.com",
         "zoho.com" | "zohomail.com" => "imap.zoho.com",
         "zoho.in" | "zohomail.in" => "imap.zoho.in",
         "zoho.eu" | "zohomail.eu" => "imap.zoho.eu",
+        "zoho.com.au" | "zohomail.com.au" => "imap.zoho.com.au",
         "icloud.com" | "me.com" | "mac.com" => "imap.mail.me.com",
-        "yahoo.com" | "yahoo.co.in" | "yahoo.co.uk" | "ymail.com" | "rocketmail.com" => "imap.mail.yahoo.com",
-        "aol.com" => "imap.aol.com",
+        "ymail.com" | "rocketmail.com" => "imap.mail.yahoo.com",
+        "aol.com" | "aim.com" => "imap.aol.com",
         "fastmail.com" | "fastmail.fm" => "imap.fastmail.com",
-        "gmx.com" | "gmx.net" | "gmx.de" => "imap.gmx.com",
+        "gmx.com" | "gmx.net" | "gmx.de" | "gmx.at" | "gmx.ch" => "imap.gmx.com",
         "mail.com" => "imap.mail.com",
-        "proton.me" | "protonmail.com" => "127.0.0.1",
-        "yandex.com" | "yandex.ru" => "imap.yandex.com",
-        _ => return (format!("imap.{domain}"), 993),
+        "proton.me" | "protonmail.com" | "pm.me" => "127.0.0.1",
+        "yandex.com" | "yandex.ru" | "ya.ru" => "imap.yandex.com",
+        "outlook.com" | "msn.com" | "passport.com" => "outlook.office365.com",
+        _ if first == "yahoo" => "imap.mail.yahoo.com",
+        _ if first == "hotmail" || first == "live" || first == "outlook" => "outlook.office365.com",
+        _ => return None,
     };
-    // Proton only speaks IMAP through its Bridge app on this PC.
+    // Proton only speaks IMAP through its Bridge app on this computer.
     let port = if host == "127.0.0.1" { 1143 } else { 993 };
-    (host.to_string(), port)
+    Some((host.to_string(), port))
 }
 
-/// Where to make an app password, for the setup screen.
-pub fn app_password_url(email: &str) -> Option<&'static str> {
-    let host = server_for(email).0;
-    Some(match host.as_str() {
-        "imap.gmail.com" => "https://myaccount.google.com/apppasswords",
-        "imap.zoho.com" | "imap.zoho.in" | "imap.zoho.eu" => "https://accounts.zoho.com/home#security/app_password",
-        "imap.mail.me.com" => "https://account.apple.com/account/manage",
-        "imap.mail.yahoo.com" => "https://login.yahoo.com/myaccount/security/app-password",
-        "imap.fastmail.com" => "https://app.fastmail.com/settings/security/apps",
-        "imap.aol.com" => "https://login.aol.com/account/security/app-passwords",
+/// Where to make an app password for an account on `host`. Google gets
+/// the address as a hint, so the right account opens when several are
+/// signed in to the browser.
+pub fn app_password_url(host: &str, email: &str) -> Option<String> {
+    Some(match host {
+        "imap.gmail.com" => format!("https://myaccount.google.com/apppasswords?authuser={}", email.trim().replace('@', "%40").replace('+', "%2B")),
+        "imap.zoho.com" | "imap.zoho.in" | "imap.zoho.eu" | "imap.zoho.com.au" => "https://accounts.zoho.com/home#security/app_password".into(),
+        "imap.mail.me.com" => "https://account.apple.com/account/manage".into(),
+        "imap.mail.yahoo.com" => "https://login.yahoo.com/myaccount/security/app-password".into(),
+        "imap.fastmail.com" => "https://app.fastmail.com/settings/security/apps".into(),
+        "imap.aol.com" => "https://login.aol.com/account/security/app-passwords".into(),
+        "imap.yandex.com" => "https://id.yandex.com/security/app-passwords".into(),
         _ => return None,
     })
 }
 
-/// Google shows app passwords as four groups ("abcd efgh ijkl mnop"); IMAP
-/// wants them without spaces. Other providers' passwords are kept as typed.
+/// Characters that ride along when a password is copied from a web page
+/// but are never part of it: zero-width spaces, joiners, soft hyphens and
+/// the byte-order mark.
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}' | '\u{00AD}')
+}
+
+/// Strip what copying adds: invisible characters, surrounding quotes and
+/// spaces. Google, Yahoo and AOL show app passwords as four groups of four
+/// letters ("abcd efgh ijkl mnop") but want them without the spaces, so
+/// those spaces go too. Any other password is kept exactly as typed.
 pub fn clean_password(host: &str, pw: &str) -> String {
-    let t = pw.trim();
+    let visible: String = pw.chars().filter(|c| !invisible(*c)).collect();
+    let mut t = visible.trim();
+    // "abcd efgh ijkl mnop" copied with the quotes around it.
+    let inner = t.trim_matches(['"', '\'', '“', '”', '‘', '’']);
+    if inner.len() < t.len() && looks_like_app_password(inner) {
+        t = inner;
+    }
     let squashed: String = t.chars().filter(|c| !c.is_whitespace()).collect();
-    if host.eq_ignore_ascii_case("imap.gmail.com") || (squashed.len() == 16 && squashed.chars().all(|c| c.is_ascii_alphabetic())) {
+    let grouped = squashed.len() == 16 && squashed.chars().all(|c| c.is_ascii_alphabetic());
+    if host.eq_ignore_ascii_case("imap.gmail.com") || grouped {
         squashed
     } else {
         t.to_string()
@@ -99,13 +132,16 @@ pub fn clean_password(host: &str, pw: &str) -> String {
 /// True when clipboard text looks like a freshly made app password, so the
 /// setup screen can fill it in by itself.
 pub fn looks_like_app_password(text: &str) -> bool {
-    let t = text.trim();
-    let squashed: String = t.chars().filter(|c| *c != ' ').collect();
-    let google_style = squashed.len() == 16 && squashed.chars().all(|c| c.is_ascii_lowercase());
-    // Yahoo, Apple and Zoho use 16 letters with dashes or none.
+    let visible: String = text.chars().filter(|c| !invisible(*c)).collect();
+    let t = visible.trim();
+    // Browsers copy the gaps between groups as spaces, non-breaking spaces
+    // or tabs depending on the page.
+    let groups: Vec<&str> = t.split(|c: char| c.is_whitespace()).filter(|g| !g.is_empty()).collect();
+    let squashed: String = groups.concat();
+    let google_style = squashed.len() == 16 && squashed.chars().all(|c| c.is_ascii_lowercase()) && (groups.len() == 1 || groups.iter().all(|g| g.len() == 4));
+    // Apple: four groups of four letters joined by dashes.
     let dashed = t.len() == 19 && t.split('-').count() == 4 && t.split('-').all(|g| g.len() == 4 && g.chars().all(|c| c.is_ascii_alphanumeric()));
-    let groups_ok = t.split(' ').all(|g| g.len() == 4) || !t.contains(' ');
-    (google_style && groups_ok) || dashed
+    google_style || dashed
 }
 
 fn tls() -> TlsConnector {
@@ -190,18 +226,113 @@ async fn starttls(tcp: &mut TcpStream, host: &str) -> Result<(), String> {
     }
 }
 
+/// The words the server sent with its refusal. async-imap reports it as
+/// `no response: code: Some(AuthenticationFailed), info: Some("…")`, which
+/// is no use to anyone, so pull out the server's own sentence.
+fn server_words(raw: &str) -> String {
+    let words = raw
+        .split_once("info: Some(\"")
+        .and_then(|(_, rest)| rest.rsplit_once("\")"))
+        .map(|(w, _)| w.replace("\\\"", "\"").replace("\\\\", "\\"))
+        .unwrap_or_else(|| raw.to_string());
+    let words = words.trim().trim_end_matches(" (Failure)").trim();
+    let words: String = words.chars().take(200).collect();
+    if words.is_empty() { raw.chars().take(200).collect() } else { words }
+}
+
+/// The provider's name, for messages.
+pub fn provider_name(host: &str) -> Option<&'static str> {
+    let h = host.to_ascii_lowercase();
+    Some(match () {
+        _ if h == "imap.gmail.com" => "Google",
+        _ if h.starts_with("imap.zoho.") => "Zoho",
+        _ if h == "imap.mail.me.com" => "iCloud",
+        _ if h == "imap.mail.yahoo.com" => "Yahoo",
+        _ if h == "imap.aol.com" => "AOL",
+        _ if h == "imap.fastmail.com" => "Fastmail",
+        _ if h.starts_with("imap.gmx.") => "GMX",
+        _ if h == "imap.mail.com" => "mail.com",
+        _ if h.starts_with("imap.yandex.") => "Yandex",
+        _ if is_microsoft_host(&h) => "Microsoft",
+        _ if is_local(&h) => "Proton Mail Bridge",
+        _ => return None,
+    })
+}
+
+pub fn is_microsoft_host(host: &str) -> bool {
+    let h = host.to_ascii_lowercase();
+    h.ends_with("outlook.com") || h.ends_with("office365.com") || h.ends_with("hotmail.com") || h.ends_with("live.com") || h.ends_with("outlook.office.com")
+}
+
+/// Shown before anyone wastes time making a password Microsoft won't take.
+pub const MICROSOFT_NO: &str = "Microsoft no longer lets apps sign in to Outlook, Hotmail or Microsoft 365 mail with a password, so Aru can't read this inbox yet. Gmail, iCloud, Yahoo, Zoho and Fastmail all work.";
+
 fn friendly_login_error(cfg: &Config, raw: &str) -> String {
+    let said = server_words(raw);
     let l = raw.to_ascii_lowercase();
-    if l.contains("application-specific password") || l.contains("app password") || (cfg.is_gmail() && l.contains("invalid credentials")) {
-        return "Gmail needs an app password here, not your normal password. Make one at myaccount.google.com/apppasswords (2-Step Verification must be on).".into();
+    let host = cfg.host.to_ascii_lowercase();
+    let who = provider_name(&host).unwrap_or("Your mail server");
+
+    if l.contains("basic authentication is disabled") || l.contains("logindisabled") || is_microsoft_host(&host) {
+        return MICROSOFT_NO.into();
     }
-    if l.contains("authenticationfailed") || l.contains("invalid credentials") || l.contains("login failed") || l.contains("authentication failed") {
-        return "The email or app password was not accepted. Check both and try again.".into();
+    if l.contains("web login required") || l.contains("log in via your web browser") || l.contains("please log in via") {
+        return "Google paused this sign-in to check it was you. Open Gmail in your browser, confirm it was you if Google asks, then press Connect again.".into();
     }
-    if l.contains("imap") && (l.contains("disabled") || l.contains("not enabled")) {
-        return "IMAP is turned off for this account. Turn it on in your mail settings and try again.".into();
+    if l.contains("too many") || l.contains("[unavailable]") || l.contains("try again later") || l.contains("temporarily") || l.contains("[inuse]") {
+        return format!("{who} is busy or limiting sign-ins right now. Wait a minute and press Connect again.");
     }
-    format!("The mail server said no: {}", raw.chars().take(200).collect::<String>())
+    let imap_off = l.contains("imap is disabled")
+        || l.contains("imap access is disabled")
+        || l.contains("not enabled for imap")
+        || l.contains("enable imap")
+        || l.contains("imap is not enabled")
+        || l.contains("imap access")
+        || (l.contains("imap") && (l.contains("disabled") || l.contains("not enabled")));
+    let refused = l.contains("authenticationfailed")
+        || l.contains("invalid credentials")
+        || l.contains("authentication failed")
+        || l.contains("login failed")
+        || l.contains("incorrect username")
+        || l.contains("incorrect password")
+        || l.contains("invalid login")
+        || l.contains("application-specific password")
+        || l.contains("app password");
+    if imap_off && !host.starts_with("imap.yandex.") {
+        return match who {
+            "Zoho" => "IMAP is turned off for this Zoho account. In Zoho Mail open Settings, Mail Accounts, IMAP Access, turn it on, then press Connect again.".into(),
+            _ => format!("IMAP is turned off for this account. Turn on IMAP access in your {who} mail settings, then press Connect again."),
+        };
+    }
+    if refused || imap_off {
+        return match who {
+            "Google" => format!(
+                "Google didn't accept that password. Aru needs an app password, not your normal Gmail password, and it must be made while signed in as {}. Press Get an app password, check that account is the one shown at the top right, then copy the 16 letters.",
+                cfg.user
+            ),
+            "iCloud" => "Apple didn't accept that password. Aru needs an app-specific password, not your Apple Account password: account.apple.com, Sign-In and Security, App-Specific Passwords.".into(),
+            "Yahoo" | "AOL" => format!("{who} didn't accept that password. Aru needs an app password, not your normal one: Account security, then Generate app password."),
+            "Zoho" => "Zoho didn't accept that password. If your account has two-factor sign-in, Aru needs an app password from Zoho Accounts, Security, App Passwords. Also check IMAP Access is on in Zoho Mail settings.".into(),
+            "Fastmail" => "Fastmail didn't accept that password. Aru needs an app password with IMAP access: Settings, Privacy & Security, Manage app passwords.".into(),
+            "Yandex" => "Yandex didn't accept that password. Aru needs an app password for Mail (id.yandex.com, Security, App passwords), and IMAP turned on in Yandex Mail settings.".into(),
+            "Proton Mail Bridge" => "Proton Mail Bridge didn't accept that password. Use the password Bridge shows for this account, not your Proton password.".into(),
+            _ => "Your mail server didn't accept that email and password. Many providers need an app password from the account's security settings rather than your normal password.".into(),
+        };
+    }
+    format!("{who} didn't let Aru sign in. It said: \"{said}\"")
+}
+
+/// SASL PLAIN (RFC 4616): "\0user\0password".
+struct Plain<'a> {
+    user: &'a str,
+    password: &'a str,
+}
+
+impl async_imap::Authenticator for Plain<'_> {
+    type Response = Vec<u8>;
+    fn process(&mut self, _: &[u8]) -> Vec<u8> {
+        format!("\0{}\0{}", self.user, self.password).into_bytes()
+    }
 }
 
 async fn open(cfg: &Config) -> Result<Session, String> {
@@ -232,7 +363,22 @@ async fn open(cfg: &Config) -> Result<Session, String> {
                 .map_err(|e| format!("No greeting from {}: {e}", cfg.host))?
                 .ok_or_else(|| format!("{} closed the connection.", cfg.host))?;
         }
-        client.login(&cfg.user, &cfg.password).await.map_err(|(e, _)| friendly_login_error(cfg, &e.to_string()))
+        let raw = match client.login(&cfg.user, &cfg.password).await {
+            Ok(session) => return Ok(session),
+            // LOGIN can't carry non-ASCII passwords on every server, and a
+            // few servers reject LOGIN outright: try SASL PLAIN once.
+            Err((e, client)) if !cfg.password.is_ascii() || matches!(e, async_imap::error::Error::Bad(_)) => {
+                match client.authenticate("PLAIN", Plain { user: &cfg.user, password: &cfg.password }).await {
+                    Ok(session) => return Ok(session),
+                    Err((e2, _)) => format!("{e} / {e2}"),
+                }
+            }
+            Err((e, _)) => e.to_string(),
+        };
+        // The server's own words go to aru.log (never the password), so a
+        // report of a failed sign-in can be traced.
+        crate::life::log(&format!("Mail sign-in to {}:{} refused: {}", cfg.host, cfg.port, server_words(&raw)));
+        Err(friendly_login_error(cfg, &raw))
     };
     tokio::time::timeout(TIMEOUT, connect).await.map_err(|_| format!("{} took too long to answer.", cfg.host))?
 }
@@ -717,8 +863,11 @@ mod tests {
         assert_eq!(server_for("x@me.com").0, "imap.mail.me.com");
         assert_eq!(server_for("x@company.io"), ("imap.company.io".into(), 993));
         assert_eq!(server_for("x@proton.me"), ("127.0.0.1".into(), 1143));
-        assert_eq!(app_password_url("a@gmail.com"), Some("https://myaccount.google.com/apppasswords"));
-        assert_eq!(app_password_url("a@company.io"), None);
+        assert_eq!(app_password_url("imap.gmail.com", "a@gmail.com").as_deref(), Some("https://myaccount.google.com/apppasswords?authuser=a%40gmail.com"));
+        assert_eq!(app_password_url("imap.company.io", "a@company.io"), None);
+        assert_eq!(server_for("x@outlook.com").0, "outlook.office365.com");
+        assert_eq!(server_for("x@yahoo.co.in").0, "imap.mail.yahoo.com");
+        assert_eq!(server_for("x@gmail.com."), ("imap.gmail.com".into(), 993));
     }
 
     #[test]
@@ -731,6 +880,69 @@ mod tests {
         assert!(!looks_like_app_password("hello world"));
         assert!(!looks_like_app_password("https://example.com/abcdefghijklmn"));
         assert!(!looks_like_app_password("abcdefgh ijklmnop"));
+        // Copied from a web page: non-breaking spaces, zero-width spaces.
+        assert!(looks_like_app_password("abcd\u{a0}efgh\u{a0}ijkl\u{a0}mnop"));
+        assert!(looks_like_app_password("\u{200b}abcd efgh ijkl mnop\u{200b}\n"));
+        assert_eq!(clean_password("imap.gmail.com", "abcd\u{a0}efgh\u{200b} ijkl\tmnop"), "abcdefghijklmnop");
+        assert_eq!(clean_password("imap.mail.me.com", "\u{feff}abcd-efgh-ijkl-mnop "), "abcd-efgh-ijkl-mnop");
+        assert_eq!(clean_password("imap.gmail.com", "\"abcd efgh ijkl mnop\""), "abcdefghijklmnop");
+        assert_eq!(clean_password("imap.company.io", "\"quoted\""), "\"quoted\"");
+    }
+
+    /// Aru's real sign-in path against real servers, with made-up accounts:
+    /// every refusal must come back as a plain sentence, never raw server
+    /// output. Run by .github/workflows/mail-probe.yml:
+    /// cargo test real_servers -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn real_servers() {
+        for (host, user, pw) in [
+            ("imap.gmail.com", "aru.probe.test.4821@gmail.com", "abcdefghijklmnop"),
+            ("imap.mail.yahoo.com", "aru.probe.test.4821@yahoo.com", "abcdefghijklmnop"),
+            ("imap.mail.me.com", "aru.probe.test.4821@icloud.com", "abcd-efgh-ijkl-mnop"),
+            ("imap.zoho.com", "aru.probe.test.4821@zohomail.com", "abcdefghijklmnop"),
+            ("imap.fastmail.com", "aru.probe.test.4821@fastmail.com", "abcdefghijklmnop"),
+            ("imap.gmx.com", "aru.probe.test.4821@gmx.com", "pässwörd"),
+            ("outlook.office365.com", "aru.probe.test.4821@outlook.com", "abcdefghijklmnop"),
+        ] {
+            let cfg = Config { host: host.into(), port: 993, user: user.into(), password: pw.into() };
+            let Err(err) = open(&cfg).await else { panic!("{host}: a made-up account signed in") };
+            println!("{host}: {err}");
+            assert!(err.contains("didn't accept") || err == MICROSOFT_NO, "{host}: {err}");
+        }
+    }
+
+    /// What real servers answered a wrong password (scripts/mail_probe.py,
+    /// 10 Dec 2026), as async-imap reports it.
+    #[test]
+    fn login_errors() {
+        let cfg = |host: &str| Config { host: host.into(), port: 993, user: "me@example.com".into(), password: String::new() };
+        let no = |info: &str| format!("no response: code: Some(AuthenticationFailed), info: Some(\"{info}\")");
+        let gmail = friendly_login_error(&cfg("imap.gmail.com"), &no("Invalid credentials (Failure)"));
+        assert!(gmail.contains("app password") && gmail.contains("me@example.com"), "{gmail}");
+        for (host, info) in [
+            ("imap.mail.yahoo.com", "LOGIN Invalid credentials"),
+            ("imap.mail.me.com", "Authentication Failed"),
+            ("imap.zoho.com", "Invalid credentials(Failure)"),
+            ("imap.aol.com", "LOGIN Invalid credentials"),
+            ("imap.gmx.com", "authentication failed"),
+            ("imap.yandex.com", "LOGIN invalid credentials or IMAP is disabled sc=abc"),
+            ("imap.acme.io", "LOGIN failed."),
+        ] {
+            let m = friendly_login_error(&cfg(host), &no(info));
+            assert!(m.contains("didn't accept"), "{host}: {m}");
+            assert!(!m.contains("Some("), "{host}: {m}");
+        }
+        let fm = friendly_login_error(&cfg("imap.fastmail.com"), "no response: code: None, info: Some(\"Incorrect username, password or access token.\")");
+        assert!(fm.starts_with("Fastmail didn't accept"), "{fm}");
+        let ms = friendly_login_error(&cfg("outlook.office365.com"), "no response: code: None, info: Some(\"Basic authentication is disabled.\")");
+        assert_eq!(ms, MICROSOFT_NO);
+        let web = friendly_login_error(&cfg("imap.gmail.com"), &no("[ALERT] Please log in via your web browser: https://support.google.com/mail/accounts/answer/78754 (Failure)"));
+        assert!(web.contains("confirm it was you"), "{web}");
+        let zoho = friendly_login_error(&cfg("imap.zoho.com"), "no response: code: None, info: Some(\"You are yet to enable IMAP for your account.\")");
+        assert!(zoho.contains("IMAP Access"), "{zoho}");
+        let odd = friendly_login_error(&cfg("imap.acme.io"), "no response: code: None, info: Some(\"Account \\\"x\\\" suspended\")");
+        assert_eq!(odd, "Your mail server didn't let Aru sign in. It said: \"Account \"x\" suspended\"");
     }
 
     #[test]

@@ -5,7 +5,16 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /** kind "imap": email + app password; "google": signed in through your own Google Cloud app. */
 export type Account = { email: string; color: string; needs_auth: boolean; calendar_default: boolean; kind: "imap" | "google"; has_calendar: boolean };
-export type MailGuess = { host: string; port: number; app_password_url: string | null; gmail: boolean };
+export type MailGuess = {
+  host: string;
+  port: number;
+  app_password_url: string | null;
+  gmail: boolean;
+  /** "Google", "iCloud", "Zoho"… when Aru knows who runs the server. */
+  provider: string | null;
+  /** Why this address can't work (Outlook/Microsoft), before any typing of passwords. */
+  unsupported: string | null;
+};
 
 export type MessageSummary = {
   account: string;
