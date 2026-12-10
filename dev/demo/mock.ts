@@ -184,6 +184,27 @@ const responses: Record<string, (a: any) => unknown> = {
   settings_set: (a) => { SETTINGS[a.key] = a.value; void emit("settings:changed", [a.key, a.value]); return null; },
   autostart_get: () => true,
   google_client_ready: () => true,
+  mail_guess: (a) => {
+    const d = String(a.email).split("@")[1]?.toLowerCase() ?? "";
+    const ms = /^(outlook|hotmail|live|msn)\./.test(d);
+    const gmail = d === "gmail.com";
+    return {
+      host: ms ? "outlook.office365.com" : gmail ? "imap.gmail.com" : `imap.${d}`,
+      port: 993,
+      app_password_url: gmail ? `https://myaccount.google.com/apppasswords?authuser=${encodeURIComponent(a.email)}` : null,
+      gmail,
+      provider: ms ? "Microsoft" : gmail ? "Google" : null,
+      unsupported: ms ? "Microsoft no longer lets apps sign in to Outlook, Hotmail or Microsoft 365 mail with a password, so Aru can't read this inbox yet. Gmail, iCloud, Yahoo, Zoho and Fastmail all work." : null,
+    };
+  },
+  // Demo: "wrong" in the password shows the error path.
+  imap_account_add: (a) => {
+    if (String(a.password).includes("wrong"))
+      throw `Google didn't accept that password. Aru needs an app password, not your normal Gmail password, and it must be made while signed in as ${a.email}. Press Get an app password, check that account is the one shown at the top right, then copy the 16 letters.`;
+    (window as any).__aruAdded = a;
+    return a.email;
+  },
+  clipboard_app_password: () => (window as any).__aruClipboard ?? null,
   accounts_list: () => ACCOUNTS,
   mail_list: (a) => ({ messages: MAIL.filter((m) => a.accounts.includes(m.account)), pages: {}, errors: {} }),
   mail_get: (a) => {

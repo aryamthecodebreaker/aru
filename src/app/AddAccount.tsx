@@ -1,6 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ExternalLink } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errText, type MailGuess } from "../lib/api";
 import { useDebounced } from "../lib/hooks";
 import { Notice, Spinner } from "../ui/controls";
@@ -30,7 +30,10 @@ export function AddAccount({ onAdded, onCancel, first }: { onAdded: (email: stri
   useEffect(() => {
     if (!emailOk) return setGuess(null);
     let live = true;
-    void api.mailGuess(typed).then((g) => live && setGuess(g)).catch(() => live && setGuess(null));
+    void api
+      .mailGuess(typed)
+      .then((g) => live && setGuess(g))
+      .catch(() => live && setGuess(null));
     return () => {
       live = false;
     };
@@ -54,7 +57,9 @@ export function AddAccount({ onAdded, onCancel, first }: { onAdded: (email: stri
   }, [password]);
 
   const gmail = guess?.gmail ?? false;
+  const unsupported = guess?.unsupported ?? null;
   const submit = async () => {
+    if (busy) return;
     setBusy(true);
     setErr(null);
     try {
@@ -66,6 +71,18 @@ export function AddAccount({ onAdded, onCancel, first }: { onAdded: (email: stri
       setBusy(false);
     }
   };
+
+  // A password picked up from the clipboard connects by itself: copying it
+  // is the last thing the user has to do. Only once per password, so an
+  // error stays on screen instead of retrying in a loop.
+  const autoTried = useRef("");
+  useEffect(() => {
+    if (!picked || !password || !emailOk || unsupported || busy || autoTried.current === password) return;
+    if (email.trim() !== typed) return;
+    autoTried.current = password;
+    void submit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked, password, emailOk, unsupported, typed, email]);
 
   return (
     <form
@@ -81,74 +98,81 @@ export function AddAccount({ onAdded, onCancel, first }: { onAdded: (email: stri
         <input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@gmail.com" autoComplete="email" spellCheck={false} autoFocus />
       </label>
 
-      <div className="add-step">
-        <span className="srow-l">App password</span>
-        <p className="faint srow-h">
-          {gmail
-            ? "Gmail doesn't let apps use your normal password. Make an app password: name it Aru, press Create, then copy the 16 letters. Aru fills them in here."
-            : "Most mail services want an app password for apps like Aru. Make one in your account's security settings and copy it."}
-        </p>
-        <div className="row">
-          {guess?.app_password_url && (
-            <button type="button" className="btn sm" onClick={() => void openUrl(guess.app_password_url!)}>
-              Get an app password <ExternalLink />
-            </button>
-          )}
-          {gmail && (
-            <button type="button" className="btn ghost sm" onClick={() => void openUrl(TWO_STEP)}>
-              No app password option? Turn on 2-Step Verification <ExternalLink />
-            </button>
-          )}
-        </div>
-        <input
-          className="field mono"
-          type="password"
-          value={password}
-          onChange={(e) => {
-            setPassword(e.target.value);
-            setPicked(false);
-          }}
-          placeholder={gmail ? "abcd efgh ijkl mnop" : "App password"}
-          autoComplete="off"
-          spellCheck={false}
-          aria-label="App password"
-        />
-        {picked && (
-          <span className="faint srow-h">
-            <Check size={12} aria-hidden /> Picked up from your clipboard
-          </span>
-        )}
-      </div>
+      {unsupported && <Notice>{unsupported}</Notice>}
 
-      <label>
-        <span className="srow-l">Calendar link (optional)</span>
-        <span className="faint srow-h">
-          {gmail
-            ? "Google Calendar: Settings, click your calendar, then copy \"Secret address in iCal format\"."
-            : "Your calendar's private iCal or webcal link, if it has one."}
-          {gmail && (
-            <>
-              {" "}
-              <button type="button" className="link-btn" onClick={() => void openUrl(GCAL_SETTINGS)}>
-                Open calendar settings
-              </button>
-            </>
-          )}
-        </span>
-        <input className="field mono" value={calendar} onChange={(e) => setCalendar(e.target.value)} placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" spellCheck={false} />
-      </label>
+      {!unsupported && (
+        <>
+          <div className="add-step">
+            <span className="srow-l">App password</span>
+            <p className="faint srow-h">
+              {gmail
+                ? "Gmail doesn't let apps use your normal password. Make an app password: name it Aru, press Create, then copy the 16 letters. Aru fills them in and connects."
+                : guess?.provider
+                  ? `${guess.provider} wants an app password for apps like Aru. Make one, copy it, and Aru fills it in and connects.`
+                  : "Most mail services want an app password for apps like Aru. Make one in your account's security settings and copy it."}
+            </p>
+            <div className="row">
+              {guess?.app_password_url && (
+                <button type="button" className="btn sm" onClick={() => void openUrl(guess.app_password_url!)}>
+                  Get an app password <ExternalLink />
+                </button>
+              )}
+              {gmail && (
+                <button type="button" className="btn ghost sm" onClick={() => void openUrl(TWO_STEP)}>
+                  No app password option? Turn on 2-Step Verification <ExternalLink />
+                </button>
+              )}
+            </div>
+            <input
+              className="field mono"
+              type="password"
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setPicked(false);
+              }}
+              placeholder={gmail ? "abcd efgh ijkl mnop" : "App password"}
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="App password"
+            />
+            {picked && (
+              <span className="faint srow-h">
+                <Check size={12} aria-hidden /> Picked up from your clipboard
+                {busy ? ", connecting…" : ""}
+              </span>
+            )}
+          </div>
 
-      <details className="add-advanced">
-        <summary className="faint">Mail server</summary>
-        <div className="row">
-          <input className="field mono grow" value={host} onChange={(e) => setHost(e.target.value)} placeholder={guess?.host ?? "imap.example.com"} aria-label="IMAP server" spellCheck={false} />
-          <input className="field mono port" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} placeholder={String(guess?.port ?? 993)} aria-label="IMAP port" inputMode="numeric" />
-        </div>
-      </details>
+          <label>
+            <span className="srow-l">Calendar link (optional)</span>
+            <span className="faint srow-h">
+              {gmail ? 'Google Calendar: Settings, click your calendar, then copy "Secret address in iCal format".' : "Your calendar's private iCal or webcal link, if it has one."}
+              {gmail && (
+                <>
+                  {" "}
+                  <button type="button" className="link-btn" onClick={() => void openUrl(GCAL_SETTINGS)}>
+                    Open calendar settings
+                  </button>
+                </>
+              )}
+            </span>
+            <input className="field mono" value={calendar} onChange={(e) => setCalendar(e.target.value)} placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" spellCheck={false} />
+          </label>
+
+          <details className="add-advanced">
+            <summary className="faint">Mail server</summary>
+            <div className="row">
+              <input className="field mono grow" value={host} onChange={(e) => setHost(e.target.value)} placeholder={guess?.host ?? "imap.example.com"} aria-label="IMAP server" spellCheck={false} />
+              <input className="field mono port" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} placeholder={String(guess?.port ?? 993)} aria-label="IMAP port" inputMode="numeric" />
+            </div>
+          </details>
+        </>
+      )}
 
       {err && <Notice>{err}</Notice>}
       <div className="row">
-        <button className="btn primary" disabled={!emailOk || !password.trim() || busy}>
+        <button className="btn primary" disabled={!emailOk || !password.trim() || busy || !!unsupported}>
           {busy ? <Spinner /> : null} {busy ? "Checking…" : "Connect"}
         </button>
         {onCancel && (

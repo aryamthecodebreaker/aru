@@ -48,29 +48,207 @@ pub fn ical_url(email: &str) -> Option<String> {
     secrets::read(&ical_key(email)).filter(|s| !s.is_empty())
 }
 
+fn is_loopback(h: &str) -> bool {
+    matches!(h.to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]")
+}
+
 fn valid_email(e: &str) -> bool {
     let Some((user, domain)) = e.split_once('@') else { return false };
     !user.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.') && !e.chars().any(|c| c.is_whitespace() || c == ',')
 }
 
 /// What the setup screen shows once an email is typed: the server Aru will
-/// use and where to make an app password.
+/// use, who runs it, where to make an app password, and whether that
+/// provider can work at all.
 #[derive(serde::Serialize)]
 pub struct Guess {
     pub host: String,
     pub port: u16,
     pub app_password_url: Option<String>,
     pub gmail: bool,
+    pub provider: Option<String>,
+    pub unsupported: Option<String>,
 }
 
-pub fn guess(email: &str) -> Guess {
-    let (host, port) = imap::server_for(email.trim());
+fn guess_for(email: &str, host: String, port: u16) -> Guess {
     Guess {
         gmail: host == "imap.gmail.com",
-        app_password_url: imap::app_password_url(email.trim()).map(str::to_string),
+        app_password_url: imap::app_password_url(&host, email),
+        provider: imap::provider_name(&host).map(str::to_string),
+        unsupported: imap::is_microsoft_host(&host).then(|| imap::MICROSOFT_NO.to_string()),
         host,
         port,
     }
+}
+
+#[cfg(test)]
+fn guess(email: &str) -> Guess {
+    let (host, port) = imap::server_for(email);
+    guess_for(email.trim(), host, port)
+}
+
+/// Like `guess`, but finds the real server for custom domains (a company
+/// on Google Workspace or Zoho, a domain at a web host) from Thunderbird's
+/// public provider list and the domain's mail (MX) records.
+pub async fn guess_online(state: &AppState, email: &str) -> Guess {
+    let (host, port) = discover(&state.http, email).await;
+    guess_for(email.trim(), host, port)
+}
+
+fn discovered() -> &'static Mutex<HashMap<String, (String, u16)>> {
+    static C: OnceLock<Mutex<HashMap<String, (String, u16)>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The IMAP server for an address. Known providers answer at once; for
+/// other domains Aru asks Thunderbird's provider database (ISPDB), then
+/// looks at who receives the domain's mail. Falls back to imap.<domain>.
+pub async fn discover(http: &reqwest::Client, email: &str) -> (String, u16) {
+    let domain = imap::domain_of(email);
+    if let Some(k) = imap::known_server(&domain) {
+        return k;
+    }
+    if domain.is_empty() || !domain.contains('.') {
+        return (format!("imap.{domain}"), 993);
+    }
+    if let Some(hit) = discovered().lock().ok().and_then(|c| c.get(&domain).cloned()) {
+        return hit;
+    }
+    let look = async {
+        if let Some(f) = ispdb(http, &domain).await {
+            return Some(f);
+        }
+        let mx = mx_hosts(http, &domain).await;
+        if let Some(f) = mx.iter().find_map(|m| server_for_mx(m)) {
+            return Some(f);
+        }
+        // A web host's own domain is often in the database even when its
+        // customers' domains aren't.
+        let base = mx.first().map(|m| base_domain(m)).filter(|b| *b != domain)?;
+        ispdb(http, &base).await
+    };
+    match tokio::time::timeout(std::time::Duration::from_secs(8), look).await {
+        Ok(Some(found)) => {
+            if let Ok(mut c) = discovered().lock() {
+                c.insert(domain, found.clone());
+            }
+            found
+        }
+        _ => (format!("imap.{domain}"), 993),
+    }
+}
+
+/// "mx1.mail.hostinger.com." -> "hostinger.com".
+fn base_domain(host: &str) -> String {
+    let labels: Vec<&str> = host.trim_end_matches('.').split('.').collect();
+    let n = labels.len();
+    let keep = if n >= 3 && ["co", "com", "net", "org", "ac"].contains(&labels[n - 2]) && labels[n - 1].len() == 2 { 3 } else { 2 };
+    labels[n.saturating_sub(keep)..].join(".").to_ascii_lowercase()
+}
+
+/// IMAP server for a domain whose mail goes to a provider Aru knows.
+fn server_for_mx(mx: &str) -> Option<(String, u16)> {
+    let m = mx.trim_end_matches('.').to_ascii_lowercase();
+    let end = |s: &str| m == s || m.ends_with(&format!(".{s}"));
+    let host = if end("google.com") || end("googlemail.com") {
+        "imap.gmail.com"
+    } else if end("zoho.in") {
+        "imap.zoho.in"
+    } else if end("zoho.eu") {
+        "imap.zoho.eu"
+    } else if end("zoho.com.au") {
+        "imap.zoho.com.au"
+    } else if end("zoho.com") || end("zohomail.com") {
+        "imap.zoho.com"
+    } else if end("icloud.com") {
+        "imap.mail.me.com"
+    } else if end("messagingengine.com") {
+        "imap.fastmail.com"
+    } else if end("yahoodns.net") {
+        "imap.mail.yahoo.com"
+    } else if end("outlook.com") || end("office365.us") || end("outlook.cn") {
+        "outlook.office365.com"
+    } else if end("protonmail.ch") {
+        return Some(("127.0.0.1".into(), 1143));
+    } else if end("yandex.net") || end("yandex.ru") {
+        "imap.yandex.com"
+    } else if end("secureserver.net") {
+        "imap.secureserver.net"
+    } else if end("hostinger.com") || end("hostinger.in") {
+        "imap.hostinger.com"
+    } else if end("privateemail.com") {
+        "mail.privateemail.com"
+    } else if end("mailbox.org") {
+        "imap.mailbox.org"
+    } else {
+        return None;
+    };
+    Some((host.into(), 993))
+}
+
+/// Mail servers for a domain, most preferred first, over DNS-over-HTTPS
+/// (Rust has no system MX lookup without another dependency).
+async fn mx_hosts(http: &reqwest::Client, domain: &str) -> Vec<String> {
+    let url = format!("https://cloudflare-dns.com/dns-query?name={domain}&type=MX");
+    let Ok(resp) = http.get(&url).header("Accept", "application/dns-json").timeout(std::time::Duration::from_secs(4)).send().await else { return vec![] };
+    let Ok(v) = resp.json::<serde_json::Value>().await else { return vec![] };
+    parse_mx(&v)
+}
+
+fn parse_mx(v: &serde_json::Value) -> Vec<String> {
+    let mut mx: Vec<(u32, String)> = v["Answer"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|r| r["type"].as_u64() == Some(15))
+                .filter_map(|r| {
+                    let (pref, host) = r["data"].as_str()?.trim().split_once(' ')?;
+                    Some((pref.parse().unwrap_or(100), host.trim().trim_end_matches('.').to_ascii_lowercase()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    mx.sort();
+    mx.into_iter().map(|(_, h)| h).filter(|h| !h.is_empty()).collect()
+}
+
+/// Thunderbird's public provider database: the IMAP server for a domain.
+async fn ispdb(http: &reqwest::Client, domain: &str) -> Option<(String, u16)> {
+    let url = format!("https://autoconfig.thunderbird.net/v1.1/{domain}");
+    let resp = http.get(&url).timeout(std::time::Duration::from_secs(4)).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    parse_ispdb(&resp.text().await.ok()?, domain)
+}
+
+/// The first IMAP server in an ISPDB file, preferring direct TLS (port
+/// 993), which is all Aru speaks to remote servers.
+fn parse_ispdb(xml: &str, domain: &str) -> Option<(String, u16)> {
+    let tag = |block: &str, name: &str| -> Option<String> {
+        let open = format!("<{name}>");
+        let start = block.find(&open)? + open.len();
+        let end = block[start..].find(&format!("</{name}>"))?;
+        Some(block[start..start + end].trim().to_string())
+    };
+    let mut fallback = None;
+    for block in xml.split("<incomingServer").skip(1) {
+        let head = &block[..block.find('>')?];
+        if !head.contains("\"imap\"") {
+            continue;
+        }
+        let body = &block[..block.find("</incomingServer>").unwrap_or(block.len())];
+        let host = tag(body, "hostname")?.replace("%EMAILDOMAIN%", domain);
+        if host.contains('%') || host.is_empty() {
+            continue;
+        }
+        let port: u16 = tag(body, "port").and_then(|p| p.parse().ok()).unwrap_or(993);
+        if tag(body, "socketType").as_deref() == Some("SSL") {
+            return Some((host, port));
+        }
+        fallback.get_or_insert((host, 993));
+    }
+    fallback
 }
 
 /// Download and check a calendar link. Returns the normalized link.
@@ -96,9 +274,20 @@ pub async fn add_account(
     if !valid_email(&email) {
         return Err("That email address doesn't look right.".into());
     }
-    let (g_host, g_port) = imap::server_for(&email);
-    let host = host.map(|h| h.trim().to_string()).filter(|h| !h.is_empty()).unwrap_or(g_host);
-    let port = port.filter(|p| *p > 0).unwrap_or(g_port);
+    let host = host.map(|h| h.trim().to_string()).filter(|h| !h.is_empty());
+    let (host, port) = match host {
+        Some(h) => {
+            let p = port.filter(|p| *p > 0).unwrap_or(if is_loopback(&h) { 1143 } else { 993 });
+            (h, p)
+        }
+        None => {
+            let (h, p) = discover(&state.http, &email).await;
+            (h, port.filter(|p| *p > 0).unwrap_or(p))
+        }
+    };
+    if imap::is_microsoft_host(&host) {
+        return Err(imap::MICROSOFT_NO.into());
+    }
     let password = imap::clean_password(&host, password);
     if password.is_empty() {
         return Err("Paste the app password first.".into());
@@ -250,6 +439,59 @@ mod tests {
     fn guesses() {
         let g = guess(" a@gmail.com ");
         assert!(g.gmail);
-        assert_eq!(g.app_password_url.as_deref(), Some("https://myaccount.google.com/apppasswords"));
+        assert_eq!(g.app_password_url.as_deref(), Some("https://myaccount.google.com/apppasswords?authuser=a%40gmail.com"));
+        assert!(g.unsupported.is_none());
+        let o = guess("me@hotmail.co.uk");
+        assert!(o.unsupported.is_some());
+        assert_eq!(guess("me@yahoo.fr").host, "imap.mail.yahoo.com");
+    }
+
+    /// Finding the server for custom domains over the network.
+    /// cargo test real_discovery -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn real_discovery() {
+        let http = reqwest::Client::new();
+        for (email, want) in [
+            ("someone@web.de", "imap.web.de"),
+            ("someone@stripe.com", "imap.gmail.com"),
+            ("someone@zoho.com", "imap.zoho.com"),
+            ("someone@microsoft.com", "outlook.office365.com"),
+            ("someone@t-online.de", "secureimap.t-online.de"),
+        ] {
+            let got = discover(&http, email).await;
+            println!("{email}: {got:?}");
+            assert_eq!(got.0, want, "{email}");
+        }
+    }
+
+    #[test]
+    fn mx_records() {
+        let v: serde_json::Value = serde_json::from_str(r#"{"Status":0,"Answer":[
+            {"name":"acme.io","type":15,"TTL":300,"data":"10 alt1.aspmx.l.google.com."},
+            {"name":"acme.io","type":15,"TTL":300,"data":"1 aspmx.l.google.com."}]}"#).unwrap();
+        let mx = parse_mx(&v);
+        assert_eq!(mx[0], "aspmx.l.google.com");
+        assert_eq!(server_for_mx(&mx[0]), Some(("imap.gmail.com".into(), 993)));
+        assert_eq!(server_for_mx("mx.zoho.in"), Some(("imap.zoho.in".into(), 993)));
+        assert_eq!(server_for_mx("acme-io.mail.protection.outlook.com").unwrap().0, "outlook.office365.com");
+        assert_eq!(server_for_mx("mx1.hostinger.com").unwrap().0, "imap.hostinger.com");
+        assert_eq!(server_for_mx("mail.acme.io"), None);
+        assert!(parse_mx(&serde_json::json!({"Status": 3})).is_empty());
+        assert_eq!(base_domain("mx1.mail.hostinger.com."), "hostinger.com");
+        assert_eq!(base_domain("mx.example.co.uk"), "example.co.uk");
+    }
+
+    #[test]
+    fn ispdb_files() {
+        let xml = r#"<clientConfig version="1.1"><emailProvider id="web.de">
+          <incomingServer type="pop3"><hostname>pop3.web.de</hostname><port>995</port><socketType>SSL</socketType></incomingServer>
+          <incomingServer type="imap"><hostname>imap.web.de</hostname><port>143</port><socketType>STARTTLS</socketType></incomingServer>
+          <incomingServer type="imap"><hostname>imap.web.de</hostname><port>993</port><socketType>SSL</socketType></incomingServer>
+        </emailProvider></clientConfig>"#;
+        assert_eq!(parse_ispdb(xml, "web.de"), Some(("imap.web.de".into(), 993)));
+        let starttls_only = r#"<incomingServer type="imap"><hostname>mail.%EMAILDOMAIN%</hostname><port>143</port><socketType>STARTTLS</socketType></incomingServer>"#;
+        assert_eq!(parse_ispdb(starttls_only, "acme.io"), Some(("mail.acme.io".into(), 993)));
+        assert_eq!(parse_ispdb("<html>not found</html>", "x.io"), None);
     }
 }

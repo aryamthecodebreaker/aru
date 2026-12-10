@@ -1,0 +1,50 @@
+# Asks real mail servers how they answer a wrong app password, so the
+# sign-in error messages in src-tauri/src/mail/imap.rs match reality.
+# Made-up accounts only. Runs when the mail code changes, or by hand.
+name: Mail probe
+
+on:
+  pull_request:
+    paths:
+      - "src-tauri/src/mail/**"
+      - "scripts/mail_probe.py"
+      - ".github/workflows/mail-probe.yml"
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "src-tauri/src/mail/**"
+      - "scripts/mail_probe.py"
+      - ".github/workflows/mail-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  servers:
+    name: Real server answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/mail_probe.py
+
+  aru:
+    name: Aru's sign-in against real servers
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm run build
+      - name: Linux libraries for the Tauri crate
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Sign-in errors and server discovery
+        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml -- --ignored --nocapture real_servers real_discovery
