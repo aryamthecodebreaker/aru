@@ -28,6 +28,10 @@ pub struct Rect {
 
 impl Rect {
     pub fn contains(&self, px: f64, py: f64, pad: f64) -> bool {
+        // An empty rect (the notch tucked away) is never hovered.
+        if self.w <= 0.0 || self.h <= 0.0 {
+            return false;
+        }
         px >= self.x - pad && px <= self.x + self.w + pad && py >= self.y - pad && py <= self.y + self.h + pad
     }
 }
@@ -66,6 +70,10 @@ pub struct NotchState {
     pub reset: AtomicBool,
     /// The window that had the keyboard before the command bar took it.
     pub prev_focus: Mutex<isize>,
+    /// The screen the notch was last placed on, with its scale (x1000), to
+    /// notice a monitor being plugged in or out, a resolution or scale
+    /// change, or the laptop waking up docked differently.
+    pub placed_on: Mutex<Option<(Screen, i32)>>,
 }
 
 impl Default for NotchState {
@@ -79,6 +87,7 @@ impl Default for NotchState {
             command: AtomicBool::new(false),
             reset: AtomicBool::new(false),
             prev_focus: Mutex::new(0),
+            placed_on: Mutex::new(None),
         }
     }
 }
@@ -199,6 +208,74 @@ fn raise(w: &WebviewWindow) {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn raise(_w: &WebviewWindow) {}
+
+/// A screen as (x, y, width, height) in physical pixels.
+pub type Screen = (i32, i32, i32, i32);
+
+/// Does a window rect (left, top, right, bottom) cover the whole screen?
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn covers(r: (i32, i32, i32, i32), s: Screen) -> bool {
+    let (x, y, w, h) = s;
+    w > 0 && h > 0 && r.0 <= x && r.1 <= y && r.2 >= x + w && r.3 >= y + h
+}
+
+/// Is a full-screen app (a game, a video, a slideshow, a browser after F11)
+/// in front on screen `s`? Not the desktop, not the taskbar or Alt+Tab, not
+/// Aru, and not an ordinary maximised window (which only covers the whole
+/// screen when the taskbar auto-hides).
+#[cfg(windows)]
+fn fullscreen_app(s: Screen) -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsZoomed,
+        GWL_STYLE, WS_CAPTION,
+    };
+    let fg = unsafe { GetForegroundWindow() };
+    if fg.0.is_null() {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(fg, Some(&mut pid)) };
+    if pid == std::process::id() {
+        return false;
+    }
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetClassNameW(fg, &mut buf) }.max(0) as usize;
+    let class = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
+    const SHELL: [&str; 9] = [
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+        "MultitaskingViewFrame",
+        "XamlExplorerHostIslandWindow",
+        "TaskSwitcherWnd",
+        "ForegroundStaging",
+        "Windows.UI.Core.CoreWindow",
+    ];
+    if SHELL.contains(&class.as_str()) {
+        return false;
+    }
+    if unsafe { IsIconic(fg) }.as_bool() {
+        return false;
+    }
+    let captioned = (unsafe { GetWindowLongW(fg, GWL_STYLE) } as u32 & WS_CAPTION.0) == WS_CAPTION.0;
+    if captioned && unsafe { IsZoomed(fg) }.as_bool() {
+        return false;
+    }
+    let mut r = RECT::default();
+    if unsafe { GetWindowRect(fg, &mut r) }.is_err() {
+        return false;
+    }
+    covers((r.left, r.top, r.right, r.bottom), s)
+}
+
+// On a Mac the notch already floats over full-screen apps on purpose (it
+// lives in the menu bar), and the menu bar hides with them.
+#[cfg(not(windows))]
+fn fullscreen_app(_s: Screen) -> bool {
+    false
+}
 
 /// The MacBook camera notch as (left, right) fractions of the screen width.
 fn camera_notch() -> Option<(f64, f64)> {
@@ -324,6 +401,7 @@ pub fn place(app: &AppHandle) -> Result<(), String> {
     let pos = mon.position();
     let pill = (PILL_W * zoom * w.scale_factor().unwrap_or(1.0)) as i32;
     let mon_w = mon.size().width as i32;
+    *app.state::<NotchState>().placed_on.lock().unwrap_or_else(|e| e.into_inner()) = Some(screen_key(&mon));
     let frac = avoid_notch(frac, pill as f64 / 2.0 / mon_w.max(1) as f64, camera_notch(), NOTCH_GAP);
     let x = window_x(pos.x, mon_w, size.width as i32, pill, frac);
     w.set_position(PhysicalPosition::new(x, pos.y)).map_err(|e| e.to_string())?;
@@ -337,6 +415,15 @@ pub fn place(app: &AppHandle) -> Result<(), String> {
     w.show().map_err(|e| e.to_string())?;
     keep_out_of_alt_tab(&w);
     Ok(())
+}
+
+fn screen_of(m: &tauri::Monitor) -> Screen {
+    let (p, s) = (m.position(), m.size());
+    (p.x, p.y, s.width as i32, s.height as i32)
+}
+
+fn screen_key(m: &tauri::Monitor) -> (Screen, i32) {
+    (screen_of(m), (m.scale_factor() * 1000.0).round() as i32)
 }
 
 /// Start dragging the notch: the hover loop moves the window with the cursor
@@ -516,14 +603,29 @@ pub fn start_hover_loop(app: AppHandle) {
         let mut left_at: Option<Instant> = None;
         // After a drop, don't open until the pointer leaves and comes back.
         let mut hold = false;
+        // The pointer is nowhere near the notch: look less often.
+        let mut far = false;
+        // Screen checks (monitor changes, full-screen apps) run about once a second.
+        let mut last_check = Instant::now();
+        let mut fullscreen = false;
         loop {
             // A panic in one tick is logged and the loop carries on.
             crate::life::guarded(|| {
                 let drag = *st.drag.lock().unwrap_or_else(|e| e.into_inner());
-                std::thread::sleep(Duration::from_millis(if drag.is_some() { 8 } else { 30 }));
+                std::thread::sleep(Duration::from_millis(if drag.is_some() {
+                    8
+                } else if far {
+                    90
+                } else {
+                    30
+                }));
                 let Some(w) = app.get_webview_window(LABEL) else { return };
                 if !w.is_visible().unwrap_or(false) {
                     return;
+                }
+                if drag.is_none() && last_check.elapsed() >= Duration::from_millis(1000) {
+                    last_check = Instant::now();
+                    check_screen(&app, &w, inside, &mut fullscreen);
                 }
                 let (Ok(cur), Ok(pos), Ok(scale)) = (app.cursor_position(), w.outer_position(), w.scale_factor()) else {
                     return;
@@ -559,6 +661,9 @@ pub fn start_hover_loop(app: AppHandle) {
                 let ly = (cur.y - pos.y as f64) / scale / z;
                 let rect = *st.hit.lock().unwrap_or_else(|e| e.into_inner());
                 let now_in = rect.contains(lx, ly, if inside { 6.0 } else { 0.0 });
+                // 120 px around the visible area counts as near: from there
+                // the pointer can't reach it within one slow tick.
+                far = !inside && !rect.contains(lx, ly, 120.0);
                 if now_in {
                     left_at = None;
                     if !inside {
@@ -592,6 +697,28 @@ pub fn start_hover_loop(app: AppHandle) {
             });
         }
     });
+}
+
+/// Once a second: put the notch back at the top of the main screen if the
+/// screens changed under it, and tuck it away while a full-screen app is in
+/// front there.
+fn check_screen(app: &AppHandle, w: &WebviewWindow, inside: bool, fullscreen: &mut bool) {
+    let st = app.state::<NotchState>();
+    let Ok(Some(mon)) = w.primary_monitor() else { return };
+    let busy = inside || st.command.load(Ordering::SeqCst) || st.open.load(Ordering::SeqCst);
+    let key = screen_key(&mon);
+    let placed = *st.placed_on.lock().unwrap_or_else(|e| e.into_inner());
+    if !busy && placed.is_some_and(|p| p != key) {
+        crate::life::log(&format!("notch: screen changed {placed:?} -> {key:?}, placing again"));
+        if let Err(e) = place(app) {
+            crate::life::log(&format!("notch: place failed: {e}"));
+        }
+    }
+    let now = !st.command.load(Ordering::SeqCst) && fullscreen_app(screen_of(&mon));
+    if now != *fullscreen {
+        *fullscreen = now;
+        let _ = app.emit_to(LABEL, "notch:fullscreen", now);
+    }
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -632,6 +759,8 @@ mod tests {
         assert!(!r.contains(99.0, 10.0, 0.0));
         assert!(r.contains(97.0, 10.0, 6.0));
         assert!(!r.contains(150.0, 40.0, 6.0));
+        let empty = Rect::default();
+        assert!(!empty.contains(0.0, 0.0, 6.0));
     }
 
     #[test]
@@ -675,6 +804,20 @@ mod tests {
         assert!((avoid_notch(0.5, 0.05, notch, 0.01) - 0.61).abs() < 1e-9);
         // and never off the screen
         assert!((avoid_notch(0.5, 0.05, Some((0.02, 0.98)), 0.0) - 0.95).abs() < 1e-9);
+    }
+
+    #[test]
+    fn full_screen_means_covering_the_whole_screen() {
+        let s = (0, 0, 1920, 1080);
+        assert!(covers((0, 0, 1920, 1080), s));
+        // a maximised window's frame spills a few px past the edges
+        assert!(covers((-8, -8, 1928, 1088), s));
+        // above a visible taskbar: not full screen
+        assert!(!covers((-8, -8, 1928, 1040), s));
+        // on the other monitor
+        assert!(!covers((1920, 0, 3840, 1080), s));
+        assert!(covers((1920, 0, 3840, 1080), (1920, 0, 1920, 1080)));
+        assert!(!covers((0, 0, 0, 0), (0, 0, 0, 0)));
     }
 
     #[test]
