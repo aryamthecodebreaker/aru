@@ -1416,3 +1416,186 @@ button.bay:hover {
 .agents-empty .led {
   height: 21px;
 }
+
+/* ----------------------------------------------------------- task manager */
+
+.tm {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.tm > :not(.seg) {
+  justify-self: stretch;
+}
+.tm-procs {
+  display: grid;
+  gap: 8px;
+}
+.tm-procs .row {
+  gap: 8px;
+}
+.tm-procs .btn svg {
+  width: 14px;
+  height: 14px;
+}
+.tm-msg {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.tm-msg.bad {
+  color: var(--danger);
+}
+.tm-head,
+.tm-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 92px 104px;
+  align-items: center;
+  gap: 0;
+}
+/* Search, actions and column heads stay put while the list scrolls. */
+.tm-top {
+  position: sticky;
+  top: -14px;
+  z-index: 1;
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  background: var(--housing);
+}
+.tm-head {
+  border-bottom: 1px solid var(--rule);
+}
+.tm-th {
+  display: grid;
+  align-content: end;
+  gap: 1px;
+  height: 40px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+}
+.tm-th.tm-name {
+  text-align: left;
+}
+.tm-th:hover,
+.tm-th.on {
+  color: var(--ink);
+}
+.tm-total {
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.tm-sec {
+  margin: 10px 8px 4px;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.tm-row {
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  text-align: right;
+}
+.tm-row:hover {
+  background: var(--panel-2);
+}
+.tm-row.on {
+  background: var(--panel-3);
+  box-shadow: inset 2px 0 0 var(--amber);
+}
+.tm-row .tm-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  text-align: left;
+}
+.tm-count {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--panel-3);
+  color: var(--ink-3);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+.tm-c {
+  align-self: stretch;
+  display: grid;
+  align-items: center;
+  padding: 0 8px;
+  color: var(--ink-2);
+}
+.tm-c.h1 {
+  background: rgba(255, 178, 63, 0.08);
+  color: var(--ink);
+}
+.tm-c.h2 {
+  background: rgba(255, 178, 63, 0.18);
+  color: var(--ink);
+}
+.tm-c.h3 {
+  background: rgba(255, 178, 63, 0.32);
+  color: var(--ink-hi);
+}
+.tm-cores {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14px, 1fr));
+  gap: 3px;
+  height: 44px;
+}
+.tm-core {
+  display: flex;
+  align-items: flex-end;
+  border-radius: 2px;
+  background: var(--led-off);
+  overflow: hidden;
+}
+.tm-core i {
+  width: 100%;
+  background: var(--amber);
+  transition: height 300ms var(--ease);
+}
+.tm-core i.hot {
+  background: var(--danger);
+}
+.tm-startup {
+  display: grid;
+  gap: 10px;
+}
+.tm-startup p {
+  margin: 0;
+}
+.tm-su {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--rule);
+}
+.tm-su-text {
+  display: grid;
+  min-width: 0;
+  font-size: 13px;
+}
+.tm-su-text .faint {
+  font-size: 11.5px;
+}
+.tm-locked {
+  opacity: 0.55;
+}
