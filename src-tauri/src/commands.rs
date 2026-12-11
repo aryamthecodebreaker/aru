@@ -9,7 +9,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::google::{calendar, gmail, oauth};
 use crate::notch::{self, NotchState, Rect};
-use crate::system::{audio, clipboard, color, controls, convert, fx, media, screentime, stats, weather};
+use crate::system::{audio, clipboard, color, controls, convert, fx, media, procs, screentime, startup_apps, stats, weather};
 use crate::{claude_stats, db, mail, money, mycal, timers::Timer, usage, vault, AppState};
 
 type R<T> = Result<T, String>;
@@ -851,6 +851,17 @@ pub async fn launcher_open(id: String) -> R<()> {
     blocking(move || crate::launcher::open(&id)).await?
 }
 
+/// Chrome's profiles, or null when Chrome isn't installed.
+#[tauri::command]
+pub async fn chrome_profiles() -> R<Option<Vec<crate::chrome::Profile>>> {
+    blocking(crate::chrome::profiles).await
+}
+
+#[tauri::command]
+pub async fn chrome_open(profile: Option<String>, incognito: bool, url: Option<String>) -> R<()> {
+    blocking(move || crate::chrome::open(profile.as_deref(), incognito, url.as_deref())).await?
+}
+
 #[tauri::command]
 pub fn notch_test_alert(app: AppHandle) {
     notch::alert(&app, "test", "Aru is ready", "Hover the pill to open it", None);
@@ -945,6 +956,31 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 #[tauri::command]
 pub async fn stats_now() -> R<stats::Stats> {
     blocking(stats::read).await
+}
+
+#[tauri::command]
+pub async fn procs_snapshot() -> R<procs::Snapshot> {
+    blocking(procs::snapshot).await
+}
+
+#[tauri::command]
+pub async fn procs_end(pids: Vec<u32>) -> R<usize> {
+    blocking(move || procs::end(&pids)).await?
+}
+
+#[tauri::command]
+pub async fn startup_apps_list() -> R<Vec<startup_apps::StartupItem>> {
+    blocking(startup_apps::list).await?
+}
+
+#[tauri::command]
+pub async fn startup_app_set(id: String, enabled: bool) -> R<()> {
+    blocking(move || startup_apps::set(&id, enabled)).await?
+}
+
+#[tauri::command]
+pub fn startup_apps_settings() -> R<()> {
+    startup_apps::open_settings()
 }
 
 #[tauri::command]
