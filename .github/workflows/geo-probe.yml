@@ -1,0 +1,17 @@
+name: geo-probe
+on:
+  pull_request:
+    paths: [".github/workflows/geo-probe.yml", "src-tauri/src/system/weather.rs"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for q in "Be" "Ben" "Beng" "Benga" "Bengal" "Bengaluru" "bengaluru" "Bangalore" "Bengaluru, India" "Bangalore India" "Bengaluru Karnataka" "Mumbai" "Bombay" "New Delhi" "Delhi" "Gurgaon" "Gurugram" "Kolkata" "Calcutta" "Chennai" "Madras" "Hyderabad" "Pune" "Kochi" "Cochin" "Mysuru" "Mysore" "Thiruvananthapuram" "Trivandrum" "Vadodara" "Baroda" "Varanasi" "Benares" "Prayagraj" "New York" "NYC" "San Francisco" "São Paulo" "Sao Paulo" "Zürich" "Zurich" "Köln" "Cologne" "München" "Munich" "Kyiv" "Kiev" "Beijing" "Peking" "Ho Chi Minh City" "Saigon" "Hong Kong" "St. Louis" "Saint Louis" "Washington, D.C." "Washington DC" "London, UK" "Paris France" "Tokyo" "Dubai" "Singapore" "Los Angeles" "LA"; do
+            enc=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$q")
+            out=$(curl -s "https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&name=$enc")
+            echo "== $q => $(echo "$out" | python3 -c 'import sys,json;d=json.load(sys.stdin);r=d.get("results") or [];print(len(r), " | ".join(f"{x[\"name\"]}, {x.get(\"admin1\",\"\")}, {x.get(\"country\",\"\")} pop={x.get(\"population\")}" for x in r[:4]) or d)')"
+          done
+          echo "== nominatim check"
+          curl -s -A "aru-probe" "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=3&q=Bengaluru%2C%20India" | head -c 600; echo
+          curl -s "https://photon.komoot.io/api/?q=Bengaluru%20India&limit=3" | head -c 600; echo
