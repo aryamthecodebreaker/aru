@@ -226,6 +226,7 @@ pub fn run() {
             commands::update_install,
             commands::google_client_ready,
             commands::google_client_save,
+            commands::google_client_find,
             commands::accounts_list,
             commands::account_add,
             commands::account_remove,

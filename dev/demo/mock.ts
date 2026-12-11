@@ -192,7 +192,10 @@ const responses: Record<string, (a: any) => unknown> = {
   settings_all: () => SETTINGS,
   settings_set: (a) => { SETTINGS[a.key] = a.value; void emit("settings:changed", [a.key, a.value]); return null; },
   autostart_get: () => true,
-  google_client_ready: () => true,
+  google_client_ready: () => !FRESH && !(window as any).__aruNoGoogleKey,
+  google_client_find: () => !!(window as any).__aruKeyDownloaded,
+  google_client_save: () => null,
+  account_add: (a) => { if ((window as any).__aruBlocked) throw "Sign-in didn't finish."; return a.hint ?? "you@gmail.com"; },
   mail_guess: (a) => {
     const d = String(a.email).split("@")[1]?.toLowerCase() ?? "";
     const ms = /^(outlook|hotmail|live|msn)\./.test(d);

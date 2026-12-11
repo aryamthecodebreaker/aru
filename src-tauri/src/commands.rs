@@ -122,6 +122,30 @@ pub fn google_client_save(id_or_json: String, secret: String) -> R<()> {
     oauth::save_client(&oauth::parse_client_input(&id_or_json, &secret)?)
 }
 
+/// The setup guide's last step: find the Google key file the user just
+/// downloaded (client_secret_….json in Downloads) or the JSON they copied,
+/// and save it. True once a key is saved.
+#[tauri::command]
+pub fn google_client_find() -> bool {
+    let found = oauth::find_downloaded_client().or_else(copied_google_client);
+    found.is_some_and(|c| oauth::save_client(&c).is_ok())
+}
+
+/// A Google key JSON copied to the clipboard instead of downloaded.
+#[cfg(any(windows, target_os = "macos"))]
+fn copied_google_client() -> Option<oauth::Client> {
+    let t = crate::system::clipboard::native::read_text()?;
+    if !t.contains(".apps.googleusercontent.com") {
+        return None;
+    }
+    oauth::parse_client_input(&t, "").ok()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn copied_google_client() -> Option<oauth::Client> {
+    None
+}
+
 pub fn list_accounts(state: &AppState) -> R<Vec<Account>> {
     let db = state.db.lock().map_err(|_| "database busy")?;
     let mut default = db::get_setting(&db, "calendar.default").unwrap_or_default();

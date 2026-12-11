@@ -61,6 +61,32 @@ pub fn parse_client_input(id_or_json: &str, secret: &str) -> Result<Client, Stri
     Ok(Client { id: t.to_string(), secret: s.to_string() })
 }
 
+/// The newest Google OAuth key file ("client_secret_<id>.json") downloaded
+/// in the last two hours, from the Downloads folder.
+pub fn find_downloaded_client() -> Option<Client> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+    newest_client_in(&std::path::PathBuf::from(home).join("Downloads"), Duration::from_secs(2 * 3600))
+}
+
+fn newest_client_in(dir: &std::path::Path, max_age: Duration) -> Option<Client> {
+    let now = std::time::SystemTime::now();
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+            n.starts_with("client_secret") && n.ends_with(".json")
+        })
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            let t = m.modified().ok()?;
+            (m.len() < 64 * 1024 && now.duration_since(t).ok().is_none_or(|a| a <= max_age)).then(|| (t, e.path()))
+        })
+        .collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    files.into_iter().find_map(|(_, p)| parse_client_input(&std::fs::read_to_string(p).ok()?, "").ok())
+}
+
 pub fn save_client(c: &Client) -> Result<(), String> {
     secrets::write(CLIENT_SECRET_NAME, &serde_json::to_string(c).map_err(|e| e.to_string())?)
 }
@@ -358,6 +384,20 @@ mod tests {
         assert_eq!(code, "4/0Ab");
         assert_eq!(state, "xyz");
         assert!(parse_redirect("GET /?error=access_denied&state=x HTTP/1.1").unwrap_err().contains("access_denied"));
+    }
+
+    #[test]
+    fn finds_downloaded_key() {
+        let dir = std::env::temp_dir().join(format!("aru-dl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("notes.json"), "{}").unwrap();
+        assert!(newest_client_in(&dir, Duration::from_secs(60)).is_none());
+        let j = r#"{"installed":{"client_id":"9-z.apps.googleusercontent.com","client_secret":"GOCSPX-zyxwvutsrq"}}"#;
+        std::fs::write(dir.join("client_secret_9-z.apps.googleusercontent.com.json"), j).unwrap();
+        let c = newest_client_in(&dir, Duration::from_secs(60)).expect("found");
+        assert_eq!(c.id, "9-z.apps.googleusercontent.com");
+        assert_eq!(c.secret, "GOCSPX-zyxwvutsrq");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
