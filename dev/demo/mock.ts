@@ -293,7 +293,18 @@ const responses: Record<string, (a: any) => unknown> = {
     days: Array.from({ length: 7 }, (_, i) => ({ date: new Date(NOW + i * 86400000).toISOString().slice(0, 10), max_c: [21, 20, 18, 17, 19, 22, 21][i], min_c: [13, 12, 11, 11, 12, 14, 13][i], code: [1, 2, 61, 3, 1, 0, 1][i] })),
     fetched_at: S,
   }),
-  weather_search: () => [],
+  // A few real answers, including old names, so the city picker can be tried.
+  weather_search: (a) => {
+    const q = String(a.q ?? "").toLowerCase().replace(/[^a-z ]/g, " ").trim();
+    const all = [
+      { keys: ["bengaluru", "bangalore"], name: "Bengaluru, Karnataka, India", lat: 12.97, lon: 77.59 },
+      { keys: ["mumbai", "bombay"], name: "Mumbai, Maharashtra, India", lat: 19.07, lon: 72.88 },
+      { keys: ["london"], name: "London, England, United Kingdom", lat: 51.51, lon: -0.13 },
+      { keys: ["london"], name: "London, Ontario, Canada", lat: 42.98, lon: -81.23 },
+      { keys: ["lisbon", "lisboa"], name: "Lisbon, Portugal", lat: 38.72, lon: -9.14 },
+    ];
+    return all.filter((p) => p.keys.some((k) => k.startsWith(q.split(" ")[0]))).map(({ name, lat, lon }) => ({ name, lat, lon }));
+  },
   notes_list: () => [
     { id: 1, body: "Launch Friday 🚀\nVideo, site, release notes.", pinned: true, updated: S - 600 },
     { id: 2, body: "Gift ideas\n- Film camera for Sofia\n- Pottery class voucher", pinned: false, updated: S - 86400 },

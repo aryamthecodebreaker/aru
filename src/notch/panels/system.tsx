@@ -930,7 +930,7 @@ export function CitySearch({
         <input
           className="field"
           autoFocus
-          placeholder="Search a city, e.g. London"
+          placeholder="Search a city, e.g. Bengaluru or London"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           aria-label="City"
@@ -943,6 +943,9 @@ export function CitySearch({
       </div>
       {res.loading && dq.length >= 2 && <Spinner />}
       {(err || res.error) && <Notice>{err ?? res.error}</Notice>}
+      {!res.loading && !res.error && dq.length >= 2 && res.data?.length === 0 && (
+        <p className="faint">No city called “{dq}”. Try just the city's name, like Bengaluru or London.</p>
+      )}
       <ul className="list">
         {(res.data ?? []).map((p) => (
           <li key={`${p.lat},${p.lon}`}>
