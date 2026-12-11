@@ -35,8 +35,10 @@ jobs:
           (Get-Item $p.Path).VersionInfo.ProductVersion
       - name: Installed version matches the latest release
         shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = (Invoke-RestMethod https://api.github.com/repos/${{ github.repository }}/releases/latest).tag_name.TrimStart('v')
+          $tag = (gh release view --repo ${{ github.repository }} --json tagName -q .tagName).TrimStart('v')
           $p = Get-Process -Name Aru | Select-Object -First 1
           $v = (Get-Item $p.Path).VersionInfo.ProductVersion
           Write-Host "latest $tag, installed $v"
@@ -51,6 +53,8 @@ jobs:
       - name: Run the exact line the site tells people to paste into Terminal
         run: curl -fsSL https://tryaru.app/install.sh | bash
       - name: Aru is installed, unquarantined and running
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -x
           app=/Applications/Aru.app
@@ -59,7 +63,7 @@ jobs:
           ! xattr -p com.apple.quarantine "$app" 2>/dev/null
           sleep 8
           pgrep -xil aru
-          tag=$(curl -fsSL https://api.github.com/repos/${{ github.repository }}/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')
+          tag=$(gh release view --repo ${{ github.repository }} --json tagName -q .tagName | sed 's/^v//')
           v=$(defaults read "$app/Contents/Info" CFBundleShortVersionString)
           echo "latest $tag, installed $v"
           [ "$v" = "$tag" ]
