@@ -10,7 +10,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::google::{calendar, gmail, oauth};
 use crate::notch::{self, NotchState, Rect};
 use crate::system::{audio, clipboard, color, controls, convert, font, fx, media, procs, screentime, startup_apps, stats, weather};
-use crate::{claude_stats, db, mail, money, timers::Timer, usage, vault, AppState};
+use crate::{claude_stats, db, mail, money, mycal, timers::Timer, usage, vault, AppState};
 
 type R<T> = Result<T, String>;
 
@@ -346,6 +346,15 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
         .collect();
     let mut out = EventsPage { events: vec![], errors: HashMap::new() };
     for a in accounts {
+        if a == mycal::ACCOUNT {
+            match state.db.lock().map_err(|_| "database busy".to_string()).and_then(|db| sql(mycal::events(&db, from, to))) {
+                Ok(ev) => out.events.extend(ev),
+                Err(e) => {
+                    out.errors.insert(mycal::CALENDAR.into(), e);
+                }
+            }
+            continue;
+        }
         let color = colors.get(a).cloned().unwrap_or_else(|| "#7c9cff".into());
         let r = if mail::kind_of(state, a) == "imap" {
             mail::events(state, a, &color, from, to).await
@@ -380,6 +389,50 @@ pub fn calendar_upcoming(state: State<AppState>) -> Vec<calendar::Event> {
         .lock()
         .map(|c| c.events.iter().filter(|e| e.end > now).cloned().collect())
         .unwrap_or_default()
+}
+
+/// Put the user's own events straight into the notch's cache, so a new or
+/// changed event shows on the notch (and alerts) without waiting for the
+/// next background refresh.
+fn refresh_my_events_cache(state: &AppState) {
+    if setting(state, "calendar.hidden").is_some_and(|h| serde_json::from_str::<Vec<String>>(&h).is_ok_and(|v| v.iter().any(|x| x == mycal::ACCOUNT))) {
+        return;
+    }
+    let now = chrono::Utc::now().timestamp();
+    let mine = state.db.lock().ok().and_then(|db| mycal::events(&db, now - 3600, now + 7 * 86_400).ok()).unwrap_or_default();
+    if let Ok(mut c) = state.cache.lock() {
+        c.events.retain(|e| e.account != mycal::ACCOUNT);
+        c.events.extend(mine);
+        c.events.sort_by_key(|e| e.start);
+    }
+}
+
+#[tauri::command]
+pub fn my_event_get(state: State<AppState>, id: i64) -> R<Option<mycal::MyEvent>> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(mycal::get(&db, id))
+}
+
+#[tauri::command]
+pub fn my_event_save(app: AppHandle, state: State<AppState>, event: mycal::MyEvent) -> R<i64> {
+    let id = {
+        let db = state.db.lock().map_err(|_| "database busy")?;
+        mycal::save(&db, event)?
+    };
+    refresh_my_events_cache(&state);
+    let _ = app.emit("calendar:changed", ());
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn my_event_delete(app: AppHandle, state: State<AppState>, id: i64) -> R<()> {
+    {
+        let db = state.db.lock().map_err(|_| "database busy")?;
+        sql(mycal::delete(&db, id))?;
+    }
+    refresh_my_events_cache(&state);
+    let _ = app.emit("calendar:changed", ());
+    Ok(())
 }
 
 // -------------------------------------------------------------------- money

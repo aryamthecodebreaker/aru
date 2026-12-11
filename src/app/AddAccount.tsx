@@ -283,13 +283,36 @@ function GmailSteps({ email, workspace, open }: { email: string; workspace: bool
  * app password, so it asks for the private iCal link, opens the exact page
  * that has it, and fills it in the moment it's copied.
  */
-export function CalendarStep({ email, gmail, provider, onDone }: { email: string; gmail: boolean; provider: string | null; onDone: () => void }) {
+export function CalendarStep({
+  email,
+  gmail,
+  provider,
+  onDone,
+  fresh = true,
+  autoOpen = false,
+}: {
+  email: string;
+  gmail: boolean;
+  provider: string | null;
+  onDone: () => void;
+  /** Mail was just connected (the setup flow), rather than enabling later. */
+  fresh?: boolean;
+  /** Open the page with the calendar link straight away (one-click Enable). */
+  autoOpen?: boolean;
+}) {
   const [url, setUrl] = useState("");
   const [picked, setPicked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const tried = useRef("");
   const icloud = /icloud/i.test(provider ?? "") || /@(icloud|me|mac)\.com$/i.test(email);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!autoOpen || opened.current) return;
+    opened.current = true;
+    if (gmail) void openUrl(gcalSettingsFor(email));
+    else if (icloud) void openUrl(ICLOUD_CAL);
+  }, [autoOpen, gmail, icloud, email]);
 
   const save = async (value: string) => {
     if (busy) return;
@@ -333,11 +356,13 @@ export function CalendarStep({ email, gmail, provider, onDone }: { email: string
         void save(url);
       }}
     >
-      <p className="add-done">
-        <Check size={14} aria-hidden /> {email} is connected. Your mail is on its way.
-      </p>
+      {fresh && (
+        <p className="add-done">
+          <Check size={14} aria-hidden /> {email} is connected. Your mail is on its way.
+        </p>
+      )}
       <div className="add-step">
-        <span className="srow-l">Now your calendar</span>
+        <span className="srow-l">{fresh ? "Now your calendar" : `Calendar for ${email}`}</span>
         <p className="faint srow-h">
           {gmail
             ? 'In the page that opens, scroll to "Integrate calendar" and copy "Secret address in iCal format". Aru fills it in and connects.'
@@ -380,7 +405,7 @@ export function CalendarStep({ email, gmail, provider, onDone }: { email: string
           {busy ? <Spinner /> : null} {busy ? "Checking…" : "Add calendar"}
         </button>
         <button type="button" className="btn ghost" onClick={onDone} disabled={busy}>
-          Skip for now
+          {fresh ? "Skip for now" : "Cancel"}
         </button>
       </div>
     </form>
