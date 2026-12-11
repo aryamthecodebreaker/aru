@@ -13,6 +13,7 @@ mod launcher;
 pub mod life;
 mod mail;
 mod money;
+mod mycal;
 mod notch;
 mod secrets;
 mod snippets;
@@ -239,6 +240,9 @@ pub fn run() {
             commands::mail_unread,
             commands::calendar_events,
             commands::calendar_upcoming,
+            commands::my_event_get,
+            commands::my_event_save,
+            commands::my_event_delete,
             commands::money_sync,
             commands::money_summary,
             commands::money_list,

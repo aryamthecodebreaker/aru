@@ -88,6 +88,7 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA)?;
+    conn.execute_batch(crate::mycal::SCHEMA)?;
     add_column(conn, "accounts", "kind", "TEXT NOT NULL DEFAULT 'google'")?;
     // Free ($0) receipts were once stored as transactions; they aren't money.
     conn.execute("DELETE FROM transactions WHERE amount_minor <= 0", [])?;
