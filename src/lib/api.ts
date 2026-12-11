@@ -55,6 +55,21 @@ export type CalEvent = {
   link: string;
   meet: string;
 };
+/** One of the user's own events (kept on this computer). Times in secs. */
+export type MyEvent = {
+  id: number;
+  title: string;
+  start: number;
+  end: number;
+  all_day: boolean;
+  link: string;
+  location: string;
+  notes: string;
+  color: string;
+  repeat: "" | "daily" | "weekdays" | "weekly" | "monthly";
+};
+/** The calendar name for the user's own events, in `calendar.hidden` and `CalEvent.account`. */
+export const MY_EVENTS = "local";
 export type EventsPage = { events: CalEvent[]; errors: Record<string, string> };
 
 export type Txn = {
@@ -234,6 +249,9 @@ export const api = {
 
   calendarEvents: (accounts: string[], from: number, to: number) => call<EventsPage>("calendar_events", { accounts, from, to }),
   calendarUpcoming: () => call<CalEvent[]>("calendar_upcoming"),
+  myEventGet: (id: number) => call<MyEvent | null>("my_event_get", { id }),
+  myEventSave: (event: MyEvent) => call<number>("my_event_save", { event }),
+  myEventDelete: (id: number) => call<void>("my_event_delete", { id }),
 
   moneySync: () => call<SyncResult[]>("money_sync"),
   moneySummary: (from: number, to: number) => call<MoneySummary>("money_summary", { from, to }),

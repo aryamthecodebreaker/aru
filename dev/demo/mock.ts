@@ -4,6 +4,7 @@
 //   npm run demo   then open http://localhost:1420/dev/demo/ (main window)
 //                  or http://localhost:1420/dev/demo/?w=notch (the notch)
 //                  add ?fresh (or &fresh) for a brand-new install with the tour
+//                  add ?nocal for mail accounts whose calendars aren't linked yet
 //
 // Handy for UI work without Rust or a Windows PC, and for screenshots.
 // In the console, window.__aruEmit("notch:hover", true) opens the board.
@@ -25,8 +26,8 @@ const svgArt = (a: string, b: string) =>
   );
 
 const ACCOUNTS = [
-  { email: "alex@example.com", color: "#5aa9ff", needs_auth: false, calendar_default: true },
-  { email: "alex.studio@example.com", color: "#c58bff", needs_auth: false, calendar_default: false },
+  { email: "alex@example.com", color: "#5aa9ff", needs_auth: false, calendar_default: true, kind: "imap", has_calendar: true },
+  { email: "alex.studio@example.com", color: "#c58bff", needs_auth: false, calendar_default: false, kind: "imap", has_calendar: true },
 ];
 
 const msg = (i: number, account: string, from_name: string, subject: string, snippet: string, minsAgo: number, unread = true, starred = false, att = false) => ({
@@ -218,8 +219,25 @@ const responses: Record<string, (a: any) => unknown> = {
     { account: A, primary: 3, inbox: 41, error: null },
     { account: B, primary: 1, inbox: 12, error: null },
   ],
-  calendar_events: () => ({ events: WEEK, errors: {} }),
-  calendar_upcoming: () => WEEK,
+  calendar_events: (a) => ({ events: [...(FRESH ? [] : WEEK), ...((a.accounts as string[]).includes("local") ? myEvents() : [])], errors: {} }),
+  calendar_upcoming: () => [...(FRESH ? [] : WEEK), ...myEvents()],
+  // My events: kept in memory (repeats show only their first time here).
+  my_event_get: (a) => MINE.find((e) => e.id === a.id) ?? null,
+  my_event_save: (a) => {
+    const e = { ...a.event };
+    if (!String(e.title).trim()) throw "Give the event a name.";
+    if (e.end <= e.start) throw "The event has to end after it starts.";
+    if (e.link && !String(e.link).includes("://")) e.link = `https://${e.link}`;
+    if (e.id > 0) MINE.splice(MINE.findIndex((x) => x.id === e.id), 1, e);
+    else MINE.push({ ...e, id: (e.id = MINE.length + 1) });
+    void emit("calendar:changed", null);
+    return e.id;
+  },
+  my_event_delete: (a) => {
+    MINE.splice(MINE.findIndex((x) => x.id === a.id), 1);
+    void emit("calendar:changed", null);
+    return null;
+  },
   money_summary: () => ({
     totals: [{ currency: "INR", income_minor: 86500_00, spent_minor: 8669_00 }, { currency: "USD", income_minor: 0, spent_minor: 20_00 }],
     categories: [
@@ -317,6 +335,14 @@ const responses: Record<string, (a: any) => unknown> = {
   ],
 };
 
+const MINE: any[] = [];
+function myEvents() {
+  return MINE.map((e) => ({ account: "local", calendar: "My events", color: e.color || "#f2a93b", id: `local:${e.id}@${e.start}`, title: e.title, location: e.location, description: e.notes, start: e.start, end: e.end, all_day: e.all_day, link: e.link, meet: /meet\.google\.com|zoom\.us|teams\.microsoft/.test(e.link) ? e.link : "" }));
+}
+
+// ?nocal: mail accounts whose calendars aren't linked yet.
+if (new URLSearchParams(location.search).has("nocal")) for (const a of ACCOUNTS) a.has_calendar = false;
+
 if (FRESH) {
   for (const k of Object.keys(SETTINGS)) delete SETTINGS[k];
   AGENTS.length = 0;
@@ -325,8 +351,6 @@ if (FRESH) {
 const FRESH_EMPTY: Record<string, unknown> = {
   mail_list: { messages: [], pages: {}, errors: {} },
   mail_unread: [],
-  calendar_events: { events: [], errors: {} },
-  calendar_upcoming: [],
   money_summary: { totals: [], categories: [] },
   money_list: [],
   money_recent: [],

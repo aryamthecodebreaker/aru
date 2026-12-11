@@ -404,7 +404,7 @@ pub async fn events(state: &AppState, email: &str, color: &str, from: i64, to: i
 }
 
 /// A video-call link from the event text (iCal has no dedicated field).
-fn meet_link(location: &str, description: &str) -> String {
+pub(crate) fn meet_link(location: &str, description: &str) -> String {
     for text in [location, description] {
         for w in text.split(|c: char| c.is_whitespace() || c == '<' || c == '>' || c == '"') {
             let w = w.trim_end_matches([')', '.', ',']);
