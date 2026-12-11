@@ -322,6 +322,7 @@ pub fn run() {
             commands::file_open,
             commands::image_convert,
             commands::color_pick,
+            commands::font_pick,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Aru");

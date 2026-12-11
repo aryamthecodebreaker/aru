@@ -171,6 +171,7 @@ const responses: Record<string, (a: any) => unknown> = {
   command_open: () => { void emit("notch:command", true); return null; },
   command_close: () => { void emit("notch:command", false); void emit("notch:hover", false); return null; },
   notch_open: () => { void emit("notch:hover", true); return null; },
+  font_pick: () => null,
   launcher_apps: () => [
     { name: "Code editor", id: "demo.code" },
     { name: "Browser", id: "demo.browser" },

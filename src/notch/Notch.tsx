@@ -21,11 +21,13 @@ import {
   SkipForward,
   SquareTerminal,
   Timer as TimerIcon,
+  Type as TypeIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { api, errText, type Alert, type CommandStatus, type Picked, type UpdateStatus } from "../lib/api";
+import { api, errText, type Alert, type CommandStatus, type FontInfo, type Picked, type UpdateStatus } from "../lib/api";
 import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
+import { fontCss, fontDetail, fontStyle } from "../lib/font";
 import { Led, type LedEffect } from "../ui/Led";
 import { BackToSearch, CommandBar, prettyHotkey } from "./command";
 import { NotchDataProvider, useNotch } from "./data";
@@ -68,6 +70,7 @@ const ALERT_ICON: Record<string, LucideIcon> = {
   timer: TimerIcon,
   hydration: Droplet,
   color: Pipette,
+  font: TypeIcon,
   tour: Sparkles,
   command: Search,
 };
@@ -85,6 +88,10 @@ function Notch() {
   const [hover, setHover] = useState(false);
   const [peek, setPeek] = useState<Alert | null>(null);
   const [picking, setPicking] = useState<Picked | null | "start">(null);
+  // Font finding: what's under the pointer (null = no readable text yet).
+  const [fontPick, setFontPick] = useState<{ f: FontInfo | null } | null>(null);
+  const [colorRecent, setColorRecent] = useJsonSetting<string[]>("color.recent", []);
+  const [fontRecent, setFontRecent] = useJsonSetting<FontInfo[]>("font.recent", []);
   const [apps, setApps] = useState(false);
   // Hovering while a new track is showing opens straight to the player,
   // without changing the panel the board normally opens on.
@@ -97,7 +104,7 @@ function Notch() {
   const beside = side !== "center";
   const panel = panelById(cmdPanel ?? override ?? s["notch.panel"]) ?? PANELS[0];
 
-  const mode: Mode = picking ? "peek" : command || hover || pinned ? "open" : peek ? "peek" : "pill";
+  const mode: Mode = picking || fontPick ? "peek" : command || hover || pinned ? "open" : peek ? "peek" : "pill";
   const hang = useHang(mode);
   // A full-screen app (a game, a video, a presentation) is in front on the
   // notch's screen: the pill tucks away above the edge, like the taskbar.
@@ -200,9 +207,30 @@ function Notch() {
   useEvent<Picked>("color:picked", (p) => {
     setPicking(null);
     void api.clipCopy(p.hex);
+    void setColorRecent([p.hex, ...colorRecent.filter((h) => h !== p.hex)].slice(0, 16));
     showLocal({ kind: "color", title: p.hex, body: "Copied to clipboard", art: null });
   });
   useEvent("color:cancelled", () => setPicking(null));
+  // Font finding: the pill names the font under the cursor.
+  useEvent<FontInfo | null>("font:hover", (f) => setFontPick({ f }));
+  useEvent<FontInfo>("font:picked", (f) => {
+    setFontPick(null);
+    void api.clipCopy(f.family);
+    void setFontRecent([f, ...fontRecent.filter((r) => fontCss(r) !== fontCss(f))].slice(0, 10));
+    showLocal({ kind: "font", title: f.family, body: `Copied · ${fontDetail(f)}`, art: null });
+  });
+  useEvent("font:notfound", () => {
+    setFontPick(null);
+    showLocal({ kind: "font", title: "No font there", body: "That app doesn't share its text. Try a browser, Word or Notepad.", art: null });
+  });
+  useEvent("font:cancelled", () => setFontPick(null));
+  const pickFont = () => {
+    setFontPick({ f: null });
+    api.fontPick().catch((e) => {
+      setFontPick(null);
+      showLocal({ kind: "font", title: "Can't read fonts", body: errText(e), art: null });
+    });
+  };
   const showLocal = (a: Alert) => {
     setPeek(a);
     window.clearTimeout(peekTimer.current);
@@ -275,7 +303,7 @@ function Notch() {
           </div>
         )}
         {mode === "pill" && <Pill />}
-        {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : peek && <Peek a={peek} onOpen={() => void api.notchOpen().catch(() => {})} />)}
+        {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : fontPick ? <FontPeek f={fontPick.f} /> : peek && <Peek a={peek} onOpen={() => void api.notchOpen().catch(() => {})} />)}
         {mode === "open" && command && !cmdPanel && (
           <CommandBar
             onClose={closeCommand}
@@ -284,6 +312,10 @@ function Notch() {
               closeCommand(false);
               setPicking("start");
               api.colorPick().catch(() => setPicking(null));
+            }}
+            onPickFont={() => {
+              closeCommand(false);
+              pickFont();
             }}
             flash={(title, body) => showLocal({ kind: "command", title, body, art: null })}
           />
@@ -306,6 +338,7 @@ function Notch() {
               setPicking("start");
               api.colorPick().catch(() => setPicking(null));
             }}
+            onPickFont={pickFont}
           />
         )}
       </div>
@@ -391,6 +424,20 @@ function PickPeek({ p }: { p: Picked | null }) {
   );
 }
 
+function FontPeek({ f }: { f: FontInfo | null }) {
+  return (
+    <div className="peek-face" role="status">
+      <span className="peek-art font-art" style={f ? fontStyle(f) : undefined}>
+        Aa
+      </span>
+      <div className="grow peek-text">
+        <Led text={f ? f.family.toUpperCase() : "POINT AT SOME TEXT"} dot={3} label={f?.family} />
+        <div className="peek-body truncate">{f ? `${fontDetail(f)} · Click to copy · Esc cancels` : "Click or Enter copies the font · Esc cancels"}</div>
+      </div>
+    </div>
+  );
+}
+
 // --------------------------------------------------------------------- board
 
 function Board(props: {
@@ -403,6 +450,7 @@ function Board(props: {
   onPanel: (id: string) => void;
   onPin: () => void;
   onPickColor: () => void;
+  onPickFont: () => void;
 }) {
   const d = useNotch();
   const now = useNow(15_000);
@@ -454,7 +502,7 @@ function Board(props: {
             ))}
           </div>
         ) : (
-          <Comp go={props.onPanel} pickColor={props.onPickColor} />
+          <Comp go={props.onPanel} pickColor={props.onPickColor} pickFont={props.onPickFont} />
         )}
       </main>
       <nav className="dock" aria-label="Panels">

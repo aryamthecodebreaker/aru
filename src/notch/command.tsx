@@ -17,6 +17,7 @@ import {
   Moon,
   Pause,
   Pipette,
+  Type,
   RefreshCw,
   Search,
   SkipBack,
@@ -72,6 +73,7 @@ const PANEL_WORDS: Record<string, string[]> = {
   screentime: ["usage", "apps today"],
   converter: ["png", "jpg", "webp", "resize"],
   color: ["colour", "eyedropper", "hex"],
+  font: ["typeface", "what font", "whatfont"],
   message: ["led", "status", "away"],
   scratch: ["text", "jot"],
   timers: ["pomodoro", "focus", "stopwatch", "water"],
@@ -101,6 +103,7 @@ export function CommandBar(props: {
   onClose: (refocus: boolean) => void;
   onPanel: (id: string) => void;
   onPickColor: () => void;
+  onPickFont: () => void;
   flash: (title: string, body: string) => void;
 }) {
   const { agents, events } = useNotch();
@@ -363,6 +366,7 @@ export function CommandBar(props: {
       { id: "act:micmute", title: "Mute microphone", words: ["mic off"], icon: Mic, run: () => quiet(api.setMicMute(true), "Mic muted") },
       { id: "act:micunmute", title: "Unmute microphone", words: ["mic on"], icon: Mic, run: () => quiet(api.setMicMute(false), "Mic on") },
       { id: "act:color", title: "Pick a colour from the screen", words: ["eyedropper", "colour picker", "color picker", "hex"], icon: Pipette, run: () => props.onPickColor() },
+      { id: "act:font", title: "Find the font under the pointer", words: ["what font", "font finder", "typeface", "whatfont", "identify font"], icon: Type, run: () => props.onPickFont() },
       { id: "act:inbox", title: "Open Inbox", words: ["mail", "email", "gmail"], icon: AppWindow, run: go("inbox") },
       { id: "act:calendar", title: "Open Calendar", words: ["meetings", "events", "week"], icon: AppWindow, run: go("calendar") },
       { id: "act:money", title: "Open Money", words: ["spending", "income", "subscriptions"], icon: AppWindow, run: go("money") },

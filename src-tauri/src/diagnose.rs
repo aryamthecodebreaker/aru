@@ -52,3 +52,8 @@ pub fn report() -> Value {
 pub fn run() {
     println!("{}", serde_json::to_string_pretty(&report()).unwrap_or_default());
 }
+
+/// `aru --font-at X Y`: what the font finder reads at one screen point.
+pub fn font_at(x: i32, y: i32) {
+    println!("{}", serde_json::to_string_pretty(&crate::system::font::at(x, y)).unwrap_or_default());
+}
