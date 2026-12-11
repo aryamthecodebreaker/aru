@@ -798,6 +798,17 @@ pub async fn launcher_open(id: String) -> R<()> {
     blocking(move || crate::launcher::open(&id)).await?
 }
 
+/// Chrome's profiles, or null when Chrome isn't installed.
+#[tauri::command]
+pub async fn chrome_profiles() -> R<Option<Vec<crate::chrome::Profile>>> {
+    blocking(crate::chrome::profiles).await
+}
+
+#[tauri::command]
+pub async fn chrome_open(profile: Option<String>, incognito: bool, url: Option<String>) -> R<()> {
+    blocking(move || crate::chrome::open(profile.as_deref(), incognito, url.as_deref())).await?
+}
+
 #[tauri::command]
 pub fn notch_test_alert(app: AppHandle) {
     notch::alert(&app, "test", "Aru is ready", "Hover the pill to open it", None);
