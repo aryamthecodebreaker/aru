@@ -167,6 +167,8 @@ export type Mixer = { volume: number; muted: boolean; mic_muted: boolean | null;
 export type Download = { name: string; path: string; size: number; modified: number /* ms */; is_dir: boolean };
 export type Converted = { src: string; out: string | null; error: string | null };
 export type Picked = { hex: string; r: number; g: number; b: number; x: number; y: number };
+/** A font read from the app under the pointer (system/font.rs). */
+export type FontInfo = { family: string; px: number | null; weight: number | null; italic: boolean; sample: string };
 export type AgentAsk = { id: number; tool: string; detail: string; at: number; can_answer: boolean };
 export type Agent = {
   id: string;
@@ -320,6 +322,7 @@ export const api = {
   imageConvert: (paths: string[], format: string, quality: number, maxSide: number) =>
     call<Converted[]>("image_convert", { paths, format, quality, maxSide }),
   colorPick: () => call<void>("color_pick"),
+  fontPick: () => call<void>("font_pick"),
 
   quit: () => call<void>("app_quit"),
 };

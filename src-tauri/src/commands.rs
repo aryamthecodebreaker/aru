@@ -9,7 +9,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::google::{calendar, gmail, oauth};
 use crate::notch::{self, NotchState, Rect};
-use crate::system::{audio, clipboard, color, controls, convert, fx, media, screentime, stats, weather};
+use crate::system::{audio, clipboard, color, controls, convert, font, fx, media, screentime, stats, weather};
 use crate::{claude_stats, db, mail, money, timers::Timer, usage, vault, AppState};
 
 type R<T> = Result<T, String>;
@@ -1029,6 +1029,21 @@ pub fn color_pick(app: AppHandle) -> R<()> {
         let _ = &app;
         start()
     }
+}
+
+/// Font finder: hover shows the font under the pointer, click copies it.
+/// Its own threads on both platforms (see system/font.rs).
+#[tauri::command]
+pub fn font_pick(app: AppHandle) -> R<()> {
+    let a = app.clone();
+    font::pick(move |ev| {
+        let _ = match ev {
+            font::Event::Hover(f) => a.emit("font:hover", f),
+            font::Event::Picked(f) => a.emit("font:picked", f),
+            font::Event::NotFound => a.emit("font:notfound", ()),
+            font::Event::Cancelled => a.emit("font:cancelled", ()),
+        };
+    })
 }
 
 // -------------------------------------------------------------------- rates

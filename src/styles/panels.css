@@ -979,6 +979,51 @@ button.bay:hover {
   transform: scale(1.1);
 }
 
+/* ------------------------------------------------------------------ font */
+
+.fontp-sample {
+  display: grid;
+  place-items: center;
+  width: 150px;
+  height: 150px;
+  flex: none;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-2);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 56px;
+  line-height: 1;
+  overflow: hidden;
+}
+.fontp-formats > div {
+  grid-template-columns: 52px minmax(0, 1fr) 30px;
+}
+.fontp-formats dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fontp-recent {
+  display: grid;
+  gap: 4px;
+}
+.fontp-chip {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-1);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 14px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fontp-chip:hover {
+  border-color: var(--rule-2);
+}
+
 /* ----------------------------------------------------------------- emoji */
 
 .emo {

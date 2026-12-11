@@ -1,0 +1,136 @@
+# Checks the font finder against real apps: it opens text in a known font
+# and asks `aru --font-at X Y` what is under that point, on Windows
+# (Notepad, Edge, WordPad) and on a Mac (TextEdit, Safari).
+name: Font finder smoke test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/font-smoke.yml
+      - src-tauri/src/system/font.rs
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Read fonts on Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # A debug build keeps its console, so --font-at can print.
+      - name: Build aru.exe (debug)
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - name: Fonts in Notepad, Edge and WordPad
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $aru = "$PWD\src-tauri\target\debug\aru.exe"
+          Add-Type @"
+          using System; using System.Runtime.InteropServices;
+          public class W {
+            [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool r);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+          }
+          "@
+          [W]::SetProcessDPIAware() | Out-Null
+          function Place($p) {
+            for ($i = 0; $i -lt 40 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 250; $p.Refresh() }
+            [W]::MoveWindow($p.MainWindowHandle, 0, 0, 1000, 700, $true) | Out-Null
+            [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+            Start-Sleep 2
+          }
+          function FontAt($x, $y, $tries) {
+            for ($i = 0; $i -lt $tries; $i++) {
+              $out = (& $aru --font-at $x $y) -join "`n"
+              if ($out -ne "null") { return $out }
+              Start-Sleep 1
+            }
+            return "null"
+          }
+          $fail = @()
+          $line = ("The quick brown fox jumps over the lazy dog. " * 4)
+          $txt = "$env:RUNNER_TEMP\font.txt"
+          Set-Content $txt (@($line) * 60)
+
+          $n = Start-Process notepad $txt -PassThru; Place $n
+          $r = FontAt 300 300 5; Write-Host "Notepad: $r"
+          if ($r -eq "null") { $fail += "Notepad" }
+          Stop-Process $n -Force
+
+          $html = "$env:RUNNER_TEMP\font.html"
+          Set-Content $html ("<html><body style='margin:0;font:italic 700 32px Georgia,serif'>" + ("<p>$line</p>" * 30) + "</body></html>")
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          Start-Process $edge "--no-first-run --no-default-browser-check --user-data-dir=$env:RUNNER_TEMP\edge --new-window --window-position=0,0 --window-size=1000,700 file:///$($html -replace '\\','/')"
+          Start-Sleep 8
+          $r = FontAt 400 400 10; Write-Host "Edge: $r"
+          if ($r -notmatch '"family": "Georgia"') { $fail += "Edge" }
+          if ($r -notmatch '"weight": 700') { Write-Host "::warning::Edge weight not 700" }
+          if ($r -notmatch '"italic": true') { Write-Host "::warning::Edge italic not reported" }
+          Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+
+          $rtf = "$env:RUNNER_TEMP\font.rtf"
+          Set-Content $rtf ("{\rtf1\ansi{\fonttbl{\f0 Times New Roman;}}\f0\fs40 " + (($line + "\par ") * 40) + "}")
+          $wp = "$env:ProgramFiles\Windows NT\Accessories\wordpad.exe"
+          if (Test-Path $wp) {
+            $w = Start-Process $wp $rtf -PassThru; Place $w
+            $r = FontAt 300 350 5; Write-Host "WordPad: $r"
+            if ($r -notmatch '"family": "Times New Roman"') { Write-Host "::warning::WordPad gave $r" }
+            Stop-Process $w -Force
+          } else { Write-Host "WordPad not on this image" }
+
+          # Pointing at nothing readable gives null, not a crash.
+          $r = FontAt 5 5 1; Write-Host "Desktop corner: $r"
+          if ($fail.Count) { throw "No font read in: $($fail -join ', ')" }
+
+  mac:
+    name: Read fonts on macOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build aru (debug)
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      # Reading other apps needs Accessibility permission, which a CI Mac may
+      # or may not grant this process: results are reported, not required.
+      - name: Fonts in TextEdit and Safari
+        run: |
+          aru=src-tauri/target/debug/aru
+          line="The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog."
+          { printf '{\\rtf1\\ansi{\\fonttbl\\f0 Georgia;}\\f0\\fs48 '; for i in $(seq 40); do printf '%s\\par ' "$line"; done; printf '}'; } > /tmp/font.rtf
+          open -a TextEdit /tmp/font.rtf
+          sleep 4
+          osascript -e 'tell application "TextEdit" to set bounds of front window to {0, 40, 1000, 740}' || true
+          sleep 2
+          echo "TextEdit:"; $aru --font-at 300 300 | tee te.json
+          { echo "<html><body style='margin:0;font:italic 700 32px Georgia,serif'>"; for i in $(seq 30); do echo "<p>$line</p>"; done; echo "</body></html>"; } > /tmp/font.html
+          open -a Safari /tmp/font.html
+          sleep 6
+          osascript -e 'tell application "Safari" to set bounds of front window to {0, 40, 1000, 740}' || true
+          sleep 2
+          echo "Safari:"; $aru --font-at 400 400 | tee sf.json
+          grep -q Georgia te.json || echo "::warning::TextEdit font not read (Accessibility not granted on this runner?)"
+          grep -q Georgia sf.json || echo "::warning::Safari font not read (Accessibility not granted on this runner?)"

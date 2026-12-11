@@ -177,6 +177,14 @@ html.notch #root {
 .peek-art.swatch {
   border: 1px solid var(--rule-2);
 }
+.peek-art.font-art {
+  display: grid;
+  place-items: center;
+  color: var(--amber);
+  font-size: 22px;
+  line-height: 1;
+  font-weight: 500;
+}
 .peek-text {
   display: grid;
   gap: 5px;
