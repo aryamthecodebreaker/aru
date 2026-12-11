@@ -7,11 +7,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          for q in "Be" "Ben" "Beng" "Benga" "Bengal" "Bengaluru" "bengaluru" "Bangalore" "Bengaluru, India" "Bangalore India" "Bengaluru Karnataka" "Mumbai" "Bombay" "New Delhi" "Delhi" "Gurgaon" "Gurugram" "Kolkata" "Calcutta" "Chennai" "Madras" "Hyderabad" "Pune" "Kochi" "Cochin" "Mysuru" "Mysore" "Thiruvananthapuram" "Trivandrum" "Vadodara" "Baroda" "Varanasi" "Benares" "Prayagraj" "New York" "NYC" "San Francisco" "São Paulo" "Sao Paulo" "Zürich" "Zurich" "Köln" "Cologne" "München" "Munich" "Kyiv" "Kiev" "Beijing" "Peking" "Ho Chi Minh City" "Saigon" "Hong Kong" "St. Louis" "Saint Louis" "Washington, D.C." "Washington DC" "London, UK" "Paris France" "Tokyo" "Dubai" "Singapore" "Los Angeles" "LA"; do
+          set +e
+          for q in "Bangalore" "Bangalore India" "Bengaluru Karnataka" "Bengaluru, Karnataka" "Mumbai" "Bombay" "New Delhi" "Delhi" "Gurgaon" "Gurugram" "Kolkata" "Calcutta" "Chennai" "Madras" "Hyderabad" "Pune" "Poona" "Kochi" "Cochin" "Mysore" "Trivandrum" "Baroda" "Benares" "Allahabad" "Pondicherry" "Simla" "New York" "NYC" "New York City" "San Francisco" "SF" "São Paulo" "Sao Paulo" "Zürich" "Zurich" "Köln" "Cologne" "München" "Kiev" "Peking" "Ho Chi Minh City" "Saigon" "St. Louis" "St Louis" "Washington, D.C." "Washington DC" "London, UK" "London UK" "Paris France" "Springfield, IL" "Sydney Australia" "Dubai"; do
             enc=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$q")
-            out=$(curl -s "https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&name=$enc")
-            echo "== $q => $(echo "$out" | jq -c '[(.results // [])[:4][] | "\(.name), \(.admin1), \(.country) pop=\(.population)"]') RAW=$(echo "$out" | head -c 120)"
+            out=$(curl -s -m 12 "https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&name=$enc")
+            echo "== OM  $q => rc=$? $(echo "$out" | jq -c '[(.results // [])[:3][] | "\(.name), \(.admin1), \(.country_code) pop=\(.population)"]' 2>&1 | head -c 250)"
+            out=$(curl -s -m 12 -A "Aru weather" "https://photon.komoot.io/api/?q=$enc&limit=4&lang=en&layer=city&layer=locality&layer=district")
+            echo "== PH  $q => rc=$? $(echo "$out" | jq -c '[(.features // [])[:3][] | .properties | "\(.name), \(.state), \(.countrycode) \(.type)"]' 2>&1 | head -c 250)"
+            sleep 0.5
           done
-          echo "== nominatim check"
-          curl -s -A "aru-probe" "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=3&q=Bengaluru%2C%20India" | head -c 600; echo
-          curl -s "https://photon.komoot.io/api/?q=Bengaluru%20India&limit=3" | head -c 600; echo
