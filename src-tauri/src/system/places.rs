@@ -66,9 +66,9 @@ const RENAMED: &[(&str, &str)] = &[
     ("sf", "San Francisco"),
     ("san fran", "San Francisco"),
     ("la", "Los Angeles"),
-    ("dc", "Washington"),
-    ("washington dc", "Washington"),
-    ("washington d.c.", "Washington"),
+    ("dc", "Washington|dc"),
+    ("washington dc", "Washington|dc"),
+    ("washington d.c.", "Washington|dc"),
     ("philly", "Philadelphia"),
     ("vegas", "Las Vegas"),
     ("köln", "Cologne"),
@@ -174,22 +174,31 @@ pub struct Query {
     pub hint: Option<String>,
     /// The current name when the city was typed by an old one.
     pub renamed: Option<&'static str>,
+    /// "Sydney Australia": also try "Sydney" and keep only places in a
+    /// region or country starting with "australia".
+    pub alt: Option<(String, String)>,
 }
 
-fn renamed(folded: &str) -> Option<&'static str> {
-    RENAMED.iter().find(|(k, _)| fold(k) == folded).map(|(_, v)| *v)
+/// Old name -> (current name, hint that comes with it).
+fn renamed(folded: &str) -> Option<(&'static str, Option<&'static str>)> {
+    RENAMED.iter().find(|(k, _)| fold(k) == folded).map(|(_, v)| match v.split_once('|') {
+        Some((n, h)) => (n, Some(h)),
+        None => (*v, None),
+    })
 }
 
 /// A hint word that names a country or US state, e.g. "india", "uk", "ca".
 fn is_known_hint(h: &str) -> bool {
-    COUNTRY_WORDS.iter().any(|(k, _)| fold(k) == h) || US_STATES.iter().any(|(a, n)| *a == h || *n == h)
+    let tight = h.replace(' ', "");
+    COUNTRY_WORDS.iter().any(|(k, _)| fold(k) == h || fold(k).replace(' ', "") == tight)
+        || US_STATES.iter().any(|(a, n)| *a == tight || *n == h)
 }
 
 pub fn parse(q: &str) -> Query {
     let q = q.trim().trim_end_matches(['.', ',', ' ']);
     let whole = fold(q);
-    if let Some(r) = renamed(&whole) {
-        return Query { city: q.to_string(), hint: None, renamed: Some(r) };
+    if let Some((r, h)) = renamed(&whole) {
+        return Query { city: q.to_string(), hint: h.map(str::to_string), renamed: Some(r), alt: None };
     }
     let (city, hint) = match q.split_once(',') {
         Some((c, h)) => (c.trim().to_string(), Some(fold(h)).filter(|h| !h.is_empty())),
@@ -209,7 +218,11 @@ pub fn parse(q: &str) -> Query {
         }
     };
     let r = renamed(&fold(&city));
-    Query { city, hint, renamed: r }
+    let hint = hint.or_else(|| r.and_then(|(_, h)| h).map(str::to_string));
+    let words: Vec<&str> = city.split_whitespace().collect();
+    let alt = (hint.is_none() && r.is_none() && words.len() >= 2 && fold(words[words.len() - 1]).len() >= 3)
+        .then(|| (words[..words.len() - 1].join(" "), fold(words[words.len() - 1])));
+    Query { city, hint, renamed: r.map(|(n, _)| n), alt }
 }
 
 /// One result before it becomes a Place.
@@ -238,10 +251,12 @@ impl Hit {
     }
 
     fn matches_hint(&self, hint: &str) -> bool {
+        let tight = hint.replace(' ', "");
+        let hint = if tight.len() <= 3 { tight.as_str() } else { hint };
         let cc = self.cc.as_deref().unwrap_or("").to_ascii_uppercase();
         let region = fold(self.region.as_deref().unwrap_or(""));
         let country = fold(self.country.as_deref().unwrap_or(""));
-        if let Some((_, code)) = COUNTRY_WORDS.iter().find(|(k, _)| fold(k) == hint) {
+        if let Some((_, code)) = COUNTRY_WORDS.iter().find(|(k, _)| fold(k) == hint || fold(k).replace(' ', "") == hint) {
             return cc == *code;
         }
         if cc == "US" {
@@ -405,20 +420,67 @@ async fn photon(http: &reqwest::Client, q: &str) -> Result<Vec<Hit>, String> {
         .collect())
 }
 
+/// How long to keep waiting for the other service once one has already
+/// found the city by name.
+const GRACE: Duration = Duration::from_millis(1500);
+
+fn has_city(hits: &Result<Vec<Hit>, String>, wanted: &str) -> bool {
+    hits.as_ref().is_ok_and(|v| v.iter().any(|h| fold(&h.name) == wanted && (h.population.unwrap_or(0) > 0 || h.kind.as_deref() == Some("city"))))
+}
+
 pub async fn search(http: &reqwest::Client, raw: &str) -> Result<Vec<Place>, String> {
     let q = parse(raw);
     if fold(&q.city).chars().count() < 2 {
         return Ok(vec![]);
     }
     let om_name = q.renamed.map(str::to_string).unwrap_or_else(|| q.city.clone());
+    let wanted = fold(&om_name);
     // Photon gets the whole text (it understands "Paris France"), or the
     // current name for an old one.
     let ph_query = match (q.renamed, &q.hint) {
-        (Some(r), Some(h)) => format!("{r} {h}"),
-        (Some(r), None) => r.to_string(),
+        (Some(r), Some(h)) if h.len() > 2 => format!("{r} {h}"),
+        (Some(r), _) => r.to_string(),
         (None, _) => raw.trim().to_string(),
     };
-    let (om, ph) = tokio::join!(open_meteo(http, &om_name), photon(http, &ph_query));
+    let om = async {
+        // "Sydney Australia": Open-Meteo only takes a name, so also ask for
+        // "Sydney" and keep the ones in Australia.
+        let alt = async {
+            match &q.alt {
+                Some((c, h)) => open_meteo(http, c).await.map(|v| v.into_iter().filter(|x| x.matches_hint(h)).collect()),
+                None => Ok(vec![]),
+            }
+        };
+        let (a, b) = tokio::join!(open_meteo(http, &om_name), alt);
+        match (a, b) {
+            (Ok(mut a), Ok(b)) => {
+                a.extend(b);
+                Ok(a)
+            }
+            (Ok(a), Err(_)) | (Err(_), Ok(a)) if !a.is_empty() || q.alt.is_none() => Ok(a),
+            (Err(e), _) | (_, Err(e)) => Err(e),
+        }
+    };
+    let ph = photon(http, &ph_query);
+    tokio::pin!(om, ph);
+    // Whichever answers first: if it already has the city, give the other
+    // a short grace instead of the full timeout, so a slow service never
+    // makes the list wait.
+    let alt_wanted = q.alt.as_ref().map(|(c, _)| fold(c)).unwrap_or_default();
+    let found = |r: &Result<Vec<Hit>, String>| has_city(r, &wanted) || (!alt_wanted.is_empty() && has_city(r, &alt_wanted));
+    let late = || Err::<Vec<Hit>, String>("too slow".into());
+    let (om, ph) = tokio::select! {
+        a = &mut om => {
+            let wait = if found(&a) { GRACE } else { TIMEOUT };
+            let b = tokio::time::timeout(wait, &mut ph).await.unwrap_or_else(|_| late());
+            (a, b)
+        }
+        b = &mut ph => {
+            let wait = if found(&b) { GRACE } else { TIMEOUT };
+            let a = tokio::time::timeout(wait, &mut om).await.unwrap_or_else(|_| late());
+            (a, b)
+        }
+    };
     if let (Err(a), Err(b)) = (&om, &ph) {
         crate::life::log(&format!("city search failed for {raw:?}: open-meteo {a}; photon {b}"));
         return Err("Can't reach the city search right now. Check your internet and try again.".into());
@@ -450,10 +512,16 @@ mod tests {
         let q = parse("Austin TX");
         assert_eq!((q.city.as_str(), q.hint.as_deref()), ("Austin", Some("tx")));
         let q = parse("Paris France");
-        // "france" isn't in the short list; Photon handles the whole text.
-        assert_eq!(q.hint, None);
+        assert_eq!((q.hint, q.alt), (None, Some(("Paris".to_string(), "france".to_string()))));
         assert_eq!(parse("New York City").renamed, Some("New York"));
-        assert_eq!(parse("Washington, D.C.").renamed, Some("Washington"));
+        let q = parse("Washington, D.C.");
+        assert_eq!((q.renamed, q.hint.as_deref()), (Some("Washington"), Some("dc")));
+        assert_eq!(parse("Seattle, U.S.").hint.as_deref(), Some("u s"));
+        let q = parse("Washington DC");
+        assert_eq!((q.renamed, q.hint.as_deref()), (Some("Washington"), Some("dc")));
+        let q = parse("Sydney Australia");
+        assert_eq!(q.alt, Some(("Sydney".to_string(), "australia".to_string())));
+        assert_eq!(parse("Bengaluru, Karnataka").alt, None);
         assert_eq!(parse("Köln").renamed, Some("Cologne"));
         assert_eq!(parse("Bengaluru").renamed, None);
         // a real city named like a hint word stays whole
@@ -561,8 +629,8 @@ mod tests {
             ("Ahmedabad", "Ahmedabad, Gujarat"),
             ("Noida", "Noida, Uttar Pradesh"),
             ("Lucknow", "Lucknow, Uttar Pradesh"),
-            ("New York", "New York, New York"),
-            ("NYC", "New York, New York"),
+            ("New York", "New York, United States"),
+            ("NYC", "New York, United States"),
             ("San Francisco", "San Francisco, California"),
             ("Sao Paulo", "São Paulo"),
             ("Zürich", "Zurich"),
@@ -571,7 +639,10 @@ mod tests {
             ("Peking", "Beijing"),
             ("Saigon", "Ho Chi Minh City"),
             ("St. Louis", "St"),
-            ("Washington DC", "Washington"),
+            ("Washington DC", "Washington, District of Columbia"),
+            ("Washington, D.C.", "Washington, District of Columbia"),
+            ("Portland Oregon", "Portland, Oregon"),
+            ("Bengaluru Karnataka India", "Bengaluru"),
             ("London", "London, England"),
             ("London, UK", "London, England"),
             ("Paris France", "Paris"),
@@ -595,7 +666,8 @@ mod tests {
             if !ok {
                 bad.push(*q);
             }
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            // Photon is a shared free service: be gentle.
+            tokio::time::sleep(Duration::from_millis(1200)).await;
         }
         assert!(bad.is_empty(), "wrong top result for {bad:?}");
     }
