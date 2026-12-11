@@ -858,7 +858,7 @@ export function WeatherPanel() {
         </button>
       </div>
       <div className="wp-side">
-        <ol className="wp-hours" aria-label="Next 12 hours">
+        <ol className="wp-hours" aria-label="Next 12 hours" tabIndex={0}>
           {w.hours.map((h) => {
             const HI = weatherIcon(h.code);
             return (
