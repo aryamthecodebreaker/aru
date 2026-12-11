@@ -974,10 +974,22 @@
 }
 .srow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 8px 12px;
   min-height: 48px;
   padding: 6px 0;
+}
+/* The label keeps a readable width; a wide control (chips, a long
+   segmented choice) drops below it instead of squeezing it to one word
+   per line on a small laptop screen. */
+.srow > .grow {
+  flex: 1 1 220px;
+  min-width: 220px;
+}
+.srow > :not(.grow) {
+  max-width: 100%;
 }
 .srow + .srow {
   border-top: 1px solid var(--rule);
@@ -1388,4 +1400,7 @@
 }
 .stack-end .err {
   margin: 0;
+}
+.srow > .seg {
+  flex-wrap: wrap;
 }

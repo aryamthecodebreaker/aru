@@ -91,6 +91,20 @@ jobs:
           shot 00-first-run
           # Esc skips the tour; the window should show Mac traffic lights.
           ui key 53; sleep 2; shot 01-window-after-tour
+          # The window (and its traffic lights) must sit fully on screen.
+          osascript -l JavaScript -e '
+            ObjC.import("CoreGraphics"); ObjC.import("AppKit");
+            var f = $.NSScreen.mainScreen.frame;
+            var arr = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)), r = "no main window";
+            for (var i = 0; i < arr.count; i++) {
+              var d = ObjC.deepUnwrap(arr.objectAtIndex(i));
+              if (String(d.kCGWindowOwnerName).toLowerCase() === "aru" && d.kCGWindowName === "Aru") {
+                var b = d.kCGWindowBounds;
+                r = (b.X >= 0 && b.Y >= 0 && b.X + b.Width <= f.size.width && b.Y + b.Height <= f.size.height ? "fits" : "OFF SCREEN") + " " + JSON.stringify(b) + " screen " + f.size.width + "x" + f.size.height;
+              }
+            }
+            r' | tee /tmp/fit.txt
+          grep -q "^fits" /tmp/fit.txt || echo "::error::the main window does not fit on the screen: $(cat /tmp/fit.txt)"
           # Hover the notch -> board
           ui move 0.5 10; sleep 3; shot 02-board-hover
           ui move 0.5 900; sleep 2; shot 03-board-closed
