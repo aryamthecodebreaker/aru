@@ -59,9 +59,31 @@ pub fn show_main(app: &tauri::AppHandle) {
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
+        fit_on_screen(&w);
         let _ = w.show();
         let _ = w.set_focus();
     }
+}
+
+/// Shrink and centre the main window when it doesn't fit the screen it is
+/// on (a 13" laptop, or a screen that went away), so its title bar and
+/// buttons are never off the edge.
+fn fit_on_screen(w: &tauri::WebviewWindow) {
+    let monitor = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten());
+    let (Some(m), Ok(pos), Ok(size)) = (monitor, w.outer_position(), w.outer_size()) else { return };
+    let area = m.work_area();
+    let (ax, ay, aw, ah) = (area.position.x, area.position.y, area.size.width as i32, area.size.height as i32);
+    let (x, y, sw, sh) = (pos.x, pos.y, size.width as i32, size.height as i32);
+    if x >= ax && y >= ay && x + sw <= ax + aw && y + sh <= ay + ah {
+        return;
+    }
+    let (nw, nh) = (sw.min(aw * 94 / 100), sh.min(ah * 94 / 100));
+    if (nw, nh) != (sw, sh) {
+        // outer_size includes the title bar; set_size takes the inner size.
+        let inner = w.inner_size().map(|i| (i.width as i32, i.height as i32)).unwrap_or((sw, sh));
+        let _ = w.set_size(tauri::PhysicalSize::new((inner.0 - (sw - nw)).max(1) as u32, (inner.1 - (sh - nh)).max(1) as u32));
+    }
+    let _ = w.set_position(tauri::PhysicalPosition::new(ax + (aw - nw) / 2, ay + (ah - nh) / 2));
 }
 
 /// Hide the main window; Aru and its notch keep running. On a Mac the Dock
@@ -325,6 +347,15 @@ pub fn run() {
             commands::color_pick,
             commands::font_pick,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Aru");
+        .build(tauri::generate_context!())
+        .expect("error while running Aru")
+        .run(|_app, _event| {
+            // Opening Aru again from Finder, Launchpad, Spotlight or the Dock
+            // while it runs doesn't start a second copy on a Mac; AppKit sends
+            // the running one a reopen instead. Show the window for it.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_main(_app);
+            }
+        });
 }

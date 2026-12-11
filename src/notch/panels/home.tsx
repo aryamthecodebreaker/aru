@@ -45,7 +45,7 @@ export function HomePanel({ go }: PanelProps) {
               </p>
             </>
           ) : (
-            <p className="muted">Play something in Spotify, YouTube or any app and it shows up here.</p>
+            <p className="muted">{IS_MAC ? "Play something in Spotify or Apple Music and it shows up here." : "Play something in Spotify, YouTube or any app and it shows up here."}</p>
           )}
         </div>
       </button>

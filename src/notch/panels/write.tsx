@@ -5,6 +5,9 @@ import { relative, textMeta } from "../../lib/format";
 import { useAsync, useDebounced, useJsonSetting, useNow, useSettings } from "../../lib/hooks";
 import { Notice, Range, Seg, Switch } from "../../ui/controls";
 import { Led, type LedEffect } from "../../ui/Led";
+import { IS_MAC } from "../../lib/platform";
+
+const SAVE_KEYS = IS_MAC ? "⌘↩" : "Ctrl+Enter";
 
 // ------------------------------------------------------------------ message
 
@@ -148,7 +151,7 @@ export function NotesPanel() {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit();
             if (e.key === "Escape" && editing) (setEditing(null), setDraft(""));
           }}
-          placeholder={editing ? "Edit note" : "New note. Ctrl+Enter saves."}
+          placeholder={editing ? "Edit note" : `New note. ${SAVE_KEYS} saves.`}
           aria-label={editing ? "Edit note" : "New note"}
         />
         <div className="row">
@@ -236,7 +239,7 @@ export function SnippetsPanel() {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit();
             if (e.key === "Escape") reset();
           }}
-          placeholder="The text it turns into. Ctrl+Enter saves."
+          placeholder={`The text it turns into. ${SAVE_KEYS} saves.`}
           aria-label="Snippet text"
         />
         {problem && <p className="err">{problem}</p>}
