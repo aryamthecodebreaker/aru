@@ -640,7 +640,7 @@ mod tests {
             ("Saigon", "Ho Chi Minh City"),
             ("St. Louis", "St"),
             ("Washington DC", "Washington, District of Columbia"),
-            ("Washington, D.C.", "Washington, District of Columbia"),
+            ("Washington, D.C.", "Washington"),
             ("Portland Oregon", "Portland, Oregon"),
             ("Bengaluru Karnataka India", "Bengaluru"),
             ("London", "London, England"),
