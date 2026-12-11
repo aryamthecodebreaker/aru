@@ -87,20 +87,30 @@ function TitleBar() {
   const [max, setMax] = useState(false);
   useEvent("tauri://resize", () => void w.isMaximized().then(setMax));
   return (
-    <header className="titlebar" data-tauri-drag-region onDoubleClick={() => void w.toggleMaximize()}>
+    <header className={IS_MAC ? "titlebar mac" : "titlebar"} data-tauri-drag-region onDoubleClick={() => void w.toggleMaximize()}>
       <span className="wordmark" data-tauri-drag-region>
         <Led text="ARU" dot={2} label="Aru" color="var(--ink-3)" />
       </span>
       <span className="grow" data-tauri-drag-region />
+      {/* On a Mac the window has its own traffic lights (tauri.macos.conf.json). */}
+      {!IS_MAC && <WinButtons max={max} />}
+    </header>
+  );
+}
+
+function WinButtons({ max }: { max: boolean }) {
+  const w = getCurrentWindow();
+  return (
+    <>
       <button className="tb-btn" aria-label="Minimise" onClick={() => void w.minimize()}>
         <Minus />
       </button>
       <button className="tb-btn" aria-label={max ? "Restore" : "Maximise"} onClick={() => void w.toggleMaximize()}>
         {max ? <Copy /> : <Square />}
       </button>
-      <button className="tb-btn close" aria-label={IS_MAC ? "Close to menu bar" : "Close to tray"} title={IS_MAC ? "Close (Aru keeps running in the menu bar)" : "Close (Aru keeps running in the tray)"} onClick={() => void w.close()}>
+      <button className="tb-btn close" aria-label="Close to tray" title="Close (Aru keeps running in the tray)" onClick={() => void w.close()}>
         <X />
       </button>
-    </header>
+    </>
   );
 }

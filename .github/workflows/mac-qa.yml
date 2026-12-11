@@ -1,0 +1,180 @@
+# A full walk through Aru on a GitHub Mac: first-run window, the notch, every
+# board panel (opened through the command bar), every main-window view, light
+# and dark, plus the log. Screenshots are printed into the log as base64 JPEGs
+# so the whole Mac build can be looked at without a Mac.
+name: Mac QA walkthrough
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/mac-qa.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  qa:
+    name: Walk through Aru on macOS (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build Aru.app
+        run: npx tauri build --bundles app
+      - name: Install
+        run: cp -R src-tauri/target/release/bundle/macos/Aru.app /Applications/
+
+      - name: Walk through
+        run: |
+          set -x
+          cat > /tmp/ui.py <<'EOF'
+          import ctypes, ctypes.util, sys, time
+          cg = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreGraphics"))
+          class P(ctypes.Structure):
+              _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+          cg.CGMainDisplayID.restype = ctypes.c_uint32
+          cg.CGDisplayPixelsWide.restype = ctypes.c_size_t
+          cg.CGDisplayPixelsHigh.restype = ctypes.c_size_t
+          cg.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+          cg.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, P, ctypes.c_uint32]
+          cg.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
+          cg.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
+          cg.CGEventSetFlags.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+          cg.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+          cg.CGEventKeyboardSetUnicodeString.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_wchar_p]
+          W = cg.CGDisplayPixelsWide(cg.CGMainDisplayID())
+          def post(ev): cg.CGEventPost(0, ev)
+          def move(x, y):
+              for i in range(6):
+                  post(cg.CGEventCreateMouseEvent(None, 5, P(x + i, y), 0)); time.sleep(0.06)
+          def click(x, y):
+              move(x, y)
+              post(cg.CGEventCreateMouseEvent(None, 1, P(x, y), 0)); time.sleep(0.05)
+              post(cg.CGEventCreateMouseEvent(None, 2, P(x, y), 0))
+          def key(code, flags=0):
+              for down in (True, False):
+                  ev = cg.CGEventCreateKeyboardEvent(None, code, down)
+                  cg.CGEventSetFlags(ev, flags); post(ev); time.sleep(0.05)
+          def type_(s):
+              for ch in s:
+                  for down in (True, False):
+                      ev = cg.CGEventCreateKeyboardEvent(None, 0, down)
+                      cg.CGEventKeyboardSetUnicodeString(ev, 1, ch); post(ev); time.sleep(0.03)
+          a = sys.argv[1:]
+          if a[0] == "move": move(float(a[1]) * W, float(a[2]))
+          elif a[0] == "click": click(float(a[1]) * W if float(a[1]) <= 1 else float(a[1]), float(a[2]))
+          elif a[0] == "key": key(int(a[1]), int(a[2], 16) if len(a) > 2 else 0)
+          elif a[0] == "type": type_(" ".join(a[1:]))
+          elif a[0] == "size": print(W, cg.CGDisplayPixelsHigh(cg.CGMainDisplayID()))
+          EOF
+          ui() { python3 /tmp/ui.py "$@"; }
+          shot() { screencapture -x "shots/$1.png"; }
+          mkdir -p shots
+          ui size
+          open /Applications/Aru.app
+          sleep 30
+          pgrep -fl Aru.app || { echo "::error::Aru is not running"; exit 1; }
+          shot 00-first-run
+          # Esc skips the tour; the window should show Mac traffic lights.
+          ui key 53; sleep 2; shot 01-window-after-tour
+          # The window (and its traffic lights) must sit fully on screen.
+          osascript -l JavaScript -e '
+            ObjC.import("CoreGraphics"); ObjC.import("AppKit");
+            var f = $.NSScreen.mainScreen.frame;
+            var arr = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)), r = "no main window";
+            for (var i = 0; i < arr.count; i++) {
+              var d = ObjC.deepUnwrap(arr.objectAtIndex(i));
+              if (String(d.kCGWindowOwnerName).toLowerCase() === "aru" && d.kCGWindowName === "Aru") {
+                var b = d.kCGWindowBounds;
+                r = (b.X >= 0 && b.Y >= 0 && b.X + b.Width <= f.size.width && b.Y + b.Height <= f.size.height ? "fits" : "OFF SCREEN") + " " + JSON.stringify(b) + " screen " + f.size.width + "x" + f.size.height;
+              }
+            }
+            r' | tee /tmp/fit.txt
+          grep -q "^fits" /tmp/fit.txt || echo "::error::the main window does not fit on the screen: $(cat /tmp/fit.txt)"
+          # Hover the notch -> board
+          ui move 0.5 10; sleep 3; shot 02-board-hover
+          ui move 0.5 900; sleep 2; shot 03-board-closed
+          # Every panel through the command bar
+          for p in "Home" "Agents" "Now playing" "Volume" "Mail" "Calendar" "Money" "AI usage" "Clipboard" "Downloads" "Quick controls" "Shelf" "Image converter" "Timers" "System" "Screen time" "Weather" "Links" "Emoji" "Colour picker" "LED message" "Sounds" "Scratchpad" "Notes" "Snippets"; do
+            ui key 49 80000; sleep 1.5
+            ui type "$p"; sleep 1
+            n=$(echo "$p" | tr ' A-Z' '-a-z')
+            ui key 36; sleep 3
+            shot "10-panel-$n"
+            ui key 53; sleep 0.7; ui key 53; sleep 0.7
+            ui move 0.5 900; sleep 1
+          done
+          # Command bar answers
+          ui key 49 80000; sleep 1.5; shot 20-cmd-empty
+          ui type "12*7+3"; sleep 1.5; shot 21-cmd-sum
+          ui key 53; sleep 0.5; ui key 53; sleep 0.7; ui key 49 80000; sleep 1.5
+          ui type "100 usd to inr"; sleep 3; shot 22-cmd-currency
+          ui key 53; sleep 0.5; ui key 53; sleep 0.7; ui key 49 80000; sleep 1.5
+          ui type "safari"; sleep 2; shot 23-cmd-app
+          ui key 53; sleep 0.5; ui key 53; sleep 0.7; ui key 49 80000; sleep 1.5
+          ui type "lock"; sleep 1.5; shot 24-cmd-lock
+          ui key 53; sleep 0.5; ui key 53; sleep 0.7
+          # Main window views
+          for v in "Open Inbox" "Open Calendar" "Open Money" "Open AI usage" "Open Vault" "Open Aru settings"; do
+            ui key 49 80000; sleep 1.5
+            ui type "$v"; sleep 1; ui key 36; sleep 4
+            n=$(echo "$v" | tr ' A-Z' '-a-z')
+            shot "30-$n"
+          done
+          # Scroll the settings page
+          for i in 1 2 3; do ui key 121; sleep 1; shot "31-settings-scroll-$i"; done
+          # Dark mode
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
+          sleep 3; shot 40-dark-window
+          ui move 0.5 10; sleep 3; shot 41-dark-board
+          ui move 0.5 900; sleep 2
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false' || true
+          # Close the window with Cmd+W, then reopen it
+          cat > /tmp/main-on.js <<'EOF'
+          ObjC.import('CoreGraphics');
+          var arr = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0));
+          var n = 0;
+          for (var i = 0; i < arr.count; i++) {
+            var d = ObjC.deepUnwrap(arr.objectAtIndex(i));
+            if (String(d.kCGWindowOwnerName).toLowerCase() === 'aru' && d.kCGWindowName === 'Aru') n++;
+          }
+          String(n);
+          EOF
+          open /Applications/Aru.app; sleep 3
+          echo "main windows on screen before Cmd+W: $(osascript -l JavaScript /tmp/main-on.js)"
+          ui key 13 100000; sleep 2; shot 50-after-cmd-w
+          [ "$(osascript -l JavaScript /tmp/main-on.js)" = 0 ] || echo "::error::Cmd+W did not close the main window"
+          open /Applications/Aru.app; sleep 4; shot 51-reopen
+          [ "$(osascript -l JavaScript /tmp/main-on.js)" != 0 ] || echo "::error::reopening Aru did not show the main window"
+          pgrep -fl Aru.app || echo "::error::Aru stopped during the walkthrough"
+
+      - name: Aru's log
+        if: always()
+        run: |
+          d="$HOME/Library/Application Support/dev.aru.app"
+          cat "$d/aru.log" || true
+          for f in ~/Library/Logs/DiagnosticReports/*ru*.ips; do [ -f "$f" ] && head -c 6000 "$f"; done; true
+
+      - name: Print screenshots (base64 JPEG)
+        if: always()
+        run: |
+          for f in shots/*.png; do
+            sips -s format jpeg -s formatOptions 55 --resampleWidth 1280 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "=====BEGIN $(basename "${f%.png}")"
+            base64 -i "${f%.png}.jpg" | fold -w 1000
+            echo "=====END"
+          done
