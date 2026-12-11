@@ -185,6 +185,8 @@ export type Alert = { kind: string; title: string; body: string; art: string | n
 export type HitRect = { x: number; y: number; w: number; h: number };
 /** An app from the Start menu, for the command bar. */
 export type LauncherApp = { name: string; id: string };
+/** A Google Chrome profile, read from Chrome's own files on this computer. */
+export type ChromeProfile = { dir: string; name: string; email: string | null; color: string | null; picture: string | null };
 /** The command bar shortcut setting ("auto", "off" or a chord) and the chord registered now. */
 export type CommandStatus = { hotkey: string; active: string | null };
 
@@ -290,6 +292,10 @@ export const api = {
   launcherApps: () => call<LauncherApp[]>("launcher_apps"),
   launcherIcon: (id: string) => call<string | null>("launcher_icon", { id }),
   launcherOpen: (id: string) => call<void>("launcher_open", { id }),
+  /** null when Chrome isn't installed. */
+  chromeProfiles: () => call<ChromeProfile[] | null>("chrome_profiles"),
+  /** profile null = the one Chrome used last; url null = a new window. */
+  chromeOpen: (profile: string | null, incognito: boolean, url: string | null) => call<void>("chrome_open", { profile, incognito, url }),
 
   vaultList: () => call<VaultInfo[]>("vault_list"),
   vaultAdd: (path: string) => call<void>("vault_add", { path }),

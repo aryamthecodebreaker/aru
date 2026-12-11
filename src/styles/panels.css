@@ -1117,6 +1117,90 @@ button.bay:hover {
   opacity: 1;
 }
 
+.link-open.on {
+  background: var(--panel-2);
+  border-color: var(--ink-3);
+}
+.link-mark {
+  position: relative;
+}
+.link-mark .pmark {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.links-add .field:first-child {
+  max-width: 130px;
+}
+.links-add select.field {
+  max-width: 190px;
+}
+
+/* Chrome profiles */
+.pmark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: var(--panel-3);
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+  object-fit: cover;
+}
+.pmark.incog {
+  background: #3c4043;
+  color: #e8eaed;
+}
+.pstack {
+  display: flex;
+  flex: none;
+}
+.pstack .pmark + .pmark {
+  margin-left: -7px;
+}
+.pstack .pmark {
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.chrome-pick {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--panel);
+}
+.chrome-choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.chrome-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 48px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--panel-2);
+  text-align: left;
+}
+.chrome-choice:hover,
+.chrome-choice:focus-visible {
+  background: var(--panel-3);
+}
+.chrome-choice-text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+.chrome-choice-text .muted {
+  font-size: 12px;
+}
+
 /* ----------------------------------------------------------- LED message */
 
 .msgp {
