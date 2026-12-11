@@ -225,15 +225,19 @@ pub fn start(app: &AppHandle) {
 async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<String>>>) {
     let st = app.state::<AppState>();
     let accounts = commands::list_accounts(&st).unwrap_or_default();
-    if accounts.is_empty() {
-        return;
-    }
+    // With no accounts there's no mail or money, but the user's own events
+    // (My events) still feed the notch and meeting alerts.
     if tick.is_multiple_of(6) {
-        let unread = commands::unread_all(&st).await;
-        let _ = app.emit("mail:unread", &unread);
+        if !accounts.is_empty() {
+            let unread = commands::unread_all(&st).await;
+            let _ = app.emit("mail:unread", &unread);
+        }
 
         let hidden: Vec<String> = setting(&app, "calendar.hidden").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        let visible: Vec<String> = accounts.iter().filter(|a| !hidden.contains(&a.email) && !a.needs_auth).map(|a| a.email.clone()).collect();
+        let mut visible: Vec<String> = accounts.iter().filter(|a| !hidden.contains(&a.email) && !a.needs_auth).map(|a| a.email.clone()).collect();
+        if !hidden.iter().any(|h| h == crate::mycal::ACCOUNT) {
+            visible.push(crate::mycal::ACCOUNT.to_string());
+        }
         let now = chrono::Utc::now().timestamp();
         let page = commands::events_for(&st, &visible, now - 3600, now + 7 * 86_400).await;
         if let Ok(mut c) = st.cache.lock() {
@@ -241,7 +245,7 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
         }
         let _ = app.emit("calendar:changed", ());
     }
-    if tick % 60 == 3 {
+    if tick % 60 == 3 && !accounts.is_empty() {
         let before = chrono::Utc::now().timestamp();
         for a in commands::money_accounts(&st) {
             if money::sync(&st, &a).await.is_ok() {

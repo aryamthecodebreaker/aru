@@ -20,5 +20,11 @@ fn main() {
         aru_lib::diagnose::run();
         return;
     }
+    // `aru --font-at X Y`: the font the app at that screen point reports.
+    if args.get(1).map(String::as_str) == Some("--font-at") {
+        let n = |i: usize| args.get(i).and_then(|v| v.parse().ok()).unwrap_or(0);
+        aru_lib::diagnose::font_at(n(2), n(3));
+        return;
+    }
     aru_lib::run()
 }

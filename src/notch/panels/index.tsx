@@ -22,6 +22,7 @@ import {
   Smile,
   StickyNote,
   TextCursorInput,
+  Type,
   Timer,
   Volume2,
   type LucideIcon,
@@ -34,11 +35,11 @@ import { HomePanel } from "./home";
 import { MediaPanel, SoundsPanel, VolumePanel } from "./media";
 import { ControlsPanel, DownloadsPanel, ScreenTimePanel, StatsPanel, WeatherPanel } from "./system";
 import { TimersPanel } from "./timers";
-import { ClipboardPanel, ColorPanel, ConverterPanel, EmojiPanel, LinksPanel, ShelfPanel } from "./tools";
+import { ClipboardPanel, ColorPanel, ConverterPanel, EmojiPanel, FontPanel, LinksPanel, ShelfPanel } from "./tools";
 import { MessagePanel, NotesPanel, ScratchpadPanel, SnippetsPanel } from "./write";
 import { IS_MAC } from "../../lib/platform";
 
-export type PanelProps = { go: (id: string) => void; pickColor: () => void };
+export type PanelProps = { go: (id: string) => void; pickColor: () => void; pickFont: () => void };
 
 export type PanelDef = {
   id: string;
@@ -74,6 +75,7 @@ const ALL_PANELS: PanelDef[] = [
   { id: "links", title: "Links", icon: Link, Comp: LinksPanel },
   { id: "emoji", title: "Emoji", icon: Smile, Comp: EmojiPanel, guide: () => "Click to copy" },
   { id: "color", title: "Colour picker", icon: Pipette, Comp: ColorPanel },
+  { id: "font", title: "Font finder", icon: Type, Comp: FontPanel, guide: () => "Point at any text" },
   { id: "message", title: "LED message", icon: MessageSquareText, Comp: MessagePanel },
   { id: "sounds", title: "Sounds", icon: Headphones, Comp: SoundsPanel, guide: () => "Synthesised" },
   { id: "scratch", title: "Scratchpad", icon: PenLine, Comp: ScratchpadPanel, guide: () => "Saved as you type" },

@@ -1,8 +1,8 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, ExternalLink, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Check, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, errText, type Account } from "../lib/api";
 import { AddAccount, CalendarLink } from "./AddAccount";
+import { GoogleKeyGuide } from "./GoogleSignIn";
 import { tourOpen } from "./Tour";
 import { useAsync, useEvent, useJsonSetting, useSettings } from "../lib/hooks";
 import { prettyHotkey } from "../notch/command";
@@ -370,16 +370,23 @@ function AccountsSection() {
         </div>
       )}
       <details className="add-advanced">
-        <summary className="faint">Advanced: sign in with your own Google Cloud app instead</summary>
-        <p className="faint srow-h">Only if you'd rather not use an app password. It needs a Google Cloud project, about five minutes, once.</p>
+        <summary className="faint">Your Google key (for Sign in with Google)</summary>
+        <p className="faint srow-h">Gmail signs in through your own free Google key. Adding a Gmail account above walks you through it; you can also do it here.</p>
         {ready.data === false || editing ? (
-          <ClientSetup
-            onSaved={() => {
-              setEditing(false);
-              void ready.reload();
-            }}
-            onCancel={ready.data ? () => setEditing(false) : undefined}
-          />
+          <>
+            <GoogleKeyGuide
+              email={list.find((a) => a.kind === "google")?.email ?? ""}
+              onSaved={() => {
+                setEditing(false);
+                void ready.reload();
+              }}
+            />
+            {ready.data && (
+              <button className="btn ghost sm" onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+            )}
+          </>
         ) : (
           <div className="srow">
             <button className="btn" onClick={() => void addGoogle()} disabled={!!busy}>
@@ -417,73 +424,3 @@ function RemoveButton({ email, onRemoved }: { email: string; onRemoved: () => vo
   );
 }
 
-const STEPS: { text: ReactNode; url?: string }[] = [
-  { text: "Create a project in Google Cloud (any name, e.g. Aru).", url: "https://console.cloud.google.com/projectcreate" },
-  { text: "Enable the Gmail API and the Google Calendar API for it.", url: "https://console.cloud.google.com/apis/library/gmail.googleapis.com" },
-  { text: "Set up the consent screen as External, add yourself as a test user, then Publish so sign-ins don't expire weekly.", url: "https://console.cloud.google.com/auth/overview" },
-  { text: "Create an OAuth client of type Desktop app, then download its JSON or copy the ID and secret.", url: "https://console.cloud.google.com/auth/clients/create" },
-  { text: "Paste it below." },
-];
-
-function ClientSetup({ onSaved, onCancel }: { onSaved: () => void; onCancel?: () => void }) {
-  const [id, setId] = useState("");
-  const [secret, setSecret] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const json = id.trim().startsWith("{");
-  return (
-    <div className="client-setup">
-      <ol className="steps">
-        {STEPS.map((st, i) => (
-          <li key={i}>
-            <span className="step-n num">{i + 1}</span>
-            <span className="grow">{st.text}</span>
-            {st.url && (
-              <button className="btn ghost sm" onClick={() => void openUrl(st.url!)}>
-                Open <ExternalLink />
-              </button>
-            )}
-          </li>
-        ))}
-      </ol>
-      <form
-        className="client-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setSaving(true);
-          setErr(null);
-          try {
-            await api.googleClientSave(id.trim(), secret.trim());
-            onSaved();
-          } catch (x) {
-            setErr(errText(x));
-          } finally {
-            setSaving(false);
-          }
-        }}
-      >
-        <label>
-          <span className="srow-l">Client ID, or the whole downloaded JSON</span>
-          <textarea className="field mono" rows={json ? 5 : 2} value={id} onChange={(e) => setId(e.target.value)} placeholder="1234-abc.apps.googleusercontent.com" spellCheck={false} />
-        </label>
-        {!json && (
-          <label>
-            <span className="srow-l">Client secret</span>
-            <input className="field mono" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="GOCSPX-…" autoComplete="off" spellCheck={false} />
-          </label>
-        )}
-        {err && <Notice>{err}</Notice>}
-        <div className="row">
-          <button className="btn primary" disabled={!id.trim() || (!json && !secret.trim()) || saving}>
-            {saving ? <Spinner /> : null} Save Google app
-          </button>
-          {onCancel && (
-            <button type="button" className="btn ghost" onClick={onCancel}>
-              Cancel
-            </button>
-          )}
-        </div>
-      </form>
-    </div>
-  );
-}

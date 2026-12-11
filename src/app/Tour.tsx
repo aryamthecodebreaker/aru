@@ -205,8 +205,8 @@ export function Tour({ onClose, goInbox }: { onClose: () => void; goInbox: () =>
         <AddAccount first onAdded={(email) => setConnected(email)} onCancel={() => setMailForm(false)} />
       ) : (
         <p>
-          Everything you've seen works without an account. If you'd like your inbox, calendar and money on the board too, connect an email with an app password. It takes
-          about a minute and stays on this computer. You can do it now, later in Settings, or never.
+          Everything you've seen works without an account. If you'd like your inbox, calendar and money on the board too, connect your email. Gmail signs in with Google, other mail uses an app password.
+          It stays on this computer. You can do it now, later in Settings, or never.
         </p>
       ),
     },

@@ -14,11 +14,13 @@ import {
   Plus,
   Search,
   Trash2,
+  Type,
   Wand2,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { api, errText, type Clip, type Converted } from "../../lib/api";
+import { api, errText, type Clip, type Converted, type FontInfo } from "../../lib/api";
+import { fontCss, fontDetail, fontStyle } from "../../lib/font";
 import { isUrl, relative, textMeta } from "../../lib/format";
 import { useAsync, useEvent, useJsonSetting, useNow, useSettings } from "../../lib/hooks";
 import { createStore } from "../../lib/store";
@@ -308,9 +310,9 @@ function hsl(r: number, g: number, b: number) {
 }
 
 export function ColorPanel({ pickColor }: PanelProps) {
-  const [recent, setRecent] = useJsonSetting<string[]>("color.recent", []);
+  // Notch.tsx records picks: the board is closed while you point.
+  const [recent] = useJsonSetting<string[]>("color.recent", []);
   const [copied, setCopied] = useState<string | null>(null);
-  useEvent<{ hex: string }>("color:picked", (p) => void setRecent([p.hex, ...recent.filter((h) => h !== p.hex)].slice(0, 16)));
   const cur = recent[0];
   const rgb = cur ? [1, 3, 5].map((i) => parseInt(cur.slice(i, i + 2), 16)) : null;
   const copy = (t: string) => void api.clipCopy(t).then(() => (setCopied(t), window.setTimeout(() => setCopied(null), 1200)));
@@ -353,6 +355,66 @@ export function ColorPanel({ pickColor }: PanelProps) {
             <div className="colp-recent">
               {recent.map((h) => (
                 <button key={h} className="colp-chip" style={{ background: h }} aria-label={`Copy ${h}`} title={h} onClick={() => copy(h)} />
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// --------------------------------------------------------------------- font
+
+export function FontPanel({ pickFont }: PanelProps) {
+  // Notch.tsx records finds: the board is closed while you point.
+  const [recent] = useJsonSetting<FontInfo[]>("font.recent", []);
+  const [copied, setCopied] = useState<string | null>(null);
+  const cur = recent[0];
+  const copy = (t: string) => void api.clipCopy(t).then(() => (setCopied(t), window.setTimeout(() => setCopied(null), 1200)));
+  return (
+    <div className="colp">
+      <div className="colp-main">
+        <span className="fontp-sample" style={cur ? fontStyle(cur) : undefined} aria-hidden>
+          Aa
+        </span>
+        {cur ? (
+          <dl className="colp-formats fontp-formats">
+            {[
+              ["Font", cur.family],
+              ["Style", fontDetail(cur) || "Regular"],
+              ["CSS", fontCss(cur)],
+              ...(cur.sample ? [["Text", cur.sample]] : []),
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd title={v}>{v}</dd>
+                <button className="icon-btn" aria-label={`Copy ${v}`} onClick={() => copy(v)}>
+                  {copied === v ? <span className="amber">✓</span> : <Copy />}
+                </button>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="muted">No font found yet.</p>
+        )}
+      </div>
+      <div className="colp-side">
+        <button className="btn primary" onClick={pickFont}>
+          <Type /> Find a font
+        </button>
+        <p className="faint">
+          Point at any text: the notch names its font. Click, or press Enter, to copy the name. Esc cancels. Works in browsers, Office, Notepad and most apps; a few apps draw their own text and don't say.
+          {IS_MAC ? " Needs Accessibility access the first time." : ""}
+        </p>
+        {recent.length > 1 && (
+          <>
+            <h2 className="bay-h">Recent</h2>
+            <div className="fontp-recent">
+              {recent.slice(1).map((f) => (
+                <button key={fontCss(f)} className="fontp-chip" style={fontStyle(f)} title={`${f.family} · ${fontDetail(f)}`} onClick={() => copy(f.family)}>
+                  {f.family}
+                </button>
               ))}
             </div>
           </>

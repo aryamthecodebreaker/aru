@@ -13,6 +13,7 @@ mod launcher;
 pub mod life;
 mod mail;
 mod money;
+mod mycal;
 mod notch;
 mod secrets;
 mod snippets;
@@ -247,6 +248,7 @@ pub fn run() {
             commands::update_install,
             commands::google_client_ready,
             commands::google_client_save,
+            commands::google_client_find,
             commands::accounts_list,
             commands::account_add,
             commands::account_remove,
@@ -261,6 +263,9 @@ pub fn run() {
             commands::mail_unread,
             commands::calendar_events,
             commands::calendar_upcoming,
+            commands::my_event_get,
+            commands::my_event_save,
+            commands::my_event_delete,
             commands::money_sync,
             commands::money_summary,
             commands::money_list,
@@ -340,6 +345,7 @@ pub fn run() {
             commands::file_open,
             commands::image_convert,
             commands::color_pick,
+            commands::font_pick,
         ])
         .build(tauri::generate_context!())
         .expect("error while running Aru")

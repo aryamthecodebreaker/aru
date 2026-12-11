@@ -1,12 +1,14 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ChevronLeft, ChevronRight, ExternalLink, MapPin, Video, X } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, ExternalLink, MapPin, Pencil, Plus, Repeat, Trash2, Video, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type CalEvent } from "../lib/api";
+import { api, errText, MY_EVENTS, type Account, type CalEvent, type MyEvent } from "../lib/api";
 import { startOfDay, time } from "../lib/format";
 import { useAsync, useEvent, useJsonSetting, useNow } from "../lib/hooks";
 import { meetingUrl } from "../lib/links";
+import { editorTimes, fromInputs, myEventId, toInputs } from "../lib/myevents";
 import { CopyLink, Linked } from "../ui/links";
-import { Notice, Spinner } from "../ui/controls";
+import { Notice, Spinner, Switch } from "../ui/controls";
+import { AddAccount, CalendarStep } from "./AddAccount";
 
 const DAY = 86_400_000;
 const HOUR_PX = 48;
@@ -43,16 +45,25 @@ function lanes(evs: CalEvent[]) {
   return out;
 }
 
+/** An account whose calendar already shows up in Aru. */
+function hasCalendar(a: Account) {
+  return a.kind === "google" || a.has_calendar;
+}
+
 export function CalendarView({ goSettings }: { goSettings: () => void }) {
   const now = useNow(60_000);
   const [week, setWeek] = useState(() => mondayOf(Date.now()));
   const accounts = useAsync(() => api.accounts(), []);
   const [hidden, setHidden] = useJsonSetting<string[]>("calendar.hidden", []);
-  const shown = (accounts.data ?? []).filter((a) => !hidden.includes(a.email)).map((a) => a.email);
+  const [enableLater, setEnableLater] = useJsonSetting<boolean>("calendar.enable_later", false);
+  const mineOn = !hidden.includes(MY_EVENTS);
+  const shown = [...(accounts.data ?? []).filter((a) => !hidden.includes(a.email)).map((a) => a.email), ...(mineOn ? [MY_EVENTS] : [])];
   const page = useAsync(() => (shown.length ? api.calendarEvents(shown, week / 1000, (week + 7 * DAY) / 1000) : Promise.resolve({ events: [], errors: {} })), [week, shown.join(",")]);
   useEvent("calendar:changed", () => void page.reload());
   useEvent("accounts:changed", () => void accounts.reload());
   const [sel, setSel] = useState<CalEvent | null>(null);
+  const [editing, setEditing] = useState<MyEvent | null>(null);
+  const [enabling, setEnabling] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
 
   // Open scrolled to an hour before now (or 8 am).
@@ -79,17 +90,26 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
   const today = startOfDay(now);
   const nowTop = ((now - today) / 3_600_000) * HOUR_PX;
   const label = `${new Date(week).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${new Date(week + 6 * DAY).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
+  const linked = (accounts.data ?? []).some(hasCalendar);
+  const loaded = accounts.data !== undefined && accounts.data !== null;
 
-  if (accounts.data?.length === 0)
-    return (
-      <div className="empty">
-        <h3>No calendars yet</h3>
-        <p>Add your email in Settings with its calendar link, and your calendars show up here side by side.</p>
-        <button className="btn primary" onClick={goSettings}>
-          Open Settings
-        </button>
-      </div>
-    );
+  /** A new event at `startMs` (default: the next whole hour today, or 9 am on another week). */
+  const newEvent = (startMs?: number) => {
+    let s = startMs;
+    if (s === undefined) {
+      const thisWeek = week === mondayOf(Date.now());
+      s = thisWeek ? Math.ceil((Date.now() + 1) / 3_600_000) * 3_600_000 : week + 9 * 3_600_000;
+    }
+    setEditing(blankEvent(s));
+  };
+
+  const editSel = async (e: CalEvent) => {
+    const id = myEventId(e);
+    if (id === null) return;
+    const ev = await api.myEventGet(id).catch(() => null);
+    setSel(null);
+    if (ev) setEditing(ev);
+  };
 
   return (
     <div className="cal">
@@ -110,6 +130,15 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
         </div>
         <span className="grow" />
         <div className="cal-accts" role="group" aria-label="Show calendars">
+          <button
+            className={`cal-acct ${mineOn ? "on" : ""}`}
+            aria-pressed={mineOn}
+            onClick={() => void setHidden(mineOn ? [...hidden, MY_EVENTS] : hidden.filter((h) => h !== MY_EVENTS))}
+            title="Events you add in Aru, kept on this computer"
+          >
+            <i style={{ background: mineOn ? MY_COLOR : "transparent", borderColor: MY_COLOR }} />
+            <span className="truncate">My events</span>
+          </button>
           {(accounts.data ?? []).map((a) => {
             const on = !hidden.includes(a.email);
             return (
@@ -126,8 +155,31 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
               </button>
             );
           })}
+          {loaded && !linked && enableLater && (
+            <button className="btn ghost sm" onClick={() => setEnabling(true)} title="Show your Google or iCloud calendar here">
+              <CalendarPlus /> Connect calendar
+            </button>
+          )}
         </div>
+        <button className="btn primary sm" onClick={() => newEvent()}>
+          <Plus /> New event
+        </button>
       </header>
+      {loaded && !linked && !enableLater && (
+        <div className="cal-enable" role="region" aria-label="Enable calendar">
+          <CalendarPlus aria-hidden />
+          <div className="grow">
+            <b>See your Google or iCloud calendar here</b>
+            <span className="faint">One click to start. Your own events below work either way and stay on this computer.</span>
+          </div>
+          <button className="btn primary" onClick={() => setEnabling(true)}>
+            Enable calendar
+          </button>
+          <button className="btn ghost sm" onClick={() => void setEnableLater(true)}>
+            Not now
+          </button>
+        </div>
+      )}
       {Object.entries(page.data?.errors ?? {}).map(([a, e]) => (
         <Notice key={a}>
           {a}: {e}
@@ -162,7 +214,19 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
           {days.map((d, i) => {
             const L = lanes(byDay[i].timed);
             return (
-              <div key={d} className={`wcol ${d === today ? "today" : ""}`} style={{ height: 24 * HOUR_PX }}>
+              <div
+                key={d}
+                className={`wcol ${d === today ? "today" : ""}`}
+                style={{ height: 24 * HOUR_PX }}
+                title="Click to add an event"
+                onClick={(ev) => {
+                  // Only a click on empty space: events stop here themselves.
+                  if (ev.target !== ev.currentTarget) return;
+                  const y = ev.clientY - ev.currentTarget.getBoundingClientRect().top;
+                  const half = Math.max(0, Math.min(47, Math.floor(y / (HOUR_PX / 2))));
+                  newEvent(atHalfHour(d, half));
+                }}
+              >
                 {byDay[i].timed.map((e) => {
                   const s = Math.max(e.start * 1000, d);
                   const en = Math.min(e.end * 1000, d + DAY);
@@ -188,17 +252,271 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
           })}
         </div>
       </div>
-      {sel && <EventCard e={sel} onClose={() => setSel(null)} />}
+      {sel && <EventCard e={sel} onClose={() => setSel(null)} onEdit={myEventId(sel) !== null ? () => void editSel(sel) : undefined} />}
+      {editing && <EventEditor initial={editing} onClose={() => setEditing(null)} />}
+      {enabling && (
+        <EnableCalendar
+          accounts={accounts.data ?? []}
+          onClose={() => setEnabling(false)}
+          onDone={() => {
+            setEnabling(false);
+            void accounts.reload();
+            void page.reload();
+          }}
+          goSettings={goSettings}
+        />
+      )}
     </div>
   );
 }
 
-function EventCard({ e, onClose }: { e: CalEvent; onClose: () => void }) {
+const MY_COLOR = "#f2a93b";
+const COLORS = ["#f2a93b", "#7c9cff", "#5fd39a", "#ff7eb6", "#b48cff", "#ff6b6b"];
+const REPEATS: { value: MyEvent["repeat"]; label: string }[] = [
+  { value: "", label: "Doesn't repeat" },
+  { value: "daily", label: "Every day" },
+  { value: "weekdays", label: "Every weekday (Mon–Fri)" },
+  { value: "weekly", label: "Every week" },
+  { value: "monthly", label: "Every month" },
+];
+
+/** Local midnight of `dayMs` plus `half` half-hours (DST-safe). */
+function atHalfHour(dayMs: number, half: number) {
+  const d = new Date(dayMs);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(half / 2), (half % 2) * 30).getTime();
+}
+
+function blankEvent(startMs: number): MyEvent {
+  const start = Math.floor(startMs / 1000);
+  return { id: 0, title: "", start, end: start + 3600, all_day: false, link: "", location: "", notes: "", color: "", repeat: "" };
+}
+
+function useEscape(onClose: () => void) {
   useEffect(() => {
     const k = (ev: KeyboardEvent) => ev.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
+}
+
+/** Add or change one of the user's own events. */
+function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => void }) {
+  useEscape(onClose);
+  const s = toInputs(initial.start);
+  const e = toInputs(initial.end);
+  // An all-day event's end is the midnight after its last day.
+  const lastDay = toInputs(initial.all_day ? initial.end - 86_400 : initial.end).date;
+  const [title, setTitle] = useState(initial.title);
+  const [date, setDate] = useState(s.date);
+  const [endDate, setEndDate] = useState(lastDay);
+  const [from, setFrom] = useState(s.time);
+  const [to, setTo] = useState(e.time);
+  const [allDay, setAllDay] = useState(initial.all_day);
+  const [link, setLink] = useState(initial.link);
+  const [location, setLocation] = useState(initial.location);
+  const [notes, setNotes] = useState(initial.notes);
+  const [color, setColor] = useState(initial.color || MY_COLOR);
+  const [repeat, setRepeat] = useState<MyEvent["repeat"]>(initial.repeat);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [confirmDel, setConfirmDel] = useState(false);
+  const editing = initial.id > 0;
+
+  // Moving the start time keeps the length, like Google Calendar.
+  const moveFrom = (v: string) => {
+    const len = fromInputs(date, to) - fromInputs(date, from);
+    setFrom(v);
+    const ns = fromInputs(date, v);
+    if (!Number.isNaN(ns) && len > 0) setTo(toInputs(ns + len).time);
+  };
+
+  const save = async () => {
+    if (busy) return;
+    const { start, end } = editorTimes({ date, endDate, from, to, allDay });
+    if (Number.isNaN(start) || Number.isNaN(end)) return setErr("Pick a date and time.");
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.myEventSave({ ...initial, title, start, end, all_day: allDay, link, location, notes, color: color === MY_COLOR ? "" : color, repeat });
+      onClose();
+    } catch (x) {
+      setErr(errText(x));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await api.myEventDelete(initial.id);
+      onClose();
+    } catch (x) {
+      setErr(errText(x));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="scrim" onClick={onClose}>
+      <form
+        className="ev-card ev-edit"
+        role="dialog"
+        aria-modal
+        aria-label={editing ? "Edit event" : "New event"}
+        onClick={(x) => x.stopPropagation()}
+        onSubmit={(x) => {
+          x.preventDefault();
+          void save();
+        }}
+      >
+        <div className="row">
+          <i className="ev-swatch" style={{ background: color }} />
+          <input className="field ev-title" value={title} onChange={(x) => setTitle(x.target.value)} placeholder="Add a title" aria-label="Title" autoFocus maxLength={300} />
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+            <X />
+          </button>
+        </div>
+        <div className="ev-when">
+          <input className="field" type="date" value={date} onChange={(x) => setDate(x.target.value)} aria-label={allDay ? "First day" : "Date"} required />
+          {allDay ? (
+            <>
+              <span className="faint">to</span>
+              <input className="field" type="date" value={endDate < date ? date : endDate} min={date} onChange={(x) => setEndDate(x.target.value)} aria-label="Last day" />
+            </>
+          ) : (
+            <>
+              <input className="field" type="time" value={from} onChange={(x) => moveFrom(x.target.value)} aria-label="Starts" required />
+              <span className="faint">to</span>
+              <input className="field" type="time" value={to} onChange={(x) => setTo(x.target.value)} aria-label="Ends" required />
+            </>
+          )}
+        </div>
+        <div className="row ev-opts">
+          <label className="row">
+            <Switch on={allDay} onChange={setAllDay} label="All day" /> All day
+          </label>
+          <label className="row">
+            <Repeat width={14} className="faint" aria-hidden />
+            <select className="field" value={repeat} onChange={(x) => setRepeat(x.target.value as MyEvent["repeat"])} aria-label="Repeat">
+              {REPEATS.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <input className="field mono" value={link} onChange={(x) => setLink(x.target.value)} placeholder="Link (Meet, Zoom, a doc…)" aria-label="Link" spellCheck={false} />
+        <input className="field" value={location} onChange={(x) => setLocation(x.target.value)} placeholder="Location" aria-label="Location" />
+        <textarea className="field" rows={3} value={notes} onChange={(x) => setNotes(x.target.value)} placeholder="Notes" aria-label="Notes" />
+        <div className="row ev-colors" role="radiogroup" aria-label="Colour">
+          {COLORS.map((c) => (
+            <button key={c} type="button" role="radio" aria-checked={c === color} aria-label={c} className={`ev-color ${c === color ? "on" : ""}`} style={{ background: c }} onClick={() => setColor(c)} />
+          ))}
+          <span className="grow" />
+          <span className="faint">Saved on this computer</span>
+        </div>
+        {editing && repeat && <span className="faint">Changes apply to every repeat.</span>}
+        {err && <Notice>{err}</Notice>}
+        <div className="row">
+          <button className="btn primary" disabled={busy || !title.trim()}>
+            {busy ? <Spinner size={14} /> : null} Save
+          </button>
+          <button type="button" className="btn ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <span className="grow" />
+          {editing &&
+            (confirmDel ? (
+              <button type="button" className="btn danger" onClick={() => void remove()} disabled={busy}>
+                <Trash2 /> {repeat ? "Delete every repeat" : "Delete event"}
+              </button>
+            ) : (
+              <button type="button" className="btn ghost" onClick={() => setConfirmDel(true)} disabled={busy}>
+                <Trash2 /> Delete
+              </button>
+            ))}
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** One click to bring a calendar in: add an email account (with its
+ *  calendar step) if there's none, else the calendar link for one. */
+function EnableCalendar({ accounts, onClose, onDone, goSettings }: { accounts: Account[]; onClose: () => void; onDone: () => void; goSettings: () => void }) {
+  useEscape(onClose);
+  const without = accounts.filter((a) => a.kind === "imap" && !a.has_calendar);
+  const [pick, setPick] = useState<string | null>(without.length === 1 ? without[0].email : null);
+  const [guess, setGuess] = useState<{ gmail: boolean; provider: string | null } | null>(null);
+  useEffect(() => {
+    if (!pick) return;
+    let live = true;
+    setGuess(null);
+    void api
+      .mailGuess(pick)
+      .then((g) => live && setGuess({ gmail: g.gmail, provider: g.provider ?? null }))
+      .catch(() => live && setGuess({ gmail: /@(gmail|googlemail)\.com$/i.test(pick), provider: null }));
+    return () => {
+      live = false;
+    };
+  }, [pick]);
+
+  let body;
+  if (accounts.length === 0) {
+    body = (
+      <>
+        <p className="muted">Sign in with your email first (it takes a minute). Aru then opens the page with your calendar link and picks it up when you copy it.</p>
+        <AddAccount first onAdded={onDone} onCancel={onClose} />
+      </>
+    );
+  } else if (!pick) {
+    body = without.length ? (
+      <>
+        <p className="muted">Which account's calendar?</p>
+        <div className="enable-picks">
+          {without.map((a) => (
+            <button key={a.email} className="cal-acct on" onClick={() => setPick(a.email)}>
+              <i style={{ background: a.color, borderColor: a.color }} />
+              <span className="truncate">{a.email}</span>
+            </button>
+          ))}
+        </div>
+      </>
+    ) : (
+      <>
+        <p className="muted">Your accounts' calendars are already here. To add another, add its email in Settings.</p>
+        <div className="row">
+          <button className="btn primary" onClick={goSettings}>
+            Open Settings
+          </button>
+        </div>
+      </>
+    );
+  } else if (!guess) {
+    body = <Spinner />;
+  } else {
+    body = <CalendarStep email={pick} gmail={guess.gmail} provider={guess.provider} fresh={false} autoOpen onDone={onDone} />;
+  }
+
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div className="ev-card enable-card" role="dialog" aria-modal aria-label="Enable calendar" onClick={(x) => x.stopPropagation()}>
+        <div className="row">
+          <CalendarPlus className="faint" aria-hidden />
+          <h2 className="grow">Enable calendar</h2>
+          <button className="icon-btn" aria-label="Close" onClick={onClose}>
+            <X />
+          </button>
+        </div>
+        {body}
+      </div>
+    </div>
+  );
+}
+
+function EventCard({ e, onClose, onEdit }: { e: CalEvent; onClose: () => void; onEdit?: () => void }) {
+  useEscape(onClose);
   const when = e.all_day
     ? new Date(e.start * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })
     : `${new Date(e.start * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${time(e.start * 1000)} – ${time(e.end * 1000)}`;
@@ -214,9 +532,7 @@ function EventCard({ e, onClose }: { e: CalEvent; onClose: () => void }) {
           </button>
         </div>
         <p className="muted">{when}</p>
-        <p className="faint">
-          {e.calendar} · {e.account}
-        </p>
+        <p className="faint">{onEdit ? "My events · on this computer" : `${e.calendar ? `${e.calendar} · ` : ""}${e.account}`}</p>
         {e.location && (
           <p className="row">
             <MapPin width={15} className="faint" /> <span><Linked text={e.location} /></span>
@@ -236,10 +552,18 @@ function EventCard({ e, onClose }: { e: CalEvent; onClose: () => void }) {
               <CopyLink url={join} label="Copy meeting link" />
             </>
           )}
-          {e.link && (
-            <button className="btn" onClick={() => void openUrl(e.link)}>
-              <ExternalLink /> {e.link.includes("google.com") ? "Open in Google Calendar" : "Open event"}
+          {e.link && e.link !== join && (
+            <button className="btn" title={e.link} onClick={() => void openUrl(e.link)}>
+              <ExternalLink /> {onEdit ? "Open link" : e.link.includes("google.com") ? "Open in Google Calendar" : "Open event"}
             </button>
+          )}
+          {onEdit && (
+            <>
+              <span className="grow" />
+              <button className="btn" onClick={onEdit}>
+                <Pencil /> Edit
+              </button>
+            </>
           )}
         </div>
       </div>
