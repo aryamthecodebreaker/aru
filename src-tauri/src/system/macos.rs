@@ -33,6 +33,19 @@ pub fn running(bundle_id: &str) -> bool {
     })
 }
 
+/// Processes of apps that show in the Dock: Activity Monitor's "Apps".
+pub fn regular_app_pids() -> std::collections::HashSet<u32> {
+    use objc2_app_kit::NSApplicationActivationPolicy;
+    autoreleasepool(|_| {
+        NSWorkspace::sharedWorkspace()
+            .runningApplications()
+            .iter()
+            .filter(|a| a.activationPolicy() == NSApplicationActivationPolicy::Regular)
+            .map(|a| a.processIdentifier() as u32)
+            .collect()
+    })
+}
+
 /// Name of the app in front, e.g. "Safari".
 pub fn frontmost() -> Option<String> {
     autoreleasepool(|_| {

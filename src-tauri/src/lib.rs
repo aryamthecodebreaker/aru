@@ -8,6 +8,7 @@ mod commands;
 mod db;
 pub mod diagnose;
 mod google;
+mod chrome;
 mod launcher;
 pub mod life;
 mod mail;
@@ -282,6 +283,8 @@ pub fn run() {
             commands::launcher_apps,
             commands::launcher_icon,
             commands::launcher_open,
+            commands::chrome_profiles,
+            commands::chrome_open,
             commands::vault_list,
             commands::vault_add,
             commands::vault_remove,
@@ -293,6 +296,11 @@ pub fn run() {
             commands::app_quit,
             commands::screentime_week,
             commands::stats_now,
+            commands::procs_snapshot,
+            commands::procs_end,
+            commands::startup_apps_list,
+            commands::startup_app_set,
+            commands::startup_apps_settings,
             commands::claude_stats,
             commands::audio_mixer,
             commands::audio_set_master,

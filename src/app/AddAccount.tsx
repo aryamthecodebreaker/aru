@@ -7,6 +7,25 @@ import { Notice, Spinner } from "../ui/controls";
 import { THIS_COMPUTER } from "../lib/platform";
 
 const TWO_STEP = "https://myaccount.google.com/signinoptions/twosv";
+const APP_PASSWORDS = "https://myaccount.google.com/apppasswords";
+
+/** Google pages opened for this exact account, so the right one shows up
+ * when several are signed in to the browser. */
+export function googleFor(url: string, email: string): string {
+  const e = email.trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? `${url}?authuser=${encodeURIComponent(e)}` : url;
+}
+
+/** Gmail addresses are known before the server lookup answers. */
+export function isGmailAddress(email: string): boolean {
+  return /@(gmail|googlemail)\.com\s*$/i.test(email);
+}
+
+/** A Google app password is 16 letters, shown as four groups of four. */
+export function looksLikeGoogleAppPassword(pw: string): boolean {
+  const s = pw.replace(/[\s\u200B-\u200F\u2060-\u2064\uFEFF\u00AD"'“”‘’]/g, "");
+  return /^[a-z]{16}$/i.test(s);
+}
 const GCAL_SETTINGS = "https://calendar.google.com/calendar/r/settings";
 const ICLOUD_CAL = "https://www.icloud.com/calendar/";
 
@@ -83,7 +102,17 @@ export function AddAccount({
     return () => window.clearInterval(t);
   }, [password]);
 
-  const gmail = guess?.gmail ?? false;
+  // Gmail is known from the address alone, so its help shows at once
+  // instead of waiting for the server lookup.
+  const gmail = (guess?.gmail ?? false) || isGmailAddress(email);
+  const workspace = gmail && !isGmailAddress(email);
+  const [opened, setOpened] = useState<string | null>(null);
+  useEffect(() => setOpened(null), [typed]);
+  const open = (url: string) => {
+    setOpened(url);
+    void openUrl(url).catch(() => undefined);
+  };
+  const normalPassword = gmail && password.trim().length > 0 && !looksLikeGoogleAppPassword(password);
   const unsupported = guess?.unsupported ?? null;
   const submit = async () => {
     if (busy) return;
@@ -135,25 +164,34 @@ export function AddAccount({
         <>
           <div className="add-step">
             <span className="srow-l">App password</span>
-            <p className="faint srow-h">
-              {gmail
-                ? "Gmail doesn't let apps use your normal password. Make an app password: name it Aru, press Create, then copy the 16 letters. Aru fills them in and connects."
-                : guess?.provider
-                  ? `${guess.provider} wants an app password for apps like Aru. Make one, copy it, and Aru fills it in and connects.`
-                  : "Most mail services want an app password for apps like Aru. Make one in your account's security settings and copy it."}
-            </p>
-            <div className="row">
-              {guess?.app_password_url && (
-                <button type="button" className="btn sm" onClick={() => void openUrl(guess.app_password_url!)}>
-                  Get an app password <ExternalLink />
-                </button>
-              )}
-              {gmail && (
-                <button type="button" className="btn ghost sm" onClick={() => void openUrl(TWO_STEP)}>
-                  No app password option? Turn on 2-Step Verification <ExternalLink />
-                </button>
-              )}
-            </div>
+            {gmail ? (
+              <GmailSteps email={email} workspace={workspace} open={open} />
+            ) : (
+              <>
+                <p className="faint srow-h">
+                  {guess?.provider
+                    ? `${guess.provider} wants an app password for apps like Aru. Make one, copy it, and Aru fills it in and connects.`
+                    : "Most mail services want an app password for apps like Aru. Make one in your account's security settings and copy it."}
+                </p>
+                <div className="row">
+                  {guess?.app_password_url && (
+                    <button type="button" className="btn sm" onClick={() => open(guess.app_password_url!)}>
+                      Get an app password <ExternalLink />
+                    </button>
+                  )}
+                  {emailOk && !guess?.app_password_url && !guess?.provider && (
+                    <button type="button" className="btn ghost sm" onClick={() => open(googleFor(APP_PASSWORDS, email))}>
+                      Is this a Google account? Get a Google app password <ExternalLink />
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+            {opened && (
+              <span className="faint srow-h add-opened">
+                Opened in your browser. Nothing opened? Go to <span className="mono">{opened.replace(/^https:\/\//, "").replace(/\?.*$/, "")}</span>
+              </span>
+            )}
             <input
               className="field mono"
               type="password"
@@ -171,6 +209,11 @@ export function AddAccount({
               <span className="faint srow-h">
                 <Check size={12} aria-hidden /> Picked up from your clipboard
                 {busy ? ", connecting…" : ""}
+              </span>
+            )}
+            {normalPassword && !picked && (
+              <span className="faint srow-h add-warn">
+                That doesn't look like an app password. Google's are 16 letters, like abcd efgh ijkl mnop. Your normal Gmail password won't work here.
               </span>
             )}
           </div>
@@ -197,6 +240,41 @@ export function AddAccount({
         )}
       </div>
     </form>
+  );
+}
+
+/**
+ * Gmail's app password in three plain steps. Google hides "App passwords"
+ * from its menus, so Aru links straight to it, and says what to do when
+ * Google answers "The setting you are looking for is not available".
+ */
+function GmailSteps({ email, workspace, open }: { email: string; workspace: boolean; open: (url: string) => void }) {
+  return (
+    <>
+      <ol className="add-steps faint">
+        <li>
+          Turn on 2-Step Verification for this Google account (a phone number or Google Authenticator, not only a security key).{" "}
+          <button type="button" className="link-btn" onClick={() => open(googleFor(TWO_STEP, email))}>
+            Open 2-Step Verification <ExternalLink size={12} />
+          </button>
+        </li>
+        <li>
+          Press Get an app password below, type Aru as the name, press Create, then copy the 16 letters.
+        </li>
+        <li>Aru fills it in below and connects by itself.</li>
+      </ol>
+      <div className="row">
+        <button type="button" className="btn sm" onClick={() => open(googleFor(APP_PASSWORDS, email))}>
+          Get an app password <ExternalLink />
+        </button>
+      </div>
+      <p className="faint srow-h">
+        Google says "The setting you are looking for is not available"? 2-Step Verification is still off, or only uses a security key: do step 1 first.
+        {workspace
+          ? " This is a work or school Google account, so your admin may have switched app passwords off. Ask them, or use a personal Gmail."
+          : " With Advanced Protection on, Google doesn't allow app passwords at all."}
+      </p>
+    </>
   );
 }
 

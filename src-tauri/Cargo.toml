@@ -1,6 +1,6 @@
 [package]
 name = "aru"
-version = "0.2.8"
+version = "0.2.9"
 description = "Aru: a hover notch plus mail, calendar, money and AI usage in one place."
 authors = ["Aru contributors"]
 edition = "2021"
@@ -45,6 +45,7 @@ webpki-roots = "1"
 mail-parser = "0.11"
 rrule = "0.14"
 chrono-tz = "0.10"
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "gif", "webp"] }
 
 [target.'cfg(windows)'.dependencies]
