@@ -129,7 +129,7 @@ const SETTINGS: Record<string, string> = {
   ]),
   "links.items": JSON.stringify([
     { name: "Roadmap", url: "https://example.com/roadmap" },
-    { name: "Analytics", url: "https://example.com/stats" },
+    { name: "Analytics", url: "https://example.com/stats", chrome: "Profile 1" },
     { name: "Design files", url: "https://example.com/design" },
     { name: "Docs", url: "https://example.com/docs" },
   ]),
@@ -180,6 +180,12 @@ const responses: Record<string, (a: any) => unknown> = {
   ],
   launcher_icon: () => null,
   launcher_open: () => null,
+  chrome_profiles: () => [
+    { dir: "Default", name: "Alex", email: "alex@example.com", color: "#1a73e8", picture: null },
+    { dir: "Profile 1", name: "Studio", email: "alex.studio@example.com", color: "#a142f4", picture: null },
+    { dir: "Profile 2", name: "Side projects", email: null, color: "#188038", picture: null },
+  ],
+  chrome_open: (a) => { console.log("chrome_open", JSON.stringify(a)); (window as any).__chromeOpened = a; return null; },
   agents_set_approve: (a) => { SETTINGS["agents.approve"] = a.on ? "1" : "0"; return null; },
   update_status: () => ({ current: "0.2.4", ready: null, manual: null }),
   settings_all: () => SETTINGS,

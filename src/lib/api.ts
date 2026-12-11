@@ -162,6 +162,19 @@ export type Stats = {
   net_up: number;
   uptime_secs: number;
 };
+export type ProcGroup = {
+  key: string;
+  name: string;
+  exe: string | null;
+  pids: number[];
+  cpu: number;
+  mem: number;
+  disk: number;
+  app: boolean;
+  critical: boolean;
+};
+export type ProcSnapshot = { groups: ProcGroup[]; processes: number; cpu_name: string; cores: { usage: number; mhz: number }[]; physical_cores: number };
+export type StartupItem = { id: string; name: string; command: string; exe: string | null; scope: string; enabled: boolean; can_change: boolean };
 export type AppVolume = { pid: number; name: string; volume: number; muted: boolean; active: boolean };
 export type Mixer = { volume: number; muted: boolean; mic_muted: boolean | null; apps: AppVolume[] };
 export type Download = { name: string; path: string; size: number; modified: number /* ms */; is_dir: boolean };
@@ -187,6 +200,8 @@ export type Alert = { kind: string; title: string; body: string; art: string | n
 export type HitRect = { x: number; y: number; w: number; h: number };
 /** An app from the Start menu, for the command bar. */
 export type LauncherApp = { name: string; id: string };
+/** A Google Chrome profile, read from Chrome's own files on this computer. */
+export type ChromeProfile = { dir: string; name: string; email: string | null; color: string | null; picture: string | null };
 /** The command bar shortcut setting ("auto", "off" or a chord) and the chord registered now. */
 export type CommandStatus = { hotkey: string; active: string | null };
 
@@ -292,6 +307,10 @@ export const api = {
   launcherApps: () => call<LauncherApp[]>("launcher_apps"),
   launcherIcon: (id: string) => call<string | null>("launcher_icon", { id }),
   launcherOpen: (id: string) => call<void>("launcher_open", { id }),
+  /** null when Chrome isn't installed. */
+  chromeProfiles: () => call<ChromeProfile[] | null>("chrome_profiles"),
+  /** profile null = the one Chrome used last; url null = a new window. */
+  chromeOpen: (profile: string | null, incognito: boolean, url: string | null) => call<void>("chrome_open", { profile, incognito, url }),
 
   vaultList: () => call<VaultInfo[]>("vault_list"),
   vaultAdd: (path: string) => call<void>("vault_add", { path }),
@@ -303,6 +322,11 @@ export const api = {
   vaultSearch: (root: string, q: string) => call<VaultHit[]>("vault_search", { root, q }),
 
   stats: () => call<Stats>("stats_now"),
+  procs: () => call<ProcSnapshot>("procs_snapshot"),
+  procsEnd: (pids: number[]) => call<number>("procs_end", { pids }),
+  startupApps: () => call<StartupItem[]>("startup_apps_list"),
+  startupAppSet: (id: string, enabled: boolean) => call<void>("startup_app_set", { id, enabled }),
+  startupAppsSettings: () => call<void>("startup_apps_settings"),
   mixer: () => call<Mixer>("audio_mixer"),
   setMaster: (volume: number) => call<void>("audio_set_master", { volume }),
   setMasterMute: (on: boolean) => call<void>("audio_set_master_mute", { on }),

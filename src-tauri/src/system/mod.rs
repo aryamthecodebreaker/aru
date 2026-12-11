@@ -6,6 +6,8 @@ pub mod font;
 pub mod convert;
 pub mod fx;
 pub mod media;
+pub mod procs;
+pub mod startup_apps;
 pub mod screentime;
 pub mod stats;
 pub mod weather;

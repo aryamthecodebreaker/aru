@@ -28,12 +28,14 @@ import {
   TextCursorInput,
   Timer as TimerIcon,
   Video,
+  VenetianMask,
   Volume2,
   Zap,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, errText, type Clip, type LauncherApp, type Note } from "../lib/api";
+import { api, errText, type ChromeProfile, type Clip, type LauncherApp, type Note } from "../lib/api";
+import { INCOGNITO, openInChrome } from "./chrome";
 import { calc, formatCalc } from "../lib/calc";
 import { convert, homeCurrency, parseConvert, zoneAnswer, type Rates } from "../lib/convert";
 import { meetingUrl } from "../lib/links";
@@ -120,6 +122,7 @@ export function CommandBar(props: {
   const [sel, setSel] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [apps, setApps] = useState<LauncherApp[]>([]);
+  const [chrome, setChrome] = useState<ChromeProfile[] | null>(null);
   const [clips, setClips] = useState<Clip[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [emoji, setEmoji] = useState<Emoji[] | null>(null);
@@ -133,6 +136,7 @@ export function CommandBar(props: {
 
   useEffect(() => {
     api.launcherApps().then(setApps).catch((e) => setErr(errText(e)));
+    api.chromeProfiles().then(setChrome).catch(() => {});
     api.clipHistory().then(setClips).catch(() => {});
     api.notes().then(setNotes).catch(() => {});
     const id = window.requestAnimationFrame(() => input.current?.focus());
@@ -244,6 +248,10 @@ export function CommandBar(props: {
       const s = text ? fuzzy(text, a.name) : null;
       if (s != null) push({ id: `app:${a.id}`, title: a.name, kind: "App", icon: { img: icons.get(a.id) ?? null }, score: s + 60, run: () => launch(a) });
     }
+    for (const c of chromeItems()) {
+      const s = text ? fuzzyAny(text, c.words) : null;
+      if (s != null) push({ id: c.id, title: c.title, sub: c.sub, kind: "Chrome", icon: c.icon, score: s + 55, run: c.run });
+    }
     for (const p of PANELS) {
       const s = text ? fuzzyAny(text, [p.title, ...(PANEL_WORDS[p.id] ?? [])]) : null;
       if (s != null) push({ id: `panel:${p.id}`, title: p.title, kind: "Panel", icon: p.icon, score: s + 40, run: () => props.onPanel(p.id) });
@@ -304,19 +312,41 @@ export function CommandBar(props: {
         if (app) push({ id, title: app.name, kind: "App", icon: { img: icons.get(app.id) ?? null }, score: 100, run: () => launch(app) });
         const act = actions().find((a) => a.id === id);
         if (act) push({ id, title: act.title, kind: "Command", icon: act.icon, score: 100, run: act.run });
+        const ch = id.startsWith("chrome:") ? chromeItems().find((c) => c.id === id) : null;
+        if (ch) push({ id, title: ch.title, sub: ch.sub, kind: "Chrome", icon: ch.icon, score: 100, run: ch.run });
         const p = id.startsWith("panel:") ? PANELS.find((x) => `panel:${x.id}` === id) : null;
         if (p) push({ id, title: p.title, kind: "Panel", icon: p.icon, score: 100, run: () => props.onPanel(p.id) });
       }
     }
     return out.sort((a, b) => b.score - a.score).slice(0, 40);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, apps, clips, notes, snippets, usage, emoji, engine, agents, events, rates, ratesErr, s]);
+  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, rates, ratesErr, s]);
 
   function launch(a: LauncherApp) {
     api
       .launcherOpen(a.id)
       .then(() => done())
       .catch((e) => setErr(errText(e)));
+  }
+
+  /** Chrome in each of its profiles, and Incognito. */
+  function chromeItems(): { id: string; title: string; sub?: string; words: string[]; icon: CommandItem["icon"]; run: () => unknown }[] {
+    if (!chrome) return [];
+    const go = (target: string) => () =>
+      void openInChrome(target, null)
+        .then(() => done())
+        .catch((e) => setErr(errText(e)));
+    return [
+      ...chrome.map((p) => ({
+        id: `chrome:${p.dir}`,
+        title: `Chrome: ${p.name}`,
+        sub: p.email ?? undefined,
+        words: [`chrome ${p.name}`, `${p.name} chrome`, "chrome", "chrome profile", ...(p.email ? [p.email] : [])],
+        icon: p.picture ? { img: p.picture } : Globe,
+        run: go(p.dir),
+      })),
+      { id: "chrome:incognito", title: "Chrome: Incognito", words: ["incognito", "chrome incognito", "private window", "chrome"], icon: VenetianMask, run: go(INCOGNITO) },
+    ];
   }
 
   function actions(): { id: string; title: string; words: string[]; icon: LucideIcon; run: () => unknown }[] {
