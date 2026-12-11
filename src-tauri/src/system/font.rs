@@ -253,7 +253,8 @@ mod imp {
         let family = tidy_family(&String::from_utf16_lossy(&lf.lfFaceName[..len]))?;
         // lfHeight < 0 is the character height in device pixels.
         let px = (lf.lfHeight != 0).then(|| lf.lfHeight.unsigned_abs() as f64);
-        let weight = (lf.lfWeight > 0).then_some(lf.lfWeight);
+        // FW_DONTCARE (0) draws as normal.
+        let weight = Some(if lf.lfWeight > 0 { lf.lfWeight } else { 400 });
         Some(Font { family, px, weight, italic: lf.lfItalic != 0, sample: String::new() })
     }
 
