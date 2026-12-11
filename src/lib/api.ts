@@ -247,6 +247,7 @@ export const api = {
 
   googleClientReady: () => call<boolean>("google_client_ready"),
   googleClientSave: (idOrJson: string, secret: string) => call<void>("google_client_save", { idOrJson, secret }),
+  googleClientFind: () => call<boolean>("google_client_find"),
   accounts: () => call<Account[]>("accounts_list"),
   accountAdd: (hint?: string) => call<string>("account_add", { hint: hint ?? null }),
   accountRemove: (email: string) => call<void>("account_remove", { email }),

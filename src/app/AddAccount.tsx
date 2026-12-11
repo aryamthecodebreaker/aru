@@ -5,6 +5,7 @@ import { api, errText, type MailGuess } from "../lib/api";
 import { useDebounced } from "../lib/hooks";
 import { Notice, Spinner } from "../ui/controls";
 import { THIS_COMPUTER } from "../lib/platform";
+import { GoogleSignIn } from "./GoogleSignIn";
 
 const TWO_STEP = "https://myaccount.google.com/signinoptions/twosv";
 const APP_PASSWORDS = "https://myaccount.google.com/apppasswords";
@@ -85,9 +86,17 @@ export function AddAccount({
     };
   }, [typed, emailOk]);
 
+  // Gmail is known from the address alone, so its help shows at once
+  // instead of waiting for the server lookup.
+  const gmail = (guess?.gmail ?? false) || isGmailAddress(email);
+  const workspace = gmail && !isGmailAddress(email);
+  // Gmail's main way in is Sign in with Google; the app password is the
+  // other way, one click away.
+  const [way, setWay] = useState<"google" | "password">("google");
+  const google = gmail && way === "google";
   // Pick the app password up from the clipboard as soon as it's copied.
   useEffect(() => {
-    if (password) return;
+    if (password || google) return;
     const t = window.setInterval(() => {
       void api
         .clipboardAppPassword()
@@ -100,12 +109,8 @@ export function AddAccount({
         .catch(() => undefined);
     }, 1000);
     return () => window.clearInterval(t);
-  }, [password]);
+  }, [password, google]);
 
-  // Gmail is known from the address alone, so its help shows at once
-  // instead of waiting for the server lookup.
-  const gmail = (guess?.gmail ?? false) || isGmailAddress(email);
-  const workspace = gmail && !isGmailAddress(email);
   const [opened, setOpened] = useState<string | null>(null);
   useEffect(() => setOpened(null), [typed]);
   const open = (url: string) => {
@@ -135,7 +140,7 @@ export function AddAccount({
   // error stays on screen instead of retrying in a loop.
   const autoTried = useRef("");
   useEffect(() => {
-    if (!picked || !password || !emailOk || unsupported || busy || autoTried.current === password) return;
+    if (!picked || !password || !emailOk || unsupported || busy || google || autoTried.current === password) return;
     if (email.trim() !== typed) return;
     autoTried.current = password;
     void submit();
@@ -160,8 +165,35 @@ export function AddAccount({
 
       {unsupported && <Notice>{unsupported}</Notice>}
 
-      {!unsupported && (
+      {google && (
         <>
+          <GoogleSignIn
+            email={email}
+            onAdded={(who) => {
+              onConnected?.(who);
+              onAdded(who);
+            }}
+          />
+          <div className="row">
+            <button type="button" className="link-btn faint" onClick={() => setWay("password")}>
+              Other way: use a Gmail app password instead
+            </button>
+            {onCancel && (
+              <button type="button" className="btn ghost sm" onClick={onCancel}>
+                Cancel
+              </button>
+            )}
+          </div>
+        </>
+      )}
+
+      {!unsupported && !google && (
+        <>
+          {gmail && (
+            <button type="button" className="link-btn faint" onClick={() => setWay("google")}>
+              Back to Sign in with Google (easier)
+            </button>
+          )}
           <div className="add-step">
             <span className="srow-l">App password</span>
             {gmail ? (
@@ -212,9 +244,7 @@ export function AddAccount({
               </span>
             )}
             {normalPassword && !picked && (
-              <span className="faint srow-h add-warn">
-                That doesn't look like an app password. Google's are 16 letters, like abcd efgh ijkl mnop. Your normal Gmail password won't work here.
-              </span>
+              <span className="faint srow-h add-warn">That doesn't look like an app password. Google's are 16 letters, like abcd efgh ijkl mnop. Your normal Gmail password won't work here.</span>
             )}
           </div>
 
@@ -228,17 +258,19 @@ export function AddAccount({
         </>
       )}
 
-      {err && <Notice>{err}</Notice>}
-      <div className="row">
-        <button className="btn primary" disabled={!emailOk || !password.trim() || busy || !!unsupported}>
-          {busy ? <Spinner /> : null} {busy ? "Checking…" : "Connect"}
-        </button>
-        {onCancel && (
-          <button type="button" className="btn ghost" onClick={onCancel}>
-            Cancel
+      {err && !google && <Notice>{err}</Notice>}
+      {!google && (
+        <div className="row">
+          <button className="btn primary" disabled={!emailOk || !password.trim() || busy || !!unsupported}>
+            {busy ? <Spinner /> : null} {busy ? "Checking…" : "Connect"}
           </button>
-        )}
-      </div>
+          {onCancel && (
+            <button type="button" className="btn ghost" onClick={onCancel}>
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
     </form>
   );
 }
@@ -258,9 +290,7 @@ function GmailSteps({ email, workspace, open }: { email: string; workspace: bool
             Open 2-Step Verification <ExternalLink size={12} />
           </button>
         </li>
-        <li>
-          Press Get an app password below, type Aru as the name, press Create, then copy the 16 letters.
-        </li>
+        <li>Press Get an app password below, type Aru as the name, press Create, then copy the 16 letters.</li>
         <li>Aru fills it in below and connects by itself.</li>
       </ol>
       <div className="row">
@@ -395,7 +425,8 @@ export function CalendarStep({
         />
         {picked && (
           <span className="faint srow-h">
-            <Check size={12} aria-hidden /> Picked up from your clipboard{busy ? ", connecting…" : ""}
+            <Check size={12} aria-hidden /> Picked up from your clipboard
+            {busy ? ", connecting…" : ""}
           </span>
         )}
       </div>

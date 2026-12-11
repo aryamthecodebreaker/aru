@@ -1208,6 +1208,57 @@
 .add-opened .mono {
   user-select: all;
 }
+/* Sign in with Google: the key guide, one step at a time. */
+.gsetup {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  border-radius: 10px;
+}
+.gsetup.key {
+  border-color: var(--amber);
+}
+.gsetup.key .gsetup-n {
+  color: var(--amber);
+}
+.gsetup-n {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.gsetup-dots {
+  display: flex;
+  gap: 4px;
+}
+.gsetup-dots span {
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.gsetup-dots .done {
+  background: var(--ink);
+}
+.gsetup-dots .now {
+  background: var(--amber);
+}
+.gsetup b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.copy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
 .add-advanced summary {
   cursor: pointer;
   font-size: 12px;
@@ -1476,4 +1527,8 @@
 }
 .stack-end .err {
   margin: 0;
+}
+.add-account > .link-btn,
+.add-account .row > .link-btn {
+  justify-self: start;
 }
