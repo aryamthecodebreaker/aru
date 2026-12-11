@@ -5,6 +5,7 @@ pub mod controls;
 pub mod convert;
 pub mod fx;
 pub mod media;
+pub mod places;
 pub mod procs;
 pub mod startup_apps;
 pub mod screentime;
