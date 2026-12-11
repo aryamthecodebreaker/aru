@@ -295,7 +295,7 @@ function Editor({ root, rel }: { root: string; rel: string }) {
           spellCheck
           onChange={(e) => setBody(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "s" && e.ctrlKey) {
+            if (e.key === "s" && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
               void save(text);
             }

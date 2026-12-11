@@ -89,7 +89,8 @@ jobs:
           sleep 30
           pgrep -fl Aru.app || { echo "::error::Aru is not running"; exit 1; }
           shot 00-first-run
-          sleep 5; shot 01-first-run-later
+          # Esc skips the tour; the window should show Mac traffic lights.
+          ui key 53; sleep 2; shot 01-window-after-tour
           # Hover the notch -> board
           ui move 0.5 10; sleep 3; shot 02-board-hover
           ui move 0.5 900; sleep 2; shot 03-board-closed
@@ -106,13 +107,13 @@ jobs:
           # Command bar answers
           ui key 49 80000; sleep 1.5; shot 20-cmd-empty
           ui type "12*7+3"; sleep 1.5; shot 21-cmd-sum
-          ui key 53; sleep 0.7; ui key 49 80000; sleep 1.5
+          ui key 53; sleep 0.5; ui key 53; sleep 0.7; ui key 49 80000; sleep 1.5
           ui type "100 usd to inr"; sleep 3; shot 22-cmd-currency
-          ui key 53; sleep 0.7; ui key 49 80000; sleep 1.5
+          ui key 53; sleep 0.5; ui key 53; sleep 0.7; ui key 49 80000; sleep 1.5
           ui type "safari"; sleep 2; shot 23-cmd-app
-          ui key 53; sleep 0.7; ui key 49 80000; sleep 1.5
+          ui key 53; sleep 0.5; ui key 53; sleep 0.7; ui key 49 80000; sleep 1.5
           ui type "lock"; sleep 1.5; shot 24-cmd-lock
-          ui key 53; sleep 0.7; ui key 53; sleep 0.7
+          ui key 53; sleep 0.5; ui key 53; sleep 0.7
           # Main window views
           for v in "Open Inbox" "Open Calendar" "Open Money" "Open AI usage" "Open Vault" "Open Aru settings"; do
             ui key 49 80000; sleep 1.5
@@ -121,16 +122,30 @@ jobs:
             shot "30-$n"
           done
           # Scroll the settings page
-          for i in 1 2 3; do osascript -e 'tell application "System Events" to key code 121' || true; sleep 1; shot "31-settings-scroll-$i"; done
+          for i in 1 2 3; do ui key 121; sleep 1; shot "31-settings-scroll-$i"; done
           # Dark mode
           osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
           sleep 3; shot 40-dark-window
           ui move 0.5 10; sleep 3; shot 41-dark-board
           ui move 0.5 900; sleep 2
           osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false' || true
-          # Close the window with Cmd+W and reopen from the Dock
+          # Close the window with Cmd+W, then reopen it
+          cat > /tmp/main-on.js <<'EOF'
+          ObjC.import('CoreGraphics');
+          var arr = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0));
+          var n = 0;
+          for (var i = 0; i < arr.count; i++) {
+            var d = ObjC.deepUnwrap(arr.objectAtIndex(i));
+            if (String(d.kCGWindowOwnerName).toLowerCase() === 'aru' && d.kCGWindowName === 'Aru') n++;
+          }
+          String(n);
+          EOF
+          open /Applications/Aru.app; sleep 3
+          echo "main windows on screen before Cmd+W: $(osascript -l JavaScript /tmp/main-on.js)"
           ui key 13 100000; sleep 2; shot 50-after-cmd-w
+          [ "$(osascript -l JavaScript /tmp/main-on.js)" = 0 ] || echo "::error::Cmd+W did not close the main window"
           open /Applications/Aru.app; sleep 4; shot 51-reopen
+          [ "$(osascript -l JavaScript /tmp/main-on.js)" != 0 ] || echo "::error::reopening Aru did not show the main window"
           pgrep -fl Aru.app || echo "::error::Aru stopped during the walkthrough"
 
       - name: Aru's log

@@ -68,7 +68,7 @@ export function SettingsView() {
               ]}
             />
           </Row>
-          <Row label="Size" hint="Also: hold Ctrl (or Alt) and scroll over the notch">
+          <Row label="Size" hint={IS_MAC ? "Also: pinch, or hold Control and scroll, over the notch" : "Also: hold Ctrl (or Alt) and scroll over the notch"}>
             <div className="row">
               <Range
                 label="Notch size"

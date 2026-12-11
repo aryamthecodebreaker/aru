@@ -76,7 +76,7 @@ export function StatsPanel() {
         <p className="faint">{bytes(s.mem_used)} of {bytes(s.mem_total)}</p>
       </div>
       <div className="stat">
-        <h2 className="bay-h">Disk C:</h2>
+        <h2 className="bay-h">{IS_MAC ? "Disk" : "Disk C:"}</h2>
         <Led text={`${Math.round(disk)}%`} dot={5} />
         <Meter value={disk} label="Disk used" hot={92} />
         <p className="faint">{bytes(s.disk_total - s.disk_used)} free</p>

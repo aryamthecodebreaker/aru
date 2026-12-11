@@ -42,7 +42,7 @@ import { emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib
 import { useJsonSetting, useSettings } from "../lib/hooks";
 import { useNotch } from "./data";
 import { PANELS } from "./panels";
-import { IS_MAC } from "../lib/platform";
+import { IS_MAC, THIS_COMPUTER } from "../lib/platform";
 
 export type CommandItem = {
   id: string;
@@ -243,7 +243,10 @@ export function CommandBar(props: {
     }
     for (const p of PANELS) {
       const s = text ? fuzzyAny(text, [p.title, ...(PANEL_WORDS[p.id] ?? [])]) : null;
-      if (s != null) push({ id: `panel:${p.id}`, title: p.title, kind: "Panel", icon: p.icon, score: s + 40, run: () => props.onPanel(p.id) });
+      // Typing a panel's exact name opens Aru's panel, not an app of the
+      // same name (Mail, Calendar, Notes, Weather and Home ship with macOS).
+      const exact = text.trim().toLowerCase() === p.title.toLowerCase();
+      if (s != null) push({ id: `panel:${p.id}`, title: p.title, kind: "Panel", icon: p.icon, score: s + (exact ? 80 : 40), run: () => props.onPanel(p.id) });
     }
     for (const a of actions()) {
       const s = text ? fuzzyAny(text, [a.title, ...a.words]) : null;
@@ -320,9 +323,9 @@ export function CommandBar(props: {
     const go = (view: string) => () => void api.openMain(view).then(() => done());
     const quiet = (p: Promise<unknown>, title: string, body = "") => void p.then(() => done(title, body)).catch((e) => setErr(errText(e)));
     return [
-      { id: "act:lock", title: "Lock PC", words: ["lock screen"], icon: Lock, run: () => quiet(api.lockPc(), "") },
+      { id: "act:lock", title: IS_MAC ? "Lock Mac" : "Lock PC", words: ["lock screen", "lock pc", "lock mac"], icon: Lock, run: () => quiet(api.lockPc(), "") },
       { id: "act:awake1h", title: "Keep awake for 1 hour", words: ["caffeine", "no sleep", "awake"], icon: Zap, run: () => quiet(api.awakeSet(60), "Keeping awake", "For 1 hour") },
-      { id: "act:awakeoff", title: "Let the PC sleep again", words: ["awake off", "sleep"], icon: Zap, run: () => quiet(api.awakeSet(0), "Keep awake off") },
+      { id: "act:awakeoff", title: `Let ${THIS_COMPUTER} sleep again`, words: ["awake off", "sleep"], icon: Zap, run: () => quiet(api.awakeSet(0), "Keep awake off") },
       { id: "act:dark", title: "Dark mode", words: ["theme", "night"], icon: Moon, run: () => quiet(api.darkModeSet(true), "Dark mode on") },
       { id: "act:light", title: "Light mode", words: ["theme", "day"], icon: Sun, run: () => quiet(api.darkModeSet(false), "Light mode on") },
       { id: "act:play", title: "Play / pause music", words: ["pause", "play", "music", "spotify"], icon: Pause, run: () => quiet(api.mediaControl("toggle"), "") },

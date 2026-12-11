@@ -1,0 +1,40 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Aru",
+        "width": 1240,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 620,
+        "decorations": true,
+        "visible": false,
+        "resizable": true,
+        "center": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 11
+        }
+      },
+      {
+        "label": "notch",
+        "title": "Aru notch",
+        "url": "index.html?w=notch",
+        "width": 1480,
+        "height": 500,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "resizable": false,
+        "focus": false,
+        "visible": false,
+        "acceptFirstMouse": true
+      }
+    ]
+  }
+}

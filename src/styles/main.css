@@ -18,6 +18,10 @@
   padding-left: 16px;
   border-bottom: 1px solid var(--rule);
 }
+/* Room for the Mac traffic lights, which sit over the left of the bar. */
+.titlebar.mac {
+  padding-left: 84px;
+}
 .wordmark {
   width: 34px;
 }

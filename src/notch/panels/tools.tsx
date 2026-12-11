@@ -24,7 +24,7 @@ import { useAsync, useEvent, useJsonSetting, useNow, useSettings } from "../../l
 import { createStore } from "../../lib/store";
 import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
 import type { PanelProps } from "./index";
-import { FILE_MANAGER } from "../../lib/platform";
+import { FILE_MANAGER, IS_MAC } from "../../lib/platform";
 
 /** Files dropped on the notch while the converter is open. */
 export const droppedFiles = createStore<string[]>([]);
@@ -341,7 +341,11 @@ export function ColorPanel({ pickColor }: PanelProps) {
         <button className="btn primary" onClick={pickColor}>
           <Pipette /> Pick a colour
         </button>
-        <p className="faint">The notch shows the colour under your pointer. Click anywhere, or press Enter, to copy its HEX. Esc cancels. The click doesn't reach the app underneath.</p>
+        <p className="faint">
+          {IS_MAC
+            ? "A magnifier follows your pointer. Click to copy the colour's HEX, or press Esc to cancel."
+            : "The notch shows the colour under your pointer. Click anywhere, or press Enter, to copy its HEX. Esc cancels. The click doesn't reach the app underneath."}
+        </p>
         {recent.length > 1 && (
           <>
             <h2 className="bay-h">Recent</h2>
