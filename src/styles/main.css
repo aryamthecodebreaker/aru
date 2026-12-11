@@ -1103,6 +1103,23 @@
 .add-step svg {
   vertical-align: -2px;
 }
+.add-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.add-steps .link-btn {
+  font-size: 12px;
+}
+.add-warn {
+  color: var(--amber);
+}
+.add-opened .mono {
+  user-select: all;
+}
 .add-advanced summary {
   cursor: pointer;
   font-size: 12px;

@@ -14,10 +14,17 @@ import {
   Search,
   Snowflake,
   Sun,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, errText, type Place } from "../../lib/api";
+import {
+  api,
+  errText,
+  type Place,
+  type ProcGroup,
+  type ProcSnapshot,
+} from "../../lib/api";
 import { bytes, duration, isoDay, relative, tempC } from "../../lib/format";
 import { useAsync, useDebounced, useNow, useSettings } from "../../lib/hooks";
 import { Meter, Notice, Seg, Spinner, Switch } from "../../ui/controls";
@@ -54,12 +61,334 @@ function NetGraph({ samples }: { samples: [number, number][] }) {
     ctx.fillStyle = "#26262b";
     ctx.fillRect(0, h / 2, w, 1);
   }, [samples]);
-  return <canvas ref={ref} className="netgraph" role="img" aria-label="Network traffic, last two minutes: downloads above the line, uploads below" />;
+  return (
+    <canvas
+      ref={ref}
+      className="netgraph"
+      role="img"
+      aria-label="Network traffic, last two minutes: downloads above the line, uploads below"
+    />
+  );
 }
 
+type StatsView = "procs" | "perf" | "startup";
+const VIEW_KEY = "aru.stats.view";
+
 export function StatsPanel() {
+  const [view, setViewState] = useState<StatsView>(
+    () => (localStorage.getItem(VIEW_KEY) as StatsView) || "procs",
+  );
+  const setView = (v: StatsView) => {
+    localStorage.setItem(VIEW_KEY, v);
+    setViewState(v);
+  };
+  return (
+    <div className="tm">
+      <Seg
+        label="View"
+        value={view}
+        onChange={setView}
+        options={[
+          { value: "procs", label: "Processes" },
+          { value: "perf", label: "Performance" },
+          { value: "startup", label: IS_MAC ? "Login items" : "Startup apps" },
+        ]}
+      />
+      {view === "procs" ? (
+        <ProcessesView />
+      ) : view === "perf" ? (
+        <PerformanceView />
+      ) : (
+        <StartupView />
+      )}
+    </div>
+  );
+}
+
+/** Poll only while the window is visible: nothing runs in the background. */
+function useProcs(ms: number) {
+  const [snap, setSnap] = useState<ProcSnapshot | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const tick = useRef<() => void>(() => {});
+  tick.current = () => {
+    if (document.hidden) return;
+    api
+      .procs()
+      .then((s) => {
+        setSnap(s);
+        setErr(null);
+      })
+      .catch((e) => setErr(errText(e)));
+  };
+  useEffect(() => {
+    tick.current();
+    const id = window.setInterval(() => tick.current(), ms);
+    return () => window.clearInterval(id);
+  }, [ms]);
+  return { snap, err, refresh: () => tick.current() };
+}
+
+type SortKey = "name" | "cpu" | "mem" | "disk";
+
+/** Task Manager tints busy cells; 0 = calm, 3 = very busy. */
+export function heat(kind: "cpu" | "mem" | "disk", v: number): number {
+  const steps =
+    kind === "cpu"
+      ? [5, 25, 60]
+      : kind === "mem"
+        ? [500e6, 1.5e9, 4e9]
+        : [1e6, 20e6, 100e6];
+  return steps.filter((t) => v >= t).length;
+}
+
+export function sortGroups(
+  list: ProcGroup[],
+  key: SortKey,
+  desc: boolean,
+): ProcGroup[] {
+  const out = [...list].sort((a, b) => {
+    const d =
+      key === "name"
+        ? a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+        : a[key] - b[key];
+    return d !== 0 ? d : a.name.localeCompare(b.name);
+  });
+  return desc ? out.reverse() : out;
+}
+
+function ProcessesView() {
+  const { stats } = useNotch();
+  const { snap, err: loadErr, refresh } = useProcs(2000);
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({
+    key: "cpu",
+    desc: true,
+  });
+  const [sel, setSel] = useState<string | null>(null);
+  const [sure, setSure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!sure) return;
+    const id = window.setTimeout(() => setSure(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [sure]);
+
+  if (!snap)
+    return loadErr ? (
+      <Notice>{loadErr}</Notice>
+    ) : (
+      <div className="empty">
+        <Spinner />
+      </div>
+    );
+
+  const needle = q.trim().toLowerCase();
+  const shown = needle
+    ? snap.groups.filter(
+        (g) =>
+          g.name.toLowerCase().includes(needle) ||
+          (g.exe ?? "").toLowerCase().includes(needle) ||
+          g.pids.some((p) => String(p) === needle),
+      )
+    : snap.groups;
+  const sorted = sortGroups(shown, sort.key, sort.desc);
+  const apps = sorted.filter((g) => g.app);
+  const bg = sorted.filter((g) => !g.app);
+  const picked = snap.groups.find((g) => g.key === sel) ?? null;
+  const totCpu = stats?.cpu ?? snap.groups.reduce((n, g) => n + g.cpu, 0);
+  const totMem = stats ? (stats.mem_used / stats.mem_total) * 100 : null;
+  const totDisk = snap.groups.reduce((n, g) => n + g.disk, 0);
+
+  const endTask = (g: ProcGroup) => {
+    if (g.critical) return;
+    // Background programs have no window to lose; ask once before ending.
+    if (!g.app && sure !== g.key) {
+      setSure(g.key);
+      return;
+    }
+    setSure(null);
+    setBusy(true);
+    setErr(null);
+    api
+      .procsEnd(g.pids)
+      .then(() => {
+        setNote(`Ended ${g.name}.`);
+        setSel(null);
+        window.setTimeout(refresh, 400);
+      })
+      .catch((e) => setErr(errText(e)))
+      .finally(() => setBusy(false));
+  };
+
+  const head = (key: SortKey, label: string, extra: string) => {
+    const on = sort.key === key;
+    return (
+      <button
+        className={`tm-th ${key === "name" ? "tm-name" : "num"} ${on ? "on" : ""}`}
+        onClick={() => setSort({ key, desc: on ? !sort.desc : key !== "name" })}
+        aria-sort={on ? (sort.desc ? "descending" : "ascending") : "none"}
+      >
+        {key !== "name" && <span className="tm-total">{extra}</span>}
+        <span>
+          {label}
+          {on && (sort.desc ? " ▾" : " ▴")}
+        </span>
+      </button>
+    );
+  };
+
+  const row = (g: ProcGroup) => (
+    <li key={g.key}>
+      <button
+        className={`tm-row ${sel === g.key ? "on" : ""}`}
+        onClick={() => setSel(sel === g.key ? null : g.key)}
+        onDoubleClick={() => endTask(g)}
+        title={g.exe ?? g.name}
+      >
+        <span className="tm-name truncate">
+          {g.name}
+          {g.pids.length > 1 && (
+            <span className="tm-count">{g.pids.length}</span>
+          )}
+        </span>
+        <span className={`num tm-c h${heat("cpu", g.cpu)}`}>
+          {g.cpu.toFixed(1)}%
+        </span>
+        <span className={`num tm-c h${heat("mem", g.mem)}`}>
+          {bytes(g.mem)}
+        </span>
+        <span className={`num tm-c h${heat("disk", g.disk)}`}>
+          {g.disk < 1024 ? "0" : `${bytes(g.disk)}/s`}
+        </span>
+      </button>
+    </li>
+  );
+
+  return (
+    <div
+      className="tm-procs"
+      onKeyDown={(e) => {
+        if (e.key === "Delete" && picked) endTask(picked);
+      }}
+    >
+      <div className="tm-top">
+        <div className="row">
+          <label className="search grow">
+            <Search width={14} />
+            <input
+              className="field"
+              placeholder="Search by name, file or PID"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              aria-label="Search processes"
+            />
+          </label>
+          {picked && (
+            <>
+              {picked.exe && (
+                <button
+                  className="btn ghost sm"
+                  onClick={() =>
+                    api
+                      .showInFolder(picked.exe!)
+                      .catch((e) => setErr(errText(e)))
+                  }
+                  title={`Show in ${FILE_MANAGER}`}
+                >
+                  <FolderOpen /> File location
+                </button>
+              )}
+              <button
+                className={`btn sm ${sure === picked.key ? "danger" : ""}`}
+                disabled={picked.critical || busy}
+                title={
+                  picked.critical
+                    ? `${picked.name} is part of ${IS_MAC ? "macOS" : "Windows"} or Aru, so it can't be ended here.`
+                    : "End task (Delete)"
+                }
+                onClick={() => endTask(picked)}
+              >
+                <X /> {sure === picked.key ? "Sure? End it" : "End task"}
+              </button>
+            </>
+          )}
+        </div>
+        {(err || note) && (
+          <p className={err ? "tm-msg bad" : "tm-msg"} role="status">
+            {err ?? note}
+          </p>
+        )}
+        <div className="tm-head">
+          {head("name", `Name · ${snap.processes} processes`, "")}
+          {head("cpu", "CPU", `${Math.round(totCpu)}%`)}
+          {head(
+            "mem",
+            "Memory",
+            totMem == null ? "" : `${Math.round(totMem)}%`,
+          )}
+          {head("disk", "Disk", totDisk < 1024 ? "0" : `${bytes(totDisk)}/s`)}
+        </div>
+      </div>
+      <div className="tm-table" role="table" aria-label="Running programs">
+        {sorted.length === 0 && (
+          <p className="muted">Nothing running matches “{q}”.</p>
+        )}
+        {apps.length > 0 && <h3 className="tm-sec">Apps ({apps.length})</h3>}
+        <ul className="list">{apps.map(row)}</ul>
+        {bg.length > 0 && <h3 className="tm-sec">Background ({bg.length})</h3>}
+        <ul className="list">{bg.map(row)}</ul>
+      </div>
+    </div>
+  );
+}
+
+function CoreBars({ snap }: { snap: ProcSnapshot }) {
+  const threads = snap.cores.length;
+  const mhz = Math.max(0, ...snap.cores.map((c) => c.mhz));
+  return (
+    <div className="stat wide">
+      <div className="row">
+        <h2 className="bay-h grow truncate">{snap.cpu_name || "Processor"}</h2>
+        <span className="faint num">
+          {snap.physical_cores ? `${snap.physical_cores} cores · ` : ""}
+          {threads} threads{mhz ? ` · ${(mhz / 1000).toFixed(2)} GHz` : ""} ·{" "}
+          {snap.processes} processes
+        </span>
+      </div>
+      <div
+        className="tm-cores"
+        role="group"
+        aria-label="Load on each processor thread"
+      >
+        {snap.cores.map((c, i) => (
+          <span
+            key={i}
+            className="tm-core"
+            title={`Thread ${i + 1}: ${Math.round(c.usage)}%`}
+          >
+            <i
+              style={{ height: `${Math.max(2, Math.min(100, c.usage))}%` }}
+              className={c.usage >= 90 ? "hot" : ""}
+            />
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PerformanceView() {
   const { stats: s, net } = useNotch();
-  if (!s) return <div className="empty"><Spinner /></div>;
+  const { snap } = useProcs(2000);
+  if (!s)
+    return (
+      <div className="empty">
+        <Spinner />
+      </div>
+    );
   const mem = (s.mem_used / s.mem_total) * 100;
   const disk = (s.disk_used / s.disk_total) * 100;
   return (
@@ -73,7 +402,9 @@ export function StatsPanel() {
         <h2 className="bay-h">Memory</h2>
         <Led text={`${Math.round(mem)}%`} dot={5} />
         <Meter value={mem} label="Memory used" />
-        <p className="faint">{bytes(s.mem_used)} of {bytes(s.mem_total)}</p>
+        <p className="faint">
+          {bytes(s.mem_used)} of {bytes(s.mem_total)}
+        </p>
       </div>
       <div className="stat">
         <h2 className="bay-h">{IS_MAC ? "Disk" : "Disk C:"}</h2>
@@ -93,14 +424,116 @@ export function StatsPanel() {
           <p className="muted">No battery. Running on mains.</p>
         )}
       </div>
+      {snap && <CoreBars snap={snap} />}
       <div className="stat wide">
         <div className="row">
           <h2 className="bay-h grow">Network</h2>
-          <span className="num"><span className="amber">↓ {bytes(s.net_down)}/s</span> · <span>↑ {bytes(s.net_up)}/s</span></span>
+          <span className="num">
+            <span className="amber">↓ {bytes(s.net_down)}/s</span> ·{" "}
+            <span>↑ {bytes(s.net_up)}/s</span>
+          </span>
         </div>
         <NetGraph samples={net} />
         <p className="faint">Up for {duration(s.uptime_secs)}</p>
       </div>
+    </div>
+  );
+}
+
+function StartupView() {
+  const list = useAsync(() => api.startupApps(), []);
+  const [err, setErr] = useState<string | null>(null);
+  const settingsBtn = (
+    <button
+      className="btn ghost sm"
+      onClick={() => api.startupAppsSettings().catch((e) => setErr(errText(e)))}
+    >
+      {IS_MAC ? "Open Login Items" : "Open in Settings"}
+    </button>
+  );
+  if (IS_MAC)
+    return (
+      <div className="tm-startup">
+        <p className="muted">
+          Apps that open when you log in are listed in System Settings, under
+          General › Login Items.
+        </p>
+        <div className="row">{settingsBtn}</div>
+        {err && <Notice>{err}</Notice>}
+      </div>
+    );
+  const items = list.data ?? [];
+  const on = items.filter((i) => i.enabled).length;
+  return (
+    <div className="tm-startup">
+      <div className="row">
+        <p className="faint grow">
+          {list.data
+            ? `${on} of ${items.length} open when you sign in. Changes match Task Manager and take effect next sign-in.`
+            : "Reading start-up apps…"}
+        </p>
+        {settingsBtn}
+      </div>
+      {(err || list.error) && <Notice>{err ?? list.error}</Notice>}
+      {list.data && items.length === 0 && (
+        <p className="muted">Nothing else starts with Windows.</p>
+      )}
+      <ul className="list">
+        {items.map((it) => (
+          <li key={it.id} className="tm-su">
+            <div className="grow tm-su-text">
+              <span className="truncate">{it.name}</span>
+              <span className="faint truncate" title={it.command}>
+                {it.scope === "All users" ? "All users · " : ""}
+                {it.command}
+              </span>
+            </div>
+            {it.exe && (
+              <button
+                className="icon-btn"
+                aria-label={`Show ${it.name} in ${FILE_MANAGER}`}
+                title={`Show in ${FILE_MANAGER}`}
+                onClick={() =>
+                  api.showInFolder(it.exe!).catch((e) => setErr(errText(e)))
+                }
+              >
+                <FolderOpen />
+              </button>
+            )}
+            <span
+              title={
+                it.can_change
+                  ? ""
+                  : "Starts for every user: needs an administrator to change"
+              }
+              className={it.can_change ? "" : "tm-locked"}
+            >
+              <Switch
+                on={it.enabled}
+                label={`Open ${it.name} at sign-in`}
+                onChange={(v) => {
+                  if (!it.can_change) {
+                    setErr(
+                      `${it.name} starts for every user, so changing it needs an administrator. Use Task Manager › Startup apps.`,
+                    );
+                    return;
+                  }
+                  setErr(null);
+                  list.set(
+                    items.map((x) =>
+                      x.id === it.id ? { ...x, enabled: v } : x,
+                    ),
+                  );
+                  api.startupAppSet(it.id, v).catch((e) => {
+                    setErr(errText(e));
+                    void list.reload();
+                  });
+                }}
+              />
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -132,30 +565,59 @@ export function ScreenTimePanel() {
     <div className="stp">
       <div className="stp-head">
         <div>
-          <h2 className="bay-h">{day === today ? "Today" : new Date(day + "T00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</h2>
+          <h2 className="bay-h">
+            {day === today
+              ? "Today"
+              : new Date(day + "T00:00").toLocaleDateString("en-GB", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "short",
+                })}
+          </h2>
           <Led text={duration(sel).toUpperCase()} dot={5} />
           <p className="faint">
-            {delta == null ? "No data the day before" : `${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)}% vs the day before`}
+            {delta == null
+              ? "No data the day before"
+              : `${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)}% vs the day before`}
             {top && ` · most: ${top.name}`} · {list.length} apps
           </p>
         </div>
         <div className="stp-week" role="group" aria-label="Last 7 days">
           {w.map((d) => (
-            <button key={d.day} className={`stp-bar ${d.day === day ? "on" : ""}`} onClick={() => setDay(d.day)} aria-pressed={d.day === day} aria-label={`${d.day}: ${duration(d.seconds)}`}>
-              <i style={{ height: `${Math.max(3, (d.seconds / max) * 100)}%` }} />
-              <span>{new Date(d.day + "T00:00").toLocaleDateString("en-GB", { weekday: "narrow" })}</span>
+            <button
+              key={d.day}
+              className={`stp-bar ${d.day === day ? "on" : ""}`}
+              onClick={() => setDay(d.day)}
+              aria-pressed={d.day === day}
+              aria-label={`${d.day}: ${duration(d.seconds)}`}
+            >
+              <i
+                style={{ height: `${Math.max(3, (d.seconds / max) * 100)}%` }}
+              />
+              <span>
+                {new Date(d.day + "T00:00").toLocaleDateString("en-GB", {
+                  weekday: "narrow",
+                })}
+              </span>
             </button>
           ))}
         </div>
       </div>
       {list.length === 0 ? (
-        <p className="muted">Nothing recorded {day === today ? "yet today" : "that day"}. Aru counts the app in front, and pauses after 2 minutes without input.</p>
+        <p className="muted">
+          Nothing recorded {day === today ? "yet today" : "that day"}. Aru
+          counts the app in front, and pauses after 2 minutes without input.
+        </p>
       ) : (
         <ul className="list stp-apps">
           {list.slice(0, 20).map((a) => (
             <li key={a.app}>
               <span className="truncate stp-name">{a.name}</span>
-              <span className="stp-track"><i style={{ width: `${(a.seconds / list[0].seconds) * 100}%` }} /></span>
+              <span className="stp-track">
+                <i
+                  style={{ width: `${(a.seconds / list[0].seconds) * 100}%` }}
+                />
+              </span>
               <span className="num">{duration(a.seconds)}</span>
             </li>
           ))}
@@ -190,7 +652,11 @@ export function ControlsPanel() {
         <div className="grow">
           <h2 className="bay-h">Keep awake</h2>
           <p className="faint">
-            {a === 0 ? `Screen and ${IS_MAC ? "Mac" : "PC"} sleep as usual.` : a === -1 ? "Staying awake until you turn it off." : `Staying awake, ${relative(a * 1000, now).replace("in ", "")} left.`}
+            {a === 0
+              ? `Screen and ${IS_MAC ? "Mac" : "PC"} sleep as usual.`
+              : a === -1
+                ? "Staying awake until you turn it off."
+                : `Staying awake, ${relative(a * 1000, now).replace("in ", "")} left.`}
           </p>
         </div>
         <Seg
@@ -209,7 +675,9 @@ export function ControlsPanel() {
         <Moon />
         <div className="grow">
           <h2 className="bay-h">Dark mode</h2>
-          <p className="faint">{IS_MAC ? "macOS appearance" : "Windows and app theme"}</p>
+          <p className="faint">
+            {IS_MAC ? "macOS appearance" : "Windows and app theme"}
+          </p>
         </div>
         {dark.data != null && (
           <Switch
@@ -226,9 +694,14 @@ export function ControlsPanel() {
         <Lock />
         <div className="grow">
           <h2 className="bay-h">{IS_MAC ? "Lock Mac" : "Lock PC"}</h2>
-          <p className="faint">{IS_MAC ? "Same as Control-Command-Q" : "Same as Windows + L"}</p>
+          <p className="faint">
+            {IS_MAC ? "Same as Control-Command-Q" : "Same as Windows + L"}
+          </p>
         </div>
-        <button className="btn" onClick={() => api.lockPc().catch((e) => setErr(errText(e)))}>
+        <button
+          className="btn"
+          onClick={() => api.lockPc().catch((e) => setErr(errText(e)))}
+        >
           Lock now
         </button>
       </div>
@@ -247,7 +720,16 @@ export function DownloadsPanel() {
   return (
     <div className="dlp">
       <div className="row">
-        <Seg label="How far back" value={days} onChange={setDays} options={[{ value: 1, label: "Today" }, { value: 3, label: "3 days" }, { value: 7, label: "Week" }]} />
+        <Seg
+          label="How far back"
+          value={days}
+          onChange={setDays}
+          options={[
+            { value: 1, label: "Today" },
+            { value: 3, label: "3 days" },
+            { value: 7, label: "Week" },
+          ]}
+        />
         <span className="grow" />
         <button className="btn ghost sm" onClick={() => void list.reload()}>
           <RefreshCw /> Refresh
@@ -255,17 +737,38 @@ export function DownloadsPanel() {
       </div>
       {err && <Notice>{err}</Notice>}
       {list.error && <Notice>{list.error}</Notice>}
-      {list.data?.length === 0 && <p className="muted">Nothing downloaded in this time.</p>}
+      {list.data?.length === 0 && (
+        <p className="muted">Nothing downloaded in this time.</p>
+      )}
       <ul className="list">
         {(list.data ?? []).map((d) => (
           <li key={d.path} className="dl">
-            <button className="dl-open grow" onClick={() => api.fileOpen(d.path).catch((e) => setErr(errText(e)))} title={`Open ${d.name}`}>
-              {d.is_dir ? <Folder width={16} className="faint" /> : <File width={16} className="faint" />}
+            <button
+              className="dl-open grow"
+              onClick={() =>
+                api.fileOpen(d.path).catch((e) => setErr(errText(e)))
+              }
+              title={`Open ${d.name}`}
+            >
+              {d.is_dir ? (
+                <Folder width={16} className="faint" />
+              ) : (
+                <File width={16} className="faint" />
+              )}
               <span className="truncate grow">{d.name}</span>
-              <span className="faint num">{d.is_dir ? "Folder" : bytes(d.size)}</span>
+              <span className="faint num">
+                {d.is_dir ? "Folder" : bytes(d.size)}
+              </span>
               <span className="faint">{relative(d.modified, now)}</span>
             </button>
-            <button className="icon-btn" aria-label={`Show ${d.name} in ${FILE_MANAGER}`} title={`Show in ${FILE_MANAGER}`} onClick={() => api.showInFolder(d.path).catch((e) => setErr(errText(e)))}>
+            <button
+              className="icon-btn"
+              aria-label={`Show ${d.name} in ${FILE_MANAGER}`}
+              title={`Show in ${FILE_MANAGER}`}
+              onClick={() =>
+                api.showInFolder(d.path).catch((e) => setErr(errText(e)))
+              }
+            >
               <FolderOpen />
             </button>
           </li>
@@ -283,8 +786,10 @@ export function weatherIcon(code: number, day = true): LucideIcon {
   if (code === 3) return Cloud;
   if (code === 45 || code === 48) return CloudFog;
   if (code >= 51 && code <= 57) return CloudDrizzle;
-  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return CloudRain;
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return Snowflake;
+  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82))
+    return CloudRain;
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86)
+    return Snowflake;
   if (code >= 95) return CloudLightning;
   return Cloud;
 }
@@ -294,7 +799,16 @@ export function WeatherPanel() {
   const { s, set } = useSettings();
   const unit = s["weather.unit"] === "F" ? "F" : "C";
   const [searching, setSearching] = useState(false);
-  if (!w || searching) return <CitySearch onDone={() => { setSearching(false); refreshWeather(true); }} onCancel={w ? () => setSearching(false) : undefined} />;
+  if (!w || searching)
+    return (
+      <CitySearch
+        onDone={() => {
+          setSearching(false);
+          refreshWeather(true);
+        }}
+        onCancel={w ? () => setSearching(false) : undefined}
+      />
+    );
   const Icon = weatherIcon(w.code, w.is_day);
   const lo = Math.min(...w.days.map((d) => d.min_c));
   const hi = Math.max(...w.days.map((d) => d.max_c));
@@ -303,20 +817,45 @@ export function WeatherPanel() {
       <div className="wp-now">
         <div className="row">
           <h2 className="bay-h grow truncate">{w.place}</h2>
-          <Seg label="Units" value={unit} onChange={(v) => void set("weather.unit", v)} options={[{ value: "C", label: "°C" }, { value: "F", label: "°F" }]} />
+          <Seg
+            label="Units"
+            value={unit}
+            onChange={(v) => void set("weather.unit", v)}
+            options={[
+              { value: "C", label: "°C" },
+              { value: "F", label: "°F" },
+            ]}
+          />
         </div>
         <div className="row wp-big">
           <Icon width={40} height={40} className="amber" />
           <Led text={tempC(w.temp_c, unit)} dot={7} className="wp-temp" />
         </div>
-        <p>{w.label} · H {tempC(w.days[0]?.max_c ?? w.temp_c, unit)} L {tempC(w.days[0]?.min_c ?? w.temp_c, unit)}</p>
+        <p>
+          {w.label} · H {tempC(w.days[0]?.max_c ?? w.temp_c, unit)} L{" "}
+          {tempC(w.days[0]?.min_c ?? w.temp_c, unit)}
+        </p>
         <dl className="wp-facts">
-          <div><dt>Feels like</dt><dd>{tempC(w.feels_c, unit)}</dd></div>
-          <div><dt>Humidity</dt><dd>{w.humidity}%</dd></div>
-          <div><dt>Wind</dt><dd>{Math.round(w.wind_kmh)} km/h</dd></div>
-          <div><dt>Rain</dt><dd>{w.rain_pct}%</dd></div>
+          <div>
+            <dt>Feels like</dt>
+            <dd>{tempC(w.feels_c, unit)}</dd>
+          </div>
+          <div>
+            <dt>Humidity</dt>
+            <dd>{w.humidity}%</dd>
+          </div>
+          <div>
+            <dt>Wind</dt>
+            <dd>{Math.round(w.wind_kmh)} km/h</dd>
+          </div>
+          <div>
+            <dt>Rain</dt>
+            <dd>{w.rain_pct}%</dd>
+          </div>
         </dl>
-        <button className="btn ghost sm" onClick={() => setSearching(true)}>Change city</button>
+        <button className="btn ghost sm" onClick={() => setSearching(true)}>
+          Change city
+        </button>
       </div>
       <div className="wp-side">
         <ol className="wp-hours" aria-label="Next 12 hours">
@@ -327,7 +866,9 @@ export function WeatherPanel() {
                 <span className="faint">{h.time.slice(11, 13)}</span>
                 <HI width={16} />
                 <span className="num">{tempC(h.temp_c, unit)}</span>
-                {h.rain_pct >= 20 && <span className="wp-rain num">{h.rain_pct}%</span>}
+                {h.rain_pct >= 20 && (
+                  <span className="wp-rain num">{h.rain_pct}%</span>
+                )}
               </li>
             );
           })}
@@ -339,10 +880,23 @@ export function WeatherPanel() {
             const width = ((d.max_c - d.min_c) / (hi - lo || 1)) * 100;
             return (
               <li key={d.date}>
-                <span className="wp-dow">{i === 0 ? "Today" : new Date(d.date + "T00:00").toLocaleDateString("en-GB", { weekday: "short" })}</span>
+                <span className="wp-dow">
+                  {i === 0
+                    ? "Today"
+                    : new Date(d.date + "T00:00").toLocaleDateString("en-GB", {
+                        weekday: "short",
+                      })}
+                </span>
                 <DI width={16} />
                 <span className="num faint">{tempC(d.min_c, unit)}</span>
-                <span className="wp-range"><i style={{ left: `${left}%`, width: `${Math.max(width, 4)}%` }} /></span>
+                <span className="wp-range">
+                  <i
+                    style={{
+                      left: `${left}%`,
+                      width: `${Math.max(width, 4)}%`,
+                    }}
+                  />
+                </span>
                 <span className="num">{tempC(d.max_c, unit)}</span>
               </li>
             );
@@ -353,21 +907,45 @@ export function WeatherPanel() {
   );
 }
 
-export function CitySearch({ onDone, onCancel }: { onDone: () => void; onCancel?: () => void }) {
+export function CitySearch({
+  onDone,
+  onCancel,
+}: {
+  onDone: () => void;
+  onCancel?: () => void;
+}) {
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim(), 350);
-  const res = useAsync(() => (dq.length >= 2 ? api.weatherSearch(dq) : Promise.resolve([] as Place[])), [dq]);
+  const res = useAsync(
+    () =>
+      dq.length >= 2 ? api.weatherSearch(dq) : Promise.resolve([] as Place[]),
+    [dq],
+  );
   const [err, setErr] = useState<string | null>(null);
   return (
     <div className="city">
       <h2 className="bay-h">Which city?</h2>
       <div className="row">
         <Search width={16} className="faint" />
-        <input className="field" autoFocus placeholder="Search a city, e.g. London" value={q} onChange={(e) => setQ(e.target.value)} aria-label="City" />
-        {onCancel && <button className="btn ghost" onClick={onCancel}>Cancel</button>}
+        <input
+          className="field"
+          autoFocus
+          placeholder="Search a city, e.g. Bengaluru or London"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          aria-label="City"
+        />
+        {onCancel && (
+          <button className="btn ghost" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
       </div>
       {res.loading && dq.length >= 2 && <Spinner />}
       {(err || res.error) && <Notice>{err ?? res.error}</Notice>}
+      {!res.loading && !res.error && dq.length >= 2 && res.data?.length === 0 && (
+        <p className="faint">No city called “{dq}”. Try just the city's name, like Bengaluru or London.</p>
+      )}
       <ul className="list">
         {(res.data ?? []).map((p) => (
           <li key={`${p.lat},${p.lon}`}>

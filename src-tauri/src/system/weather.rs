@@ -155,38 +155,9 @@ fn build(r: Resp, place: &str, now: i64) -> Weather {
     }
 }
 
-#[derive(Deserialize)]
-struct GeoResp {
-    results: Option<Vec<GeoItem>>,
-}
-
-#[derive(Deserialize)]
-struct GeoItem {
-    name: String,
-    latitude: f64,
-    longitude: f64,
-    admin1: Option<String>,
-    country: Option<String>,
-}
-
+/// City search; see `places` for how names like "Bangalore" are handled.
 pub async fn search(http: &reqwest::Client, q: &str) -> Result<Vec<Place>, String> {
-    let url = format!(
-        "https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&name={}",
-        url::form_urlencoded::byte_serialize(q.as_bytes()).collect::<String>()
-    );
-    let r: GeoResp = http.get(url).send().await.map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
-    Ok(r.results
-        .unwrap_or_default()
-        .into_iter()
-        .map(|g| {
-            let extra: Vec<String> = [g.admin1, g.country].into_iter().flatten().collect();
-            Place {
-                name: if extra.is_empty() { g.name } else { format!("{}, {}", g.name, extra.join(", ")) },
-                lat: g.latitude,
-                lon: g.longitude,
-            }
-        })
-        .collect())
+    super::places::search(http, q).await
 }
 
 /// Numa stores the user's city in %APPDATA%\Numa\data\weather.json. If it is

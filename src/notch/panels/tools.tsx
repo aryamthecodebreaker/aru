@@ -25,6 +25,7 @@ import { createStore } from "../../lib/store";
 import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
 import type { PanelProps } from "./index";
 import { FILE_MANAGER, IS_MAC } from "../../lib/platform";
+import { ChromePicker, INCOGNITO, ProfileMark, openInChrome, targetName, useChromeProfiles } from "../chrome";
 
 /** Files dropped on the notch while the converter is open. */
 export const droppedFiles = createStore<string[]>([]);
@@ -437,7 +438,8 @@ export function EmojiPanel() {
 
 // -------------------------------------------------------------------- links
 
-type SavedLink = { name: string; url: string };
+/** chrome: a Chrome profile dir, or "incognito"; absent = default browser. */
+type SavedLink = { name: string; url: string; chrome?: string };
 const ENGINES = [
   { id: "google", label: "Google", url: "https://www.google.com/search?q=" },
   { id: "ddg", label: "DuckDuckGo", url: "https://duckduckgo.com/?q=" },
@@ -456,13 +458,35 @@ const SUGGEST: SavedLink[] = [
 
 export function LinksPanel() {
   const [links, setLinks] = useJsonSetting<SavedLink[]>("links.items", []);
+  const { s, set } = useSettings();
+  const profiles = useChromeProfiles();
+  const showChrome = !!profiles && s["links.chrome"] !== "hidden";
   const [engine, setEngine] = useState("google");
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
+  const [openIn, setOpenIn] = useState("");
+  // The Chrome picker: for Chrome itself (url null) or one saved link.
+  const [pick, setPick] = useState<{ url: string | null; label: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   const e = ENGINES.find((x) => x.id === engine) ?? ENGINES[0];
   const normal = (u: string) => (/^https?:\/\//i.test(u) ? u : `https://${u}`);
+  const chromeGo = (target: string, u: string | null) => {
+    setErr(null);
+    void openInChrome(target, u)
+      .then(() => setPick(null))
+      .catch((x) => setErr(errText(x)));
+  };
+  const open = (l: SavedLink) => {
+    setErr(null);
+    if (l.chrome && profiles) chromeGo(l.chrome, l.url);
+    else void openUrl(l.url);
+  };
+  const where = (l: SavedLink) => {
+    if (!l.chrome) return null;
+    return targetName(l.chrome, profiles) ?? "a Chrome profile that's gone";
+  };
   return (
     <div className="links">
       <form
@@ -481,29 +505,113 @@ export function LinksPanel() {
       </form>
       <div className="row">
         <h2 className="bay-h grow">Your links</h2>
+        {profiles && !showChrome && (
+          <button className="btn sm ghost" onClick={() => void set("links.chrome", "")}>
+            <Plus /> Chrome
+          </button>
+        )}
         <button className="btn sm" onClick={() => setAdding((a) => !a)}>
           <Plus /> Add link
         </button>
       </div>
       {adding && (
         <form
-          className="row"
+          className="row links-add"
           onSubmit={(ev) => {
             ev.preventDefault();
             if (!url.trim()) return;
             const u = normal(url.trim());
-            void setLinks([...links, { name: name.trim() || new URL(u).hostname.replace(/^www\./, ""), url: u }]);
+            let host = u;
+            try {
+              host = new URL(u).hostname.replace(/^www\./, "");
+            } catch {
+              /* keep the address as its name */
+            }
+            void setLinks([...links.filter((x) => x.url !== u), { name: name.trim() || host, url: u, ...(openIn ? { chrome: openIn } : {}) }]);
             setName("");
             setUrl("");
+            setOpenIn("");
             setAdding(false);
           }}
         >
           <input className="field" placeholder="Name" value={name} onChange={(ev) => setName(ev.target.value)} aria-label="Link name" />
           <input className="field" placeholder="example.com" value={url} onChange={(ev) => setUrl(ev.target.value)} aria-label="Link address" autoFocus />
+          {profiles && (
+            <select className="field" value={openIn} onChange={(ev) => setOpenIn(ev.target.value)} aria-label="Open in">
+              <option value="">Default browser</option>
+              {profiles.map((p) => (
+                <option key={p.dir} value={p.dir}>
+                  Chrome: {p.name}
+                </option>
+              ))}
+              <option value={INCOGNITO}>Chrome: Incognito</option>
+            </select>
+          )}
           <button className="btn primary" disabled={!url.trim()}>Save</button>
         </form>
       )}
-      {links.length === 0 && !adding ? (
+      {(links.length > 0 || showChrome) && (
+        <div className="link-grid">
+          {showChrome && profiles && (
+            <div className="link-tile">
+              <button
+                className={`link-open${pick && pick.url === null ? " on" : ""}`}
+                onClick={() => setPick((p) => (p && p.url === null ? null : { url: null, label: "Chrome" }))}
+                title="Pick a Chrome profile, or Incognito"
+                aria-expanded={!!pick && pick.url === null}
+              >
+                <span className="pstack" aria-hidden>
+                  {profiles.slice(0, 3).map((p) => (
+                    <ProfileMark key={p.dir} profile={p} size={20} />
+                  ))}
+                </span>
+                <span className="truncate">Chrome</span>
+              </button>
+              <button className="icon-btn link-x" aria-label="Hide Chrome" onClick={() => (setPick(null), void set("links.chrome", "hidden"))}>
+                <X />
+              </button>
+            </div>
+          )}
+          {links.map((l) => {
+            const w = where(l);
+            const prof = l.chrome === INCOGNITO ? INCOGNITO : profiles?.find((p) => p.dir === l.chrome);
+            return (
+              <div key={l.url} className="link-tile">
+                <button
+                  className={`link-open${pick?.url === l.url ? " on" : ""}`}
+                  onClick={() => open(l)}
+                  onContextMenu={(ev) => {
+                    if (!profiles) return;
+                    ev.preventDefault();
+                    setPick({ url: l.url, label: l.name });
+                  }}
+                  title={`${l.url}${w ? ` · opens in Chrome: ${w}` : ""}${profiles ? "\nRight-click to pick a Chrome profile" : ""}`}
+                >
+                  <span className="link-mark" aria-hidden>
+                    {l.name.slice(0, 1).toUpperCase()}
+                    {prof && <ProfileMark profile={prof} size={14} />}
+                  </span>
+                  <span className="truncate">{l.name}</span>
+                </button>
+                <button className="icon-btn link-x" aria-label={`Remove ${l.name}`} onClick={() => void setLinks(links.filter((x) => x.url !== l.url))}>
+                  <X />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {pick && profiles && (
+        <ChromePicker
+          profiles={profiles}
+          url={pick.url}
+          label={pick.label}
+          onPick={(t) => chromeGo(t, pick.url)}
+          onClose={() => setPick(null)}
+        />
+      )}
+      {err && <Notice>{err}</Notice>}
+      {links.length === 0 && !adding && (
         <div className="links-empty">
           <p className="muted">The few sites you actually live in. Add your own, or start with these:</p>
           <div className="row wrap">
@@ -513,20 +621,6 @@ export function LinksPanel() {
               </button>
             ))}
           </div>
-        </div>
-      ) : (
-        <div className="link-grid">
-          {links.map((l) => (
-            <div key={l.url} className="link-tile">
-              <button className="link-open" onClick={() => void openUrl(l.url)} title={l.url}>
-                <span className="link-mark" aria-hidden>{l.name.slice(0, 1).toUpperCase()}</span>
-                <span className="truncate">{l.name}</span>
-              </button>
-              <button className="icon-btn link-x" aria-label={`Remove ${l.name}`} onClick={() => void setLinks(links.filter((x) => x.url !== l.url))}>
-                <X />
-              </button>
-            </div>
-          ))}
         </div>
       )}
     </div>

@@ -306,8 +306,12 @@ fn friendly_login_error(cfg: &Config, raw: &str) -> String {
     }
     if refused || imap_off {
         return match who {
+            "Google" if !cfg.password.is_empty() && !is_google_app_password(&cfg.password) => format!(
+                "Google didn't accept that because it isn't an app password. Gmail never takes your normal password in apps. Press Get an app password (turn on 2-Step Verification first if Google says the setting isn't available), make one while signed in as {}, and copy the 16 letters.",
+                cfg.user
+            ),
             "Google" => format!(
-                "Google didn't accept that password. Aru needs an app password, not your normal Gmail password, and it must be made while signed in as {}. Press Get an app password, check that account is the one shown at the top right, then copy the 16 letters.",
+                "Google didn't accept that app password. It must be made while signed in as {}: press Get an app password, check that account is the one shown at the top right, then make a new one and copy the 16 letters. Changing your Google password cancels old app passwords.",
                 cfg.user
             ),
             "iCloud" => "Apple didn't accept that password. Aru needs an app-specific password, not your Apple Account password: account.apple.com, Sign-In and Security, App-Specific Passwords.".into(),
@@ -320,6 +324,11 @@ fn friendly_login_error(cfg: &Config, raw: &str) -> String {
         };
     }
     format!("{who} didn't let Aru sign in. It said: \"{said}\"")
+}
+
+/// Google app passwords are exactly 16 letters once the spaces are gone.
+fn is_google_app_password(pw: &str) -> bool {
+    pw.len() == 16 && pw.chars().all(|c| c.is_ascii_alphabetic())
 }
 
 /// SASL PLAIN (RFC 4616): "\0user\0password".
@@ -920,6 +929,12 @@ mod tests {
         let no = |info: &str| format!("no response: code: Some(AuthenticationFailed), info: Some(\"{info}\")");
         let gmail = friendly_login_error(&cfg("imap.gmail.com"), &no("Invalid credentials (Failure)"));
         assert!(gmail.contains("app password") && gmail.contains("me@example.com"), "{gmail}");
+        let app = Config { password: "abcdefghijklmnop".into(), ..cfg("imap.gmail.com") };
+        let m = friendly_login_error(&app, &no("Invalid credentials (Failure)"));
+        assert!(m.contains("didn't accept that app password") && m.contains("me@example.com"), "{m}");
+        let normal = Config { password: "MyGmail2026!".into(), ..cfg("imap.gmail.com") };
+        let m = friendly_login_error(&normal, &no("Invalid credentials (Failure)"));
+        assert!(m.contains("isn't an app password") && m.contains("2-Step Verification"), "{m}");
         for (host, info) in [
             ("imap.mail.yahoo.com", "LOGIN Invalid credentials"),
             ("imap.mail.me.com", "Authentication Failed"),
