@@ -363,11 +363,14 @@ export function CitySearch({ onDone, onCancel }: { onDone: () => void; onCancel?
       <h2 className="bay-h">Which city?</h2>
       <div className="row">
         <Search width={16} className="faint" />
-        <input className="field" autoFocus placeholder="Search a city, e.g. London" value={q} onChange={(e) => setQ(e.target.value)} aria-label="City" />
+        <input className="field" autoFocus placeholder="Search a city, e.g. Bengaluru or London" value={q} onChange={(e) => setQ(e.target.value)} aria-label="City" />
         {onCancel && <button className="btn ghost" onClick={onCancel}>Cancel</button>}
       </div>
       {res.loading && dq.length >= 2 && <Spinner />}
       {(err || res.error) && <Notice>{err ?? res.error}</Notice>}
+      {!res.loading && !res.error && dq.length >= 2 && res.data?.length === 0 && (
+        <p className="faint">No city called “{dq}”. Try just the city's name, like Bengaluru or London.</p>
+      )}
       <ul className="list">
         {(res.data ?? []).map((p) => (
           <li key={`${p.lat},${p.lon}`}>
