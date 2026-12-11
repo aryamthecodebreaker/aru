@@ -142,6 +142,7 @@ mod imp {
     use std::sync::Mutex;
     use windows::core::Interface;
     use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{GetObjectW, HGDIOBJ, LOGFONTW};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::System::Variant::{VariantClear, VariantToBoolean, VariantToDouble, VariantToInt32, VARIANT, VT_BSTR};
     use windows::Win32::UI::Accessibility::{
@@ -151,8 +152,9 @@ mod imp {
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE, VK_RETURN, VK_SPACE};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetCursorPos, PeekMessageW, SetWindowsHookExW, TranslateMessage,
-        UnhookWindowsHookEx, MSG, MSLLHOOKSTRUCT, PM_REMOVE, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP,
+        CallNextHookEx, DispatchMessageW, GetCursorPos, GetWindowThreadProcessId, PeekMessageW, SendMessageTimeoutW,
+        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, MSG, MSLLHOOKSTRUCT, PM_REMOVE, SMTO_ABORTIFHUNG,
+        WH_MOUSE_LL, WM_GETFONT, WM_LBUTTONDOWN, WM_LBUTTONUP,
     };
 
     pub fn ready() -> Result<(), String> {
@@ -202,7 +204,7 @@ mod imp {
             let uia = self.uia.as_ref()?;
             unsafe {
                 let pt = POINT { x, y };
-                let el = uia.ElementFromPoint(pt).ok()?;
+                let Ok(el) = uia.ElementFromPoint(pt) else { return classic(pt) };
                 // The notch itself is not something to identify.
                 if el.CurrentProcessId().ok()? as u32 == std::process::id() {
                     return None;
@@ -220,9 +222,39 @@ mod imp {
                     }
                     cur = walker.GetParentElement(&e).ok();
                 }
-                None
+                classic(pt)
             }
         }
+    }
+
+    /// Classic Win32 controls (dialogs, older apps) often have no text
+    /// attributes in UI Automation, but still answer WM_GETFONT.
+    unsafe fn classic(pt: POINT) -> Option<Font> {
+        let hwnd = WindowFromPoint(pt);
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == std::process::id() {
+            return None;
+        }
+        let mut res = 0usize;
+        let ok = SendMessageTimeoutW(hwnd, WM_GETFONT, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 300, Some(&mut res));
+        if ok.0 == 0 || res == 0 {
+            return None;
+        }
+        let mut lf = LOGFONTW::default();
+        let n = GetObjectW(HGDIOBJ(res as *mut _), std::mem::size_of::<LOGFONTW>() as i32, Some(&mut lf as *mut _ as *mut _));
+        if n == 0 {
+            return None;
+        }
+        let len = lf.lfFaceName.iter().position(|c| *c == 0).unwrap_or(lf.lfFaceName.len());
+        let family = tidy_family(&String::from_utf16_lossy(&lf.lfFaceName[..len]))?;
+        // lfHeight < 0 is the character height in device pixels.
+        let px = (lf.lfHeight != 0).then(|| lf.lfHeight.unsigned_abs() as f64);
+        let weight = (lf.lfWeight > 0).then_some(lf.lfWeight);
+        Some(Font { family, px, weight, italic: lf.lfItalic != 0, sample: String::new() })
     }
 
     unsafe fn read(tp: &IUIAutomationTextPattern, pt: POINT) -> Option<Font> {

@@ -67,6 +67,8 @@ jobs:
           Set-Content $txt (@($line) * 60)
 
           $n = Start-Process notepad $txt -PassThru; Place $n
+          $np = Get-Process notepad -ErrorAction SilentlyContinue | Select-Object -First 1
+          Write-Host "Notepad: $($np.Path) window $($np.MainWindowHandle) '$($np.MainWindowTitle)'"
           $r = FontAt 300 300 5; Write-Host "Notepad: $r"
           if ($r -eq "null") { $fail += "Notepad" }
           Stop-Process $n -Force
