@@ -200,7 +200,7 @@ pub fn start_tracking(app: &AppHandle) {
             if pid > 0 && pid != me {
                 LAST_PID.store(pid, Ordering::SeqCst);
             }
-            if tick % 10 == 0 {
+            if tick.is_multiple_of(10) {
                 refresh_screens();
             }
             tick = tick.wrapping_add(1);
