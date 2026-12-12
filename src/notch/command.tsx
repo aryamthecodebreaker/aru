@@ -69,8 +69,9 @@ const PANEL_WORDS: Record<string, string[]> = {
   media: ["music", "spotify", "player", "song"],
   volume: ["sound", "mixer", "audio"],
   ai: ["claude", "codex", "limits", "tokens"],
-  // Not "lock": typing it should run Lock PC, not open this panel.
-  controls: ["awake", "dark mode"],
+  // Not "lock", "awake" or "dark mode": typing those should run the
+  // command (Lock PC, Keep awake, Dark mode), not open this panel.
+  controls: ["quick settings", "toggles"],
   stats: ["cpu", "memory", "ram", "battery", "network"],
   screentime: ["usage", "apps today"],
   converter: ["png", "jpg", "webp", "resize"],
@@ -101,6 +102,9 @@ function boost(u: Usage | undefined, id: string, now: number): number {
   return Math.min(120, Math.log2(1 + e.n) * 30) * (days < 1 ? 1 : days < 7 ? 0.7 : 0.4);
 }
 
+/** Examples the command bar shows one at a time, so people find what it can do. */
+const TRY = ["lock", "gmail", "5 usd in inr", "tea 5m", "15% of 80", ":fire", "note buy milk", "dark mode", "what font", "colour picker", "keep awake", "time in tokyo", "join", "yt lofi"];
+
 export function CommandBar(props: {
   onClose: (refocus: boolean) => void;
   onPanel: (id: string) => void;
@@ -110,6 +114,14 @@ export function CommandBar(props: {
 }) {
   const { agents, events, accounts } = useNotch();
   const [q, setQ] = useState("");
+  // Commands nobody knows about don't exist: rotate one example at a time
+  // through the placeholder and the footer while the box is empty.
+  const [tip, setTip] = useState(() => Math.floor(Math.random() * TRY.length));
+  useEffect(() => {
+    if (q) return;
+    const t = window.setInterval(() => setTip((n) => (n + 1) % TRY.length), 3500);
+    return () => window.clearInterval(t);
+  }, [q]);
   // Currency rates load the first time a money conversion is typed.
   const [rates, setRates] = useState<Rates | null>(null);
   const [ratesErr, setRatesErr] = useState(false);
@@ -440,7 +452,7 @@ export function CommandBar(props: {
           ref={input}
           className="cmd-input"
           value={q}
-          placeholder="Search apps, do a sum, 25m timer, :emoji, note …"
+          placeholder={`Search apps and commands. Try “${TRY[tip]}”`}
           aria-label="Command bar"
           aria-controls="cmd-list"
           aria-activedescendant={items[sel] ? `cmd-${sel}` : undefined}
@@ -507,6 +519,11 @@ export function CommandBar(props: {
           <kbd>Enter</kbd> open
         </span>
         <span className="grow" />
+        {!q && (
+          <button type="button" className="cmd-try" onClick={() => setQ(TRY[tip])} title="Fill it in">
+            Try <b>{TRY[tip]}</b>
+          </button>
+        )}
         <span>{apps.length ? `${apps.length} apps` : "Loading apps…"}</span>
       </footer>
     </div>
