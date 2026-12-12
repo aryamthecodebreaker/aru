@@ -1,13 +1,26 @@
 import { Move } from "lucide-react";
+import { ToggleRow } from "./screen-kit";
 import type { ToolDef } from "./types";
 
-// Owner: thread "Build screen and mouse tools". Status "soon" until it works end to end.
+function DragScreen() {
+  return (
+    <div className="sk">
+      <ToggleRow setting="tool.drag-windows.on" label="Drag windows from anywhere">
+        Hold Alt and drag anywhere inside a window to move it. Alt and right-drag resizes it from the nearest corner.
+      </ToggleRow>
+      <p className="faint">Windows running as administrator can't be moved this way unless Aru runs as administrator too.</p>
+    </div>
+  );
+}
+
+// Owner: thread "Build screen and mouse tools".
 export const tool: ToolDef = {
   id: "drag-windows",
-  name: "Drag windows anywhere",
-  blurb: "Move or resize a window by holding a key and dragging anywhere in it.",
+  name: "Drag windows",
+  blurb: "Hold Alt and drag anywhere in a window to move or resize it.",
   icon: Move,
   platforms: ["windows"],
-  status: "soon",
-  words: ["grab and move", "alt drag"],
+  status: "ready",
+  words: ["move window", "alt drag", "resize", "grab"],
+  Comp: DragScreen,
 };

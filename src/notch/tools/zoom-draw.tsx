@@ -1,13 +1,42 @@
 import { ZoomIn } from "lucide-react";
-import type { ToolDef } from "./types";
+import { act, ShortcutRow, useStatus, type KeyStatus } from "./screen-kit";
+import type { ToolCtx, ToolDef } from "./types";
 
-// Owner: thread "Build screen and mouse tools". Status "soon" until it works end to end.
+function ZoomScreen({ flash }: ToolCtx) {
+  const st = useStatus<{ shortcut: KeyStatus }>("zoom-draw");
+  return (
+    <div className="sk">
+      <p className="muted">Zoom into the screen around your pointer and draw on it. Handy on calls, demos and screen recordings.</p>
+      <div className="row">
+        <button className="btn" onClick={() => void act("zoom-draw", "open", flash)}>
+          <ZoomIn /> Zoom now
+        </button>
+      </div>
+      <ShortcutRow label="Shortcut" status={st.data?.shortcut} />
+      <ul className="sk-keys muted">
+        <li>Scroll or <kbd>↑</kbd> <kbd>↓</kbd> to zoom; move the pointer to look around</li>
+        <li>
+          Drag to draw · <kbd>Shift</kbd> line · <kbd>Ctrl</kbd> box · <kbd>Ctrl</kbd>+<kbd>Shift</kbd> arrow · <kbd>T</kbd> type text
+        </li>
+        <li>
+          Colours <kbd>R</kbd> <kbd>G</kbd> <kbd>B</kbd> <kbd>Y</kbd> <kbd>O</kbd> <kbd>P</kbd> <kbd>W</kbd> <kbd>K</kbd> · <kbd>[</kbd> <kbd>]</kbd> pen size
+        </li>
+        <li>
+          <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>E</kbd> clear · <kbd>Ctrl</kbd>+<kbd>C</kbd> copy picture · <kbd>Esc</kbd> or right-click to finish
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+// Owner: thread "Build screen and mouse tools".
 export const tool: ToolDef = {
   id: "zoom-draw",
-  name: "Zoom and draw",
-  blurb: "Zoom into the screen and draw on it while presenting.",
+  name: "Zoom & draw",
+  blurb: "Zoom into the screen and draw on it for demos and calls.",
   icon: ZoomIn,
   platforms: ["windows", "mac"],
-  status: "soon",
-  words: ["zoomit", "annotate", "presentation", "magnify"],
+  status: "ready",
+  words: ["zoom", "magnify", "annotate", "draw", "presentation", "pen"],
+  Comp: ZoomScreen,
 };
