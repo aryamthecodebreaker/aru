@@ -481,13 +481,13 @@ function Board(props: {
           </span>
         )}
         <Version />
-        <button className="icon-btn" onClick={() => void api.commandOpen()} aria-label="Search apps and commands" title={searchTitle}>
+        <button className="icon-btn" onClick={() => void api.commandOpen()} aria-label="Search apps and commands" data-tip={searchTitle}>
           <Search />
         </button>
-        <button className={`icon-btn ${props.pinned ? "on" : ""}`} onClick={props.onPin} aria-label={props.pinned ? "Unpin, close when the mouse leaves" : "Pin open"} title={props.pinned ? "Unpin" : "Pin open"}>
+        <button className={`icon-btn ${props.pinned ? "on" : ""}`} onClick={props.onPin} aria-label={props.pinned ? "Unpin, close when the mouse leaves" : "Pin open"} data-tip={props.pinned ? "Unpin" : "Pin open"}>
           {props.pinned ? <PinOff /> : <Pin />}
         </button>
-        <button className="icon-btn" onClick={() => void api.openMain("settings")} aria-label="Open settings" title="Settings">
+        <button className="icon-btn" onClick={() => void api.openMain("settings")} aria-label="Open settings" data-tip="Settings">
           <Settings />
         </button>
       </header>
@@ -513,7 +513,7 @@ function Board(props: {
             onClick={() => props.onPanel(x.id)}
             aria-label={x.title}
             aria-current={x.id === p.id && !props.apps ? "page" : undefined}
-            title={x.title}
+            data-tip={x.title}
           >
             <x.icon />
           </button>

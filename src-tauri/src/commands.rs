@@ -448,6 +448,16 @@ pub fn my_event_save(app: AppHandle, state: State<AppState>, event: mycal::MyEve
     Ok(id)
 }
 
+/// Save a new event to a Google account's main calendar (instead of only on
+/// this computer). Needs the calendar.events permission: accounts signed in
+/// before 0.2.11 get "Sign in again" first.
+#[tauri::command]
+pub async fn gcal_event_create(app: AppHandle, state: State<'_, AppState>, account: String, event: calendar::NewEvent) -> R<()> {
+    calendar::create(&state, &account, &event).await?;
+    let _ = app.emit("calendar:changed", ());
+    Ok(())
+}
+
 #[tauri::command]
 pub fn my_event_delete(app: AppHandle, state: State<AppState>, id: i64) -> R<()> {
     {

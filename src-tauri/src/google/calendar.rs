@@ -1,8 +1,9 @@
-//! Google Calendar (read-only): calendars and events for every account.
+//! Google Calendar: calendars and events for every account, and new events
+//! saved to an account's main calendar.
 
 use serde::{Deserialize, Serialize};
 
-use super::get_json;
+use super::{get_json, post_json};
 use crate::AppState;
 
 const BASE: &str = "https://www.googleapis.com/calendar/v3";
@@ -137,6 +138,98 @@ pub async fn events(state: &AppState, email: &str, account_color: &str, from: i6
     Ok(out)
 }
 
+/// A new event from Aru's editor, saved to the account's main calendar.
+#[derive(Deserialize)]
+pub struct NewEvent {
+    pub title: String,
+    pub start: i64,
+    pub end: i64,
+    pub all_day: bool,
+    #[serde(default)]
+    pub link: String,
+    #[serde(default)]
+    pub location: String,
+    #[serde(default)]
+    pub notes: String,
+    /// "", "daily", "weekdays", "weekly" or "monthly", as for My events.
+    #[serde(default)]
+    pub repeat: String,
+}
+
+#[derive(Deserialize)]
+struct CalendarInfo {
+    #[serde(rename = "timeZone")]
+    time_zone: Option<String>,
+}
+
+fn rrule(repeat: &str) -> Option<&'static str> {
+    Some(match repeat {
+        "daily" => "RRULE:FREQ=DAILY",
+        "weekdays" => "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+        "weekly" => "RRULE:FREQ=WEEKLY",
+        "monthly" => "RRULE:FREQ=MONTHLY",
+        _ => return None,
+    })
+}
+
+fn local_date(ts: i64) -> String {
+    use chrono::TimeZone;
+    chrono::Local.timestamp_opt(ts, 0).earliest().map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default()
+}
+
+/// The Google Calendar API body for a new event. `tz` is the calendar's
+/// time zone, which Google needs for repeating timed events.
+pub fn event_body(ev: &NewEvent, tz: Option<&str>) -> serde_json::Value {
+    let when = |ts: i64| {
+        if ev.all_day {
+            serde_json::json!({ "date": local_date(ts) })
+        } else {
+            match tz {
+                Some(z) => serde_json::json!({ "dateTime": rfc3339(ts), "timeZone": z }),
+                None => serde_json::json!({ "dateTime": rfc3339(ts) }),
+            }
+        }
+    };
+    let mut description = ev.notes.trim().to_string();
+    if !ev.link.trim().is_empty() {
+        if !description.is_empty() {
+            description.push_str("\n\n");
+        }
+        description.push_str(ev.link.trim());
+    }
+    let mut body = serde_json::json!({
+        "summary": ev.title.trim(),
+        "start": when(ev.start),
+        "end": when(ev.end),
+    });
+    if !ev.location.trim().is_empty() {
+        body["location"] = ev.location.trim().into();
+    }
+    if !description.is_empty() {
+        body["description"] = description.into();
+    }
+    if let Some(r) = rrule(&ev.repeat) {
+        body["recurrence"] = serde_json::json!([r]);
+    }
+    body
+}
+
+/// Save a new event to `email`'s main Google calendar.
+pub async fn create(state: &AppState, email: &str, ev: &NewEvent) -> Result<(), String> {
+    if ev.title.trim().is_empty() {
+        return Err("Give the event a title.".into());
+    }
+    if ev.end <= ev.start {
+        return Err("The event has to end after it starts.".into());
+    }
+    let tz = if rrule(&ev.repeat).is_some() && !ev.all_day {
+        get_json::<CalendarInfo>(state, email, &format!("{BASE}/calendars/primary")).await.ok().and_then(|c| c.time_zone)
+    } else {
+        None
+    };
+    post_json(state, email, &format!("{BASE}/calendars/primary/events"), &event_body(ev, tz.as_deref())).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,5 +241,30 @@ mod tests {
         let d = When { date_time: None, date: Some("2026-12-03".into()) };
         assert!(to_epoch(&d).unwrap().1);
         assert_eq!(to_epoch(&When { date_time: None, date: None }), None);
+    }
+
+    #[test]
+    fn new_event_body() {
+        let ev = NewEvent {
+            title: " Standup ".into(),
+            start: 1_796_272_200,
+            end: 1_796_274_000,
+            all_day: false,
+            link: "https://meet.google.com/abc-defg-hij".into(),
+            location: "".into(),
+            notes: "Bring notes".into(),
+            repeat: "weekdays".into(),
+        };
+        let b = event_body(&ev, Some("Asia/Kolkata"));
+        assert_eq!(b["summary"], "Standup");
+        assert_eq!(b["start"]["dateTime"], "2026-12-03T04:30:00Z");
+        assert_eq!(b["start"]["timeZone"], "Asia/Kolkata");
+        assert_eq!(b["recurrence"][0], "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR");
+        assert_eq!(b["description"], "Bring notes\n\nhttps://meet.google.com/abc-defg-hij");
+        assert!(b.get("location").is_none());
+        let day = NewEvent { all_day: true, repeat: "".into(), ..ev };
+        let b = event_body(&day, None);
+        assert!(b["start"]["date"].is_string());
+        assert!(b.get("recurrence").is_none());
     }
 }

@@ -231,6 +231,12 @@ const responses: Record<string, (a: any) => unknown> = {
   ],
   calendar_events: (a) => ({ events: [...(FRESH ? [] : WEEK), ...((a.accounts as string[]).includes("local") ? myEvents() : [])], errors: {} }),
   calendar_upcoming: () => [...(FRESH ? [] : WEEK), ...myEvents()],
+  // Saving to Google Calendar: a signed-out (or pre-0.2.11) account needs a new sign-in first.
+  gcal_event_create: (a) => {
+    const acct = ACCOUNTS.find((x) => x.email === a.account);
+    if (acct?.needs_auth) throw "Aru is missing a permission for this account. Sign in again and tick every box.";
+    return null;
+  },
   // My events: kept in memory (repeats show only their first time here).
   my_event_get: (a) => MINE.find((e) => e.id === a.id) ?? null,
   my_event_save: (a) => {

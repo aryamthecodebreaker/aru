@@ -1559,3 +1559,11 @@
 .setup-later {
   font-size: 12px;
 }
+
+/* New event: which calendar it goes to. */
+.ev-saveto {
+  white-space: nowrap;
+}
+.ev-saveto select {
+  max-width: 340px;
+}

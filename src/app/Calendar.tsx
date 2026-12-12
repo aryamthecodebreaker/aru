@@ -9,6 +9,7 @@ import { editorTimes, fromInputs, myEventId, toInputs } from "../lib/myevents";
 import { CopyLink, Linked } from "../ui/links";
 import { Notice, Spinner, Switch } from "../ui/controls";
 import { SyncNotice } from "./SyncNotice";
+import { friendlySyncError, needsSignIn } from "../lib/syncerror";
 import { AddAccount, CalendarStep } from "./AddAccount";
 
 const DAY = 86_400_000;
@@ -298,6 +299,16 @@ function useEscape(onClose: () => void) {
   }, [onClose]);
 }
 
+const SAVE_TO_KEY = "aru.eventSaveTo";
+
+/** Where a new event goes: last choice if still there, else the default Google calendar, else this computer. */
+function pickSaveTo(googles: Account[]): string {
+  const last = localStorage.getItem(SAVE_TO_KEY);
+  if (last === MY_EVENTS) return MY_EVENTS;
+  if (last && googles.some((a) => a.email === last)) return last;
+  return (googles.find((a) => a.calendar_default) ?? googles[0])?.email ?? MY_EVENTS;
+}
+
 /** Add or change one of the user's own events. */
 function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => void }) {
   useEscape(onClose);
@@ -320,6 +331,11 @@ function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => vo
   const [err, setErr] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
   const editing = initial.id > 0;
+  // New events can go to a Google account's calendar, or stay on this computer.
+  const googles = useAsync(() => api.accounts().then((l) => l.filter((a) => a.kind === "google")), []);
+  const [saveTo, setSaveTo] = useState<string | null>(null);
+  const target = editing ? MY_EVENTS : (saveTo ?? pickSaveTo(googles.data ?? []));
+  const [reauth, setReauth] = useState(false);
 
   // Moving the start time keeps the length, like Google Calendar.
   const moveFrom = (v: string) => {
@@ -335,11 +351,23 @@ function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => vo
     if (Number.isNaN(start) || Number.isNaN(end)) return setErr("Pick a date and time.");
     setBusy(true);
     setErr(null);
+    setReauth(false);
     try {
-      await api.myEventSave({ ...initial, title, start, end, all_day: allDay, link, location, notes, color: color === MY_COLOR ? "" : color, repeat });
+      if (target !== MY_EVENTS) {
+        await api.gcalEventCreate(target, { title, start, end, all_day: allDay, link, location, notes, repeat });
+        localStorage.setItem(SAVE_TO_KEY, target);
+      } else {
+        await api.myEventSave({ ...initial, title, start, end, all_day: allDay, link, location, notes, color: color === MY_COLOR ? "" : color, repeat });
+        if (!editing) localStorage.setItem(SAVE_TO_KEY, MY_EVENTS);
+      }
       onClose();
     } catch (x) {
-      setErr(errText(x));
+      const t = errText(x);
+      // Accounts signed in before 0.2.11 can read the calendar but not add to it.
+      if (target !== MY_EVENTS && (needsSignIn(t) || /missing a permission/i.test(t))) {
+        setReauth(true);
+        setErr(`Aru needs your OK to add events to ${target}'s Google Calendar. Sign in again and tick every box, then press Save.`);
+      } else setErr(friendlySyncError(t));
     } finally {
       setBusy(false);
     }
@@ -409,14 +437,55 @@ function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => vo
         <input className="field" value={location} onChange={(x) => setLocation(x.target.value)} placeholder="Location" aria-label="Location" />
         <textarea className="field" rows={3} value={notes} onChange={(x) => setNotes(x.target.value)} placeholder="Notes" aria-label="Notes" />
         <div className="row ev-colors" role="radiogroup" aria-label="Colour">
-          {COLORS.map((c) => (
+          {target === MY_EVENTS && COLORS.map((c) => (
             <button key={c} type="button" role="radio" aria-checked={c === color} aria-label={c} className={`ev-color ${c === color ? "on" : ""}`} style={{ background: c }} onClick={() => setColor(c)} />
           ))}
           <span className="grow" />
-          <span className="faint">Saved on this computer</span>
+          {editing || !(googles.data ?? []).length ? (
+            <span className="faint">Saved on this computer</span>
+          ) : (
+            <label className="row faint ev-saveto">
+              Save to
+              <select className="field" value={target} onChange={(x) => setSaveTo(x.target.value)} aria-label="Save to">
+                {(googles.data ?? []).map((a) => (
+                  <option key={a.email} value={a.email}>
+                    Google Calendar: {a.email}
+                  </option>
+                ))}
+                <option value={MY_EVENTS}>This computer only</option>
+              </select>
+            </label>
+          )}
         </div>
         {editing && repeat && <span className="faint">Changes apply to every repeat.</span>}
-        {err && <Notice>{err}</Notice>}
+        {err && (
+          <Notice>
+            {err}
+            {reauth && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="btn primary sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    api
+                      .accountAdd(target)
+                      .then(() => {
+                        setReauth(false);
+                        setErr(null);
+                      })
+                      .catch((x) => setErr(errText(x)))
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  Sign in again
+                </button>
+              </>
+            )}
+          </Notice>
+        )}
         <div className="row">
           <button className="btn primary" disabled={busy || !title.trim()}>
             {busy ? <Spinner size={14} /> : null} Save
