@@ -2,10 +2,15 @@ import { createRoot } from "react-dom/client";
 import "./styles/base.css";
 
 // One bundle, two windows: the notch loads `index.html?w=notch`.
-const notch = new URLSearchParams(location.search).get("w") === "notch";
+const which = new URLSearchParams(location.search).get("w");
+const notch = which === "notch";
 const root = createRoot(document.getElementById("root")!);
 
-if (notch) {
+if (which === "overlay") {
+  // See-through window over a screen for the screen and mouse tools.
+  document.documentElement.classList.add("overlay");
+  void Promise.all([import("./overlay/Overlay"), import("./overlay/overlay.css")]).then(([m]) => root.render(<m.Overlay />));
+} else if (notch) {
   document.documentElement.classList.add("notch");
   void Promise.all([import("./notch/Notch"), import("./styles/notch.css"), import("./styles/panels.css")]).then(([m]) => root.render(<m.NotchApp />));
 } else {

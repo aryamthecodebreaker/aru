@@ -1,0 +1,331 @@
+/* The see-through screen overlay (screen and mouse tools). Everything is
+   click-through unless a tool is open (.ovl-live). Amber is Aru's accent. */
+
+html.overlay,
+html.overlay body,
+html.overlay #root {
+  background: transparent;
+  overflow: hidden;
+}
+
+.ovl {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ovl-live {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.ovl-shot,
+.ovl-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.ovl-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  transform: translateX(-50%);
+  max-width: min(980px, 92vw);
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgba(14, 14, 16, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #ececee;
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+}
+
+/* spotlight */
+.ovl-spot {
+  position: fixed;
+  inset: 0;
+  transition: background 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: ovl-fade-in 0.15s ease-out;
+}
+.ovl-spot-ring {
+  position: absolute;
+  width: 140px;
+  height: 140px;
+  margin: -70px 0 0 -70px;
+  border-radius: 50%;
+  border: 3px solid #ffb23f;
+  box-shadow: 0 0 24px rgba(255, 178, 63, 0.6);
+  animation: ovl-pulse 0.9s ease-out infinite;
+}
+@keyframes ovl-pulse {
+  from {
+    transform: scale(0.75);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.15);
+    opacity: 0.2;
+  }
+}
+@keyframes ovl-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* crosshairs */
+.ovl-cross {
+  position: absolute;
+  background: rgba(255, 178, 63, 0.95);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+.ovl-cross.h {
+  height: 2px;
+}
+.ovl-cross.v {
+  width: 2px;
+}
+
+/* click rings */
+.ovl-ring {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  border: 3px solid #ffb23f;
+  animation: ovl-ring 0.65s ease-out forwards;
+}
+.ovl-ring.right {
+  border-color: #7cc4ff;
+}
+@keyframes ovl-ring {
+  from {
+    transform: scale(0.4);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+.ovl-held {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border-radius: 50%;
+  background: rgba(255, 178, 63, 0.38);
+}
+.ovl-held.right {
+  background: rgba(124, 196, 255, 0.38);
+}
+
+/* accent strip */
+.ovl-accent {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 90vw;
+  padding: 8px 10px 22px;
+  border-radius: 14px;
+  background: rgba(14, 14, 16, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+  color: #ececee;
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  animation: ovl-fade-in 0.1s ease-out;
+}
+.ovl-accent span {
+  min-width: 40px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  border-radius: 9px;
+}
+.ovl-accent span.on {
+  background: #ffb23f;
+  color: #141416;
+}
+.ovl-accent small {
+  position: absolute;
+  bottom: 5px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 10.5px;
+  color: #85858e;
+}
+
+/* ruler */
+.ovl-measure {
+  position: absolute;
+  background: #ffb23f;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.ovl-measure.h {
+  height: 1px;
+}
+.ovl-measure.v {
+  width: 1px;
+}
+.ovl-measure.h::before,
+.ovl-measure.h::after,
+.ovl-measure.v::before,
+.ovl-measure.v::after {
+  content: "";
+  position: absolute;
+  background: #ffb23f;
+}
+.ovl-measure.h::before,
+.ovl-measure.h::after {
+  top: -5px;
+  width: 1px;
+  height: 11px;
+}
+.ovl-measure.h::before {
+  left: 0;
+}
+.ovl-measure.h::after {
+  right: 0;
+}
+.ovl-measure.v::before,
+.ovl-measure.v::after {
+  left: -5px;
+  height: 1px;
+  width: 11px;
+}
+.ovl-measure.v::before {
+  top: 0;
+}
+.ovl-measure.v::after {
+  bottom: 0;
+}
+.ovl-box {
+  position: absolute;
+  border: 1px solid #ffb23f;
+  background: rgba(255, 178, 63, 0.12);
+  pointer-events: none;
+}
+.ovl-box.crop {
+  border: 2px dashed #ffb23f;
+  background: transparent;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
+}
+.ovl-tag {
+  position: absolute;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: #ffb23f;
+  color: #141416;
+  font: 600 12.5px "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ovl-bar {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 12px;
+  background: rgba(14, 14, 16, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+  cursor: default;
+}
+.ovl-bar button {
+  border: 0;
+  background: transparent;
+  color: #ececee;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.ovl-bar button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.ovl-bar button.on {
+  background: #ffb23f;
+  color: #141416;
+}
+.ovl-bar-note {
+  padding: 0 8px;
+  color: #85858e;
+  font-size: 12px;
+}
+
+/* zoom */
+.ovl-zoom-chip {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: rgba(14, 14, 16, 0.85);
+  color: #ececee;
+  font-size: 12.5px;
+  pointer-events: none;
+}
+.ovl-zoom-chip .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+/* cursor jump */
+.ovl-jump-bg {
+  background: rgba(0, 0, 0, 0.25);
+  cursor: default;
+}
+.ovl-jump {
+  position: absolute;
+  border-radius: 12px;
+  background: #141416;
+  outline: 6px solid rgba(20, 20, 22, 0.96);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+  cursor: crosshair;
+}
+.ovl-jump-screen {
+  position: absolute;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  background: #232327;
+  pointer-events: none;
+}
+.ovl-jump-screen img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* window crop */
+.ovl-crop-win {
+  position: absolute;
+  outline: 2px solid rgba(255, 178, 63, 0.7);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
