@@ -6,7 +6,7 @@
 //! while you hold the Windows key (`tool.shortcut-sheet.hold` = "1").
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use super::wk;
 
@@ -55,8 +55,33 @@ pub fn start(app: &AppHandle) {
     wk::keys::hold_events(tx);
     let app = app.clone();
     let _ = std::thread::Builder::new().name("aru-sheet-hold".into()).spawn(move || {
+        let mut before: Option<String> = None;
         for show in rx {
-            let _ = app.emit("shortcut-sheet:hold", show);
+            if show {
+                // Open the board on Tools, showing this sheet.
+                before = wk::setting(&app, "notch.panel");
+                set_panel(&app, "tools");
+                let _ = app.emit("shortcut-sheet:hold", true);
+                crate::notch::open_now(&app);
+            } else {
+                let _ = app.emit("shortcut-sheet:hold", false);
+                let st = app.state::<crate::notch::NotchState>();
+                if st.open.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    let _ = app.emit_to("notch", "notch:hover", false);
+                }
+                if let Some(p) = before.take() {
+                    set_panel(&app, &p);
+                }
+            }
         }
     });
+}
+
+fn set_panel(app: &AppHandle, id: &str) {
+    if let Some(state) = app.try_state::<crate::AppState>() {
+        if let Ok(db) = state.db.lock() {
+            let _ = crate::db::set_setting(&db, "notch.panel", id);
+        }
+    }
+    let _ = app.emit("settings:changed", ("notch.panel", id));
 }
