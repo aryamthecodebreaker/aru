@@ -80,7 +80,11 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEvent<NowPlaying | null>("media:changed", setMedia);
-  useEvent<Unread[]>("mail:unread", setUnread);
+  useEvent<Unread[]>("mail:unread", (u) => {
+    setUnread(u);
+    // A sync can find a Google account signed out: pick up needs_auth.
+    if (u.some((x) => x.error)) loadAccounts();
+  });
   useEvent<Timer[]>("timers:changed", setTimers);
   useEvent<Agent[]>("agents:changed", setAgents);
   useEvent("calendar:changed", loadEvents);

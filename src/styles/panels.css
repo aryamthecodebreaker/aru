@@ -313,12 +313,48 @@ button.bay:hover {
   align-content: start;
   gap: 10px;
 }
+.mailp-msgs {
+  gap: 6px;
+  min-width: 0;
+}
+.mailp-acct {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+.mailp-acct:hover {
+  background: var(--panel-2);
+}
+.mailp-n {
+  color: var(--amber);
+  font-weight: 700;
+}
+.mailp-text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  font-size: 13px;
+}
+.mailp-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
 .mailp-row {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  height: 46px;
+  min-height: 46px;
   padding: 0 12px;
   border: 1px solid var(--rule);
   border-radius: var(--r-2);

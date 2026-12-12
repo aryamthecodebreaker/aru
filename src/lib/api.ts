@@ -270,6 +270,9 @@ export const api = {
   myEventGet: (id: number) => call<MyEvent | null>("my_event_get", { id }),
   myEventSave: (event: MyEvent) => call<number>("my_event_save", { event }),
   myEventDelete: (id: number) => call<void>("my_event_delete", { id }),
+  /** Save a new event to a Google account's main calendar. */
+  gcalEventCreate: (account: string, event: Pick<MyEvent, "title" | "start" | "end" | "all_day" | "link" | "location" | "notes" | "repeat">) =>
+    call<void>("gcal_event_create", { account, event }),
 
   moneySync: () => call<SyncResult[]>("money_sync"),
   moneySummary: (from: number, to: number) => call<MoneySummary>("money_summary", { from, to }),

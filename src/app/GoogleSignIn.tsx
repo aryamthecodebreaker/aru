@@ -21,6 +21,14 @@ type Step = {
 
 const STEP_KEY = "aru.googleSetupStep";
 
+/** A Cloud Console page opened as this Google account, so people signed in
+ * to several accounts don't make the project in the wrong one. */
+export function consoleFor(url: string, email: string): string {
+  const e = email.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}authuser=${encodeURIComponent(e)}`;
+}
+
 const STEPS: Step[] = [
   {
     title: "Make a free Google Cloud project",
@@ -66,6 +74,16 @@ const STEPS: Step[] = [
       <>
         Most people miss this one. Scroll to <b>Test users</b>, press <b>+ Add users</b>, type {email ? <CopyChip text={email} /> : "your Gmail address"} and press <b>Save</b>. Without it Google says "Access blocked"
         when you sign in.
+      </>
+    ),
+  },
+  {
+    title: "Stop the weekly sign-outs (if Google lets you)",
+    url: "https://console.cloud.google.com/auth/audience",
+    body: () => (
+      <>
+        On the same page, press <b>Publish app</b>, then <b>Confirm</b>. Your key is only for you, so Google needs no review. If the button is greyed out (a Google bug), just press Done: everything still works, Google only asks
+        you to sign in again about once a week.
       </>
     ),
   },
@@ -164,7 +182,7 @@ export function GoogleKeyGuide({ email, onSaved }: { email: string; onSaved: () 
       <p className="faint srow-h">{step.body(email.trim())}</p>
       <div className="row">
         {step.url && (
-          <button type="button" className="btn primary sm" onClick={() => void openUrl(step.url!).catch(() => undefined)}>
+          <button type="button" className="btn primary sm" onClick={() => void openUrl(consoleFor(step.url!, email)).catch(() => undefined)}>
             Open this page <ExternalLink />
           </button>
         )}
@@ -236,7 +254,7 @@ export function GoogleSignIn({ email, onAdded }: { email: string; onAdded: (emai
   if (!ready)
     return (
       <div className="add-step">
-        <p className="faint srow-h">The first time, Aru needs its own free Google key. Six short steps, about five minutes, once. Then it's one click forever.</p>
+        <p className="faint srow-h">The first time, Aru needs its own free Google key. Seven short steps, about five minutes, once. Then it's one click forever.</p>
         <GoogleKeyGuide email={email} onSaved={() => setReady(true)} />
       </div>
     );
@@ -260,13 +278,14 @@ export function GoogleSignIn({ email, onAdded }: { email: string; onAdded: (emai
         </button>
       </div>
       <p className="faint srow-h">
-        Google may say it "hasn't verified this app". That's normal for your own key: press <b>Continue</b>, then tick every box and press Continue again. Says "Access blocked"? You're not a test user yet: add yourself
+        Google may say it "hasn't verified this app". That's normal for your own key: press <b>Continue</b> (or <b>Advanced</b>, then <b>Go to Aru</b>), then tick every box and press Continue again. Says "Access blocked"? You're not a test user yet: add yourself
         on the{" "}
-        <button type="button" className="link-btn" onClick={() => void openUrl("https://console.cloud.google.com/auth/audience").catch(() => undefined)}>
+        <button type="button" className="link-btn" onClick={() => void openUrl(consoleFor("https://console.cloud.google.com/auth/audience", email)).catch(() => undefined)}>
           Audience page <ExternalLink size={12} />
         </button>{" "}
         and try again.
       </p>
+      <p className="faint srow-h">If you couldn't publish your key, Google asks you to sign in again about once a week. Aru shows a Sign in again button when it does: one click.</p>
       {err && <Notice>{err}</Notice>}
     </div>
   );

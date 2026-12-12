@@ -13,6 +13,7 @@ import {
   CornerDownLeft,
   Globe,
   Lock,
+  Mail,
   Mic,
   Moon,
   Pause,
@@ -68,7 +69,8 @@ const PANEL_WORDS: Record<string, string[]> = {
   media: ["music", "spotify", "player", "song"],
   volume: ["sound", "mixer", "audio"],
   ai: ["claude", "codex", "limits", "tokens"],
-  controls: ["awake", "dark mode", "lock"],
+  // Not "lock": typing it should run Lock PC, not open this panel.
+  controls: ["awake", "dark mode"],
   stats: ["cpu", "memory", "ram", "battery", "network"],
   screentime: ["usage", "apps today"],
   converter: ["png", "jpg", "webp", "resize"],
@@ -106,7 +108,7 @@ export function CommandBar(props: {
   onPickFont: () => void;
   flash: (title: string, body: string) => void;
 }) {
-  const { agents, events } = useNotch();
+  const { agents, events, accounts } = useNotch();
   const [q, setQ] = useState("");
   // Currency rates load the first time a money conversion is typed.
   const [rates, setRates] = useState<Rates | null>(null);
@@ -261,7 +263,9 @@ export function CommandBar(props: {
     }
     for (const a of actions()) {
       const s = text ? fuzzyAny(text, [a.title, ...a.words]) : null;
-      if (s != null) push({ id: a.id, title: a.title, kind: "Command", icon: a.icon, score: s + 40, run: a.run });
+      // With no account yet, "gmail" means setting it up, not an empty inbox.
+      const lift = a.id === "act:setup" && !accounts.length ? 30 : 0;
+      if (s != null) push({ id: a.id, title: a.title, kind: "Command", icon: a.icon, score: s + 40 + lift, run: a.run });
     }
     if (text.length >= 2) {
       for (const sn of snippets) {
@@ -323,7 +327,7 @@ export function CommandBar(props: {
     }
     return out.sort((a, b) => b.score - a.score).slice(0, 40);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, rates, ratesErr, s]);
+  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, rates, ratesErr, s]);
 
   function launch(a: LauncherApp) {
     api
@@ -375,6 +379,13 @@ export function CommandBar(props: {
       { id: "act:money", title: "Open Money", words: ["spending", "income", "subscriptions"], icon: AppWindow, run: go("money") },
       { id: "act:usage", title: "Open AI usage", words: ["claude", "codex", "tokens"], icon: AppWindow, run: go("usage") },
       { id: "act:vault", title: "Open Vault", words: ["obsidian", "notes"], icon: AppWindow, run: go("vault") },
+      {
+        id: "act:setup",
+        title: "Set up Gmail or add an email account",
+        words: ["gmail", "add gmail", "add email", "add account", "email setup", "setup guide", "sign in with google", "connect email", "app password"],
+        icon: Mail,
+        run: go("setup"),
+      },
       { id: "act:settings", title: "Open Aru settings", words: ["preferences", "options"], icon: AppWindow, run: go("settings") },
       {
         id: "act:update",

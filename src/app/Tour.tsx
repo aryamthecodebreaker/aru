@@ -26,7 +26,6 @@ import { api } from "../lib/api";
 import { useEvent } from "../lib/hooks";
 import { createStore } from "../lib/store";
 import { Led } from "../ui/Led";
-import { AddAccount } from "./AddAccount";
 
 /** Open from anywhere (Settings has "Show the tour again"). */
 export const tourOpen = createStore(false);
@@ -68,12 +67,9 @@ const VIEWS: [LucideIcon, string, string][] = [
  * at the notch, waits for one hover, shows the panels and this window, and
  * leaves mail as an optional last stop. Skippable at every step.
  */
-export function Tour({ onClose, goInbox }: { onClose: () => void; goInbox: () => void }) {
+export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
   const [i, setI] = useState(0);
   const [opened, setOpened] = useState(false);
-  // The last stop can connect mail right here instead of sending you to Settings.
-  const [mailForm, setMailForm] = useState(false);
-  const [connected, setConnected] = useState<string | null>(null);
   const next = useRef<HTMLButtonElement>(null);
   useEvent("tour:notch-opened", () => setOpened(true));
   // The command bar's shortcut is whichever one was free on this PC.
@@ -195,18 +191,12 @@ export function Tour({ onClose, goInbox }: { onClose: () => void; goInbox: () =>
     },
     {
       id: "mail",
-      board: "OPTIONAL",
-      title: "Mail and calendar, if you want them",
-      body: connected ? (
-        <div className="tour-status ok" role="status">
-          <Check aria-hidden /> {connected} is connected. New mail and your next meeting will show on the notch.
-        </div>
-      ) : mailForm ? (
-        <AddAccount first onAdded={(email) => setConnected(email)} onCancel={() => setMailForm(false)} />
-      ) : (
+      board: "LAST STEP",
+      title: "Now add your email",
+      body: (
         <p>
-          Everything you've seen works without an account. If you'd like your inbox, calendar and money on the board too, connect your email. Gmail signs in with Google, other mail uses an app password.
-          It stays on this computer. You can do it now, later in Settings, or never.
+          Everything you've seen works without an account. If you'd like your inbox, calendar and money on the board too, add your email next: Aru walks you through it step by step. Gmail signs in
+          with Google, other mail uses an app password. It stays on this computer.
         </p>
       ),
     },
@@ -229,8 +219,8 @@ export function Tour({ onClose, goInbox }: { onClose: () => void; goInbox: () =>
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]");
-      if (e.key === "Escape") onClose();
-      else if (typing) return;
+      if (typing) return;
+      if (e.key === "Escape") onClose(true);
       else if (e.key === "ArrowRight" && !last) setI((n) => n + 1);
       else if (e.key === "ArrowLeft" && i > 0) setI((n) => n - 1);
     };
@@ -259,37 +249,24 @@ export function Tour({ onClose, goInbox }: { onClose: () => void; goInbox: () =>
           </div>
           <span className="grow" />
           {!last && (
-            <button className="btn ghost" onClick={onClose}>
+            <button className="btn ghost" onClick={() => onClose(true)}>
               Skip tour
             </button>
           )}
-          {i > 0 && !mailForm && (
+          {i > 0 && (
             <button className="btn" onClick={() => setI(i - 1)}>
               Back
             </button>
           )}
           {last ? (
-            connected ? (
-              <button
-                ref={next}
-                className="btn primary"
-                onClick={() => {
-                  onClose();
-                  goInbox();
-                }}
-              >
-                Start using Aru
+            <>
+              <button className="btn" onClick={() => onClose(false)}>
+                Not now
               </button>
-            ) : mailForm ? null : (
-              <>
-                <button className="btn" onClick={() => setMailForm(true)}>
-                  Connect my email
-                </button>
-                <button ref={next} className="btn primary" onClick={onClose}>
-                  Start using Aru
-                </button>
-              </>
-            )
+              <button ref={next} className="btn primary" onClick={() => onClose(true)}>
+                Set up my email
+              </button>
+            </>
           ) : (
             <button ref={next} className="btn primary" onClick={() => setI(i + 1)}>
               {i === 0 ? "Show me" : "Next"}

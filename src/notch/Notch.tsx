@@ -32,6 +32,7 @@ import { Led, type LedEffect } from "../ui/Led";
 import { BackToSearch, CommandBar, prettyHotkey } from "./command";
 import { NotchDataProvider, useNotch } from "./data";
 import { useHang } from "./hang";
+import { createStore } from "../lib/store";
 import { PANELS, panelById } from "./panels";
 import { droppedFiles } from "./panels/tools";
 import { dwell, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
@@ -74,6 +75,12 @@ const ALERT_ICON: Record<string, LucideIcon> = {
   tour: Sparkles,
   command: Search,
 };
+
+/** The version Aru last ran, to notice an auto-update. */
+const VERSION_SEEN = "version.seen";
+const RELEASES = "https://github.com/aryamthecodebreaker/aru/releases";
+/** Set to the new version for this run after an auto-update. */
+const justUpdated = createStore<string | null>(null);
 
 export function NotchApp() {
   return (
@@ -182,6 +189,25 @@ function Notch() {
       setOverride(null);
     }
   });
+
+  // After an auto-update, say so once: updates install quietly, so people
+  // otherwise never learn what changed. First installs say nothing.
+  useEffect(() => {
+    void Promise.all([api.updateStatus(), api.settingsAll()])
+      .then(([st, all]) => {
+        const seen = all[VERSION_SEEN];
+        if (seen === st.current) return;
+        void api.settingsSet(VERSION_SEEN, st.current);
+        if (!seen) return;
+        justUpdated.set(st.current);
+        window.setTimeout(() => {
+          setPeek({ kind: "update", title: `UPDATED TO V${st.current}`, body: "Hover me and click the version to see what's new", art: null });
+          window.clearTimeout(peekTimer.current);
+          peekTimer.current = window.setTimeout(() => setPeek(null), 8000);
+        }, 3000);
+      })
+      .catch(() => {});
+  }, []);
 
   // Alerts: show for a few seconds, newest wins.
   const peekTimer = useRef<number>(0);
@@ -481,13 +507,13 @@ function Board(props: {
           </span>
         )}
         <Version />
-        <button className="icon-btn" onClick={() => void api.commandOpen()} aria-label="Search apps and commands" title={searchTitle}>
+        <button className="icon-btn" onClick={() => void api.commandOpen()} aria-label="Search apps and commands" data-tip={searchTitle}>
           <Search />
         </button>
-        <button className={`icon-btn ${props.pinned ? "on" : ""}`} onClick={props.onPin} aria-label={props.pinned ? "Unpin, close when the mouse leaves" : "Pin open"} title={props.pinned ? "Unpin" : "Pin open"}>
+        <button className={`icon-btn ${props.pinned ? "on" : ""}`} onClick={props.onPin} aria-label={props.pinned ? "Unpin, close when the mouse leaves" : "Pin open"} data-tip={props.pinned ? "Unpin" : "Pin open"}>
           {props.pinned ? <PinOff /> : <Pin />}
         </button>
-        <button className="icon-btn" onClick={() => void api.openMain("settings")} aria-label="Open settings" title="Settings">
+        <button className="icon-btn" onClick={() => void api.openMain("settings")} aria-label="Open settings" data-tip="Settings">
           <Settings />
         </button>
       </header>
@@ -513,7 +539,7 @@ function Board(props: {
             onClick={() => props.onPanel(x.id)}
             aria-label={x.title}
             aria-current={x.id === p.id && !props.apps ? "page" : undefined}
-            title={x.title}
+            data-tip={x.title}
           >
             <x.icon />
           </button>
@@ -528,6 +554,7 @@ function Board(props: {
  *  been idle for a while). */
 function Version() {
   const [st, setSt] = useState<UpdateStatus | null>(null);
+  const fresh = justUpdated.use();
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -549,6 +576,13 @@ function Version() {
     return (
       <button className="ver ready" title={`Aru v${m.version} is out. Click to download it.`} onClick={() => void openUrl(m.url)}>
         v{m.version} available
+      </button>
+    );
+  }
+  if (!st.ready && fresh === st.current) {
+    return (
+      <button className="ver ready" title={`Aru updated to v${st.current}. Click to see what's new.`} onClick={() => void openUrl(`${RELEASES}/tag/v${st.current}`)}>
+        v{st.current} · what's new
       </button>
     );
   }

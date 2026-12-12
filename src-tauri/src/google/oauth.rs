@@ -17,7 +17,7 @@ use crate::{secrets, AppState};
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
-pub const SCOPES: &str = "openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly";
+pub const SCOPES: &str = "openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events";
 const CLIENT_SECRET_NAME: &str = "google.client";
 pub const SIGN_IN_AGAIN: &str = "SIGN_IN_AGAIN";
 
@@ -263,8 +263,10 @@ pub async fn add_account(
         let n: i64 = db.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0)).unwrap_or(0);
         let color = ACCOUNT_COLORS[(n as usize) % ACCOUNT_COLORS.len()];
         db.execute(
-            "INSERT INTO accounts(email, added_at, color, needs_auth) VALUES (?1, ?2, ?3, 0)
-             ON CONFLICT(email) DO UPDATE SET needs_auth = 0",
+            // kind = 'google' also on conflict: a Gmail account first added with
+            // an app password switches to Google sign-in instead of staying on IMAP.
+            "INSERT INTO accounts(email, added_at, color, needs_auth, kind) VALUES (?1, ?2, ?3, 0, 'google')
+             ON CONFLICT(email) DO UPDATE SET needs_auth = 0, kind = 'google'",
             rusqlite::params![email, now(), color],
         )
         .map_err(|e| e.to_string())?;

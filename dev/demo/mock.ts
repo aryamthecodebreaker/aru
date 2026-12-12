@@ -231,6 +231,12 @@ const responses: Record<string, (a: any) => unknown> = {
   ],
   calendar_events: (a) => ({ events: [...(FRESH ? [] : WEEK), ...((a.accounts as string[]).includes("local") ? myEvents() : [])], errors: {} }),
   calendar_upcoming: () => [...(FRESH ? [] : WEEK), ...myEvents()],
+  // Saving to Google Calendar: a signed-out (or pre-0.2.11) account needs a new sign-in first.
+  gcal_event_create: (a) => {
+    const acct = ACCOUNTS.find((x) => x.email === a.account);
+    if (acct?.needs_auth) throw "Aru is missing a permission for this account. Sign in again and tick every box.";
+    return null;
+  },
   // My events: kept in memory (repeats show only their first time here).
   my_event_get: (a) => MINE.find((e) => e.id === a.id) ?? null,
   my_event_save: (a) => {
@@ -363,6 +369,27 @@ function myEvents() {
 
 // ?nocal: mail accounts whose calendars aren't linked yet.
 if (new URLSearchParams(location.search).has("nocal")) for (const a of ACCOUNTS) a.has_calendar = false;
+
+// ?updated: Aru just auto-updated (the notch says so once).
+if (new URLSearchParams(location.search).has("updated")) SETTINGS["version.seen"] = "0.2.3";
+
+// ?signedout: Google signed the second account out (its 7-day Testing limit).
+if (new URLSearchParams(location.search).has("signedout")) {
+  const B2 = ACCOUNTS[1];
+  B2.kind = "google";
+  B2.needs_auth = true;
+  const ml = responses.mail_list!, ce = responses.calendar_events!, mu = responses.mail_unread!;
+  responses.mail_list = (a) => ({ ...(ml(a) as object), errors: { [B2.email]: "SIGN_IN_AGAIN" } });
+  responses.calendar_events = (a) => ({ ...(ce(a) as object), errors: { [B2.email]: "SIGN_IN_AGAIN" } });
+  responses.mail_unread = (a) => (mu(a) as any[]).map((u) => (u.account === B2.email ? { ...u, error: "SIGN_IN_AGAIN" } : u));
+  responses.account_add = () => {
+    B2.needs_auth = false;
+    responses.mail_list = ml;
+    responses.calendar_events = ce;
+    responses.mail_unread = mu;
+    return B2.email;
+  };
+}
 
 if (FRESH) {
   for (const k of Object.keys(SETTINGS)) delete SETTINGS[k];

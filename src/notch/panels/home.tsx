@@ -61,7 +61,7 @@ export function HomePanel({ go }: PanelProps) {
               </p>
             </>
           ) : (
-            <p className="muted">{d.accounts.length ? "Nothing in the next 7 days." : "Add your email and calendar link in Settings to see your calendar."}</p>
+            <p className="muted">{d.accounts.length ? "Nothing in the next 7 days." : "Nothing coming up. Add events in Calendar, or connect your email."}</p>
           )}
         </button>
         {join && (
@@ -75,8 +75,11 @@ export function HomePanel({ go }: PanelProps) {
         <h2 className="bay-h">Mail</h2>
         {d.accounts.length ? (
           <>
-            <Led text={unread ? `${unread} UNREAD` : "ALL READ"} dot={3} />
-            <p className="muted">across {d.accounts.length === 1 ? "1 account" : `${d.accounts.length} accounts`}</p>
+            {/* The number alone fits the tile; "211 UNREAD" crawled cut off. */}
+            <Led text={unread ? String(unread) : "ALL READ"} dot={3} label={unread ? `${unread} unread` : "All read"} />
+            <p className="muted">
+              {unread ? "unread " : ""}across {d.accounts.length === 1 ? "1 account" : `${d.accounts.length} accounts`}
+            </p>
           </>
         ) : (
           <p className="muted">No email added yet.</p>
