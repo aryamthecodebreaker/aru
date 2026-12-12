@@ -324,6 +324,8 @@ export const api = {
   notchDragStart: () => call<void>("notch_drag_start"),
   notchOpen: () => call<void>("notch_open"),
   commandOpen: () => call<void>("command_open"),
+  /** One action of a Tools panel tool (src-tauri/src/tools/<tool>.rs). */
+  tool: <T = unknown>(tool: string, action: string, args?: unknown) => call<T>("tool_call", { tool, action, args: args ?? null }),
   commandClose: (refocus: boolean) => call<void>("command_close", { refocus }),
   commandStatus: () => call<CommandStatus>("command_status"),
   launcherApps: () => call<LauncherApp[]>("launcher_apps"),

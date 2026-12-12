@@ -1,0 +1,85 @@
+# Checks Tools panel native code on real Windows and Mac runners:
+# Text grab's OCR reads a picture of known text (`aru --ocr <png>`).
+name: Tools smoke test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/tools-smoke.yml
+      - src-tauri/src/tools/**
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Tools on Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build aru.exe (debug)
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - name: OCR reads a picture of text
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          Add-Type -AssemblyName System.Drawing
+          $png = "$env:RUNNER_TEMP\ocr.png"
+          $bmp = New-Object System.Drawing.Bitmap 900, 220
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.Clear([System.Drawing.Color]::White)
+          $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+          $font = New-Object System.Drawing.Font "Segoe UI", 36
+          $g.DrawString("Quick brown fox 2026", $font, [System.Drawing.Brushes]::Black, 20, 30)
+          $g.DrawString("Aru reads this line", $font, [System.Drawing.Brushes]::Black, 20, 120)
+          $bmp.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+          $out = (& "$PWD\src-tauri\target\debug\aru.exe" --ocr $png) -join "`n"
+          Write-Host "OCR: $out"
+          if ($out -notmatch "brown fox" -or $out -notmatch "reads this") { throw "OCR did not read the text" }
+
+  mac:
+    name: Tools on macOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build aru (debug)
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - name: OCR reads a picture of text
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install pillow
+          "$RUNNER_TEMP/venv/bin/python" - "$RUNNER_TEMP/ocr.png" <<'PY'
+          import sys
+          from PIL import Image, ImageDraw, ImageFont
+          img = Image.new("RGB", (900, 220), "white")
+          d = ImageDraw.Draw(img)
+          f = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 48)
+          d.text((20, 30), "Quick brown fox 2026", font=f, fill="black")
+          d.text((20, 120), "Aru reads this line", font=f, fill="black")
+          img.save(sys.argv[1])
+          PY
+          out=$(src-tauri/target/debug/aru --ocr "$RUNNER_TEMP/ocr.png")
+          echo "OCR: $out"
+          echo "$out" | grep -q "brown fox" && echo "$out" | grep -q "reads this"

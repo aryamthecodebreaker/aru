@@ -17,6 +17,8 @@ import {
   Mic,
   Moon,
   Pause,
+  Pin,
+  ScanText,
   Pipette,
   Type,
   RefreshCw,
@@ -46,6 +48,10 @@ import { emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib
 import { useJsonSetting, useSettings } from "../lib/hooks";
 import { useNotch } from "./data";
 import { PANELS } from "./panels";
+import { TOOLS } from "./tools";
+import { openTool, runsHere } from "./tools/types";
+import { pinFront } from "./tools/pin-on-top";
+import { grabText } from "./tools/text-grab";
 import { IS_MAC, THIS_COMPUTER } from "../lib/platform";
 
 export type CommandItem = {
@@ -80,6 +86,7 @@ const PANEL_WORDS: Record<string, string[]> = {
   message: ["led", "status", "away"],
   scratch: ["text", "jot"],
   timers: ["pomodoro", "focus", "stopwatch", "water"],
+  tools: ["power tools", "powertoys", "utilities"],
 };
 
 const ENGINES: Record<string, { label: string; url: string }> = {
@@ -266,6 +273,12 @@ export function CommandBar(props: {
       const s = text ? fuzzyAny(text, c.words) : null;
       if (s != null) push({ id: c.id, title: c.title, sub: c.sub, kind: "Chrome", icon: c.icon, score: s + 55, run: c.run });
     }
+    // Tools from the Tools panel (the command bar itself is one; skip it here).
+    for (const t of TOOLS) {
+      if (t.status !== "ready" || !runsHere(t) || t.id === "command-bar" || t.id === "app-launcher") continue;
+      const s = text ? fuzzyAny(text, [t.name, ...(t.words ?? [])]) : null;
+      if (s != null) push({ id: `tool:${t.id}`, title: t.name, sub: t.blurb, kind: "Tool", icon: t.icon, score: s + 45, run: () => runTool(t.id) });
+    }
     for (const p of PANELS) {
       const s = text ? fuzzyAny(text, [p.title, ...(PANEL_WORDS[p.id] ?? [])]) : null;
       // Typing a panel's exact name opens Aru's panel, not an app of the
@@ -341,6 +354,21 @@ export function CommandBar(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, rates, ratesErr, s]);
 
+  /** Open a tool: its screen in the Tools panel, its panel, or run it after the bar closes. */
+  function runTool(id: string) {
+    const t = TOOLS.find((x) => x.id === id);
+    if (!t) return;
+    if (t.Comp) {
+      openTool.set(t.id);
+      props.onPanel("tools");
+    } else if (t.panel) props.onPanel(t.panel);
+    else if (t.run) {
+      done();
+      const flash = (title: string, body = "") => props.flash(title, body);
+      void Promise.resolve(t.run({ go: props.onPanel, pickColor: props.onPickColor, pickFont: props.onPickFont, flash })).catch((e) => flash(t.name, errText(e)));
+    }
+  }
+
   function launch(a: LauncherApp) {
     api
       .launcherOpen(a.id)
@@ -372,6 +400,32 @@ export function CommandBar(props: {
     const go = (view: string) => () => void api.openMain(view).then(() => done());
     const quiet = (p: Promise<unknown>, title: string, body = "") => void p.then(() => done(title, body)).catch((e) => setErr(errText(e)));
     return [
+      {
+        id: "act:grabtext",
+        title: "Grab text from the screen",
+        words: ["ocr", "grab text", "text grab", "copy text from screen", "screenshot text"],
+        icon: ScanText,
+        run: () => {
+          done();
+          void grabText((title, body = "") => props.flash(title, body));
+        },
+      },
+      ...(IS_MAC
+        ? []
+        : [
+            {
+              id: "act:pin",
+              title: "Pin the window in front on top",
+              words: ["pin", "always on top", "pin on top", "unpin", "float"],
+              icon: Pin,
+              run: () => {
+                done();
+                void pinFront()
+                  .then((w) => props.flash(w.pinned ? "Pinned on top" : "Unpinned", w.title))
+                  .catch((e) => props.flash("Couldn't pin", errText(e)));
+              },
+            },
+          ]),
       { id: "act:lock", title: IS_MAC ? "Lock Mac" : "Lock PC", words: ["lock screen", "lock pc", "lock mac"], icon: Lock, run: () => quiet(api.lockPc(), "") },
       { id: "act:awake1h", title: "Keep awake for 1 hour", words: ["caffeine", "no sleep", "awake"], icon: Zap, run: () => quiet(api.awakeSet(60), "Keeping awake", "For 1 hour") },
       { id: "act:awakeoff", title: `Let ${THIS_COMPUTER} sleep again`, words: ["awake off", "sleep"], icon: Zap, run: () => quiet(api.awakeSet(0), "Keep awake off") },

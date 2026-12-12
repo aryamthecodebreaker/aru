@@ -1,5 +1,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Music, Video } from "lucide-react";
+import { Music, Video, Wrench } from "lucide-react";
+import { TOOLS } from "../tools";
+import { runsHere } from "../tools/types";
 import { meetingUrl } from "../../lib/links";
 import { api } from "../../lib/api";
 import { money, relative, time } from "../../lib/format";
@@ -116,6 +118,19 @@ export function HomePanel({ go }: PanelProps) {
           <span>Memory</span>
           <Led text={d.stats ? `${Math.round((d.stats.mem_used / d.stats.mem_total) * 100)}%` : "--"} dot={2.6} color={d.stats ? undefined : "var(--ink-3)"} />
         </div>
+      </button>
+      <button className="bay home-tools" onClick={() => go("tools")}>
+        <h2 className="bay-h">Tools</h2>
+        <div className="home-tools-icons" aria-hidden>
+          {TOOLS.filter((t) => t.status === "ready" && runsHere(t))
+            .slice(0, 6)
+            .map((t) => (
+              <t.icon key={t.id} />
+            ))}
+        </div>
+        <p className="muted">
+          <Wrench width={12} height={12} /> {TOOLS.filter((t) => t.status === "ready" && runsHere(t)).length} of {TOOLS.length} ready
+        </p>
       </button>
     </div>
   );
