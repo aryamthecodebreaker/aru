@@ -619,3 +619,19 @@ button.ver:not(.ready):hover:not(:disabled) {
     opacity: 1;
   }
 }
+
+/* Command bar footer: one clickable example at a time. */
+.cmd-try {
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  font: inherit;
+  cursor: pointer;
+}
+.cmd-try b {
+  color: var(--amber);
+  font-weight: 600;
+}
+.cmd-try:hover b {
+  text-decoration: underline;
+}

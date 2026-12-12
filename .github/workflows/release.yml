@@ -306,6 +306,14 @@ jobs:
           if [ "$MAC" = "true" ]; then sumfiles+=($(cd files && ls *.dmg) Aru_universal.app.tar.gz); fi
           (cd files && sha256sum "${sumfiles[@]}" > SHA256SUMS.txt && cat SHA256SUMS.txt)
           {
+            # What's new: docs/releases/v<version>.md, written with the version
+            # bump. Aru's "what's new" button after an update links here.
+            if [ -f "docs/releases/$tag.md" ]; then
+              cat "docs/releases/$tag.md"
+              echo
+              echo "---"
+              echo
+            fi
             echo "**Windows:** download the \`_x64-setup.exe\` below and run it. It installs for your user only, no admin needed."
             if [ "$SIGN" = "true" ]; then
               echo "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See [CODE_SIGNING.md]($repo/blob/main/CODE_SIGNING.md)."
@@ -321,7 +329,7 @@ jobs:
             echo
             echo "SHA-256 checksums for every file are in **SHA256SUMS.txt**."
             echo
-            echo "First launch: type your email, make an app password when Aru asks, and you're in. Nothing leaves your computer."
+            echo "First launch: a one-minute tour, then Aru walks you through adding your email (optional). Nothing leaves your computer."
             echo
             echo "Already have Aru? It updates itself."
           } > notes.md
