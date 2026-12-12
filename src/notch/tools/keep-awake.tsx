@@ -1,0 +1,14 @@
+import { Coffee } from "lucide-react";
+import type { ToolDef } from "./types";
+
+// Already in Aru before the Tools panel: this tile opens it.
+export const tool: ToolDef = {
+  id: "keep-awake",
+  name: "Keep awake",
+  blurb: "Stop the computer sleeping for a while, or until you say.",
+  icon: Coffee,
+  platforms: ["windows", "mac"],
+  status: "ready",
+  panel: "controls",
+  words: ["awake", "caffeine", "no sleep"],
+};
