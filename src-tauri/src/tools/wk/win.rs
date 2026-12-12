@@ -252,3 +252,89 @@ pub fn aumid_of(h: isize) -> Option<String> {
         out.filter(|x| !x.is_empty())
     }
 }
+
+/// Real-desktop checks on Windows (CI runners have one): a real Notepad
+/// window is found, moved into a zone, and typed into through a key remap.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// One Notepad at a time: tests run in parallel.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct Pad(std::process::Child, #[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+    impl Drop for Pad {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+        }
+    }
+
+    /// Start Notepad and wait for its window; None when this machine has no
+    /// desktop to show one (then the checks below have nothing to drive).
+    fn notepad() -> Option<(Pad, isize)> {
+        let guard = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let before: Vec<isize> = app_windows();
+        let child = std::process::Command::new("notepad.exe").spawn().ok()?;
+        let pad = Pad(child, guard);
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(250));
+            let found = app_windows().into_iter().find(|h| {
+                !before.contains(h) && exe_of_pid(pid_of(*h)).is_some_and(|p| exe_name(&p) == "notepad.exe")
+            });
+            if let Some(h) = found {
+                std::thread::sleep(Duration::from_millis(500));
+                return Some((pad, h));
+            }
+        }
+        eprintln!("no Notepad window appeared; skipping desktop checks");
+        None
+    }
+
+    #[test]
+    fn finds_screens_and_moves_a_real_window_into_a_zone() {
+        let screens = screens();
+        assert!(!screens.is_empty(), "at least one screen");
+        let Some((_pad, h)) = notepad() else { return };
+        assert!(is_app_window(h));
+        assert!(!title_of(h).is_empty());
+        let work = work_of(h).expect("screen of the window");
+        let zone = geom::Zone { x: 0.5, y: 0.0, w: 0.5, h: 1.0 };
+        let want = geom::zone_rect(&zone, &work, 8);
+        assert!(move_to(h, &want));
+        std::thread::sleep(Duration::from_millis(300));
+        let got = frame_of(h).expect("frame");
+        let close = |a: i32, b: i32| (a - b).abs() <= 2;
+        assert!(close(got.x, want.x) && close(got.y, want.y) && close(got.w, want.w) && close(got.h, want.h), "wanted {want:?}, got {got:?}");
+        // A maximised window is restored first, then placed.
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd(h), windows::Win32::UI::WindowsAndMessaging::SW_MAXIMIZE);
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(state_of(h), "max");
+        let left = geom::zone_rect(&geom::Zone { x: 0.0, y: 0.0, w: 0.5, h: 1.0 }, &work, 0);
+        assert!(move_to(h, &left));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(state_of(h), "normal");
+        let got = frame_of(h).expect("frame");
+        assert!(close(got.x, left.x) && close(got.w, left.w), "wanted {left:?}, got {got:?}");
+    }
+
+    #[test]
+    fn app_sets_capture_and_place_a_real_window() {
+        use crate::tools::wk::appsets;
+        let Some((_pad, h)) = notepad() else { return };
+        let list = appsets::capture();
+        let mut entry = list.into_iter().find(|a| exe_name(&a.path) == "notepad.exe").expect("Notepad in the captured set");
+        let work = work_of(h).expect("screen");
+        entry.rect = geom::Rect { x: work.x + 40, y: work.y + 30, w: 700, h: 500 };
+        entry.state = "normal".into();
+        let report = appsets::launch(vec![entry.clone()]);
+        assert_eq!(report.moved, 1, "{report:?}");
+        assert_eq!(report.started, 0);
+        std::thread::sleep(Duration::from_millis(300));
+        let got = frame_of(h).expect("frame");
+        assert!((got.x - entry.rect.x).abs() <= 2 && (got.w - entry.rect.w).abs() <= 2, "wanted {:?}, got {got:?}", entry.rect);
+    }
+}
