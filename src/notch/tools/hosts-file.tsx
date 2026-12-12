@@ -1,13 +1,146 @@
-import { Server } from "lucide-react";
-import type { ToolDef } from "./types";
+import { FolderOpen, Plus, RotateCcw, Save, Search, Server, ShieldBan, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../../lib/api";
+import { IS_MAC } from "../../lib/platform";
+import { Notice, Spinner, Switch } from "../../ui/controls";
+import { errText, ft } from "./files/shared";
+import type { ToolCtx, ToolDef } from "./types";
 
-// Owner: thread "Build file tools". Status "soon" until it works end to end.
+// Owner: thread "Build file tools". Native side: src-tauri/src/tools/hosts_file.rs.
+
+type Line = { kind: "entry"; enabled: boolean; address: string; names: string[]; comment: string } | { kind: "raw"; text: string };
+type HostsFile = { path: string; lines: Line[]; stamp: string };
+type Entry = Extract<Line, { kind: "entry" }>;
+
+const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+const looksIp = (s: string) => IPV4.test(s) || (s.includes(":") && /^[0-9a-fA-F:.]+$/.test(s));
+const HOST = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
+
+function HostsEditor({ flash }: ToolCtx) {
+  const [file, setFile] = useState<HostsFile | null>(null);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [q, setQ] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [block, setBlock] = useState("");
+
+  const load = useCallback(async () => {
+    setErr(null);
+    try {
+      const f = await ft<HostsFile>("hosts-file", "read");
+      setFile(f);
+      setLines(f.lines);
+    } catch (e) {
+      setErr(errText(e));
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+
+  const dirty = useMemo(() => file != null && JSON.stringify(file.lines) !== JSON.stringify(lines), [file, lines]);
+  const entries = lines.map((l, i) => [l, i] as const).filter((x): x is readonly [Entry, number] => x[0].kind === "entry");
+  const text = q.trim().toLowerCase();
+  const shown = entries.filter(([e]) => !text || e.address.includes(text) || e.names.some((n) => n.toLowerCase().includes(text)) || e.comment.toLowerCase().includes(text));
+  const bad = entries.find(([e]) => !looksIp(e.address.trim()) || !e.names.length || e.names.some((n) => !HOST.test(n)));
+
+  const edit = (i: number, patch: Partial<Entry>) => setLines((ls) => ls.map((l, j) => (j === i && l.kind === "entry" ? { ...l, ...patch } : l)));
+  const add = (e: Partial<Entry> = {}) => setLines((ls) => [...ls, { kind: "entry", enabled: true, address: "127.0.0.1", names: [], comment: "", ...e }]);
+
+  const save = async () => {
+    if (!file) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const stamp = await ft<string>("hosts-file", "save", { lines, stamp: file.stamp });
+      setFile({ ...file, lines, stamp });
+      flash("Hosts file saved", "Browsers may need a restart to notice.");
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!file && !err) return <Spinner />;
+  return (
+    <div className="ft hosts">
+      <div className="row">
+        <div className="search grow">
+          <Search width={15} />
+          <input className="field" placeholder="Filter by address, name or comment" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter" />
+        </div>
+        <button className="btn sm" onClick={() => add()}>
+          <Plus /> Add
+        </button>
+      </div>
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const site = block.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
+          if (!HOST.test(site)) return setErr("Type a site like example.com");
+          const names = site.startsWith("www.") ? [site, site.slice(4)] : [site, `www.${site}`];
+          add({ address: "0.0.0.0", names, comment: "blocked with Aru" });
+          setBlock("");
+        }}
+      >
+        <ShieldBan width={15} className="faint" />
+        <input className="field grow" placeholder="Block a site on this computer: example.com" value={block} onChange={(e) => setBlock(e.target.value)} aria-label="Site to block" />
+        <button className="btn sm" type="submit" disabled={!block.trim()}>
+          Block
+        </button>
+      </form>
+      {err && <Notice>{err}</Notice>}
+      {bad && <Notice>Check the entry for “{bad[0].names.join(" ") || bad[0].address}”: it needs an IP address (like 127.0.0.1) and host names.</Notice>}
+      <ul className="list ft-scroll hosts-list">
+        {shown.map(([e, i]) => (
+          <li key={i} className={`hosts-row ${e.enabled ? "" : "off"}`}>
+            <Switch on={e.enabled} onChange={(v) => edit(i, { enabled: v })} label={e.enabled ? "On" : "Off"} />
+            <input className={`field hosts-ip ${looksIp(e.address.trim()) ? "" : "bad"}`} value={e.address} onChange={(ev) => edit(i, { address: ev.target.value.trim() })} aria-label="Address" spellCheck={false} />
+            <input
+              className="field grow"
+              value={e.names.join(" ")}
+              placeholder="host names, space between"
+              onChange={(ev) => edit(i, { names: ev.target.value.split(/\s+/).filter(Boolean) })}
+              aria-label="Host names"
+              spellCheck={false}
+            />
+            <input className="field hosts-note" value={e.comment} placeholder="note" onChange={(ev) => edit(i, { comment: ev.target.value })} aria-label="Note" />
+            <button className="icon-btn" aria-label="Delete entry" title="Delete" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>
+              <Trash2 />
+            </button>
+          </li>
+        ))}
+        {shown.length === 0 && (
+          <li className="faint">
+            <Server width={14} /> {entries.length ? "No entry matches." : "No entries yet. Comments in the file are kept as they are."}
+          </li>
+        )}
+      </ul>
+      <div className="row">
+        <span className="faint grow truncate" title={file?.path}>
+          {entries.length} entries · {IS_MAC ? "saving asks for your password" : "saving asks Windows for permission"} · a backup is kept
+        </span>
+        <button className="icon-btn" title="Backups" aria-label="Open backups folder" onClick={() => ft<string>("hosts-file", "backups").then((d) => api.fileOpen(d)).catch((e) => setErr(errText(e)))}>
+          <FolderOpen />
+        </button>
+        <button className="btn sm ghost" onClick={() => void load()} disabled={busy}>
+          <RotateCcw /> {dirty ? "Discard" : "Reload"}
+        </button>
+        <button className="btn sm primary" onClick={() => void save()} disabled={!dirty || busy || !!bad}>
+          {busy ? <Spinner size={14} /> : <Save />} Save
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export const tool: ToolDef = {
   id: "hosts-file",
   name: "Hosts file",
   blurb: "Edit the hosts file safely.",
   icon: Server,
   platforms: ["windows", "mac"],
-  status: "soon",
-  words: ["hosts editor", "dns", "block site"],
+  status: "ready",
+  words: ["hosts editor", "dns", "block site", "etc hosts", "local domain"],
+  Comp: HostsEditor,
 };

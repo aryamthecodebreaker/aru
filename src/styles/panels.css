@@ -1781,3 +1781,423 @@ button.bay:hover {
   width: 16px;
   height: 16px;
 }
+
+/* tool: bulk-rename, file-in-use, quick-look, file-templates, file-previews,
+   registry-viewer, hosts-file, env-vars (thread "Build file tools").
+   Shared layout first, then one block per tool. */
+.ft {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+.ft-scroll {
+  flex: 1 1 auto;
+  min-height: 60px;
+  overflow: auto;
+}
+.ft-toggle {
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.ft-grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.ft-opts {
+  gap: 10px;
+}
+.ft-num {
+  width: 64px;
+}
+.ft-holder,
+.ft-tpl,
+.env-profile,
+.env-change {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: var(--r-1);
+}
+.ft-holder:hover,
+.ft-tpl:hover {
+  background: var(--panel-2);
+}
+.ft-holder-main {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+  font-size: 12.5px;
+}
+.ft-chips {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ft-seg-ico {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* tool: bulk-rename */
+.ft-rename-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--r-1);
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.ft-rename-row.on {
+  color: var(--ink);
+}
+.ft-rename-row.on > span:last-child {
+  color: var(--amber);
+}
+.ft-rename-row.bad > span:last-child {
+  color: var(--danger);
+}
+
+/* tool: file-templates */
+.ft-tpl-name {
+  width: 150px;
+}
+
+/* tool: quick-look */
+.ql-head {
+  gap: 6px;
+}
+.ql-details {
+  font-size: 11.5px;
+}
+.ql-body {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  min-height: 0;
+}
+.ql-source {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 1;
+}
+.ql-img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 0 auto;
+  border-radius: var(--r-1);
+  object-fit: contain;
+}
+.ql-checker {
+  background: repeating-conic-gradient(var(--panel-2) 0 25%, var(--panel-3) 0 50%) 0 0 / 16px 16px;
+}
+.ql-frame {
+  width: 100%;
+  height: 62vh;
+  border: 0;
+  border-radius: var(--r-1);
+  background: #fff;
+}
+.ql-audio {
+  width: 100%;
+}
+.ql-code {
+  margin: 0;
+  padding: 8px 0;
+  border-radius: var(--r-1);
+  background: var(--panel);
+  font-family: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
+  overflow-x: auto;
+}
+.ql-code > div {
+  display: flex;
+}
+.ql-ln {
+  flex: none;
+  width: 44px;
+  padding-right: 10px;
+  color: var(--ink-3);
+  text-align: right;
+  user-select: none;
+}
+.ql-hex {
+  padding: 8px 10px;
+}
+.ql-md {
+  padding: 4px 6px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.ql-md img {
+  max-width: 100%;
+}
+.ql-md pre,
+.ql-md code {
+  background: var(--panel-2);
+  border-radius: 4px;
+  font-family: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+}
+.ql-md pre {
+  padding: 8px;
+  overflow-x: auto;
+}
+.ql-md a {
+  color: var(--amber);
+}
+.ql-font p {
+  margin: 0 0 10px;
+}
+.ql-table-wrap {
+  overflow: auto;
+}
+.ql-table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.ql-table th,
+.ql-table td {
+  padding: 4px 8px;
+  border: 1px solid var(--rule);
+  white-space: nowrap;
+  text-align: left;
+}
+.ql-table th {
+  background: var(--panel-2);
+}
+.ql-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  text-align: left;
+}
+.ql-entry:hover:not(:disabled) {
+  background: var(--panel-2);
+}
+.ql-entry > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+
+/* tool: file-previews */
+.fp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
+}
+.fp-card {
+  display: grid;
+  grid-template-rows: 96px auto auto;
+  gap: 3px;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--panel);
+  color: var(--ink);
+  text-align: left;
+  min-width: 0;
+}
+.fp-card:hover {
+  background: var(--panel-2);
+}
+.fp-face {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--r-1);
+  background: var(--panel-2);
+}
+.fp-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fp-snip {
+  align-self: start;
+  justify-self: stretch;
+  margin: 0;
+  padding: 5px 6px;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-family: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+  font-size: 8.5px;
+  line-height: 1.35;
+  white-space: pre;
+}
+.fp-generic {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.fp-icon {
+  width: 30px;
+  height: 30px;
+  color: var(--ink-3);
+}
+.fp-ext {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+.fp-name {
+  font-size: 12px;
+}
+.fp-meta {
+  font-size: 11px;
+}
+.fp-more {
+  margin: 10px auto 0;
+  display: flex;
+}
+.ft .btn.on {
+  color: var(--ink);
+  background: var(--panel-3);
+}
+
+/* tool: hosts-file */
+.hosts-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+.hosts-row.off .field {
+  color: var(--ink-3);
+}
+.hosts-row .field {
+  height: 30px;
+  font-size: 12.5px;
+}
+.hosts-ip {
+  width: 128px;
+  font-family: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+}
+.field.bad {
+  border-color: var(--danger);
+}
+.hosts-note {
+  width: 130px;
+}
+
+/* tool: registry-viewer */
+.reg-text {
+  flex: 1 1 auto;
+  min-height: 160px;
+  resize: none;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
+}
+.reg-key {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.reg-path {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
+.reg-vals {
+  width: 100%;
+  margin-top: 4px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.reg-vals td {
+  padding: 3px 6px;
+  vertical-align: top;
+}
+.reg-name {
+  width: 28%;
+  word-break: break-all;
+}
+.reg-data {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  word-break: break-all;
+}
+.reg-chip {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+  background: var(--panel-3);
+  color: var(--ink-2);
+}
+.reg-chip.add {
+  background: var(--amber-wash);
+  color: var(--amber);
+}
+.reg-chip.chg {
+  background: var(--amber-wash);
+  color: var(--focus);
+}
+.reg-chip.del {
+  background: var(--danger-wash);
+  color: var(--danger);
+}
+
+/* tool: env-vars */
+.env-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 32%) minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  text-align: left;
+}
+.env-row:hover {
+  background: var(--panel-2);
+}
+.env-name {
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+.env-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.env-value {
+  min-height: 90px;
+  resize: vertical;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
+.env-parts .row {
+  gap: 4px;
+}
+.env-parts .field {
+  height: 28px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
