@@ -713,7 +713,8 @@ button.bay:hover {
   display: grid;
   justify-items: center;
   gap: 4px;
-  min-width: 40px;
+  flex: 1 0 34px;
+  min-width: 0;
   padding: 6px 0;
   border-radius: var(--r-1);
   font-size: 12px;

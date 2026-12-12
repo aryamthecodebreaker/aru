@@ -39,7 +39,7 @@ It runs on your PC only: Claude Code's hooks hand each event to Aru on `127.0.0.
 
 Aru is a small Windows app that lives at the top of your screen as a pill, styled like a railway departure board. Hover it and it opens into a board that shows your day: the next meeting, unread mail across every account, money in and out, how much of your Claude and Codex limits you have left, and what's playing. Click through for a calm main window with a real inbox, a week calendar, a money view and your notes.
 
-There's no Aru account, no server and no API keys. Aru talks straight to your mail provider with an app password, reads your calendar from its private iCal link, and keeps everything in a local SQLite file and Windows Credential Manager. No telemetry.
+There's no Aru account, no server and no API keys. Aru talks straight to your mail provider (Sign in with Google with your own key for Gmail, an app password for the rest), reads your calendar from its private iCal link, and keeps everything in a local SQLite file and Windows Credential Manager. No telemetry.
 
 | | |
 |---|---|
@@ -64,12 +64,12 @@ There's no Aru account, no server and no API keys. Aru talks straight to your ma
 - **Command bar** (its shortcut is on the search button at the top of the board): apps, sums, timers, panels, snippets, notes, clipboard and the web in one box. It also converts as you type: `5 km to mi`, `72f`, `100 usd to inr`, `$20` (exchange rates are the European Central Bank's daily ones, saved so they work offline), and time zones: `time in tokyo`, `5pm london to ist`, `9am in sf`. Type `join` to jump into a call that's on now or starts within 15 minutes.
 - **Join calls in one click:** when a meeting with a Meet, Zoom, Teams, Webex or Jitsi link is on or 15 minutes away, Home shows a Join button, and hovering the meeting alert opens your calendar.
 - **Agents:** every live Claude Code and Codex session, what it's doing, which one needs you, and Allow / Deny for Claude Code permission prompts.
-- **25 panels:** Home, Agents, Now playing, Volume mixer (per app), Mail, Calendar, Money, AI usage, Clipboard history, Downloads, Quick controls (keep awake, dark mode, lock), Shelf (drop files on the notch), Image converter, Timers (Pomodoro, countdowns, stopwatch, water), System stats, Screen time, Weather, Links and web search, Emoji, Colour picker, LED message, Sounds, Scratchpad, Notes and Snippets.
+- **26 panels:** Home, Agents, Now playing, Volume mixer (per app), Mail, Calendar, Money, AI usage, Clipboard history, Downloads, Quick controls (keep awake, dark mode, lock), Shelf (drop files on the notch), Image converter, Timers (Pomodoro, countdowns, stopwatch, water), System (stats plus a task manager: processes, End task, startup apps), Screen time, Weather, Links and web search (open any link in a chosen Chrome profile or Incognito), Emoji, Colour picker, Font finder (hover any text to see and copy its font), LED message, Sounds, Scratchpad, Notes and Snippets.
 
 **The main window**
 
 - **Inbox:** every mail account in one list, or one account at a time. It has search, folders (Primary, Everything, Unread, Starred) and a safe reader. Keyboard: J and K to move, E to archive, S to star, U to mark unread.
-- **Calendar:** a week view with all your calendars side by side. You can toggle each account, and one of them is your default.
+- **Calendar:** a week view with all your calendars side by side. You can toggle each account, and one of them is your default. Add your own events (with a meeting link and repeats) and they stay on your computer.
 - **Money:** income and spending read from bank alerts and receipts in your main inbox. It has categories you can correct, and spots subscriptions.
 - **AI usage:** Claude and Codex limits, Claude Code activity (tokens, sessions, a 16-week heatmap, projects) and AI subscriptions found in your receipts.
 - **Vaults:** add as many Obsidian vaults as you like, then browse, search, read and edit their notes in place.
@@ -114,17 +114,16 @@ Code signing: free code signing provided by [SignPath.io](https://about.signpath
 
 ## Connect your email (about a minute)
 
-Aru needs no account of its own, no API keys and no server. It reads your mail over IMAP with an **app password**, and your calendar from its private iCal link. Everything stays on your computer: passwords and links sit in Windows Credential Manager or the macOS Keychain, and data in a local SQLite file.
+Aru needs no account of its own, no API keys and no server. Gmail connects with **Sign in with Google** through a free Google key you make yourself (Aru walks you through it), and other mail over IMAP with an **app password**. Calendars come from their private iCal link, and events you add in Aru stay on your computer. Everything stays on your computer: passwords and links sit in Windows Credential Manager or the macOS Keychain, and data in a local SQLite file.
 
 The last stop of the first-run tour does this for you, or find it later in Settings → Email accounts.
 
 1. Type your email.
-2. Click **Get an app password**. For Gmail, that's myaccount.google.com/apppasswords (it needs 2-Step Verification on). Name it Aru, press Create and copy the code. Aru picks it up from your clipboard and connects by itself.
+2. **Gmail:** Aru shows six short steps to make your own free Google key (a Google Cloud project with Gmail and Calendar turned on, and you added as a test user). When you download the key, Aru finds it in your Downloads folder and signs you in with Google. Prefer an app password? Choose **Other way** (it needs 2-Step Verification on).
+   **Other mail:** click **Get an app password**, create one named Aru and copy it. Aru picks it up from your clipboard and connects by itself.
 3. Calendar: click **Open my calendar settings**, which opens the right page in Google Calendar, and copy **Secret address in iCal format**. Aru picks that up from your clipboard too. On iCloud, share your calendar as a public calendar and copy its link. You can skip this step.
 
 This works with Gmail, Zoho, iCloud, Yahoo, Fastmail, AOL and most other IMAP mail. Outlook.com doesn't work yet, because Microsoft no longer accepts app passwords from other apps.
-
-Prefer Google's own sign-in? Under Settings → Email accounts → Advanced, you can connect through your own Google Cloud app instead.
 
 ## Build from source
 
