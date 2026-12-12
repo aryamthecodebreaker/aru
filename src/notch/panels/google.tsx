@@ -7,6 +7,7 @@ import { Led } from "../../ui/Led";
 import { CopyLink, Linked } from "../../ui/links";
 import { meetingUrl } from "../../lib/links";
 import { useNotch } from "../data";
+import { friendlySyncError, needsSignIn } from "../../lib/syncerror";
 
 function NotConnected({ what }: { what: string }) {
   return (
@@ -43,8 +44,12 @@ export function MailPanel() {
               <button className="mailp-row" onClick={() => void api.openMain(`inbox:${a.email}`)}>
                 <span className="acct-dot" style={{ background: a.color }} aria-hidden />
                 <span className="grow truncate">{a.email}</span>
-                {a.needs_auth || u?.error ? (
+                {a.needs_auth || needsSignIn(u?.error) ? (
                   <span className="err">Sign in again</span>
+                ) : u?.error ? (
+                  <span className="faint" title={friendlySyncError(u.error)}>
+                    Can't sync right now
+                  </span>
                 ) : (
                   <>
                     <span className="num mailp-count">{u?.primary ?? "–"}</span>

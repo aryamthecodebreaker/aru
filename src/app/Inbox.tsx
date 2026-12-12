@@ -6,6 +6,8 @@ import { mailDate } from "../lib/format";
 import { useAsync, useDebounced, useEvent, useNow, useSettings } from "../lib/hooks";
 import { hasRemoteContent, mailCsp } from "../lib/mailbody";
 import { Notice, Seg, Spinner } from "../ui/controls";
+import { SyncNotice } from "./SyncNotice";
+import { friendlySyncError } from "../lib/syncerror";
 import { AddAccount } from "./AddAccount";
 
 const FOLDERS = [
@@ -177,10 +179,7 @@ function MailPane({ accounts, colors, showAccount }: { accounts: string[]; color
           </div>
         </div>
         {errs.map(([a, e]) => (
-          <Notice key={a}>
-            {a ? `${a}: ` : ""}
-            {e}
-          </Notice>
+          <SyncNotice key={a} account={a} error={e} onSignedIn={() => void load()} />
         ))}
         <ul className="mail-rows">
           {loading && msgs.length === 0 && (
@@ -290,7 +289,7 @@ function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: (
           </div>
         )}
       </header>
-      {full.error && <Notice>{full.error}</Notice>}
+      {full.error && <Notice>{friendlySyncError(full.error)}</Notice>}
       {!f && !full.error && (
         <div className="empty">
           <Spinner />

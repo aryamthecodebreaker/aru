@@ -364,6 +364,24 @@ function myEvents() {
 // ?nocal: mail accounts whose calendars aren't linked yet.
 if (new URLSearchParams(location.search).has("nocal")) for (const a of ACCOUNTS) a.has_calendar = false;
 
+// ?signedout: Google signed the second account out (its 7-day Testing limit).
+if (new URLSearchParams(location.search).has("signedout")) {
+  const B2 = ACCOUNTS[1];
+  B2.kind = "google";
+  B2.needs_auth = true;
+  const ml = responses.mail_list!, ce = responses.calendar_events!, mu = responses.mail_unread!;
+  responses.mail_list = (a) => ({ ...(ml(a) as object), errors: { [B2.email]: "SIGN_IN_AGAIN" } });
+  responses.calendar_events = (a) => ({ ...(ce(a) as object), errors: { [B2.email]: "SIGN_IN_AGAIN" } });
+  responses.mail_unread = (a) => (mu(a) as any[]).map((u) => (u.account === B2.email ? { ...u, error: "SIGN_IN_AGAIN" } : u));
+  responses.account_add = () => {
+    B2.needs_auth = false;
+    responses.mail_list = ml;
+    responses.calendar_events = ce;
+    responses.mail_unread = mu;
+    return B2.email;
+  };
+}
+
 if (FRESH) {
   for (const k of Object.keys(SETTINGS)) delete SETTINGS[k];
   AGENTS.length = 0;

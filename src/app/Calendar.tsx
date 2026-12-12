@@ -8,6 +8,7 @@ import { meetingUrl } from "../lib/links";
 import { editorTimes, fromInputs, myEventId, toInputs } from "../lib/myevents";
 import { CopyLink, Linked } from "../ui/links";
 import { Notice, Spinner, Switch } from "../ui/controls";
+import { SyncNotice } from "./SyncNotice";
 import { AddAccount, CalendarStep } from "./AddAccount";
 
 const DAY = 86_400_000;
@@ -181,9 +182,7 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
         </div>
       )}
       {Object.entries(page.data?.errors ?? {}).map(([a, e]) => (
-        <Notice key={a}>
-          {a}: {e}
-        </Notice>
+        <SyncNotice key={a} account={a} error={e} onSignedIn={() => void page.reload()} />
       ))}
 
       <div className="week">

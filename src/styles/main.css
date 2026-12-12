@@ -1551,3 +1551,11 @@
 .srow > .seg {
   flex-wrap: wrap;
 }
+
+/* Email setup guide: the tour's frame, a little wider for the Google steps. */
+.tour.setup {
+  width: min(620px, 100%);
+}
+.setup-later {
+  font-size: 12px;
+}

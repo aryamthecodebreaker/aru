@@ -9,6 +9,7 @@ import { InboxView } from "./Inbox";
 import { MoneyView } from "./Money";
 import { SettingsView } from "./Settings";
 import { Tour, TOUR_DONE, tourOpen } from "./Tour";
+import { EmailSetup, setupOpen } from "./EmailSetup";
 import { UsageView } from "./Usage";
 import { VaultView } from "./Vault";
 import { IS_MAC } from "../lib/platform";
@@ -26,7 +27,11 @@ const NAV: { id: string; label: string; icon: LucideIcon }[] = [
  *  "inbox:you@gmail.com", "calendar", "money", "settings". */
 export function App() {
   const [route, setRoute] = useState("inbox:all");
-  useEvent<string>("navigate", (v) => setRoute(v === "inbox" ? "inbox:all" : v));
+  useEvent<string>("navigate", (v) => {
+    // "setup" isn't a page: it opens the email setup guide over the current one.
+    if (v === "setup") return setupOpen.set(true);
+    setRoute(v === "inbox" ? "inbox:all" : v);
+  });
   const [section, arg = ""] = splitRoute(route);
   const unread = usePoll(() => api.mailUnread(), 120_000);
   useEvent<Unread[]>("mail:unread", (u) => unread.set(u));
@@ -42,9 +47,17 @@ export function App() {
       .then((all) => all[TOUR_DONE] !== "1" && tourOpen.set(true))
       .catch(() => {});
   }, []);
-  const closeTour = () => {
+  const setup = setupOpen.use();
+  // Right after the tour, the email setup guide, unless an account is
+  // already there or the user pressed "Not now".
+  const closeTour = (wantSetup?: boolean) => {
     tourOpen.set(false);
     void set(TOUR_DONE, "1");
+    if (!wantSetup) return;
+    void api
+      .accounts()
+      .then((accts) => !accts.length && setupOpen.set(true))
+      .catch(() => setupOpen.set(true));
   };
 
   return (
@@ -72,7 +85,8 @@ export function App() {
         {section === "vault" && <VaultView />}
         {section === "settings" && <SettingsView />}
       </main>
-      {tour && <Tour onClose={closeTour} goInbox={() => setRoute("inbox:all")} />}
+      {tour && <Tour onClose={closeTour} />}
+      {setup && !tour && <EmailSetup onClose={() => setupOpen.set(false)} goInbox={() => setRoute("inbox:all")} />}
     </div>
   );
 }

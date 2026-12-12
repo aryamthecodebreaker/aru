@@ -4,6 +4,7 @@ import { api, errText, type Account } from "../lib/api";
 import { AddAccount, CalendarLink } from "./AddAccount";
 import { GoogleKeyGuide } from "./GoogleSignIn";
 import { tourOpen } from "./Tour";
+import { setupOpen } from "./EmailSetup";
 import { useAsync, useEvent, useJsonSetting, useSettings } from "../lib/hooks";
 import { prettyHotkey } from "../notch/command";
 import { ConnectClaude } from "../notch/panels/ai";
@@ -369,6 +370,12 @@ function AccountsSection() {
           </button>
         </div>
       )}
+      <div className="srow">
+        <span className="faint grow">Stuck? The setup guide walks you through adding Gmail step by step.</span>
+        <button className="btn ghost sm" onClick={() => setupOpen.set(true)}>
+          Open the setup guide
+        </button>
+      </div>
       <details className="add-advanced">
         <summary className="faint">Your Google key (for Sign in with Google)</summary>
         <p className="faint srow-h">Gmail signs in through your own free Google key. Adding a Gmail account above walks you through it; you can also do it here.</p>
