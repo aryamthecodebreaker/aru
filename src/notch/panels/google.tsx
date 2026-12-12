@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowDownLeft, ArrowUpRight, ExternalLink, Video } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Video } from "lucide-react";
 import { api, type CalEvent } from "../../lib/api";
 import { dayMonth, money, moneyShort, relative, startOfDay, time } from "../../lib/format";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";
@@ -25,42 +25,66 @@ function NotConnected({ what }: { what: string }) {
 
 export function MailPanel() {
   const { accounts, unread } = useNotch();
-  if (!accounts.length) return <NotConnected what="your unread mail" />;
   const total = unread.reduce((n, u) => n + (u.error ? 0 : u.primary), 0);
+  const ok = accounts.filter((a) => !a.needs_auth).map((a) => a.email);
+  // The newest unread mail itself, not only counts. Reloads when the counts change.
+  const latest = useAsync(
+    () => (ok.length ? api.mailList(ok, "in:inbox category:primary is:unread", {}) : Promise.resolve({ messages: [], pages: {}, errors: {} })),
+    [ok.join(","), total],
+  );
+  if (!accounts.length) return <NotConnected what="your unread mail" />;
+  const colors = Object.fromEntries(accounts.map((a) => [a.email, a.color]));
+  const msgs = (latest.data?.messages ?? []).slice(0, 6);
   return (
     <div className="mailp">
       <div className="mailp-total">
-        <Led text={total ? `${total} UNREAD` : "ALL READ"} dot={5} />
-        <p className="muted">in Primary, across all accounts</p>
+        {/* The number alone: "211 UNREAD" is too wide for the column and crawled. */}
+        <Led text={total ? String(total) : "ALL READ"} dot={total ? 5 : 4} label={total ? `${total} unread` : "All read"} />
+        <p className="muted">{total ? "unread" : ""} in Primary, across all accounts</p>
         <button className="btn" onClick={() => void api.openMain("inbox:all")}>
           Open all inboxes
         </button>
+        <ul className="list mailp-accounts">
+          {accounts.map((a) => {
+            const u = unread.find((x) => x.account === a.email);
+            return (
+              <li key={a.email}>
+                <button className="mailp-acct" onClick={() => void api.openMain(`inbox:${a.email}`)} title={a.email}>
+                  <span className="acct-dot" style={{ background: a.color }} aria-hidden />
+                  <span className="grow truncate">{a.email}</span>
+                  {a.needs_auth || needsSignIn(u?.error) ? (
+                    <span className="err">Sign in again</span>
+                  ) : u?.error ? (
+                    <span className="faint" title={friendlySyncError(u.error)}>
+                      Can't sync
+                    </span>
+                  ) : (
+                    <span className="num mailp-n">{u?.primary ?? "–"}</span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       </div>
-      <ul className="list mailp-accounts">
-        {accounts.map((a) => {
-          const u = unread.find((x) => x.account === a.email);
-          return (
-            <li key={a.email}>
-              <button className="mailp-row" onClick={() => void api.openMain(`inbox:${a.email}`)}>
-                <span className="acct-dot" style={{ background: a.color }} aria-hidden />
-                <span className="grow truncate">{a.email}</span>
-                {a.needs_auth || needsSignIn(u?.error) ? (
-                  <span className="err">Sign in again</span>
-                ) : u?.error ? (
-                  <span className="faint" title={friendlySyncError(u.error)}>
-                    Can't sync right now
-                  </span>
-                ) : (
-                  <>
-                    <span className="num mailp-count">{u?.primary ?? "–"}</span>
-                    <span className="faint num">{u ? `${u.inbox} in inbox` : ""}</span>
-                  </>
-                )}
-                <ExternalLink className="faint" width={14} />
-              </button>
-            </li>
-          );
-        })}
+      <ul className="list mailp-msgs" aria-label="Newest unread mail">
+        {msgs.map((m) => (
+          <li key={`${m.account}/${m.id}`}>
+            <button className="mailp-row" onClick={() => void api.openMain(`inbox:${m.account}`)}>
+              <span className="acct-dot" style={{ background: colors[m.account] ?? "var(--ink-3)" }} aria-hidden />
+              <span className="grow mailp-text">
+                <span className="mailp-line">
+                  <b className="truncate">{m.from_name || m.from}</b>
+                  <span className="faint num">{relative(m.date)}</span>
+                </span>
+                <span className="truncate">{m.subject || "(no subject)"}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+        {!msgs.length && (
+          <li className="empty faint">{latest.loading && !latest.data ? "Loading your mail…" : total ? "Couldn't load the messages. Open your inbox to see them." : "Nothing unread. Nice."}</li>
+        )}
       </ul>
     </div>
   );
@@ -109,7 +133,8 @@ export function CalendarPanel() {
                   <span className="calp-time num">{e.all_day ? "All day" : time(e.start * 1000)}</span>
                   <span className="grow truncate">
                     <Linked text={e.title} />
-                    {e.location && (
+                    {/* A location that's only the meeting link repeats the Join button. */}
+                    {e.location && !(join && e.location.trim() === join) && (
                       <span className="faint">
                         {" · "}
                         <Linked text={e.location} />
