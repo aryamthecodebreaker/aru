@@ -370,6 +370,9 @@ function myEvents() {
 // ?nocal: mail accounts whose calendars aren't linked yet.
 if (new URLSearchParams(location.search).has("nocal")) for (const a of ACCOUNTS) a.has_calendar = false;
 
+// ?updated: Aru just auto-updated (the notch says so once).
+if (new URLSearchParams(location.search).has("updated")) SETTINGS["version.seen"] = "0.2.3";
+
 // ?signedout: Google signed the second account out (its 7-day Testing limit).
 if (new URLSearchParams(location.search).has("signedout")) {
   const B2 = ACCOUNTS[1];

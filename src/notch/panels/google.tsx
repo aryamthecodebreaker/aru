@@ -104,7 +104,8 @@ function groupByDay(events: CalEvent[]) {
 export function CalendarPanel() {
   const { accounts, events } = useNotch();
   const now = useNow(30_000);
-  if (!accounts.length) return <NotConnected what="your next week of events" />;
+  // My events work without any account, so only an empty calendar asks for one.
+  if (!accounts.length && !events.length) return <NotConnected what="your next week of events" />;
   const upcoming = events.filter((e) => e.end * 1000 > now).sort((a, b) => a.start - b.start);
   if (!upcoming.length)
     return (

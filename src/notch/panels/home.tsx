@@ -61,7 +61,7 @@ export function HomePanel({ go }: PanelProps) {
               </p>
             </>
           ) : (
-            <p className="muted">{d.accounts.length ? "Nothing in the next 7 days." : "Add your email and calendar link in Settings to see your calendar."}</p>
+            <p className="muted">{d.accounts.length ? "Nothing in the next 7 days." : "Nothing coming up. Add events in Calendar, or connect your email."}</p>
           )}
         </button>
         {join && (

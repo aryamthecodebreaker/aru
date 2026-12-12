@@ -69,7 +69,8 @@ const PANEL_WORDS: Record<string, string[]> = {
   media: ["music", "spotify", "player", "song"],
   volume: ["sound", "mixer", "audio"],
   ai: ["claude", "codex", "limits", "tokens"],
-  controls: ["awake", "dark mode", "lock"],
+  // Not "lock": typing it should run Lock PC, not open this panel.
+  controls: ["awake", "dark mode"],
   stats: ["cpu", "memory", "ram", "battery", "network"],
   screentime: ["usage", "apps today"],
   converter: ["png", "jpg", "webp", "resize"],
