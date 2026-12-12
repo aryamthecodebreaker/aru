@@ -17,6 +17,8 @@ import {
   Mic,
   Moon,
   Pause,
+  Pin,
+  ScanText,
   Pipette,
   Type,
   RefreshCw,
@@ -48,6 +50,8 @@ import { useNotch } from "./data";
 import { PANELS } from "./panels";
 import { TOOLS } from "./tools";
 import { openTool, runsHere } from "./tools/types";
+import { pinFront } from "./tools/pin-on-top";
+import { grabText } from "./tools/text-grab";
 import { IS_MAC, THIS_COMPUTER } from "../lib/platform";
 
 export type CommandItem = {
@@ -396,6 +400,32 @@ export function CommandBar(props: {
     const go = (view: string) => () => void api.openMain(view).then(() => done());
     const quiet = (p: Promise<unknown>, title: string, body = "") => void p.then(() => done(title, body)).catch((e) => setErr(errText(e)));
     return [
+      {
+        id: "act:grabtext",
+        title: "Grab text from the screen",
+        words: ["ocr", "grab text", "text grab", "copy text from screen", "screenshot text"],
+        icon: ScanText,
+        run: () => {
+          done();
+          void grabText((title, body = "") => props.flash(title, body));
+        },
+      },
+      ...(IS_MAC
+        ? []
+        : [
+            {
+              id: "act:pin",
+              title: "Pin the window in front on top",
+              words: ["pin", "always on top", "pin on top", "unpin", "float"],
+              icon: Pin,
+              run: () => {
+                done();
+                void pinFront()
+                  .then((w) => props.flash(w.pinned ? "Pinned on top" : "Unpinned", w.title))
+                  .catch((e) => props.flash("Couldn't pin", errText(e)));
+              },
+            },
+          ]),
       { id: "act:lock", title: IS_MAC ? "Lock Mac" : "Lock PC", words: ["lock screen", "lock pc", "lock mac"], icon: Lock, run: () => quiet(api.lockPc(), "") },
       { id: "act:awake1h", title: "Keep awake for 1 hour", words: ["caffeine", "no sleep", "awake"], icon: Zap, run: () => quiet(api.awakeSet(60), "Keeping awake", "For 1 hour") },
       { id: "act:awakeoff", title: `Let ${THIS_COMPUTER} sleep again`, words: ["awake off", "sleep"], icon: Zap, run: () => quiet(api.awakeSet(0), "Keep awake off") },

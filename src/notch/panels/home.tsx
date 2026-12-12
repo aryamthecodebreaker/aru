@@ -123,7 +123,7 @@ export function HomePanel({ go }: PanelProps) {
         <h2 className="bay-h">Tools</h2>
         <div className="home-tools-icons" aria-hidden>
           {TOOLS.filter((t) => t.status === "ready" && runsHere(t))
-            .slice(0, 8)
+            .slice(0, 6)
             .map((t) => (
               <t.icon key={t.id} />
             ))}

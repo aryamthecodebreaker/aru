@@ -359,8 +359,32 @@ const responses: Record<string, (a: any) => unknown> = {
     { name: "boarding-pass.pdf", path: "C:/Users/alex/Downloads/boarding-pass.pdf", size: 180e3, modified: NOW - 3600000, is_dir: false },
     { name: "notch-hero.png", path: "C:/Users/alex/Downloads/notch-hero.png", size: 3.1e6, modified: NOW - 7200000, is_dir: false },
     { name: "Aru_0.3.0_x64-setup.exe", path: "C:/Users/alex/Downloads/Aru_0.3.0_x64-setup.exe", size: 6.2e6, modified: NOW - 86400000, is_dir: false },
-  ],
+  ],  // Tools panel: one command, tool + action (src-tauri/src/tools).
+  tool_call: (a: any) => {
+    const key = `${a?.tool}:${a?.action}`;
+    const T: Record<string, () => unknown> = {
+      "auto-dark:status": () => ({ dark: true, wanted: true, on: SETTINGS["tool.auto-dark.on"] === "1" }),
+      "pin-on-top:windows": () => DEMO_WINDOWS,
+      "pin-on-top:toggle": () => {
+        const w = DEMO_WINDOWS.find((x) => x.handle === a.args?.handle)!;
+        w.pinned = !w.pinned;
+        return w;
+      },
+      "pin-on-top:toggle_front": () => ({ ...DEMO_WINDOWS[0], pinned: true }),
+      "text-grab:grab": () => ({ text: "Q1 roadmap: final draft\nLock scope before Thursday's review.\nOpen questions on page 4." }),
+    };
+    const f = T[key];
+    if (!f) throw `${a?.tool} has no action "${a?.action}" yet`;
+    return f();
+  },
 };
+
+const DEMO_WINDOWS = [
+  { handle: 101, title: "Q1 roadmap.pdf - Reader", app: "reader", pinned: true },
+  { handle: 102, title: "Inbox - alex@example.com", app: "browser", pinned: false },
+  { handle: 103, title: "Calculator", app: "calculator", pinned: false },
+  { handle: 104, title: "notch-hero.png - Photos", app: "photos", pinned: false },
+];
 
 const MINE: any[] = [];
 function myEvents() {
