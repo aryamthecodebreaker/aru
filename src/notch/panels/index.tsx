@@ -25,6 +25,7 @@ import {
   Type,
   Timer,
   Volume2,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 import type { FC } from "react";
@@ -38,6 +39,7 @@ import { TimersPanel } from "./timers";
 import { ClipboardPanel, ColorPanel, ConverterPanel, EmojiPanel, FontPanel, LinksPanel, ShelfPanel } from "./tools";
 import { MessagePanel, NotesPanel, ScratchpadPanel, SnippetsPanel } from "./write";
 import { IS_MAC } from "../../lib/platform";
+import { ToolsPanel } from "../tools/panel";
 
 export type PanelProps = { go: (id: string) => void; pickColor: () => void; pickFont: () => void };
 
@@ -70,6 +72,7 @@ const ALL_PANELS: PanelDef[] = [
   { id: "converter", title: "Image converter", icon: ImageUp, Comp: ConverterPanel },
   { id: "timers", title: "Timers", icon: Timer, Comp: TimersPanel },
   { id: "stats", title: "System", icon: Cpu, Comp: StatsPanel, guide: () => "Live" },
+  { id: "tools", title: "Tools", icon: Wrench, Comp: ToolsPanel, guide: () => "31 power tools" },
   { id: "screentime", title: "Screen time", icon: Hourglass, Comp: ScreenTimePanel },
   { id: "weather", title: "Weather", icon: CloudSun, Comp: WeatherPanel },
   { id: "links", title: "Links", icon: Link, Comp: LinksPanel },

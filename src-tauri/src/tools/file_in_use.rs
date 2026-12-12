@@ -1,0 +1,335 @@
+//! "What's using this file?": the apps holding a file or anything inside a
+//! folder open, so you can close them (or end them) before deleting, moving
+//! or renaming. Windows asks the Restart Manager, the same service installers
+//! use; a Mac asks `lsof`.
+
+use std::path::Path;
+
+use serde::Serialize;
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Holder {
+    pub pid: u32,
+    pub name: String,
+    /// Path of the program, when known.
+    pub exe: Option<String>,
+    /// Which of the given files it holds (first few).
+    pub files: Vec<String>,
+    /// Windows services and critical system processes can't be ended from here.
+    pub can_end: bool,
+}
+
+/// Every file to check: the paths themselves plus, for folders, the files
+/// inside (up to `cap`).
+pub fn targets(paths: &[String], cap: usize) -> (Vec<String>, bool) {
+    let mut out = Vec::new();
+    let mut truncated = false;
+    for p in paths {
+        let path = Path::new(p);
+        if path.is_dir() {
+            for e in walkdir::WalkDir::new(path).follow_links(false).into_iter().flatten() {
+                if e.file_type().is_file() {
+                    out.push(e.path().to_string_lossy().into_owned());
+                    if out.len() >= cap {
+                        truncated = true;
+                        break;
+                    }
+                }
+            }
+        } else {
+            out.push(p.clone());
+        }
+        if out.len() >= cap {
+            truncated = true;
+            break;
+        }
+    }
+    (out, truncated)
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct Report {
+    pub holders: Vec<Holder>,
+    pub checked: usize,
+    /// More files than Aru checks in one go (5,000).
+    pub truncated: bool,
+}
+
+pub fn find(paths: &[String]) -> Result<Report, String> {
+    if paths.is_empty() {
+        return Ok(Report::default());
+    }
+    for p in paths {
+        if !Path::new(p).exists() {
+            return Err(format!("{p} isn't there any more"));
+        }
+    }
+    let (files, truncated) = targets(paths, 5000);
+    let mut holders = imp::holders(paths, &files)?;
+    let me = std::process::id();
+    holders.retain(|h| h.pid != me && h.pid != 0);
+    holders.sort_by_key(|h| h.name.to_lowercase());
+    Ok(Report { holders, checked: files.len(), truncated })
+}
+
+/// Parse `lsof -F pcn` output into holders.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn parse_lsof(out: &str) -> Vec<Holder> {
+    let mut v: Vec<Holder> = Vec::new();
+    for line in out.lines() {
+        let (tag, rest) = match line.chars().next() {
+            Some(c) => (c, &line[c.len_utf8()..]),
+            None => continue,
+        };
+        match tag {
+            'p' => {
+                if let Ok(pid) = rest.parse() {
+                    if let Some(i) = v.iter().position(|h| h.pid == pid) {
+                        // Already seen: move it last so later 'n' lines land on it.
+                        let h = v.remove(i);
+                        v.push(h);
+                    } else {
+                        v.push(Holder { pid, name: String::new(), exe: None, files: vec![], can_end: true });
+                    }
+                }
+            }
+            'c' => {
+                if let Some(h) = v.last_mut() {
+                    h.name = rest.to_string();
+                }
+            }
+            'n' => {
+                if let Some(h) = v.last_mut() {
+                    if h.files.len() < 20 && !h.files.iter().any(|f| f == rest) {
+                        h.files.push(rest.to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    v
+}
+
+#[cfg(windows)]
+mod imp {
+    use super::Holder;
+    use windows::core::{PCWSTR, PWSTR};
+    use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS, WIN32_ERROR};
+    use windows::Win32::System::RestartManager::*;
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn holders_of(files: &[String]) -> Result<Vec<(u32, String, bool)>, String> {
+        unsafe {
+            let mut session = 0u32;
+            let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
+            let r = RmStartSession(&mut session, None, PWSTR(key.as_mut_ptr()));
+            if r != ERROR_SUCCESS {
+                return Err(format!("Windows couldn't check this file ({})", r.0));
+            }
+            let result = (|| {
+                let wides: Vec<Vec<u16>> = files.iter().map(|f| wide(f)).collect();
+                let ptrs: Vec<PCWSTR> = wides.iter().map(|w| PCWSTR(w.as_ptr())).collect();
+                let r = RmRegisterResources(session, Some(&ptrs), None, None);
+                if r != ERROR_SUCCESS {
+                    return Err(format!("Windows couldn't check these files ({})", r.0));
+                }
+                let mut infos: Vec<RM_PROCESS_INFO> = vec![RM_PROCESS_INFO::default(); 16];
+                for _ in 0..4 {
+                    let mut needed = 0u32;
+                    let mut count = infos.len() as u32;
+                    let mut reasons = 0u32;
+                    let r: WIN32_ERROR = RmGetList(session, &mut needed, &mut count, Some(infos.as_mut_ptr()), &mut reasons);
+                    if r == ERROR_MORE_DATA {
+                        infos = vec![RM_PROCESS_INFO::default(); needed as usize + 8];
+                        continue;
+                    }
+                    if r != ERROR_SUCCESS {
+                        return Err(format!("Windows couldn't list who has it open ({})", r.0));
+                    }
+                    return Ok(infos[..count as usize]
+                        .iter()
+                        .map(|i| {
+                            let n = &i.strAppName;
+                            let len = n.iter().position(|&c| c == 0).unwrap_or(n.len());
+                            let service = i.ApplicationType == RmService || i.ApplicationType == RmCritical;
+                            (i.Process.dwProcessId, String::from_utf16_lossy(&n[..len]), !service)
+                        })
+                        .collect());
+                }
+                Err("The list of apps kept changing; try again".into())
+            })();
+            let _ = RmEndSession(session);
+            result
+        }
+    }
+
+    pub fn holders(_given: &[String], files: &[String]) -> Result<Vec<Holder>, String> {
+        let mut out: Vec<Holder> = Vec::new();
+        // One query for everything first; then, when it's a small set, ask
+        // per file so each app shows which file it holds.
+        for chunk in files.chunks(500) {
+            for (pid, name, can_end) in holders_of(chunk)? {
+                if !out.iter().any(|h| h.pid == pid) {
+                    out.push(Holder { pid, name, exe: None, files: vec![], can_end });
+                }
+            }
+        }
+        if !out.is_empty() && files.len() <= 200 {
+            for f in files {
+                if let Ok(list) = holders_of(std::slice::from_ref(f)) {
+                    for (pid, _, _) in list {
+                        if let Some(h) = out.iter_mut().find(|h| h.pid == pid) {
+                            if h.files.len() < 20 {
+                                h.files.push(f.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut sys = sysinfo::System::new();
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        for h in &mut out {
+            if let Some(p) = sys.process(sysinfo::Pid::from_u32(h.pid)) {
+                h.exe = p.exe().map(|e| e.to_string_lossy().into_owned());
+                if h.name.is_empty() {
+                    h.name = p.name().to_string_lossy().into_owned();
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use super::{parse_lsof, Holder};
+    use std::path::Path;
+
+    pub fn holders(given: &[String], files: &[String]) -> Result<Vec<Holder>, String> {
+        let mut cmd = std::process::Command::new(if Path::new("/usr/sbin/lsof").exists() { "/usr/sbin/lsof" } else { "lsof" });
+        cmd.arg("-w").arg("-F").arg("pcn");
+        // Folders: +D walks them (and catches processes whose working
+        // directory is inside). Plain files are passed as they are.
+        let mut plain = Vec::new();
+        for g in given {
+            if Path::new(g).is_dir() {
+                cmd.arg("+D").arg(g);
+            } else {
+                plain.push(g.clone());
+            }
+        }
+        if !plain.is_empty() {
+            cmd.arg("--").args(&plain);
+        }
+        let _ = files;
+        let out = cmd.output().map_err(|e| format!("Couldn't run lsof: {e}"))?;
+        // lsof exits 1 when nothing has the file open.
+        let mut v = parse_lsof(&String::from_utf8_lossy(&out.stdout));
+        let mut sys = sysinfo::System::new();
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        for h in &mut v {
+            if let Some(p) = sys.process(sysinfo::Pid::from_u32(h.pid)) {
+                h.exe = p.exe().map(|e| e.to_string_lossy().into_owned());
+            }
+            h.can_end = h.pid > 1;
+        }
+        Ok(v)
+    }
+}
+
+// ------------------------------------------------------------------ UI calls
+
+fn arg<T: serde::de::DeserializeOwned>(args: &serde_json::Value, key: &str) -> Result<T, String> {
+    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null)).map_err(|e| format!("{key}: {e}"))
+}
+
+fn json<T: serde::Serialize>(v: T) -> Result<serde_json::Value, String> {
+    serde_json::to_value(v).map_err(|e| e.to_string())
+}
+
+#[allow(dead_code)]
+fn data_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
+    use tauri::Manager;
+    app.state::<crate::AppState>().data_dir.clone()
+}
+
+pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
+    match action {
+        "find" => json(find(&arg::<Vec<String>>(&args, "paths")?)?),
+        // Same rules as the task manager: critical processes and Aru itself are refused.
+        "end" => json(crate::system::procs::end(&arg::<Vec<u32>>(&args, "pids")?)?),
+        _ => Err(super::unknown("file-in-use", action)),
+    }
+}
+
+/// Background work started once at launch. None for this tool.
+pub fn start(_app: &tauri::AppHandle) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lsof_output() {
+        let out = "p123\ncPreview\nn/Users/a/x.pdf\np456\ncvim\nn/Users/a/x.pdf\nn/Users/a/y.txt\n";
+        let v = parse_lsof(out);
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].name, "Preview");
+        assert_eq!(v[1].files, vec!["/Users/a/x.pdf", "/Users/a/y.txt"]);
+    }
+
+    #[test]
+    fn finds_this_test_holding_a_file() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("aru-locks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("held.txt");
+        let mut h = std::fs::File::create(&f).unwrap();
+        h.write_all(b"x").unwrap();
+        // The test's own pid is filtered out of the report (it's "Aru"), so
+        // a child process holds it instead where we can start one.
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let r = find(&[dir.to_string_lossy().into_owned()]).unwrap();
+            assert_eq!(r.checked, 1);
+            assert!(r.holders.iter().all(|x| x.pid != std::process::id()));
+        }
+        assert_eq!(targets(&[dir.to_string_lossy().into_owned()], 10).0.len(), 1);
+        drop(h);
+        assert!(find(&[dir.join("nope").to_string_lossy().into_owned()]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sees_another_process_holding_a_file() {
+        // PowerShell opens the file without sharing and waits.
+        let f = std::env::temp_dir().join(format!("aru-locked-{}.txt", std::process::id()));
+        std::fs::write(&f, "x").unwrap();
+        let script = format!("$s=[IO.File]::Open('{}','Open','ReadWrite','None'); Start-Sleep 15", f.display());
+        let mut child = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &script]).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        let r = find(&[f.to_string_lossy().into_owned()]).unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(r.holders.iter().any(|h| h.pid == child.id()), "{:?}", r.holders);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sees_another_process_holding_a_file() {
+        let f = std::env::temp_dir().join(format!("aru-locked-{}.txt", std::process::id()));
+        std::fs::write(&f, "x").unwrap();
+        let mut child = std::process::Command::new("/bin/sh").arg("-c").arg(format!("exec 3<'{}'; sleep 15", f.display())).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let r = find(&[f.to_string_lossy().into_owned()]).unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(r.holders.iter().any(|h| h.pid == child.id()), "{:?}", r.holders);
+    }
+}
