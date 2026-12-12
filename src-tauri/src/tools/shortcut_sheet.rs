@@ -1,12 +1,62 @@
-//! Shortcut cheat sheet: See the keyboard shortcuts for Windows and your apps.
+//! Shortcut cheat sheet: see the keyboard shortcuts for Windows and your apps.
 //! Called from the UI as `api.tool("shortcut-sheet", action, args)`. Owner: "Build window and keyboard tools".
+//!
+//! The lists themselves are in the UI. This side knows which app you're in
+//! (so the sheet can show its shortcuts) and, on Windows, shows the sheet
+//! while you hold the Windows key (`tool.shortcut-sheet.hold` = "1").
 
-use serde_json::Value;
-use tauri::AppHandle;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter};
 
-pub fn call(_app: &AppHandle, action: &str, _args: Value) -> Result<Value, String> {
-    Err(super::unknown("shortcut-sheet", action))
+use super::wk;
+
+/// How long Win must be held, in ms; 0 when the setting is off.
+pub fn hold_ms(app: &AppHandle) -> u64 {
+    if cfg!(windows) && wk::setting(app, "tool.shortcut-sheet.hold").as_deref() == Some("1") {
+        wk::setting(app, "tool.shortcut-sheet.hold_ms").and_then(|v| v.parse().ok()).unwrap_or(800u64).clamp(300, 3000)
+    } else {
+        0
+    }
 }
 
-/// Background work started once at launch (hooks, timers). Most tools need none.
-pub fn start(_app: &AppHandle) {}
+pub fn call(app: &AppHandle, action: &str, _args: Value) -> Result<Value, String> {
+    match action {
+        "apply" => {
+            super::key_remapper::apply(app)?;
+            Ok(Value::Null)
+        }
+        // The program you were using before opening the notch: "code.exe" / "Safari".
+        "front_app" => Ok(json!({ "app": front_app() })),
+        _ => Err(super::unknown("shortcut-sheet", action)),
+    }
+}
+
+#[cfg(windows)]
+fn front_app() -> Option<String> {
+    use super::wk::win;
+    let h = win::target_window()?;
+    win::exe_of_pid(win::pid_of(h)).map(|p| win::exe_name(&p))
+}
+
+#[cfg(target_os = "macos")]
+fn front_app() -> Option<String> {
+    wk::mac::target_app().map(|(_, n)| n)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn front_app() -> Option<String> {
+    None
+}
+
+/// "shortcut-sheet:hold" true while the Windows key is held long enough,
+/// false when it's let go.
+pub fn start(app: &AppHandle) {
+    let (tx, rx) = std::sync::mpsc::channel::<bool>();
+    wk::keys::hold_events(tx);
+    let app = app.clone();
+    let _ = std::thread::Builder::new().name("aru-sheet-hold".into()).spawn(move || {
+        for show in rx {
+            let _ = app.emit("shortcut-sheet:hold", show);
+        }
+    });
+}

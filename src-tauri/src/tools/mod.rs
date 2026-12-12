@@ -37,6 +37,8 @@ pub mod share_mouse;
 pub mod command_helper;
 pub mod monitor_controls;
 pub mod window_hopper;
+// Shared by the window and keyboard tools (window-layouts, app-sets, key-remapper...).
+pub mod wk;
 
 pub fn unknown(tool: &str, action: &str) -> String {
     format!("{tool} has no action \"{action}\" yet")

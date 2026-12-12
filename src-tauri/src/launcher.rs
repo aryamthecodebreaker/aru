@@ -166,6 +166,11 @@ pub fn reload_hotkey() {
     imp::poke(HOTKEY_THREAD.load(Ordering::SeqCst));
 }
 
+/// macOS: global shortcuts all arrive on one channel, read by the command
+/// bar's loop; other features register here to get theirs.
+#[cfg(target_os = "macos")]
+pub use imp::add_hotkey_handler;
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -463,11 +468,28 @@ mod imp {
         let _ = app.run_on_main_thread(move || apply(&a));
         let rx = GlobalHotKeyEvent::receiver();
         while let Ok(ev) = rx.recv() {
+            // Other features' shortcuts share this channel; hand them theirs.
+            if ev.state == HotKeyState::Pressed && other_hotkey(ev.id) {
+                continue;
+            }
             if ev.state == HotKeyState::Pressed {
                 let app = app.clone();
                 crate::life::guarded(move || crate::notch::command_toggle(&app));
             }
         }
+    }
+
+    /// A handler for another feature's global shortcut: gets the hotkey id,
+    /// returns true when the press was its own.
+    pub type HotkeyHandler = Box<dyn Fn(u32) -> bool + Send>;
+    static HANDLERS: Mutex<Vec<HotkeyHandler>> = Mutex::new(Vec::new());
+
+    pub fn add_hotkey_handler(f: HotkeyHandler) {
+        HANDLERS.lock().unwrap_or_else(|e| e.into_inner()).push(f);
+    }
+
+    fn other_hotkey(id: u32) -> bool {
+        HANDLERS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|f| f(id))
     }
 
     pub fn poke(_thread: u32) {
