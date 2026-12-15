@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CalEvent, Stats } from "../lib/api";
+import type { CalEvent, Stats, Timer } from "../lib/api";
 import { agentsText, dwell, TICKER_KEYS, tickerItems, type TickerInput } from "./ticker";
 
 const now = new Date(2026, 11, 3, 14, 5).getTime();
@@ -29,11 +29,29 @@ const ev = (title: string, inMin: number, allDay = false): CalEvent => ({
   link: "",
   meet: "",
 });
+const timer = (id: number, label: string, kind: Timer["kind"], ends_at: number | null): Timer => ({
+  id,
+  label,
+  kind,
+  duration_ms: 25 * 60_000,
+  ends_at,
+  paused_left: ends_at === null ? 25 * 60_000 : null,
+  cycles: 0,
+});
 const base: TickerInput = { now, stats: null, usage: null, events: [], unread: [], weather: null, media: null, unit: "C" };
 
 describe("ticker", () => {
   it("only shows readings that have data", () => {
     expect(tickerItems([...TICKER_KEYS], base).map((i) => i.key)).toEqual(["time"]);
+  });
+
+  it("shows the running timer that ends soonest", () => {
+    const timers = [
+      timer(1, "Focus", "focus", now + 32 * 60_000),
+      timer(2, "Tea", "timer", now + 2 * 60_000 + 41_000),
+      timer(3, "Break", "break", null),
+    ];
+    expect(tickerItems(["timer"], { ...base, timers }).map((i) => i.text)).toEqual(["TEA 2:41"]);
   });
 
   it("formats each reading", () => {

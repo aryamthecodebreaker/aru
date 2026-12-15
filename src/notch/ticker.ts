@@ -1,12 +1,13 @@
 // What the closed pill rolls through. Pure, so it can be tested.
-import type { Agent, CalEvent, NowPlaying, Stats, Unread, UsageSnapshot, Weather } from "../lib/api";
-import { tempC } from "../lib/format";
+import type { Agent, CalEvent, NowPlaying, Stats, Timer, Unread, UsageSnapshot, Weather } from "../lib/api";
+import { clock, tempC } from "../lib/format";
 
-export const TICKER_KEYS = ["time", "agents", "cpu", "mem", "claude", "codex", "meeting", "mail", "weather", "battery", "music"] as const;
+export const TICKER_KEYS = ["time", "timer", "agents", "cpu", "mem", "claude", "codex", "meeting", "mail", "weather", "battery", "music"] as const;
 export type TickerKey = (typeof TICKER_KEYS)[number];
 
 export const TICKER_LABELS: Record<TickerKey, string> = {
   time: "Time",
+  timer: "Timer",
   agents: "Coding agents",
   cpu: "CPU load",
   mem: "Memory",
@@ -30,6 +31,7 @@ export type TickerInput = {
   unit: "C" | "F";
   /** Live Claude Code and Codex sessions. */
   agents?: Agent[];
+  timers?: Timer[];
 };
 
 function until(ms: number): string {
@@ -47,6 +49,10 @@ export function tickerItems(enabled: TickerKey[], d: TickerInput): { key: Ticker
   };
   const date = new Date(d.now);
   add("time", `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`);
+  const nextTimer = (d.timers ?? [])
+    .filter((timer) => timer.ends_at !== null)
+    .sort((a, b) => (a.ends_at ?? 0) - (b.ends_at ?? 0))[0];
+  if (nextTimer?.ends_at != null) add("timer", `${nextTimer.label.toUpperCase()} ${clock(nextTimer.ends_at - d.now)}`);
   add("agents", agentsText(d.agents ?? []));
   if (d.stats) {
     add("cpu", `CPU ${Math.round(d.stats.cpu)}%`);
