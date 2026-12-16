@@ -48,8 +48,8 @@ export function App() {
       .catch(() => {});
   }, []);
   const setup = setupOpen.use();
-  // Right after the tour, the email setup guide, unless an account is
-  // already there or the user pressed "Not now".
+  // After the tour, the email setup guide only if the user chose "Connect
+  // email" (and has no account yet). Skip, Esc and Done just close it.
   const closeTour = (wantSetup?: boolean) => {
     tourOpen.set(false);
     void set(TOUR_DONE, "1");

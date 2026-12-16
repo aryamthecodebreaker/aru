@@ -17,7 +17,12 @@ fn main() {
     }
     // `aru --diagnose`: print what each platform integration reads, as JSON.
     if args.get(1).map(String::as_str) == Some("--diagnose") {
-        aru_lib::diagnose::run();
+        // `--check-clipboard <marker>`: report only whether the clipboard holds it.
+        let marker = match args.get(2).map(String::as_str) {
+            Some("--check-clipboard") => args.get(3).map(String::as_str),
+            _ => None,
+        };
+        aru_lib::diagnose::run(marker);
         return;
     }
     // `aru --font-at X Y`: the font the app at that screen point reports.

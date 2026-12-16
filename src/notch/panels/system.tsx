@@ -28,6 +28,7 @@ import {
 import { bytes, duration, isoDay, relative, tempC } from "../../lib/format";
 import { useAsync, useDebounced, useNow, useSettings } from "../../lib/hooks";
 import { Meter, Notice, Seg, Spinner, Switch } from "../../ui/controls";
+import { CollectControl } from "../../ui/collect";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
 import { FILE_MANAGER, IS_MAC } from "../../lib/platform";
@@ -543,6 +544,7 @@ function StartupView() {
 export function ScreenTimePanel() {
   const today = isoDay();
   const [day, setDay] = useState(today);
+  const [sureClear, setSureClear] = useState(false);
   const week = useAsync(() => api.screentimeWeek(today), [today]);
   const apps = useAsync(() => api.screentimeDay(day), [day]);
   useEffect(() => {
@@ -602,6 +604,22 @@ export function ScreenTimePanel() {
             </button>
           ))}
         </div>
+      </div>
+      <div className="row">
+        <CollectControl what="Record screen time" modeKey="screentime" pauseKey="screentime_pause_until" />
+        <span className="grow" />
+        <button
+          className="btn ghost sm"
+          disabled={!w.some((d) => d.seconds > 0)}
+          onClick={() => {
+            if (!sureClear) return setSureClear(true);
+            setSureClear(false);
+            void api.screentimeClear().then(() => Promise.all([week.reload(), apps.reload()]));
+          }}
+          onBlur={() => setSureClear(false)}
+        >
+          {sureClear ? "Sure? Delete all" : "Clear history"}
+        </button>
       </div>
       {list.length === 0 ? (
         <p className="muted">

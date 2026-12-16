@@ -1,3 +1,4 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, errText, type Account } from "../lib/api";
@@ -12,6 +13,7 @@ import { useAgentApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
+import { CollectControl } from "../ui/collect";
 import { IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
 
 const ALERTS: { kind: string; label: string; hint: string }[] = [
@@ -171,6 +173,17 @@ export function SettingsView() {
         </Group>
 
         <Group title="Privacy">
+          <Row label="What Aru sends where" hint="No Aru account, no telemetry. Your data stays on this computer; connected features talk straight to their own provider.">
+            <button className="btn ghost" onClick={() => void openUrl("https://github.com/aryamthecodebreaker/aru/blob/main/PRIVACY.md")}>
+              Read the list
+            </button>
+          </Row>
+          <Row label="Clipboard history" hint="Pause or turn off before copying something private. Pinned items are kept.">
+            <CollectControl what="Clipboard history" modeKey="clipboard_history" pauseKey="clipboard_pause_until" bare />
+          </Row>
+          <Row label="Screen time" hint="Seconds per app per day, kept on this computer. Clear it in the Screen time panel.">
+            <CollectControl what="Screen time" modeKey="screentime" pauseKey="screentime_pause_until" bare />
+          </Row>
           <Row label="Images in email" hint="Remote images can tell a sender when you opened their email. Hidden until you click Show images, unless you choose Always.">
             <Seg
               label="Images in email"

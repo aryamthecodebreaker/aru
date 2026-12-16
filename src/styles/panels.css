@@ -1681,3 +1681,9 @@ button.bay:hover {
 .tm-locked {
   opacity: 0.55;
 }
+
+/* On / Pause 15 min / Off for clipboard history and screen time. */
+.collect {
+  gap: 8px;
+  margin: 6px 0;
+}

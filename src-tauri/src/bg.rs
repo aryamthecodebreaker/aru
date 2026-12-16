@@ -26,6 +26,15 @@ fn flag(app: &AppHandle, key: &str, default: bool) -> bool {
     }
 }
 
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// Clipboard history / screen time may collect now (Off and Pause honoured).
+fn collecting(app: &AppHandle, mode_key: &str, pause_key: &str) -> bool {
+    clipboard::collecting(setting(app, mode_key).as_deref(), setting(app, pause_key).as_deref(), now_ms())
+}
+
 fn spawn_loop(name: &'static str, every: Duration, mut f: impl FnMut() + Send + 'static) {
     std::thread::Builder::new()
         .name(name.into())
@@ -66,6 +75,12 @@ pub fn start(app: &AppHandle) {
                     return;
                 }
                 last_seq = seq;
+                // Off or paused: don't read the copy at all (no history, no
+                // link cleaning). The baseline above has already moved on,
+                // so nothing copied during a pause is picked up later.
+                if !collecting(&app, "clipboard_history", "clipboard_pause_until") {
+                    return;
+                }
                 let Some(text) = clipboard::native::read_text() else { return };
                 if flag(&app, "clean_links", false) {
                     if let Some(clean) = clipboard::clean_url(&text) {
@@ -132,7 +147,7 @@ pub fn start(app: &AppHandle) {
     {
         let app = app.clone();
         spawn_loop("aru-screentime", Duration::from_secs(screentime::TICK_SECS as u64), move || {
-            if screentime::idle_secs() > 120 {
+            if !collecting(&app, "screentime", "screentime_pause_until") || screentime::idle_secs() > 120 {
                 return;
             }
             let Some(exe) = screentime::foreground_app() else { return };

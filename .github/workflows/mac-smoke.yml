@@ -62,7 +62,7 @@ jobs:
       - name: Native readings (aru --diagnose)
         run: |
           printf 'aru-diagnose-clip' | pbcopy
-          /Applications/Aru.app/Contents/MacOS/aru --diagnose | tee diag.json
+          /Applications/Aru.app/Contents/MacOS/aru --diagnose --check-clipboard aru-diagnose-clip | tee diag.json
           python3 - <<'EOF'
           import json
           d = json.load(open("diag.json"))
@@ -73,8 +73,9 @@ jobs:
           if s["uptime_secs"] <= 0: problems.append("uptime")
           if d["apps"]["count"] < 5: problems.append("apps list")
           if not d["app_icon"]: problems.append("app icon")
-          if not (d["clipboard"] and d["clipboard"]["text"] == "aru-diagnose-clip"): problems.append("clipboard read")
-          if "Ok" not in d["mixer"]: print("::warning::volume: %s" % d["mixer"])
+          if d["clipboard"].get("matches_marker") is not True: problems.append("clipboard read")
+          if "aru-diagnose-clip" in open("diag.json").read(): problems.append("clipboard text leaked into the report")
+          if not d["mixer"]["ok"]: print("::warning::volume: %s" % d["mixer"])
           if d["secret_store"] != "ok": print("::warning::Keychain: %s" % d["secret_store"])
           for p in problems: print("::error::--diagnose: %s" % p)
           raise SystemExit(1 if problems else 0)
