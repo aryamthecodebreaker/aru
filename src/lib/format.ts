@@ -80,7 +80,9 @@ export function relative(whenMs: number, nowMs = Date.now()): string {
   const a = Math.abs(d);
   const min = 60_000;
   if (a < min) return "now";
-  const unit = a < 60 * min ? `${Math.round(a / min)}m` : a < 24 * 60 * min ? `${Math.round(a / (60 * min))}h` : null;
+  // Under a day: hours and minutes, so 90 minutes reads "1h 30m", not "2h".
+  const mins = Math.round(a / min);
+  const unit = mins < 60 ? `${mins}m` : a < 24 * 60 * min ? (mins % 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins / 60}h`) : null;
   if (unit) return d > 0 ? `in ${unit}` : `${unit} ago`;
   const day = startOfDay(whenMs);
   const today = startOfDay(nowMs);
@@ -144,4 +146,34 @@ export function textMeta(t: string): { words: number; chars: number } {
 
 export function isUrl(t: string): boolean {
   return /^https?:\/\/\S+$/i.test(t.trim());
+}
+
+/** Local midnight `n` calendar days after the day holding `ms`. Days are
+ *  counted on the calendar, not as 24-hour blocks, so a daylight-saving
+ *  change (a 23- or 25-hour day) can't push the result off midnight. */
+export function addDays(ms: number, n: number): number {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime();
+}
+
+/** Local midnight on the Monday of the week holding `ms`. */
+export function mondayOf(ms: number): number {
+  const d = new Date(ms);
+  return addDays(ms, -((d.getDay() + 6) % 7));
+}
+
+/** The 7 local midnights of the week starting at `monday`, plus the
+ *  following Monday as the exclusive end. A week is always 7 calendar
+ *  dates, even when it lasts 167 or 169 hours. */
+export function weekDays(monday: number): { days: number[]; end: number } {
+  return { days: Array.from({ length: 7 }, (_, i) => addDays(monday, i)), end: addDays(monday, 7) };
+}
+
+/** Hours since local midnight on the wall clock (9:30 -> 9.5), so the
+ *  calendar grid lines up on days that skip or repeat an hour. */
+export function wallHours(ms: number, dayStart: number): number {
+  if (ms <= dayStart) return 0;
+  if (ms >= addDays(dayStart, 1)) return 24;
+  const d = new Date(ms);
+  return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
 }

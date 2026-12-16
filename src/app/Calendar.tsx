@@ -2,7 +2,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { CalendarPlus, ChevronLeft, ChevronRight, ExternalLink, MapPin, Pencil, Plus, Repeat, Trash2, Video, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText, MY_EVENTS, type Account, type CalEvent, type MyEvent } from "../lib/api";
-import { startOfDay, time } from "../lib/format";
+import { addDays, mondayOf, startOfDay, time, wallHours, weekDays } from "../lib/format";
 import { useAsync, useEvent, useJsonSetting, useNow } from "../lib/hooks";
 import { calendarShortcut } from "../lib/calendar-shortcuts";
 import { meetingUrl } from "../lib/links";
@@ -13,13 +13,7 @@ import { SyncNotice } from "./SyncNotice";
 import { friendlySyncError, needsSignIn } from "../lib/syncerror";
 import { AddAccount, CalendarStep } from "./AddAccount";
 
-const DAY = 86_400_000;
 const HOUR_PX = 48;
-
-function mondayOf(ms: number) {
-  const d = new Date(startOfDay(ms));
-  return d.getTime() - ((d.getDay() + 6) % 7) * DAY;
-}
 
 /** Side-by-side lanes for overlapping events within one day. */
 function lanes(evs: CalEvent[]) {
@@ -61,7 +55,7 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
   const [enableLater, setEnableLater] = useJsonSetting<boolean>("calendar.enable_later", false);
   const mineOn = !hidden.includes(MY_EVENTS);
   const shown = [...(accounts.data ?? []).filter((a) => !hidden.includes(a.email)).map((a) => a.email), ...(mineOn ? [MY_EVENTS] : [])];
-  const page = useAsync(() => (shown.length ? api.calendarEvents(shown, week / 1000, (week + 7 * DAY) / 1000) : Promise.resolve({ events: [], errors: {} })), [week, shown.join(",")]);
+  const page = useAsync(() => (shown.length ? api.calendarEvents(shown, week / 1000, addDays(week, 7) / 1000) : Promise.resolve({ events: [], errors: {} })), [week, shown.join(",")]);
   useEvent("calendar:changed", () => void page.reload());
   useEvent("accounts:changed", () => void accounts.reload());
   const [sel, setSel] = useState<CalEvent | null>(null);
@@ -87,13 +81,14 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
         altKey: event.altKey,
         metaKey: event.metaKey,
       });
-      if (!shortcut) return;
+      // Not while an event card or the editor is open over the week.
+      if (!shortcut || document.querySelector("[role=dialog]")) return;
 
       event.preventDefault();
       if (shortcut === "today") {
         setWeek(mondayOf(Date.now()));
       } else {
-        setWeek((current) => current + (shortcut === "previous-week" ? -7 : 7) * DAY);
+        setWeek((current) => addDays(current, shortcut === "previous-week" ? -7 : 7));
       }
     };
 
@@ -101,13 +96,15 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const days = Array.from({ length: 7 }, (_, i) => week + i * DAY);
+  // Calendar dates, not 24-hour steps: a daylight-saving week is 167 or
+  // 169 hours long but still has 7 days that each start at midnight.
+  const { days } = weekDays(week);
   const events = page.data?.events ?? [];
   const byDay = useMemo(
     () =>
       days.map((d) => {
         const s = d / 1000;
-        const e = s + 86_400;
+        const e = addDays(d, 1) / 1000;
         return {
           allDay: events.filter((x) => x.all_day && x.start < e && x.end > s),
           timed: events.filter((x) => !x.all_day && x.start < e && x.end > s),
@@ -117,8 +114,8 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
     [events, week],
   );
   const today = startOfDay(now);
-  const nowTop = ((now - today) / 3_600_000) * HOUR_PX;
-  const label = `${new Date(week).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${new Date(week + 6 * DAY).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
+  const nowTop = wallHours(now, today) * HOUR_PX;
+  const label = `${new Date(week).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${new Date(addDays(week, 6)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
   const linked = (accounts.data ?? []).some(hasCalendar);
   const loaded = accounts.data !== undefined && accounts.data !== null;
 
@@ -127,7 +124,9 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
     let s = startMs;
     if (s === undefined) {
       const thisWeek = week === mondayOf(Date.now());
-      s = thisWeek ? Math.ceil((Date.now() + 1) / 3_600_000) * 3_600_000 : week + 9 * 3_600_000;
+      // Local hours: in a half-hour zone such as India, a whole UTC hour is :30.
+      const n = new Date();
+      s = thisWeek ? new Date(n.getFullYear(), n.getMonth(), n.getDate(), n.getHours() + 1).getTime() : atHalfHour(week, 18);
     }
     setEditing(blankEvent(s));
   };
@@ -148,10 +147,10 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
           <button className="btn sm" onClick={() => setWeek(mondayOf(Date.now()))} disabled={week === mondayOf(now)}>
             This week
           </button>
-          <button className="icon-btn" aria-label="Previous week" onClick={() => setWeek((w) => w - 7 * DAY)}>
+          <button className="icon-btn" aria-label="Previous week" onClick={() => setWeek((w) => addDays(w, -7))}>
             <ChevronLeft />
           </button>
-          <button className="icon-btn" aria-label="Next week" onClick={() => setWeek((w) => w + 7 * DAY)}>
+          <button className="icon-btn" aria-label="Next week" onClick={() => setWeek((w) => addDays(w, 7))}>
             <ChevronRight />
           </button>
           <span className="cal-range num">{label}</span>
@@ -255,10 +254,11 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
                 }}
               >
                 {byDay[i].timed.map((e) => {
+                  // Placed by wall-clock time, so the grid's hour labels stay
+                  // right on a day that skips or repeats an hour.
                   const s = Math.max(e.start * 1000, d);
-                  const en = Math.min(e.end * 1000, d + DAY);
-                  const top = ((s - d) / 3_600_000) * HOUR_PX;
-                  const h = Math.max(20, ((en - s) / 3_600_000) * HOUR_PX - 2);
+                  const top = wallHours(s, d) * HOUR_PX;
+                  const h = Math.max(20, (wallHours(e.end * 1000, d) - wallHours(s, d)) * HOUR_PX - 2);
                   const { lane, of } = L.get(e)!;
                   const live = e.start * 1000 <= now && now < e.end * 1000;
                   return (

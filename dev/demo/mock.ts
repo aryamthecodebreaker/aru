@@ -66,8 +66,16 @@ const ev = (i: number, day: number, e: (typeof EVENTS)[number]) => ({
   location: (e as { loc?: string }).loc ?? "", description: "", start: at(day, e.h, e.m), end: at(day, e.h, e.m) + e.len * 60, all_day: false,
   link: "", meet: (e as { meet?: boolean }).meet ? "https://meet.example.com/abc" : "",
 });
+// ?calls: a focus block on now plus two calls at 15:00 (try the clock at 14:50).
+const CALLS = new URLSearchParams(location.search).has("calls");
 const WEEK = [
   ...EVENTS.map((e, i) => ev(i, 0, e)),
+  ...(CALLS
+    ? [
+        ev(20, 0, { title: "Focus block", h: 14, m: 0, len: 120, cal: A, color: "#5aa9ff" }),
+        { ...ev(21, 0, { title: "Client check-in", h: 15, m: 0, len: 30, cal: B, color: "#c58bff", meet: true }), meet: "https://zoom.us/j/555" },
+      ]
+    : []),
   ev(10, 1, { title: "Investor update call", h: 11, m: 30, len: 30, cal: A, color: "#5aa9ff", meet: true }),
   ev(11, 1, { title: "Ship v0.3", h: 16, m: 0, len: 60, cal: A, color: "#5aa9ff" }),
   ev(12, 2, { title: "1:1 with Jonah", h: 10, m: 30, len: 30, cal: A, color: "#5aa9ff" }),
@@ -243,6 +251,7 @@ const responses: Record<string, (a: any) => unknown> = {
   ],
   calendar_events: (a) => ({ events: [...(FRESH ? [] : WEEK), ...((a.accounts as string[]).includes("local") ? myEvents() : [])], errors: {} }),
   calendar_upcoming: () => [...(FRESH ? [] : WEEK), ...myEvents()],
+  calendar_status: () => ({ checked: FRESH ? 1 : 3, hidden: 0, attention: [], refreshed_at: Math.floor(NOW / 1000) }),
   // Saving to Google Calendar: a signed-out (or pre-0.2.11) account needs a new sign-in first.
   gcal_event_create: (a) => {
     const acct = ACCOUNTS.find((x) => x.email === a.account);
@@ -487,6 +496,7 @@ if (new URLSearchParams(location.search).has("signedout")) {
   responses.mail_list = (a) => ({ ...(ml(a) as object), errors: { [B2.email]: "SIGN_IN_AGAIN" } });
   responses.calendar_events = (a) => ({ ...(ce(a) as object), errors: { [B2.email]: "SIGN_IN_AGAIN" } });
   responses.mail_unread = (a) => (mu(a) as any[]).map((u) => (u.account === B2.email ? { ...u, error: "SIGN_IN_AGAIN" } : u));
+  responses.calendar_status = () => ({ checked: 2, hidden: 0, attention: [{ account: B2.email, reason: "sign_in", detail: "", last_known: false }], refreshed_at: Math.floor(NOW / 1000) });
   responses.account_add = () => {
     B2.needs_auth = false;
     responses.mail_list = ml;

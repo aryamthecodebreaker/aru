@@ -1,7 +1,8 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowDownLeft, ArrowUpRight, Video } from "lucide-react";
-import { api, type CalEvent } from "../../lib/api";
-import { dayMonth, money, moneyShort, relative, startOfDay, time } from "../../lib/format";
+import { useState } from "react";
+import { api, MY_EVENTS, type CalEvent, type CalStatus } from "../../lib/api";
+import { addDays, dayMonth, money, moneyShort, relative, startOfDay, time } from "../../lib/format";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
 import { CopyLink, Linked } from "../../ui/links";
@@ -101,27 +102,75 @@ function groupByDay(events: CalEvent[]) {
   return [...days.entries()].sort((a, b) => a[0] - b[0]);
 }
 
+export const needsAttention = (n: number) => `${n} calendar${n > 1 ? "s need" : " needs"} attention`;
+
+/** Which visible calendars didn't answer the last refresh. Hidden ones
+ *  never show here: they're absent by choice. */
+function CalAttention({ status }: { status: CalStatus | null }) {
+  if (!status?.attention.length) return null;
+  return (
+    <div className="calp-attn" role="status">
+      <strong>{needsAttention(status.attention.length)}</strong>
+      {status.attention.map((p) => (
+        <span key={p.account} className="calp-attn-row">
+          <span className="faint truncate">
+            {p.account === MY_EVENTS ? "My events" : p.account}
+            {" · "}
+            {p.reason === "sign_in" || needsSignIn(p.detail) ? "Google signed you out" : p.last_known ? "couldn't refresh, showing last known events" : "couldn't refresh"}
+          </span>
+          {(p.reason === "sign_in" || needsSignIn(p.detail)) && p.account.includes("@") && <Reconnect account={p.account} />}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** One click back in: opens Google's page, you press Allow, done. */
+function Reconnect({ account }: { account: string }) {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
+  if (state === "done") return <span className="faint">Signed in. Events are back in a minute or two.</span>;
+  return (
+    <button
+      className="btn sm primary"
+      disabled={state === "busy"}
+      onClick={() => {
+        setState("busy");
+        api
+          .accountAdd(account)
+          .then(() => setState("done"))
+          .catch(() => setState("error"));
+      }}
+    >
+      {state === "busy" ? "Finish in your browser…" : state === "error" ? "Try again" : "Sign in again"}
+    </button>
+  );
+}
+
 export function CalendarPanel() {
-  const { accounts, events } = useNotch();
+  const { accounts, events, calStatus } = useNotch();
   const now = useNow(30_000);
   // My events work without any account, so only an empty calendar asks for one.
   if (!accounts.length && !events.length) return <NotConnected what="your next week of events" />;
   const upcoming = events.filter((e) => e.end * 1000 > now).sort((a, b) => a.start - b.start);
-  if (!upcoming.length)
+  if (!upcoming.length) {
+    // "Clear" only when every calendar you show actually answered.
+    const partial = !!calStatus?.attention.length;
     return (
       <div className="empty">
-        <h3>A clear week</h3>
-        <p>No events in the next 7 days on the calendars you show.</p>
+        <h3>{partial ? "Nothing on the calendars that loaded" : "A clear week"}</h3>
+        {partial ? <CalAttention status={calStatus} /> : <p>No events in the next 7 days on the calendars you show.</p>}
         <button className="btn" onClick={() => void api.openMain("calendar")}>Open calendar</button>
       </div>
     );
+  }
   const today = startOfDay(now);
   return (
     <div className="calp">
+      <CalAttention status={calStatus} />
       {groupByDay(upcoming).map(([day, list]) => (
         <section key={day} className="calp-day">
           <h2 className="calp-date">
-            {day === today ? "Today" : day === today + 86_400_000 ? "Tomorrow" : new Date(day).toLocaleDateString("en-GB", { weekday: "long" })}
+            {day === today ? "Today" : day === addDays(today, 1) ? "Tomorrow" : new Date(day).toLocaleDateString("en-GB", { weekday: "long" })}
             <span className="faint"> {dayMonth(day, now)}</span>
           </h2>
           <ul className="list">
