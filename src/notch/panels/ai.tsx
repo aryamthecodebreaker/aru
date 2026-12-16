@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, errText, type Limits, type UsageSnapshot, type UsageWindow } from "../../lib/api";
-import { count, dayMonth, duration, isoDay } from "../../lib/format";
+import { count, dayMonth, duration, isoDay, relative } from "../../lib/format";
 import { useAsync, useNow } from "../../lib/hooks";
 import { Meter } from "../../ui/controls";
 import { Led } from "../../ui/Led";
@@ -44,8 +44,8 @@ function WindowRow({ name, w, now }: { name: string; w: UsageWindow | null | und
     <div className="lim-row">
       <span className="lim-name">{name}</span>
       <Meter value={w.used_percent} label={`${name} used`} segments={24} />
-      <Led className="lim-pct" text={`${Math.round(w.used_percent)}%`} dot={2} />
-      <span className="faint lim-reset">{left != null && left > 0 ? `resets in ${duration(left / 1000)}` : ""}</span>
+      <Led className="lim-pct" text={w.reset_passed ? "--" : `${Math.round(w.used_percent)}%`} dot={2} color={w.reset_passed ? "var(--ink-3)" : undefined} />
+      <span className="faint lim-reset">{w.reset_passed ? "Reset passed · waiting for a reading" : left != null && left > 0 ? `resets in ${duration(left / 1000)}` : ""}</span>
     </div>
   );
 }
@@ -53,7 +53,11 @@ function WindowRow({ name, w, now }: { name: string; w: UsageWindow | null | und
 function LimitsBlock({ title, l, now, missing }: { title: string; l: Limits | null | undefined; now: number; missing: React.ReactNode }) {
   return (
     <div className="lim">
-      <h2 className="bay-h">{title}</h2>
+      <h2 className="bay-h">
+        {title}
+        {/* Each provider's own reading time: one can be hours older than the other. */}
+        {l && <span className="faint lim-read"> · read {relative(l.read_at * 1000, now).replace(/^now$/, "just now")}</span>}
+      </h2>
       {l ? (
         <>
           <WindowRow name="5 hours" w={l.five_hour} now={now} />

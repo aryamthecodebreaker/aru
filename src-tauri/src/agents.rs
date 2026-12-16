@@ -44,6 +44,11 @@ pub struct Ask {
     /// What it wants to do: the command, the file, the URL.
     pub detail: String,
     pub at: i64,
+    /// Everything the request would do, as it will run: the whole command,
+    /// the file and its change. Allow is only offered when this is complete.
+    pub full: String,
+    /// Unix seconds when the notch stops waiting and the terminal asks.
+    pub until: i64,
     /// False once the wait ran out (answer in the terminal instead).
     pub can_answer: bool,
 }
@@ -149,6 +154,42 @@ pub fn describe(tool: &str, input: &Value) -> String {
         }
     });
     first_line(&text, 160)
+}
+
+/// The most the notch shows of one request. Anything longer is answered in
+/// the terminal, where it can be read in full.
+pub const REVIEW_MAX: usize = 4000;
+
+/// The whole of what a permission request would do, for review before
+/// Allow. None when it can't be shown completely (too long, or a tool whose
+/// input isn't plain text), so the request goes to the terminal instead.
+pub fn review(tool: &str, input: &Value) -> Option<String> {
+    let s = |k: &str| input.get(k).and_then(Value::as_str);
+    let text = match tool {
+        "Bash" | "PowerShell" => s("command")?.to_string(),
+        "Read" => s("file_path")?.to_string(),
+        "Write" => format!("{}\n\n{}", s("file_path")?, s("content").unwrap_or("")),
+        "Edit" => format!("{}\n\n{}", s("file_path")?, diff(s("old_string").unwrap_or(""), s("new_string").unwrap_or(""))),
+        "MultiEdit" => {
+            let edits = input.get("edits")?.as_array()?;
+            let parts: Option<Vec<String>> = edits
+                .iter()
+                .map(|e| Some(diff(e.get("old_string")?.as_str()?, e.get("new_string")?.as_str()?)))
+                .collect();
+            format!("{}\n\n{}", s("file_path")?, parts?.join("\n\n"))
+        }
+        "WebFetch" => s("url")?.to_string(),
+        "WebSearch" => s("query")?.to_string(),
+        // Any other tool: its input exactly as Claude Code sent it.
+        _ => serde_json::to_string_pretty(input).ok()?,
+    };
+    (!text.trim().is_empty() && text.chars().count() <= REVIEW_MAX).then_some(text)
+}
+
+/// An edit as "- old" / "+ new" lines.
+fn diff(old: &str, new: &str) -> String {
+    let side = |sign: char, t: &str| t.lines().map(|l| format!("{sign} {l}")).collect::<Vec<_>>().join("\n");
+    [side('-', old), side('+', new)].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 /// Apply one Claude Code hook event to the session list. Returns the alert
@@ -270,6 +311,19 @@ pub fn decide(app: &AppHandle, id: u64, allow: bool) -> bool {
     sent
 }
 
+/// The user chose "Answer in terminal": stop waiting on the notch without
+/// sending Allow or Deny, so Claude Code asks in the terminal as usual.
+pub fn hand_off(app: &AppHandle, id: u64) {
+    // Dropping the sender ends the wait with no answer.
+    drop(lock(&hub().waiting).remove(&id));
+    for a in lock(&hub().claude).values_mut() {
+        if let Some(ask) = a.ask.as_mut().filter(|k| k.id == id) {
+            ask.can_answer = false;
+        }
+    }
+    changed(app);
+}
+
 fn setting(app: &AppHandle, key: &str) -> Option<String> {
     let st = app.state::<AppState>();
     let db = st.db.lock().ok()?;
@@ -295,11 +349,16 @@ fn permission(app: &AppHandle, ev: &Value) -> String {
     if tool == "AskUserQuestion" || tool == "ExitPlanMode" {
         return String::new();
     }
-    let detail = describe(&tool, ev.get("tool_input").unwrap_or(&Value::Null));
+    let input = ev.get("tool_input").unwrap_or(&Value::Null);
+    let detail = describe(&tool, input);
+    // Allow is only offered for what can be read in full. Anything else is
+    // answered in the terminal straight away, with no wait.
+    let Some(full) = review(&tool, input) else { return String::new() };
     let id = hub().next.fetch_add(1, Ordering::Relaxed) + 1;
     let (tx, rx) = mpsc::channel();
     lock(&hub().waiting).insert(id, tx);
     let at = now();
+    let hold = hold_secs(app);
     let project = {
         let mut m = lock(&hub().claude);
         apply(&mut m, &serde_json::json!({ "session_id": sid, "hook_event_name": "PreToolUse", "cwd": ev.get("cwd") }), at);
@@ -307,24 +366,28 @@ fn permission(app: &AppHandle, ev: &Value) -> String {
         a.state = "waiting".into();
         a.since = at;
         a.note = Some(format!("Allow {tool}?"));
-        a.ask = Some(Ask { id, tool: tool.clone(), detail: detail.clone(), at, can_answer: true });
+        a.ask = Some(Ask { id, tool: tool.clone(), detail: detail.clone(), full, at, until: at + hold as i64, can_answer: true });
         a.project.clone()
     };
     changed(app);
     alert(app, "agent-ask", format!("Claude asks · {project}"), format!("{tool}: {detail}"), None);
 
-    let answer = rx.recv_timeout(Duration::from_secs(hold_secs(app)));
+    let answer = rx.recv_timeout(Duration::from_secs(hold));
     lock(&hub().waiting).remove(&id);
     {
         let mut m = lock(&hub().claude);
         if let Some(a) = m.get_mut(&sid) {
+            // Only this request's card changes: a newer request from the
+            // same session keeps its own.
+            let mine = a.ask.as_ref().is_some_and(|k| k.id == id);
             match answer {
-                Ok(_) => {
+                Ok(_) if mine => {
                     a.ask = None;
                     a.note = None;
                     a.state = "working".into();
                     a.since = now();
                 }
+                Ok(_) => {}
                 Err(_) => {
                     if let Some(k) = a.ask.as_mut().filter(|k| k.id == id) {
                         k.can_answer = false;
@@ -439,6 +502,25 @@ pub fn token(data_dir: &Path) -> String {
 }
 
 pub fn start(app: &AppHandle) {
+    // Codex: poll its session logs. Started first and on its own, so Codex
+    // still shows up when the hook port below can't be opened.
+    {
+        let app = app.clone();
+        std::thread::Builder::new()
+            .name("aru-agents-codex".into())
+            .spawn(move || loop {
+                crate::life::guarded(|| {
+                    let fresh = crate::usage::codex_live(now());
+                    let differs = *lock(&hub().codex) != fresh;
+                    if differs {
+                        *lock(&hub().codex) = fresh;
+                        changed(&app);
+                    }
+                });
+                std::thread::sleep(Duration::from_secs(4));
+            })
+            .expect("spawn codex poll");
+    }
     let token = token(&app.state::<AppState>().data_dir);
     let listener = match TcpListener::bind(("127.0.0.1", PORT)) {
         Ok(l) => l,
@@ -447,38 +529,20 @@ pub fn start(app: &AppHandle) {
             return;
         }
     };
-    {
-        let app = app.clone();
-        std::thread::Builder::new()
-            .name("aru-agents-http".into())
-            .spawn(move || {
-                for stream in listener.incoming().flatten() {
-                    let app = app.clone();
-                    let token = token.clone();
-                    // Own thread: a permission request can wait for minutes.
-                    let _ = std::thread::Builder::new().name("aru-agents-req".into()).spawn(move || {
-                        crate::life::guarded(|| handle(&app, stream, &token));
-                    });
-                }
-            })
-            .expect("spawn agents server");
-    }
-    // Codex: poll its session logs.
     let app = app.clone();
     std::thread::Builder::new()
-        .name("aru-agents-codex".into())
-        .spawn(move || loop {
-            crate::life::guarded(|| {
-                let fresh = crate::usage::codex_live(now());
-                let differs = *lock(&hub().codex) != fresh;
-                if differs {
-                    *lock(&hub().codex) = fresh;
-                    changed(&app);
-                }
-            });
-            std::thread::sleep(Duration::from_secs(4));
+        .name("aru-agents-http".into())
+        .spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let app = app.clone();
+                let token = token.clone();
+                // Own thread: a permission request can wait for minutes.
+                let _ = std::thread::Builder::new().name("aru-agents-req".into()).spawn(move || {
+                    crate::life::guarded(|| handle(&app, stream, &token));
+                });
+            }
         })
-        .expect("spawn codex poll");
+        .expect("spawn agents server");
 }
 
 // -------------------------------------------------------------- the hook
@@ -529,8 +593,9 @@ pub fn run_hook() {
 /// permission request, which is the one that waits for an answer.
 const EVENTS: [&str; 6] = ["SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop", "SessionEnd"];
 
-fn is_ours(entry: &Value) -> bool {
-    let s = entry.to_string();
+/// One hook command of Aru's (current, or the old stops log).
+fn is_ours(hook: &Value) -> bool {
+    let s = hook.to_string();
     s.contains("--aru-hook") || s.contains("claude-stops.log")
 }
 
@@ -559,9 +624,18 @@ pub fn install_hooks(settings: &mut serde_json::Map<String, Value>, exe: &str, a
 pub fn remove_hooks(settings: &mut serde_json::Map<String, Value>) {
     let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else { return };
     for list in hooks.values_mut() {
-        if let Some(list) = list.as_array_mut() {
-            list.retain(|e| !is_ours(e));
+        let Some(list) = list.as_array_mut() else { continue };
+        // A group can hold someone else's hooks next to Aru's: take out
+        // only Aru's, and the group only once nothing else is left in it.
+        for group in list.iter_mut() {
+            if let Some(inner) = group.get_mut("hooks").and_then(Value::as_array_mut) {
+                inner.retain(|h| !is_ours(h));
+            }
         }
+        list.retain(|g| match g.get("hooks").and_then(Value::as_array) {
+            Some(inner) => !inner.is_empty(),
+            None => !is_ours(g),
+        });
     }
     hooks.retain(|_, v| v.as_array().is_none_or(|l| !l.is_empty()));
 }
@@ -633,6 +707,36 @@ mod tests {
         assert_eq!(project_of("/home/me/proj/"), "proj");
         assert_eq!(project_of(""), "Claude");
         assert_eq!(first_line(&"x".repeat(10), 5).chars().count(), 5);
+    }
+
+    #[test]
+    fn review_shows_the_whole_request_or_nothing() {
+        // A multi-line command is shown whole, not just its first line.
+        assert_eq!(review("Bash", &json!({ "command": "cd x\nrm -rf build" })).as_deref(), Some("cd x\nrm -rf build"));
+        // An edit shows the change, not only the file name.
+        let e = review("Edit", &json!({ "file_path": "/a/b.rs", "old_string": "let x = 1;", "new_string": "let x = 2;" })).unwrap();
+        assert_eq!(e, "/a/b.rs\n\n- let x = 1;\n+ let x = 2;");
+        let w = review("Write", &json!({ "file_path": "/a/new.txt", "content": "hello" })).unwrap();
+        assert!(w.ends_with("hello"));
+        let m = review("MultiEdit", &json!({ "file_path": "/f", "edits": [{ "old_string": "a", "new_string": "b" }, { "old_string": "c", "new_string": "d" }] })).unwrap();
+        assert!(m.contains("- a\n+ b") && m.contains("- c\n+ d"));
+        // Unknown tools: their input as sent.
+        assert!(review("mcp__x__y", &json!({ "q": 1 })).unwrap().contains("\"q\": 1"));
+        // Too long, missing or empty: no inline Allow, the terminal asks.
+        assert!(review("Bash", &json!({ "command": "x".repeat(REVIEW_MAX + 1) })).is_none());
+        assert!(review("Bash", &json!({})).is_none());
+        assert!(review("Edit", &json!({ "old_string": "a" })).is_none());
+        assert!(review("Odd", &json!({})).is_some_and(|t| t == "{}"));
+    }
+
+    #[test]
+    fn removing_hooks_keeps_other_hooks_in_a_shared_group() {
+        let mut v = json!({ "hooks": { "Stop": [{ "hooks": [
+            { "type": "command", "command": "C:/Aru/aru.exe", "args": ["--aru-hook"] },
+            { "type": "command", "command": "mine.sh" }
+        ] }] } });
+        remove_hooks(v.as_object_mut().unwrap());
+        assert_eq!(v["hooks"]["Stop"][0]["hooks"], json!([{ "type": "command", "command": "mine.sh" }]));
     }
 
     #[test]

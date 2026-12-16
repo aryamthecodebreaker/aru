@@ -102,7 +102,13 @@ export type Subscription = {
 };
 export type SyncResult = { account: string; scanned: number; added: number; complete: boolean };
 
-export type UsageWindow = { used_percent: number; resets_at: number | null; window_minutes: number | null };
+export type UsageWindow = {
+  used_percent: number;
+  resets_at: number | null;
+  window_minutes: number | null;
+  /** The reset passed after the last reading: the 0% is inferred, not read. */
+  reset_passed?: boolean;
+};
 export type Limits = { five_hour: UsageWindow | null; weekly: UsageWindow | null; read_at: number };
 export type UsageSnapshot = { claude: Limits | null; codex: Limits | null; claude_connected: boolean; claude_plan: string | null };
 
@@ -197,7 +203,18 @@ export type Converted = { src: string; out: string | null; error: string | null 
 export type Picked = { hex: string; r: number; g: number; b: number; x: number; y: number };
 /** A font read from the app under the pointer (system/font.rs). */
 export type FontInfo = { family: string; px: number | null; weight: number | null; italic: boolean; sample: string };
-export type AgentAsk = { id: number; tool: string; detail: string; at: number; can_answer: boolean };
+export type AgentAsk = {
+  id: number;
+  tool: string;
+  /** One line, for alerts and the board. */
+  detail: string;
+  /** The whole request as it will run (command, or file and change). */
+  full: string;
+  at: number;
+  /** When the notch stops waiting and the terminal asks instead. */
+  until: number;
+  can_answer: boolean;
+};
 export type Agent = {
   id: string;
   tool: "claude" | "codex";
@@ -288,6 +305,7 @@ export const api = {
   claudeStats: () => call<ClaudeStats>("claude_stats"),
   agents: () => call<Agent[]>("agents_list"),
   agentsDecide: (id: number, allow: boolean) => call<boolean>("agents_decide", { id, allow }),
+  agentsHandOff: (id: number) => call<void>("agents_hand_off", { id }),
   agentsSetApprove: (on: boolean, hold?: number) => call<void>("agents_set_approve", { on, hold: hold ?? null }),
 
   clipHistory: () => call<Clip[]>("clip_history"),

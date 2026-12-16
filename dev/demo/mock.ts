@@ -150,7 +150,7 @@ const SETTINGS: Record<string, string> = {
 // Coding agents: mutable so the demo can play a permission request.
 const AGENTS: any[] = [
   { id: "a1", tool: "claude", project: "website", cwd: "C:/code/website", state: "waiting", prompt: "Make the hero load faster", note: "Allow Bash?", started: S - 900, since: S - 8, updated: S - 8,
-    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, can_answer: true } },
+    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", full: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, until: S + 600, can_answer: true } },
   { id: "a2", tool: "claude", project: "aru", cwd: "C:/code/aru", state: "working", prompt: "Write tests for the money parser", note: null, started: S - 2400, since: S - 252, updated: S - 3, ask: null },
   { id: "a3", tool: "codex", project: "api", cwd: "C:/code/api", state: "working", prompt: null, note: null, started: S - 600, since: S - 95, updated: S - 5, ask: null },
   { id: "a4", tool: "claude", project: "notes", cwd: "C:/code/notes", state: "done", prompt: "Summarise this week's meetings", note: null, started: S - 4000, since: S - 1260, updated: S - 1260, ask: null },
@@ -166,6 +166,12 @@ const responses: Record<string, (a: any) => unknown> = {
     Object.assign(ag, { ask: null, note: null, state: a.allow ? "working" : "done", since: Math.floor(Date.now() / 1000) });
     agentsChanged();
     return true;
+  },
+  agents_hand_off: (a) => {
+    const ag = AGENTS.find((x) => x.ask?.id === a.id);
+    if (ag) ag.ask = { ...ag.ask, can_answer: false };
+    agentsChanged();
+    return null;
   },
   command_status: () => ({ hotkey: "auto", active: "Alt+Space" }),
   command_open: () => { void emit("notch:command", true); return null; },

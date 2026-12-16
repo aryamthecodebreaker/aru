@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CalEvent, Stats } from "../lib/api";
-import { agentsText, dwell, TICKER_KEYS, tickerItems, type TickerInput } from "./ticker";
+import { admitAlert, agentsText, dwell, rotation, TICKER_KEYS, tickerItems, type TickerInput } from "./ticker";
 
 const now = new Date(2026, 11, 3, 14, 5).getTime();
 const stats: Stats = {
@@ -96,5 +96,35 @@ describe("ticker", () => {
   it("gives long text time to crawl", () => {
     expect(dwell("CPU 23%", 16)).toBe(4.5);
     expect(dwell("x".repeat(26), 16)).toBeCloseTo(7.3);
+  });
+});
+
+describe("a waiting agent stays reachable", () => {
+  it("a song doesn't replace a question while someone waits", () => {
+    const ask = { kind: "agent-ask" };
+    const song = { kind: "media" };
+    expect(admitAlert(ask, song, 1)).toBe(ask);
+    // Nobody waiting any more: the song shows.
+    expect(admitAlert(ask, song, 0)).toBe(song);
+    // Other alerts still come through, and a question replaces a song.
+    const meeting = { kind: "meeting" };
+    expect(admitAlert(ask, meeting, 1)).toBe(meeting);
+    expect(admitAlert(song, ask, 1)).toBe(ask);
+    expect(admitAlert(null, song, 1)).toBe(song);
+  });
+
+  it("the pill comes back to who needs you after every other reading", () => {
+    const item = (key: string, text: string) => ({ key, text }) as ReturnType<typeof tickerItems>[number];
+    const items = [item("time", "10:00"), item("agents", "ARU NEEDS YOU"), item("music", "♪ x"), item("cpu", "CPU 3%")];
+    const r = rotation(items, true).map((x) => x.key);
+    expect(r).toEqual(["agents", "time", "agents", "music", "agents", "cpu"]);
+    expect(rotation(items, false)).toBe(items);
+    expect(rotation([item("agents", "ARU NEEDS YOU")], true).map((x) => x.key)).toEqual(["agents"]);
+  });
+
+  it("an inferred reset isn't shown as a reading", () => {
+    const d: TickerInput = { now: 0, stats: null, events: [], unread: [], weather: null, media: null, unit: "C",
+      usage: { claude: { five_hour: { used_percent: 0, resets_at: null, window_minutes: 300, reset_passed: true }, weekly: null, read_at: 0 }, codex: null, claude_connected: true, claude_plan: null } };
+    expect(tickerItems(["claude"], d)).toEqual([]);
   });
 });

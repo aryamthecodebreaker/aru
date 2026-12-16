@@ -55,7 +55,8 @@ export function tickerItems(enabled: TickerKey[], d: TickerInput): { key: Ticker
   // A full 5-hour limit says when it frees up instead of a bare 100%.
   const limit = (name: string, l: UsageSnapshot["claude"]) => {
     const w = l?.five_hour;
-    if (!w) return null;
+    // Reset since the last reading: a 0% would be a guess, so say nothing.
+    if (!w || w.reset_passed) return null;
     const left = w.resets_at != null ? w.resets_at * 1000 - d.now : 0;
     return w.used_percent >= 100 && left > 0 ? `${name} FULL ${until(left)}` : `${name} ${Math.round(w.used_percent)}%`;
   };
@@ -89,4 +90,25 @@ export function agentsText(agents: Agent[]): string | null {
 /** Seconds to keep an item up: long text gets time to crawl past. */
 export function dwell(text: string, fitChars: number): number {
   return text.length <= fitChars ? 4.5 : 4.5 + (text.length - fitChars) * 0.28;
+}
+
+/** The pill's rotation. While an agent waits on you, its line comes back
+ *  after every other reading, so a song or the clock never hides it for long. */
+export function rotation(items: { key: TickerKey; text: string }[], agentsWaiting: boolean): { key: TickerKey; text: string }[] {
+  const ask = agentsWaiting ? items.find((x) => x.key === "agents") : undefined;
+  if (!ask) return items;
+  const rest = items.filter((x) => x !== ask);
+  if (!rest.length) return [ask];
+  return rest.flatMap((x) => [ask, x]);
+}
+
+type Peekable = { kind: string };
+
+/** Which alert the notch should show when `incoming` arrives while `current`
+ *  is up. A question from an agent outranks a passing announcement such as a
+ *  new track: the track still updates the player, it just doesn't take the
+ *  question's place while someone is waiting. */
+export function admitAlert<A extends Peekable>(current: A | null, incoming: A, agentsWaiting: number): A | null {
+  if (current?.kind === "agent-ask" && agentsWaiting > 0 && incoming.kind === "media") return current;
+  return incoming;
 }
