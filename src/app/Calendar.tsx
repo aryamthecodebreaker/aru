@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText, MY_EVENTS, type Account, type CalEvent, type MyEvent } from "../lib/api";
 import { addDays, mondayOf, startOfDay, time, wallHours, weekDays } from "../lib/format";
 import { useAsync, useEvent, useJsonSetting, useNow } from "../lib/hooks";
+import { calendarShortcut } from "../lib/calendar-shortcuts";
 import { meetingUrl } from "../lib/links";
 import { editorTimes, fromInputs, myEventId, toInputs } from "../lib/myevents";
 import { CopyLink, Linked } from "../ui/links";
@@ -66,6 +67,33 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
   useEffect(() => {
     const h = new Date().getHours();
     grid.current?.scrollTo({ top: Math.max(0, (Math.min(h, 20) - 1) * HOUR_PX) });
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      const typing =
+        target instanceof HTMLElement &&
+        target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])") !== null;
+      const shortcut = calendarShortcut(event.key, {
+        typing,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+      });
+      // Not while an event card or the editor is open over the week.
+      if (!shortcut || document.querySelector("[role=dialog]")) return;
+
+      event.preventDefault();
+      if (shortcut === "today") {
+        setWeek(mondayOf(Date.now()));
+      } else {
+        setWeek((current) => addDays(current, shortcut === "previous-week" ? -7 : 7));
+      }
+    };
+
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   // Calendar dates, not 24-hour steps: a daylight-saving week is 167 or
