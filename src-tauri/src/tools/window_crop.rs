@@ -1,12 +1,19 @@
-//! Window crop: Crop part of a window into its own small live window.
+//! Window crop (Windows): pick part of a window and keep a live view of
+//! just that part in its own small window (a DWM thumbnail).
 //! Called from the UI as `api.tool("window-crop", action, args)`. Owner: "Build screen and mouse tools".
 
-use serde_json::Value;
+use super::mouse_helpers::kit;
+use serde_json::{json, Value};
 use tauri::AppHandle;
 
-pub fn call(_app: &AppHandle, action: &str, _args: Value) -> Result<Value, String> {
-    Err(super::unknown("window-crop", action))
+pub fn call(app: &AppHandle, action: &str, _args: Value) -> Result<Value, String> {
+    match action {
+        "open" => kit::crop(),
+        "status" => Ok(json!({ "shortcut": kit::key_status(app, kit::hotkeys::Key::Crop) })),
+        _ => Err(super::unknown("window-crop", action)),
+    }
 }
 
-/// Background work started once at launch (hooks, timers). Most tools need none.
-pub fn start(_app: &AppHandle) {}
+pub fn start(app: &AppHandle) {
+    kit::start(app);
+}
