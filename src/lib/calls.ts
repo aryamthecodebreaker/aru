@@ -22,11 +22,12 @@ export type Call = {
 
 export const callKey = (e: CalEvent) => `${e.account}\u0000${e.id}\u0000${e.start}`;
 
-/** The event on now, else the next one, for context. Timed events win over
- *  all-day ones, which would otherwise sit at the top all day. */
+/** The event on now, else the next timed one, for context. An all-day entry
+ *  (a public holiday from a subscribed calendar, say) only shows on its own
+ *  day: a holiday a week away isn't "Up next". */
 export function nowOrNext(events: CalEvent[], now: number): CalEvent | undefined {
   const live = events.filter((e) => e.end * 1000 > now).sort((a, b) => a.start - b.start);
-  return live.find((e) => !e.all_day) ?? live[0];
+  return live.find((e) => !e.all_day) ?? live.find((e) => e.start * 1000 <= now);
 }
 
 /** Calls you can join now: on now or starting within 15 minutes, with a

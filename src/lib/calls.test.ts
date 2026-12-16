@@ -28,6 +28,14 @@ describe("calls", () => {
     expect(joinableCalls(events, now).map((c) => c.title)).toEqual(["Design review"]);
   });
 
+  it("doesn't show a holiday days away as up next", () => {
+    const holiday = ev("h", "Holiday", 7 * 60 * 24, 24 * 60, "", { all_day: true });
+    expect(nowOrNext([holiday], now)).toBeUndefined();
+    const today = ev("t", "Holiday today", -14 * 60, 24 * 60, "", { all_day: true });
+    expect(nowOrNext([holiday, today], now)?.title).toBe("Holiday today");
+    expect(nowOrNext([holiday, ev("m", "Standup", 60 * 30, 15)], now)?.title).toBe("Standup");
+  });
+
   it("lists two simultaneous calls instead of guessing", () => {
     const calls = joinableCalls([ev("a", "Standup", 5, 15, MEET), ev("b", "Client", 5, 30, ZOOM, { account: "work@x.com" })], now);
     expect(calls.map((c) => [c.title, c.source])).toEqual([
