@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "aru"
-version = "0.2.13"
+version = "0.3.0"
 dependencies = [
  "ammonia",
  "async-imap",
