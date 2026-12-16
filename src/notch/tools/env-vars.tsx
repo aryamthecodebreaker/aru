@@ -1,13 +1,309 @@
-import { Variable } from "lucide-react";
-import type { ToolDef } from "./types";
+import { ArrowDown, ArrowUp, History, Layers, Plus, Search, Trash2, Undo2, Variable, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useJsonSetting } from "../../lib/hooks";
+import { Notice, Seg, Spinner, Switch } from "../../ui/controls";
+import { errText, fmtDate, ft } from "./files/shared";
+import type { ToolCtx, ToolDef } from "./types";
 
-// Owner: thread "Build file tools". Status "soon" until it works end to end.
+// Owner: thread "Build file tools". Native side: src-tauri/src/tools/env_vars.rs.
+
+type Var = { name: string; value: string; expand: boolean };
+type Vars = { user: Var[]; system: Var[]; supported: boolean };
+type Change = { at: number; scope: string; name: string; old: Var | null; new: Var | null };
+type Scope = "user" | "system";
+/** A named set of your variables, switched on and off together. `saved` holds what was there before. */
+type Profile = { name: string; vars: { name: string; value: string }[]; on: boolean; saved?: (Var | null)[] };
+
+const isList = (name: string, value: string) => /path|dirs$/i.test(name) || (value.includes(";") && value.split(";").length > 2);
+const expandOf = (value: string, was?: boolean) => !!was || (value.match(/%/g)?.length ?? 0) >= 2;
+
+function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Scope; init: Var | null; taken: string[]; onSave: (old: string | null, v: Var) => Promise<void>; onCancel: () => void; onDelete?: () => void }) {
+  const [name, setName] = useState(init?.name ?? "");
+  const [value, setValue] = useState(init?.value ?? "");
+  const [asList, setAsList] = useState(init ? isList(init.name, init.value) : false);
+  const [busy, setBusy] = useState(false);
+  const parts = value.split(";");
+  const setPart = (i: number, s: string) => setValue(parts.map((p, j) => (j === i ? s : p)).join(";"));
+  const move = (i: number, d: number) => {
+    const p = [...parts];
+    const [x] = p.splice(i, 1);
+    p.splice(i + d, 0, x);
+    setValue(p.join(";"));
+  };
+  const clash = name.trim() && taken.some((t) => t.toLowerCase() === name.trim().toLowerCase() && t.toLowerCase() !== init?.name.toLowerCase());
+  return (
+    <div className="env-edit">
+      <div className="row">
+        <input className="field grow" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" spellCheck={false} autoFocus={!init} />
+        <label className="row ft-toggle">
+          <Switch on={asList} onChange={setAsList} label="Edit as a list" />
+          <span>List</span>
+        </label>
+      </div>
+      {asList ? (
+        <ul className="list env-parts ft-scroll">
+          {parts.map((p, i) => (
+            <li key={i} className="row">
+              <input className="field grow" value={p} onChange={(e) => setPart(i, e.target.value)} aria-label={`Entry ${i + 1}`} spellCheck={false} />
+              <button className="icon-btn" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
+                <ArrowUp />
+              </button>
+              <button className="icon-btn" aria-label="Move down" disabled={i === parts.length - 1} onClick={() => move(i, 1)}>
+                <ArrowDown />
+              </button>
+              <button className="icon-btn" aria-label="Remove entry" onClick={() => setValue(parts.filter((_, j) => j !== i).join(";"))}>
+                <X />
+              </button>
+            </li>
+          ))}
+          <li>
+            <button className="btn sm ghost" onClick={() => setValue(value ? `${value};` : "")}>
+              <Plus /> Add entry
+            </button>
+          </li>
+        </ul>
+      ) : (
+        <textarea className="field env-value" placeholder="Value" value={value} onChange={(e) => setValue(e.target.value)} aria-label="Value" spellCheck={false} />
+      )}
+      {clash && <Notice>There's already a variable called {name.trim()}.</Notice>}
+      <div className="row">
+        {onDelete && (
+          <button className="btn sm ghost danger" onClick={onDelete}>
+            <Trash2 /> Delete
+          </button>
+        )}
+        <span className="grow faint">{scope === "system" ? "Saving asks Windows for permission." : "Apps you open from now on see the change."}</span>
+        <button className="btn sm ghost" onClick={onCancel}>
+          Cancel
+        </button>
+        <button
+          className="btn sm primary"
+          disabled={busy || !name.trim() || !!clash}
+          onClick={async () => {
+            setBusy(true);
+            const clean = asList ? value.split(";").filter((s) => s.trim()).join(";") : value;
+            await onSave(init?.name ?? null, { name: name.trim(), value: clean, expand: expandOf(clean, init?.expand) }).finally(() => setBusy(false));
+          }}
+        >
+          {busy ? <Spinner size={14} /> : null} Save
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function EnvVars({ flash }: ToolCtx) {
+  const [vars, setVars] = useState<Vars | null>(null);
+  const [scope, setScope] = useState<Scope>("user");
+  const [view, setView] = useState<"vars" | "profiles" | "history">("vars");
+  const [q, setQ] = useState("");
+  const [editing, setEditing] = useState<Var | "new" | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [hist, setHist] = useState<Change[]>([]);
+  const [profiles, setProfiles] = useJsonSetting<Profile[]>("tool.env-vars.profiles", []);
+  const [draft, setDraft] = useState<{ name: string; text: string } | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setVars(await ft<Vars>("env-vars", "list"));
+      setHist(await ft<Change[]>("env-vars", "history"));
+    } catch (e) {
+      setErr(errText(e));
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+
+  const set = async (sc: Scope, old: string | null, v: Var | null) => {
+    setErr(null);
+    try {
+      await ft("env-vars", "set", { scope: sc, old_name: old, var: v });
+      await load();
+      return true;
+    } catch (e) {
+      setErr(errText(e));
+      return false;
+    }
+  };
+
+  const list = useMemo(() => {
+    const all = vars ? vars[scope] : [];
+    const t = q.trim().toLowerCase();
+    return all.filter((v) => !t || v.name.toLowerCase().includes(t) || v.value.toLowerCase().includes(t));
+  }, [vars, scope, q]);
+
+  const toggleProfile = async (i: number) => {
+    const p = profiles[i];
+    if (!vars) return;
+    if (!p.on) {
+      // One profile at a time: switch the others off first.
+      const others = profiles.map((x, j) => (x.on && j !== i ? j : -1)).filter((j) => j >= 0);
+      let next = [...profiles];
+      for (const j of others) next = await profileOff(next, j);
+      const saved = p.vars.map((pv) => vars.user.find((u) => u.name.toLowerCase() === pv.name.toLowerCase()) ?? null);
+      for (const pv of p.vars) if (!(await set("user", null, { name: pv.name, value: pv.value, expand: expandOf(pv.value) }))) return;
+      next = next.map((x, j) => (j === i ? { ...x, on: true, saved } : x));
+      await setProfiles(next);
+      flash(`${p.name} is on`, `${p.vars.length} variables set`);
+    } else {
+      await setProfiles(await profileOff(profiles, i));
+      flash(`${p.name} is off`, "Your variables are back as they were");
+    }
+  };
+  const profileOff = async (ps: Profile[], i: number): Promise<Profile[]> => {
+    const p = ps[i];
+    for (let k = 0; k < p.vars.length; k++) {
+      const before = p.saved?.[k] ?? null;
+      await set("user", before ? null : p.vars[k].name, before);
+    }
+    return ps.map((x, j) => (j === i ? { ...x, on: false, saved: undefined } : x));
+  };
+
+  if (!vars) return err ? <Notice>{err}</Notice> : <Spinner />;
+  if (!vars.supported) return <Notice info>Environment variables are edited on Windows.</Notice>;
+
+  return (
+    <div className="ft env">
+      <div className="row wrap">
+        <Seg label="View" value={view} onChange={setView} options={[{ value: "vars", label: "Variables" }, { value: "profiles", label: <span className="ft-seg-ico"><Layers width={13} /> Profiles</span> }, { value: "history", label: <span className="ft-seg-ico"><History width={13} /> Changes</span> }]} />
+        {view === "vars" && (
+          <Seg label="Whose" value={scope} onChange={(s) => (setScope(s), setEditing(null))} options={[{ value: "user", label: `Yours ${vars.user.length}` }, { value: "system", label: `System ${vars.system.length}` }]} />
+        )}
+      </div>
+      {err && <Notice>{err}</Notice>}
+      {view === "vars" &&
+        (editing ? (
+          <Editor
+            scope={scope}
+            init={editing === "new" ? null : editing}
+            taken={vars[scope].map((v) => v.name)}
+            onCancel={() => setEditing(null)}
+            onSave={async (old, v) => {
+              if (await set(scope, old, v)) {
+                setEditing(null);
+                flash(`Saved ${v.name}`);
+              }
+            }}
+            onDelete={
+              editing === "new"
+                ? undefined
+                : async () => {
+                    if (await set(scope, (editing as Var).name, null)) {
+                      flash(`Deleted ${(editing as Var).name}`, "You can put it back from Changes");
+                      setEditing(null);
+                    }
+                  }
+            }
+          />
+        ) : (
+          <>
+            <div className="row">
+              <div className="search grow">
+                <Search width={15} />
+                <input className="field" placeholder="Find a variable" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a variable" />
+              </div>
+              <button className="btn sm" onClick={() => setEditing("new")}>
+                <Plus /> New
+              </button>
+            </div>
+            <ul className="list ft-scroll env-list">
+              {list.map((v) => (
+                <li key={v.name}>
+                  <button className="env-row" onClick={() => setEditing(v)} title={v.value}>
+                    <span className="env-name truncate">{v.name}</span>
+                    <span className="faint truncate">{isList(v.name, v.value) ? `${v.value.split(";").filter(Boolean).length} entries · ${v.value}` : v.value || "(empty)"}</span>
+                  </button>
+                </li>
+              ))}
+              {list.length === 0 && <li className="faint">Nothing matches.</li>}
+            </ul>
+          </>
+        ))}
+      {view === "profiles" && (
+        <>
+          <p className="faint">A profile is a set of your variables you switch on together (say, one Java or Node version for a project). Switching it off puts back what was there.</p>
+          <ul className="list ft-scroll">
+            {profiles.map((p, i) => (
+              <li key={p.name} className="row env-profile">
+                <Switch on={p.on} onChange={() => void toggleProfile(i)} label={`${p.name} on`} />
+                <div className="grow ft-holder-main">
+                  <strong className="truncate">{p.name}</strong>
+                  <span className="faint truncate">{p.vars.map((v) => `${v.name}=${v.value}`).join("  ·  ")}</span>
+                </div>
+                <button className="icon-btn" aria-label={`Delete profile ${p.name}`} disabled={p.on} title={p.on ? "Switch it off first" : "Delete profile"} onClick={() => void setProfiles(profiles.filter((_, j) => j !== i))}>
+                  <Trash2 />
+                </button>
+              </li>
+            ))}
+          </ul>
+          {draft ? (
+            <div className="env-edit">
+              <input className="field" placeholder="Profile name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label="Profile name" />
+              <textarea className="field env-value" placeholder={"One per line:\nJAVA_HOME=C:\\Java\\jdk-21\nNODE_ENV=development"} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} aria-label="Variables" spellCheck={false} />
+              <div className="row">
+                <span className="grow" />
+                <button className="btn sm ghost" onClick={() => setDraft(null)}>
+                  Cancel
+                </button>
+                <button
+                  className="btn sm primary"
+                  disabled={!draft.name.trim() || profiles.some((p) => p.name === draft.name.trim())}
+                  onClick={() => {
+                    const pv = draft.text
+                      .split(/\r?\n/)
+                      .map((l) => l.trim())
+                      .filter((l) => l.includes("=") && !l.startsWith("="))
+                      .map((l) => ({ name: l.slice(0, l.indexOf("=")).trim(), value: l.slice(l.indexOf("=") + 1).trim() }));
+                    if (!pv.length) return setErr("Add at least one NAME=value line.");
+                    void setProfiles([...profiles, { name: draft.name.trim(), vars: pv, on: false }]);
+                    setDraft(null);
+                  }}
+                >
+                  Save profile
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button className="btn sm" onClick={() => setDraft({ name: "", text: "" })}>
+              <Plus /> New profile
+            </button>
+          )}
+        </>
+      )}
+      {view === "history" && (
+        <ul className="list ft-scroll">
+          {hist.map((c, i) => (
+            <li key={i} className="row env-change">
+              <div className="grow ft-holder-main">
+                <span className="truncate">
+                  <strong>{c.name}</strong> <span className="faint">({c.scope === "system" ? "system" : "yours"})</span> {c.new == null ? "deleted" : c.old == null ? "added" : "changed"}
+                </span>
+                <span className="faint">{fmtDate(c.at)}</span>
+              </div>
+              <button
+                className="btn sm ghost"
+                title={c.old ? `Back to: ${c.old.value}` : "Remove it again"}
+                onClick={async () => {
+                  if (await set(c.scope as Scope, c.new ? c.new.name : null, c.old)) flash(`Put back ${c.name}`);
+                }}
+              >
+                <Undo2 /> Put back
+              </button>
+            </li>
+          ))}
+          {hist.length === 0 && <li className="faint">Changes you make here show up so you can put them back.</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export const tool: ToolDef = {
   id: "env-vars",
   name: "Environment variables",
   blurb: "See and edit environment variables, with profiles.",
   icon: Variable,
   platforms: ["windows"],
-  status: "soon",
-  words: ["env", "path variable"],
+  status: "ready",
+  words: ["env", "path variable", "environment", "java home", "system variables"],
+  Comp: EnvVars,
 };

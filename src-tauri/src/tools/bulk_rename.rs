@@ -1,12 +1,446 @@
-//! Bulk rename: Rename many files at once with find and replace.
-//! Called from the UI as `api.tool("bulk-rename", action, args)`. Owner: "Build file tools".
+//! Bulk rename: find/replace (plain or regex), case changes and numbering
+//! over a list of files, previewed first, applied in two steps (to temporary
+//! names, then to the final names) so swaps like a<->b and case-only changes
+//! work, and undoable.
 
-use serde_json::Value;
-use tauri::AppHandle;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
-pub fn call(_app: &AppHandle, action: &str, _args: Value) -> Result<Value, String> {
-    Err(super::unknown("bulk-rename", action))
+use regex::RegexBuilder;
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Options {
+    pub find: String,
+    pub replace: String,
+    pub regex: bool,
+    pub match_case: bool,
+    /// Replace every match, not just the first.
+    pub all: bool,
+    /// "name" (default), "ext" or "both".
+    pub scope: String,
+    /// "", "lower", "upper", "title", "sentence".
+    pub case: String,
+    /// Expand `{n}` in the replacement (and append if `number` is true and no {n}).
+    pub number: bool,
+    pub number_start: u32,
+    pub number_pad: u32,
 }
 
-/// Background work started once at launch (hooks, timers). Most tools need none.
-pub fn start(_app: &AppHandle) {}
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct PlanItem {
+    pub from: String,
+    pub to: String,
+    pub name_from: String,
+    pub name_to: String,
+    pub changed: bool,
+    /// Why this one can't be renamed (invalid name, clash...). None = fine.
+    pub problem: Option<String>,
+}
+
+fn split_ext(name: &str) -> (&str, &str) {
+    // ".gitignore" is all name; "a.tar.gz" -> ("a.tar", "gz").
+    match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i + 1..]),
+        _ => (name, ""),
+    }
+}
+
+fn title_case(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut start = true;
+    for c in s.chars() {
+        if c.is_alphanumeric() {
+            if start {
+                out.extend(c.to_uppercase());
+            } else {
+                out.extend(c.to_lowercase());
+            }
+            start = false;
+        } else {
+            out.push(c);
+            start = c.is_whitespace() || c == '-' || c == '_' || c == '.';
+        }
+    }
+    out
+}
+
+fn sentence_case(s: &str) -> String {
+    let lower = s.to_lowercase();
+    let mut chars = lower.chars();
+    match chars.next() {
+        Some(f) => f.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+fn apply_case(s: &str, case: &str) -> String {
+    match case {
+        "lower" => s.to_lowercase(),
+        "upper" => s.to_uppercase(),
+        "title" => title_case(s),
+        "sentence" => sentence_case(s),
+        _ => s.to_string(),
+    }
+}
+
+/// Characters Windows refuses in file names (also refused on a Mac for
+/// portability, apart from what macOS itself refuses: '/' and ':').
+pub fn name_problem(name: &str) -> Option<String> {
+    if name.trim().is_empty() {
+        return Some("The new name is empty".into());
+    }
+    if name == "." || name == ".." {
+        return Some("That name isn't allowed".into());
+    }
+    if let Some(c) = name.chars().find(|c| matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || (*c as u32) < 32) {
+        return Some(format!("Names can't contain {}", if (c as u32) < 32 { "control characters".into() } else { format!("\"{c}\"") }));
+    }
+    if name.ends_with(' ') || name.ends_with('.') {
+        return Some("Names can't end with a space or a dot".into());
+    }
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = ["CON", "PRN", "AUX", "NUL"];
+    if reserved.contains(&stem.as_str())
+        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit())
+    {
+        return Some(format!("{stem} is a name Windows reserves"));
+    }
+    if name.chars().count() > 255 {
+        return Some("The new name is too long".into());
+    }
+    None
+}
+
+/// The new name for one file, or an error for a bad pattern.
+pub fn new_name(name: &str, o: &Options, index: usize) -> Result<String, String> {
+    let (stem, ext) = split_ext(name);
+    let scope = if o.scope.is_empty() { "name" } else { o.scope.as_str() };
+    let num = format!("{:0width$}", o.number_start as usize + index, width = o.number_pad.max(1) as usize);
+    let replacement = o.replace.replace("{n}", &num);
+
+    let transform = |s: &str| -> Result<String, String> {
+        let mut out = if o.find.is_empty() {
+            s.to_string()
+        } else if o.regex {
+            let re = RegexBuilder::new(&o.find)
+                .case_insensitive(!o.match_case)
+                .size_limit(1 << 20)
+                .build()
+                .map_err(|e| format!("The pattern doesn't work: {}", e.to_string().lines().last().unwrap_or("")))?;
+            if o.all {
+                re.replace_all(s, replacement.as_str()).into_owned()
+            } else {
+                re.replace(s, replacement.as_str()).into_owned()
+            }
+        } else {
+            let re = RegexBuilder::new(&regex::escape(&o.find))
+                .case_insensitive(!o.match_case)
+                .build()
+                .map_err(|e| e.to_string())?;
+            let rep = regex::NoExpand(&replacement);
+            if o.all {
+                re.replace_all(s, rep).into_owned()
+            } else {
+                re.replace(s, rep).into_owned()
+            }
+        };
+        out = apply_case(&out, &o.case);
+        Ok(out)
+    };
+
+    let (mut stem2, ext2) = match scope {
+        "ext" => (stem.to_string(), transform(ext)?),
+        "both" => {
+            let whole = transform(name)?;
+            return Ok(add_number(whole, o, &num, true));
+        }
+        _ => (transform(stem)?, ext.to_string()),
+    };
+    stem2 = add_number(stem2, o, &num, false);
+    Ok(if ext2.is_empty() { stem2 } else { format!("{stem2}.{ext2}") })
+}
+
+fn add_number(s: String, o: &Options, num: &str, whole: bool) -> String {
+    if !o.number || o.replace.contains("{n}") {
+        return s;
+    }
+    if whole {
+        let (st, ex) = split_ext(&s);
+        if ex.is_empty() {
+            return format!("{st} {num}");
+        }
+        return format!("{st} {num}.{ex}");
+    }
+    format!("{s} {num}")
+}
+
+fn eq_name(a: &str, b: &str) -> bool {
+    // Windows and default macOS volumes ignore case.
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// Work out every new name and flag clashes before touching anything.
+pub fn plan(paths: &[String], o: &Options) -> Result<Vec<PlanItem>, String> {
+    let mut items = Vec::with_capacity(paths.len());
+    for (i, p) in paths.iter().enumerate() {
+        let path = Path::new(p);
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let to_name = new_name(&name, o, i)?;
+        let to = path.with_file_name(&to_name).to_string_lossy().into_owned();
+        let changed = to_name != name;
+        let problem = if changed { name_problem(&to_name) } else { None };
+        items.push(PlanItem { from: p.clone(), to, name_from: name, name_to: to_name, changed, problem });
+    }
+    // Two files ending up with the same name, or a new name that is taken by
+    // a file that isn't in this batch.
+    let sources: HashSet<String> = items.iter().map(|i| i.from.to_lowercase()).collect();
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for idx in 0..items.len() {
+        if !items[idx].changed || items[idx].problem.is_some() {
+            continue;
+        }
+        let key = items[idx].to.to_lowercase();
+        if let Some(&first) = seen.get(&key) {
+            items[idx].problem = Some(format!("Same new name as {}", items[first].name_from));
+            continue;
+        }
+        seen.insert(key.clone(), idx);
+        let only_case = eq_name(&items[idx].from, &items[idx].to);
+        if !only_case && !sources.contains(&key) && Path::new(&items[idx].to).exists() {
+            items[idx].problem = Some("A file with that name is already there".into());
+        }
+    }
+    Ok(items)
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Done {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct Outcome {
+    pub renamed: Vec<Done>,
+    pub failed: Vec<(String, String)>,
+}
+
+/// Rename every changed, problem-free item. Phase 1 moves each to a unique
+/// temporary name next to it, phase 2 to its final name; a failure in phase 2
+/// puts that file back under its old name.
+pub fn apply(items: &[PlanItem]) -> Outcome {
+    let todo: Vec<&PlanItem> = items.iter().filter(|i| i.changed && i.problem.is_none()).collect();
+    run(todo.iter().map(|i| (PathBuf::from(&i.from), PathBuf::from(&i.to))).collect())
+}
+
+/// Undo: the same two-step move in reverse.
+pub fn undo(done: &[Done]) -> Outcome {
+    run(done.iter().map(|d| (PathBuf::from(&d.to), PathBuf::from(&d.from))).collect())
+}
+
+fn run(moves: Vec<(PathBuf, PathBuf)>) -> Outcome {
+    let mut out = Outcome::default();
+    let tag = format!(".aru-rename-{}", std::process::id());
+    let mut staged: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::new();
+    for (k, (from, to)) in moves.into_iter().enumerate() {
+        let tmp = from.with_file_name(format!("{tag}-{k}.tmp"));
+        match std::fs::rename(&from, &tmp) {
+            Ok(()) => staged.push((from, tmp, to)),
+            Err(e) => out.failed.push((from.to_string_lossy().into_owned(), friendly(&e))),
+        }
+    }
+    for (from, tmp, to) in staged {
+        // Don't overwrite a file that appeared since the preview.
+        if to.exists() {
+            let _ = std::fs::rename(&tmp, &from);
+            out.failed.push((from.to_string_lossy().into_owned(), "A file with that name is already there".into()));
+            continue;
+        }
+        match std::fs::rename(&tmp, &to) {
+            Ok(()) => out.renamed.push(Done { from: from.to_string_lossy().into_owned(), to: to.to_string_lossy().into_owned() }),
+            Err(e) => {
+                let _ = std::fs::rename(&tmp, &from);
+                out.failed.push((from.to_string_lossy().into_owned(), friendly(&e)));
+            }
+        }
+    }
+    out
+}
+
+pub fn friendly(e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => "It isn't there any more".into(),
+        std::io::ErrorKind::PermissionDenied => "Access denied (it may be open in another app)".into(),
+        _ => {
+            #[cfg(windows)]
+            if e.raw_os_error() == Some(32) {
+                return "Another app has it open".into();
+            }
+            e.to_string()
+        }
+    }
+}
+
+/// Files inside folders, for "rename everything in this folder".
+pub fn expand(paths: &[String], into_folders: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    for p in paths {
+        let path = Path::new(p);
+        if into_folders && path.is_dir() {
+            let mut kids: Vec<String> = std::fs::read_dir(path)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path().to_string_lossy().into_owned())
+                .collect();
+            kids.sort_by_key(|k| k.to_lowercase());
+            out.extend(kids);
+        } else {
+            out.push(p.clone());
+        }
+        if out.len() >= 5000 {
+            out.truncate(5000);
+            break;
+        }
+    }
+    out
+}
+
+// ------------------------------------------------------------------ UI calls
+
+fn arg<T: serde::de::DeserializeOwned>(args: &serde_json::Value, key: &str) -> Result<T, String> {
+    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null)).map_err(|e| format!("{key}: {e}"))
+}
+
+fn json<T: serde::Serialize>(v: T) -> Result<serde_json::Value, String> {
+    serde_json::to_value(v).map_err(|e| e.to_string())
+}
+
+#[allow(dead_code)]
+fn data_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
+    use tauri::Manager;
+    app.state::<crate::AppState>().data_dir.clone()
+}
+
+pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
+    match action {
+        "preview" | "apply" => {
+            let paths: Vec<String> = arg(&args, "paths")?;
+            let opts: Options = arg(&args, "opts")?;
+            let into: bool = arg::<Option<bool>>(&args, "into_folders")?.unwrap_or(false);
+            let items = plan(&expand(&paths, into), &opts)?;
+            if action == "preview" {
+                json(items)
+            } else {
+                // Planned again here so what's renamed is exactly what the rules say now.
+                json(apply(&items))
+            }
+        }
+        "undo" => json(undo(&arg::<Vec<Done>>(&args, "done")?)),
+        _ => Err(super::unknown("bulk-rename", action)),
+    }
+}
+
+/// Background work started once at launch. None for this tool.
+pub fn start(_app: &tauri::AppHandle) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn o() -> Options {
+        Options { all: true, ..Default::default() }
+    }
+
+    #[test]
+    fn replace_plain_keeps_extension() {
+        let opts = Options { find: "IMG".into(), replace: "Trip".into(), ..o() };
+        assert_eq!(new_name("IMG_001.jpg", &opts, 0).unwrap(), "Trip_001.jpg");
+        // Case-insensitive by default.
+        assert_eq!(new_name("img_002.JPG", &opts, 0).unwrap(), "Trip_002.JPG");
+        // `$1` in a plain replacement is literal.
+        let opts = Options { find: "a".into(), replace: "$1".into(), ..o() };
+        assert_eq!(new_name("a.txt", &opts, 0).unwrap(), "$1.txt");
+    }
+
+    #[test]
+    fn regex_groups_and_numbering() {
+        let opts = Options { find: r"(\d+)-(\d+)".into(), replace: "$2-$1".into(), regex: true, ..o() };
+        assert_eq!(new_name("12-34.txt", &opts, 0).unwrap(), "34-12.txt");
+        let opts = Options { find: ".*".into(), replace: "Photo {n}".into(), regex: true, all: false, number_start: 1, number_pad: 3, ..Default::default() };
+        assert_eq!(new_name("DSC8812.jpg", &opts, 4).unwrap(), "Photo 005.jpg");
+        assert!(new_name("x", &Options { find: "(".into(), regex: true, ..o() }, 0).is_err());
+    }
+
+    #[test]
+    fn case_and_scope() {
+        let opts = Options { case: "title".into(), ..o() };
+        assert_eq!(new_name("my holiday-pics.PNG", &opts, 0).unwrap(), "My Holiday-Pics.PNG");
+        let opts = Options { case: "lower".into(), scope: "ext".into(), ..o() };
+        assert_eq!(new_name("Report.PDF", &opts, 0).unwrap(), "Report.pdf");
+        let opts = Options { case: "upper".into(), scope: "both".into(), ..o() };
+        assert_eq!(new_name("a.txt", &opts, 0).unwrap(), "A.TXT");
+        assert_eq!(new_name(".gitignore", &Options { case: "upper".into(), ..o() }, 0).unwrap(), ".GITIGNORE");
+        let opts = Options { number: true, number_start: 1, ..o() };
+        assert_eq!(new_name("a.txt", &opts, 1).unwrap(), "a 2.txt");
+    }
+
+    #[test]
+    fn bad_names() {
+        assert!(name_problem("a:b").is_some());
+        assert!(name_problem("con.txt").is_some());
+        assert!(name_problem("COM1").is_some());
+        assert!(name_problem("trailing.").is_some());
+        assert!(name_problem("").is_some());
+        assert!(name_problem("ok name (1).txt").is_none());
+        assert!(name_problem("COMMA.txt").is_none());
+    }
+
+    #[test]
+    fn swap_case_change_clash_and_undo_on_disk() {
+        let dir = std::env::temp_dir().join(format!("aru-rename-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.txt");
+        let b = dir.join("b.txt");
+        let c = dir.join("c.txt");
+        std::fs::write(&a, "A").unwrap();
+        std::fs::write(&b, "B").unwrap();
+        std::fs::write(&c, "C").unwrap();
+        let s = |p: &PathBuf| p.to_string_lossy().into_owned();
+
+        // Swap a and b with a regex that maps a->b and b->a.
+        let mut items = plan(&[s(&a), s(&b)], &Options { find: "^a$".into(), replace: "b".into(), regex: true, ..o() }).unwrap();
+        // b -> a manually so it's a real swap.
+        items[1].to = s(&a);
+        items[1].name_to = "a.txt".into();
+        items[1].changed = true;
+        items[1].problem = None;
+        let out = apply(&items);
+        assert_eq!(out.failed, vec![]);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "B");
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "A");
+        let back = undo(&out.renamed);
+        assert!(back.failed.is_empty());
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "A");
+
+        // Renaming a to c clashes with a file outside the batch.
+        let items = plan(&[s(&a)], &Options { find: "a".into(), replace: "c".into(), ..o() }).unwrap();
+        assert!(items[0].problem.as_deref().unwrap().contains("already"));
+        // Two files to the same name.
+        let items = plan(&[s(&a), s(&b)], &Options { find: ".*".into(), replace: "z".into(), regex: true, all: false, ..Default::default() }).unwrap();
+        assert!(items[1].problem.is_some());
+
+        // Case-only rename works.
+        let items = plan(&[s(&a)], &Options { case: "upper".into(), ..o() }).unwrap();
+        assert!(items[0].problem.is_none(), "{:?}", items[0].problem);
+        let out = apply(&items);
+        assert!(out.failed.is_empty(), "{:?}", out.failed);
+        let names: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert!(names.contains(&"A.txt".to_string()), "{names:?}");
+        assert!(!names.iter().any(|n| n.contains("aru-rename")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
