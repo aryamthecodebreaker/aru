@@ -507,15 +507,37 @@ mod tests {
 
     #[test]
     fn day_summary_counts_every_row_not_only_the_recent_ones() {
-        // Review p.11: Home summed moneyRecent(20) and stopped at 20 rows.
+        // Review p.11 / matrix D01: Home summed moneyRecent(20) and stopped at 20 rows.
+        for n in [20_i64, 21, 25, 101] {
+            let c = conn();
+            let d0 = 1_790_000_000;
+            for k in 0..n {
+                insert(&c, "a", &format!("e{k}"), d0 + k, "", &priced(10_000, "INR", "Shop")).unwrap();
+            }
+            let recent: i64 = recent(&c, 20).unwrap().iter().map(|t| t.amount_minor).sum();
+            assert_eq!(recent, 10_000 * n.min(20), "{n} rows");
+            let s = summary(&c, d0, d0 + 86_400).unwrap();
+            assert_eq!(s.totals[0].spent_minor, 10_000 * n, "{n} rows");
+        }
+    }
+
+    #[test]
+    fn day_summary_skips_hidden_rows_and_keeps_currencies_apart() {
+        // Matrix D02: a hidden INR purchase and a USD deposit.
         let c = conn();
         let d0 = 1_790_000_000;
-        for k in 0..25 {
-            insert(&c, "a", &format!("e{k}"), d0 + k, "", &priced(10_000, "INR", "Shop")).unwrap();
-        }
-        let recent: i64 = recent(&c, 20).unwrap().iter().map(|t| t.amount_minor).sum();
-        assert_eq!(recent, 200_000);
+        insert(&c, "a", "inr", d0, "", &priced(50_000, "INR", "Shop")).unwrap();
+        let hidden = c.last_insert_rowid();
+        set_override(&c, hidden, "Shopping", "out", true).unwrap();
+        insert(&c, "a", "inr2", d0 + 1, "", &priced(20_000, "INR", "Cafe")).unwrap();
+        insert(&c, "a", "usd", d0 + 2, "", &Parsed { currency: "USD".into(), ..txn(3_000, Direction::In, "Client", Kind::Payout, None) }).unwrap();
         let s = summary(&c, d0, d0 + 86_400).unwrap();
-        assert_eq!(s.totals[0].spent_minor, 250_000);
+        assert_eq!(
+            s.totals,
+            vec![
+                Totals { currency: "INR".into(), income_minor: 0, spent_minor: 20_000 },
+                Totals { currency: "USD".into(), income_minor: 3_000, spent_minor: 0 },
+            ]
+        );
     }
 }
