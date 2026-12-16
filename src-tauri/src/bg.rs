@@ -148,6 +148,26 @@ pub fn start(app: &AppHandle) {
     {
         let app = app.clone();
         let mut last_water = Instant::now();
+        // Timers from before a restart (an update, a crash, a quit) first.
+        // Ones that ran out meanwhile get one quiet note on the notch: no
+        // system notification, no replayed alerts.
+        let missed = commands::restore_timers(&app.state::<AppState>());
+        if let Some(first) = missed.first() {
+            let body = match missed.len() {
+                1 => first.clone(),
+                n => format!("{first} and {} more", n - 1),
+            };
+            // After the notch has loaded, or the note would go nowhere.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(8));
+                alert(&app, "timer", "Ended while Aru was closed", body, None);
+            });
+        }
+        if !missed.is_empty() || app.state::<AppState>().timers.lock().is_ok_and(|t| !t.list.is_empty()) {
+            let list = app.state::<AppState>().timers.lock().map(|t| t.list.clone()).unwrap_or_default();
+            let _ = app.emit("timers:changed", &list);
+        }
         spawn_loop("aru-timers", Duration::from_millis(500), move || {
             let st = app.state::<AppState>();
             let done = st.timers.lock().map(|mut t| t.tick(chrono::Utc::now().timestamp_millis())).unwrap_or_default();
@@ -163,6 +183,7 @@ pub fn start(app: &AppHandle) {
                         let _ = app.notification().builder().title(title).body(body).show();
                     }
                 }
+                commands::save_timers(&st);
                 let list = st.timers.lock().map(|t| t.list.clone()).unwrap_or_default();
                 let _ = app.emit("timers:changed", &list);
             }
@@ -233,15 +254,30 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
             let _ = app.emit("mail:unread", &unread);
         }
 
-        let hidden: Vec<String> = setting(&app, "calendar.hidden").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        let mut visible: Vec<String> = accounts.iter().filter(|a| !hidden.contains(&a.email) && !a.needs_auth).map(|a| a.email.clone()).collect();
-        if !hidden.iter().any(|h| h == crate::mycal::ACCOUNT) {
-            visible.push(crate::mycal::ACCOUNT.to_string());
-        }
+        // Only accounts that have a calendar count: a mail-only account
+        // isn't a calendar that failed.
+        let with_cal = |a: &&commands::Account| a.kind == "google" || a.has_calendar;
+        let visible_now = |app: &AppHandle| {
+            let hidden: Vec<String> = setting(app, "calendar.hidden").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+            let accounts = commands::list_accounts(&app.state::<AppState>()).unwrap_or_default();
+            let mut visible: Vec<String> = accounts.iter().filter(with_cal).filter(|a| !hidden.contains(&a.email) && !a.needs_auth).map(|a| a.email.clone()).collect();
+            let signed_out: Vec<String> = accounts.iter().filter(with_cal).filter(|a| !hidden.contains(&a.email) && a.needs_auth).map(|a| a.email.clone()).collect();
+            let hidden_n = accounts.iter().filter(with_cal).filter(|a| hidden.contains(&a.email)).count() + usize::from(hidden.iter().any(|h| h == crate::mycal::ACCOUNT));
+            if !hidden.iter().any(|h| h == crate::mycal::ACCOUNT) {
+                visible.push(crate::mycal::ACCOUNT.to_string());
+            }
+            (visible, signed_out, hidden_n)
+        };
+        let (visible, _, _) = visible_now(&app);
         let now = chrono::Utc::now().timestamp();
         let page = commands::events_for(&st, &visible, now - 3600, now + 7 * 86_400).await;
+        // Accounts can be removed or hidden while the fetch was out: judge
+        // the answer against the accounts as they are now.
+        let (still, signed_out, hidden_n) = visible_now(&app);
         if let Ok(mut c) = st.cache.lock() {
-            c.events = page.events;
+            let (events, status) = commands::merge_refresh(&c.events, page, &still, &signed_out, hidden_n, now);
+            c.events = events;
+            c.cal_status = status;
         }
         let _ = app.emit("calendar:changed", ());
     }

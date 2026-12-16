@@ -39,11 +39,11 @@ import { api, errText, type ChromeProfile, type Clip, type LauncherApp, type Not
 import { INCOGNITO, openInChrome } from "./chrome";
 import { calc, formatCalc } from "../lib/calc";
 import { convert, homeCurrency, parseConvert, zoneAnswer, type Rates } from "../lib/convert";
-import { meetingUrl } from "../lib/links";
-import { relative } from "../lib/format";
+import { joinableCalls, revalidate, type Call } from "../lib/calls";
+import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
 import { emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
-import { useJsonSetting, useSettings } from "../lib/hooks";
+import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useNotch } from "./data";
 import { PANELS } from "./panels";
 import { IS_MAC, THIS_COMPUTER } from "../lib/platform";
@@ -134,6 +134,9 @@ export function CommandBar(props: {
       .catch(() => setRatesErr(true));
   }, [wantsRates]);
   const [sel, setSel] = useState(0);
+  // A call can come into range while the bar is open: re-list every 30 s.
+  const tick = useNow(30_000);
+  const selId = useRef<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [apps, setApps] = useState<LauncherApp[]>([]);
   const [chrome, setChrome] = useState<ChromeProfile[] | null>(null);
@@ -170,6 +173,14 @@ export function CommandBar(props: {
       .clipCopy(text)
       .then(() => done("Copied", what))
       .catch((e) => setErr(errText(e)));
+  // Opened only after checking the call against fresh events: it may have
+  // moved, ended or changed link since the bar listed it.
+  const joinCall = async (call: Call) => {
+    const fresh = await api.calendarUpcoming().catch(() => null);
+    const r = fresh ? revalidate(call, fresh, Date.now()) : { call };
+    if ("gone" in r) setErr(r.gone);
+    else await openUrl(r.call.url).then(() => done());
+  };
   const remember = (id: string) => {
     const now = Date.now();
     const next: Usage = { ...usage, [id]: { n: (usage[id]?.n ?? 0) + 1, at: now } };
@@ -300,21 +311,25 @@ export function CommandBar(props: {
       push({ id: "web", title: `Search ${e.label} for “${query}”`, kind: "Web", icon: Search, score: -1000, run: () => void openUrl(e.url + encodeURIComponent(query)).then(() => done()) });
     }
 
-    // The next call you can join: on now, or starting within 15 minutes.
-    const call = events
-      .filter((e) => !e.all_day && e.end * 1000 > now && e.start * 1000 - now <= 15 * 60_000)
-      .sort((a, b) => a.start - b.start)
-      .map((e) => ({ e, url: meetingUrl(e) }))
-      .find((x) => x.url);
-    if (call) {
-      const when = call.e.start * 1000 <= now ? "on now" : relative(call.e.start * 1000, now);
-      const join = { id: "join", title: `Join ${call.e.title}`, sub: when, kind: "Meeting", icon: Video, run: () => void openUrl(call.url).then(() => done()) };
-      if (!text) push({ ...join, score: 4000 });
+    // Calls you can join: on now, or starting within 15 minutes. The same
+    // selector as Home, so both offer the same calls. Two at once are each
+    // listed with their time and account rather than picking one.
+    joinableCalls(events, now).slice(0, 3).forEach((call, n) => {
+      const when = call.start <= now ? "on now" : relative(call.start, now);
+      const join = {
+        id: n ? `join:${n}` : "join",
+        title: `Join ${call.title}`,
+        sub: `${when} · ${time(call.start)} · ${call.source}`,
+        kind: "Meeting",
+        icon: Video,
+        run: () => void joinCall(call),
+      };
+      if (!text) push({ ...join, score: 4000 - n });
       else {
-        const sc = fuzzyAny(text, ["join", "join meeting", "meeting", "call", call.e.title]);
-        if (sc != null) push({ ...join, score: sc + 500 });
+        const sc = fuzzyAny(text, ["join", "join meeting", "meeting", "call", call.title]);
+        if (sc != null) push({ ...join, score: sc + 500 - n });
       }
-    }
+    });
 
     if (!text) {
       // An agent waiting on you comes first.
@@ -339,7 +354,8 @@ export function CommandBar(props: {
     }
     return out.sort((a, b) => b.score - a.score).slice(0, 40);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, rates, ratesErr, s]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, rates, ratesErr, s, tick]);
 
   function launch(a: LauncherApp) {
     api
@@ -432,7 +448,21 @@ export function CommandBar(props: {
     };
   }, [items]);
 
-  useEffect(() => setSel(0), [q]);
+  useEffect(() => {
+    selId.current = null;
+    setSel(0);
+  }, [q]);
+  // When the list refreshes under you (a call comes into range), keep the
+  // highlight on the item you picked rather than on its old row.
+  useEffect(() => {
+    const i = selId.current ? items.findIndex((it) => it.id === selId.current) : -1;
+    if (i >= 0 && i !== sel) setSel(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items]);
+  useEffect(() => {
+    selId.current = items[sel]?.id ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel]);
   useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" });
   }, [sel]);

@@ -139,7 +139,10 @@ pub fn start(app: &AppHandle) {
             let ready = a.state::<Pending>().0.lock().is_ok_and(|p| p.is_some());
             // No input for a while isn't "away" if a film or a call is
             // playing: don't pop an installer over it.
-            if ready && crate::system::screentime::idle_secs() >= APPLY_WHEN_IDLE_SECS && !crate::system::media::now_playing(false).is_some_and(|m| m.playing) {
+            // A running timer waits too: it would survive the restart, but a
+            // focus block finishing during an install is easy to miss.
+            let timing = a.state::<crate::AppState>().timers.lock().is_ok_and(|t| t.running());
+            if ready && !timing && crate::system::screentime::idle_secs() >= APPLY_WHEN_IDLE_SECS && !crate::system::media::now_playing(false).is_some_and(|m| m.playing) {
                 log("PC idle; installing the downloaded update");
                 if let Err(e) = install(&a) {
                     log(&format!("update could not be installed: {e}"));

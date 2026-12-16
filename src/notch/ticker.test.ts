@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CalEvent, Stats, Timer } from "../lib/api";
-import { agentsText, dwell, TICKER_KEYS, tickerItems, type TickerInput } from "./ticker";
+import { agentsText, dwell, TICKER_KEYS, tickerItems, timerText, type TickerInput } from "./ticker";
 
 const now = new Date(2026, 11, 3, 14, 5).getTime();
 const stats: Stats = {
@@ -51,7 +51,22 @@ describe("ticker", () => {
       timer(2, "Tea", "timer", now + 2 * 60_000 + 41_000),
       timer(3, "Break", "break", null),
     ];
-    expect(tickerItems(["timer"], { ...base, timers }).map((i) => i.text)).toEqual(["TEA 2:41"]);
+    expect(tickerItems(["timer"], { ...base, timers }).map((i) => i.text)).toEqual(["TEA 2:41 +1"]);
+  });
+
+  it("keeps a timer short enough to sit still on the pill", () => {
+    expect(timerText([timer(1, "Focus", "focus", now + 12 * 60_000 + 4000)], now)).toBe("FOCUS 12:04");
+    expect(timerText([timer(1, "Deep work", "focus", now + 60_000)], now)).toBe("FOCUS 1:00");
+    // A long, non-Latin name is cut by characters, and stays within 15.
+    const long = timerText([timer(1, "ちゃのみじかんですよ", "timer", now + 9 * 60_000)], now)!;
+    expect(long).toBe("ちゃのみじか 9:00");
+    expect(Array.from(long).length).toBeLessThanOrEqual(15);
+    expect(timerText([timer(1, "Laundry downstairs", "timer", now + 61 * 60_000), timer(2, "x", "timer", now + 62 * 60_000)], now)!.length).toBeLessThanOrEqual(15);
+  });
+
+  it("leaves paused and finished timers off the pill", () => {
+    expect(timerText([timer(1, "Tea", "timer", null)], now)).toBeNull();
+    expect(timerText([timer(1, "Tea", "timer", now - 1)], now)).toBeNull();
   });
 
   it("formats each reading", () => {

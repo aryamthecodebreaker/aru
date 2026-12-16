@@ -38,6 +38,7 @@ import { TimersPanel } from "./timers";
 import { ClipboardPanel, ColorPanel, ConverterPanel, EmojiPanel, FontPanel, LinksPanel, ShelfPanel } from "./tools";
 import { MessagePanel, NotesPanel, ScratchpadPanel, SnippetsPanel } from "./write";
 import { IS_MAC } from "../../lib/platform";
+import { addDays } from "../../lib/format";
 
 export type PanelProps = { go: (id: string) => void; pickColor: () => void; pickFont: () => void };
 
@@ -60,7 +61,7 @@ const ALL_PANELS: PanelDef[] = [
   { id: "media", title: "Now playing", icon: Music, Comp: MediaPanel },
   { id: "volume", title: "Volume", icon: Volume2, Comp: VolumePanel },
   { id: "mail", title: "Mail", icon: Mail, Comp: MailPanel, guide: () => "Primary inbox" },
-  { id: "calendar", title: "Calendar", icon: CalendarDays, Comp: CalendarPanel, guide: (n) => `${short(n)} – ${short(n + 6 * 86_400_000)}` },
+  { id: "calendar", title: "Calendar", icon: CalendarDays, Comp: CalendarPanel, guide: (n) => `${short(n)} – ${short(addDays(n, 6))}` },
   { id: "money", title: "Money", icon: IndianRupee, Comp: MoneyPanel, guide: (n) => new Date(n).toLocaleDateString("en-GB", { month: "long", year: "numeric" }) },
   { id: "ai", title: "AI usage", icon: Gauge, Comp: AiPanel, guide: () => "Claude · Codex" },
   { id: "clipboard", title: "Clipboard", icon: ClipboardList, Comp: ClipboardPanel, guide: () => "Last 200 copies" },

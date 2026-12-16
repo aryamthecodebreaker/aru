@@ -384,11 +384,16 @@ function Pill() {
   const [i, setI] = useState(0);
   const current = items.length ? items[i % items.length] : null;
 
+  // Each reading gets one turn, timed when it comes up. Keyed by the turn
+  // (not the text), so a reading that changes every second, like a timer
+  // counting down, can't keep restarting the wait and stall the rotation.
+  const hasItems = items.length > 0;
   useEffect(() => {
     if (!current) return;
     const id = window.setTimeout(() => setI((n) => n + 1), dwell(current.text, 15) * 1000);
     return () => window.clearTimeout(id);
-  }, [current?.key, current && current.text.length > 15 ? current.text : null]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [i, current?.key, hasItems]);
 
   const message = s["message.on"] === "1" && s["message.text"] ? s["message.text"] : null;
   const playing = d.media?.playing;

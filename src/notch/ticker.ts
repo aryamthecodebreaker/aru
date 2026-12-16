@@ -49,10 +49,7 @@ export function tickerItems(enabled: TickerKey[], d: TickerInput): { key: Ticker
   };
   const date = new Date(d.now);
   add("time", `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`);
-  const nextTimer = (d.timers ?? [])
-    .filter((timer) => timer.ends_at !== null)
-    .sort((a, b) => (a.ends_at ?? 0) - (b.ends_at ?? 0))[0];
-  if (nextTimer?.ends_at != null) add("timer", `${nextTimer.label.toUpperCase()} ${clock(nextTimer.ends_at - d.now)}`);
+  add("timer", timerText(d.timers ?? [], d.now));
   add("agents", agentsText(d.agents ?? []));
   if (d.stats) {
     add("cpu", `CPU ${Math.round(d.stats.cpu)}%`);
@@ -80,6 +77,26 @@ export function tickerItems(enabled: TickerKey[], d: TickerInput): { key: Ticker
   if (d.stats?.battery != null) add("battery", `BAT ${d.stats.battery}%${d.stats.charging ? " ↑" : ""}`);
   if (d.media?.playing && d.media.title) add("music", `♪ ${d.media.title}`);
   return out;
+}
+
+/** Longest timer name on the pill, so "NAME 12:04 +1" fits without crawling. */
+const TIMER_NAME_MAX = 6;
+
+/** The running timer that ends soonest, e.g. "FOCUS 12:04" or "TEA 2:41 +1"
+ *  when others are running too. Paused timers stay off the pill. */
+export function timerText(timers: Timer[], now: number): string | null {
+  const running = timers.filter((t) => t.ends_at != null && t.ends_at > now).sort((a, b) => a.ends_at! - b.ends_at!);
+  const t = running[0];
+  if (!t) return null;
+  // Pomodoro phases read FOCUS / BREAK whatever they're called; a plain
+  // timer shows its name, cut by characters (not bytes) to stay short.
+  const raw = t.kind === "focus" ? "FOCUS" : t.kind === "break" ? "BREAK" : t.label.trim().toUpperCase() || "TIMER";
+  const chars = Array.from(raw);
+  const name = chars.length > TIMER_NAME_MAX ? chars.slice(0, TIMER_NAME_MAX).join("") : raw;
+  const more = running.length > 1 ? ` +${running.length - 1}` : "";
+  // Over an hour, minutes are enough: "LAUNDR 1H 1M", not "1:01:00".
+  const left = t.ends_at! - now;
+  return `${name} ${left >= 3_600_000 ? until(left) : clock(left)}${more}`;
 }
 
 /** What the pill says about coding agents: who needs you, else how many are working. */
