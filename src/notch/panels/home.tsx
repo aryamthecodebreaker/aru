@@ -71,7 +71,15 @@ export function HomePanel({ go }: PanelProps) {
         )}
       </div>
 
-      <button className="bay" onClick={() => go("mail")}>
+      <button
+        className="bay"
+        onClick={() => go("mail")}
+        aria-label={
+          d.accounts.length
+            ? `Mail: ${unread ? `${unread} unread` : "all read"} across ${d.accounts.length === 1 ? "1 account" : `${d.accounts.length} accounts`}`
+            : "Mail: no email added yet"
+        }
+      >
         <h2 className="bay-h">Mail</h2>
         {d.accounts.length ? (
           <>

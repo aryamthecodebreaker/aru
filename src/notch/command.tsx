@@ -105,6 +105,10 @@ function boost(u: Usage | undefined, id: string, now: number): number {
 /** Examples the command bar shows one at a time, so people find what it can do. */
 const TRY = ["lock", "gmail", "5 usd in inr", "tea 5m", "15% of 80", ":fire", "note buy milk", "dark mode", "what font", "colour picker", "keep awake", "time in tokyo", "join", "yt lofi"];
 
+/** A stable DOM id for a result, so the active option a screen reader
+ * follows stays the same item when the list around it changes. */
+const optionId = (id: string) => `cmd-opt-${id.replace(/[^A-Za-z0-9_-]/g, (c) => `_${c.charCodeAt(0).toString(16)}`)}`;
+
 export function CommandBar(props: {
   onClose: (refocus: boolean) => void;
   onPanel: (id: string) => void;
@@ -453,9 +457,12 @@ export function CommandBar(props: {
           className="cmd-input"
           value={q}
           placeholder={`Search apps and commands. Try “${TRY[tip]}”`}
+          role="combobox"
           aria-label="Command bar"
           aria-controls="cmd-list"
-          aria-activedescendant={items[sel] ? `cmd-${sel}` : undefined}
+          aria-expanded={items.length > 0}
+          aria-autocomplete="list"
+          aria-activedescendant={items[sel] ? optionId(items[sel].id) : undefined}
           spellCheck={false}
           autoFocus
           onChange={(e) => setQ(e.target.value)}
@@ -466,6 +473,9 @@ export function CommandBar(props: {
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setSel((s) => Math.max(0, s - 1));
+            } else if ((e.key === "Home" || e.key === "End") && e.ctrlKey && items.length) {
+              e.preventDefault();
+              setSel(e.key === "Home" ? 0 : items.length - 1);
             } else if (e.key === "Enter") {
               e.preventDefault();
               run(items[Math.min(sel, items.length - 1)]);
@@ -486,7 +496,7 @@ export function CommandBar(props: {
           return (
             <li
               key={it.id}
-              id={`cmd-${i}`}
+              id={optionId(it.id)}
               data-i={i}
               role="option"
               aria-selected={i === sel}
@@ -505,7 +515,7 @@ export function CommandBar(props: {
           );
         })}
         {items.length === 0 && (
-          <li className="cmd-empty">
+          <li className="cmd-empty" role="option" aria-selected={false} aria-disabled="true">
             {q ? "Nothing matches." : "Type to search apps and commands. Try 12*7, 15% of 80, tea 5m, :fire, note buy milk, yt lofi."}
           </li>
         )}
