@@ -1,5 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowDownLeft, ArrowUpRight, Video } from "lucide-react";
+import { useState } from "react";
 import { api, MY_EVENTS, type CalEvent, type CalStatus } from "../../lib/api";
 import { addDays, dayMonth, money, moneyShort, relative, startOfDay, time } from "../../lib/format";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";
@@ -111,13 +112,37 @@ function CalAttention({ status }: { status: CalStatus | null }) {
     <div className="calp-attn" role="status">
       <strong>{needsAttention(status.attention.length)}</strong>
       {status.attention.map((p) => (
-        <span key={p.account} className="faint truncate">
-          {p.account === MY_EVENTS ? "My events" : p.account}
-          {" · "}
-          {p.reason === "sign_in" ? "signed out, sign in again in Settings" : p.last_known ? "couldn't refresh, showing last known events" : "couldn't refresh"}
+        <span key={p.account} className="calp-attn-row">
+          <span className="faint truncate">
+            {p.account === MY_EVENTS ? "My events" : p.account}
+            {" · "}
+            {p.reason === "sign_in" || needsSignIn(p.detail) ? "Google signed you out" : p.last_known ? "couldn't refresh, showing last known events" : "couldn't refresh"}
+          </span>
+          {(p.reason === "sign_in" || needsSignIn(p.detail)) && p.account.includes("@") && <Reconnect account={p.account} />}
         </span>
       ))}
     </div>
+  );
+}
+
+/** One click back in: opens Google's page, you press Allow, done. */
+function Reconnect({ account }: { account: string }) {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
+  if (state === "done") return <span className="faint">Signed in. Events are back in a minute or two.</span>;
+  return (
+    <button
+      className="btn sm primary"
+      disabled={state === "busy"}
+      onClick={() => {
+        setState("busy");
+        api
+          .accountAdd(account)
+          .then(() => setState("done"))
+          .catch(() => setState("error"));
+      }}
+    >
+      {state === "busy" ? "Finish in your browser…" : state === "error" ? "Try again" : "Sign in again"}
+    </button>
   );
 }
 

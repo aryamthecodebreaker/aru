@@ -274,6 +274,15 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
         // Accounts can be removed or hidden while the fetch was out: judge
         // the answer against the accounts as they are now.
         let (still, signed_out, hidden_n) = visible_now(&app);
+        // Say once (per run of Aru) when Google signs an account out, so the
+        // calendar doesn't just go quiet. The notch Calendar has the
+        // one-click Sign in again.
+        for a in &signed_out {
+            let fresh = alerted.lock().is_ok_and(|mut s| s.insert(format!("signout:{a}")));
+            if fresh {
+                alert(&app, "meeting", "Google signed you out", format!("{a}: open Calendar on the notch and click Sign in again"), None);
+            }
+        }
         if let Ok(mut c) = st.cache.lock() {
             let (events, status) = commands::merge_refresh(&c.events, page, &still, &signed_out, hidden_n, now);
             c.events = events;
