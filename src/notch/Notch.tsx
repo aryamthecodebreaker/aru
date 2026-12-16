@@ -35,6 +35,7 @@ import { useHang } from "./hang";
 import { createStore } from "../lib/store";
 import { PANELS, panelById } from "./panels";
 import { droppedFiles } from "./panels/tools";
+import { statsPace } from "./pace";
 import { dwell, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
 
@@ -119,6 +120,12 @@ function Notch() {
   const [fullscreen, setFullscreen] = useState(false);
   useEvent<boolean>("notch:fullscreen", setFullscreen);
   const away = fullscreen && mode === "pill";
+  // Read machine stats only as often as something on show needs them.
+  const { setStatsPace } = useNotch();
+  const [tickerKeys] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
+  const hasMessage = s["message.on"] === "1" && !!s["message.text"];
+  const statsMs = statsPace({ open: mode === "open", away, message: hasMessage, ticker: tickerKeys });
+  useEffect(() => setStatsPace(statsMs), [statsMs]); // eslint-disable-line react-hooks/exhaustive-deps
   // Beside Numa the board grows from the pill's outer end, so the faces
   // hang from that end too (opening, and folding back into the pill), not
   // from the middle, or they'd slide across while the housing moves.
