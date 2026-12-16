@@ -40,6 +40,7 @@ use tauri::{
 pub struct Cache {
     pub weather: Option<system::weather::Weather>,
     pub events: Vec<google::calendar::Event>,
+    pub cal_status: commands::CalStatus,
 }
 
 pub struct AppState {
@@ -265,6 +266,7 @@ pub fn run() {
             commands::mail_unread,
             commands::calendar_events,
             commands::calendar_upcoming,
+            commands::calendar_status,
             commands::my_event_get,
             commands::my_event_save,
             commands::gcal_event_create,

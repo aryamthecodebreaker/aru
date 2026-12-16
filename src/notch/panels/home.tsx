@@ -1,13 +1,15 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Music, Video, Wrench } from "lucide-react";
+import { useEffect, useState } from "react";
+import { joinableCalls, nowOrNext, revalidate, type Call } from "../../lib/calls";
 import { TOOLS } from "../tools";
 import { runsHere } from "../tools/types";
-import { meetingUrl } from "../../lib/links";
 import { api } from "../../lib/api";
 import { money, relative, time } from "../../lib/format";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
+import { needsAttention } from "./google";
 import type { PanelProps } from "./index";
 import { IS_MAC } from "../../lib/platform";
 
@@ -15,12 +17,11 @@ import { IS_MAC } from "../../lib/platform";
 export function HomePanel({ go }: PanelProps) {
   const d = useNotch();
   const now = useNow(30_000);
-  // Timed events first: an all-day event would otherwise sit at the top all day.
-  const live = d.events.filter((e) => e.end * 1000 > now).sort((a, b) => a.start - b.start);
-  const next = live.find((e) => !e.all_day) ?? live[0];
+  // What's on (context) and what you can join are separate answers: a focus
+  // block can be on while a call starts in four minutes.
+  const next = nowOrNext(d.events, now);
   const ongoing = next && !next.all_day && next.start * 1000 <= now;
-  // One tap into the call once it's close: on now, or within 15 minutes.
-  const join = next && !next.all_day && next.start * 1000 - now <= 15 * 60_000 ? meetingUrl(next) : "";
+  const calls = joinableCalls(d.events, now);
   const unread = d.unread.reduce((n, u) => n + (u.error ? 0 : u.primary), 0);
   const recent = useAsync(() => api.moneyRecent(20), []);
   useEvent("money:changed", () => void recent.reload());
@@ -63,14 +64,11 @@ export function HomePanel({ go }: PanelProps) {
               </p>
             </>
           ) : (
-            <p className="muted">{d.accounts.length ? "Nothing in the next 7 days." : "Nothing coming up. Add events in Calendar, or connect your email."}</p>
+            <p className="muted">{d.accounts.length ? (d.calStatus?.attention.length ? "Nothing on the calendars that loaded." : "No meetings in the next 7 days.") : "Nothing coming up. Add events in Calendar, or connect your email."}</p>
           )}
+          {!!d.calStatus?.attention.length && <p className="faint">{needsAttention(d.calStatus.attention.length)}: open to fix</p>}
         </button>
-        {join && (
-          <button className="btn sm primary home-join" title={join} onClick={() => void openUrl(join)}>
-            <Video /> Join
-          </button>
-        )}
+        <JoinCalls calls={calls} />
       </div>
 
       <button className="bay" onClick={() => go("mail")}>
@@ -133,5 +131,62 @@ export function HomePanel({ go }: PanelProps) {
         </p>
       </button>
     </div>
+  );
+}
+
+/** One tap into a call that's on now or starts within 15 minutes. The
+ *  button names the call, so it never reads as belonging to the event shown
+ *  above it. Two or more calls open a chooser instead of a guess. */
+function JoinCalls({ calls }: { calls: Call[] }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    if (!note) return;
+    const id = window.setTimeout(() => setNote(""), 6000);
+    return () => window.clearTimeout(id);
+  }, [note]);
+  useEffect(() => {
+    if (calls.length < 2) setOpen(false);
+  }, [calls.length]);
+
+  // The event may have moved, ended or lost its link since it was shown.
+  const launch = async (c: Call) => {
+    setOpen(false);
+    const fresh = await api.calendarUpcoming().catch(() => null);
+    const r = fresh ? revalidate(c, fresh, Date.now()) : { call: c };
+    if ("gone" in r) setNote(`${r.gone} The Join button went away.`);
+    else void openUrl(r.call.url);
+  };
+
+  if (note) return <p className="home-join home-join-note" role="status">{note}</p>;
+  if (!calls.length) return null;
+  if (calls.length === 1) {
+    const c = calls[0];
+    return (
+      <button className="btn sm primary home-join" title={c.url} aria-label={`Join ${c.title}`} onClick={() => void launch(c)}>
+        <Video /> <span className="truncate">Join {c.title}</span>
+      </button>
+    );
+  }
+  return (
+    <>
+      <button className="btn sm primary home-join" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Video /> Join a call ({calls.length})
+      </button>
+      {open && (
+        <ul className="home-join-pick" role="menu" aria-label="Pick a call to join">
+          {calls.map((c) => (
+            <li key={c.key}>
+              <button role="menuitem" title={c.url} onClick={() => void launch(c)}>
+                <span className="truncate">{c.title}</span>
+                <span className="faint truncate">
+                  {time(c.start)} · {c.source}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

@@ -70,6 +70,9 @@ export type MyEvent = {
 };
 /** The calendar name for the user's own events, in `calendar.hidden` and `CalEvent.account`. */
 export const MY_EVENTS = "local";
+/** Which calendars made it into the notch's last refresh. */
+export type CalProblem = { account: string; reason: "sign_in" | "error"; detail: string; last_known: boolean };
+export type CalStatus = { checked: number; hidden: number; attention: CalProblem[]; refreshed_at: number };
 export type EventsPage = { events: CalEvent[]; errors: Record<string, string> };
 
 export type Txn = {
@@ -267,6 +270,7 @@ export const api = {
 
   calendarEvents: (accounts: string[], from: number, to: number) => call<EventsPage>("calendar_events", { accounts, from, to }),
   calendarUpcoming: () => call<CalEvent[]>("calendar_upcoming"),
+  calendarStatus: () => call<CalStatus>("calendar_status"),
   myEventGet: (id: number) => call<MyEvent | null>("my_event_get", { id }),
   myEventSave: (event: MyEvent) => call<number>("my_event_save", { event }),
   myEventDelete: (id: number) => call<void>("my_event_delete", { id }),
