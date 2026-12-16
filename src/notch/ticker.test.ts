@@ -61,7 +61,8 @@ describe("ticker", () => {
     expect(t.claude).toBe("CLAUDE 42%");
     expect(t.codex).toBeUndefined();
     expect(t.meeting).toBe("Standup IN 1H 12M");
-    expect(t.mail).toBe("4 UNREAD");
+    // Counted only where the check worked, and says how many were checked.
+    expect(t.mail).toBe("4 UNREAD · 2 OF 3");
     expect(t.battery).toBe("BAT 84% ↑");
     expect(t.music).toBe("♪ Hotel California");
   });

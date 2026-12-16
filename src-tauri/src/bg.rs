@@ -246,29 +246,16 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
         let _ = app.emit("calendar:changed", ());
     }
     if tick % 60 == 3 && !accounts.is_empty() {
-        let before = chrono::Utc::now().timestamp();
+        // Alert on what this sync stored for the first time, not on a window
+        // of recent rows (a burst of expenses could push a deposit out of it).
+        let now = chrono::Utc::now().timestamp();
         for a in commands::money_accounts(&st) {
-            if money::sync(&st, &a).await.is_ok() {
+            if let Ok(r) = money::sync(&st, &a).await {
                 let _ = app.emit("money:changed", ());
+                for t in money::alert_worthy(&r.new_in, r.backfill, now) {
+                    alert(&app, "money", format!("{} received", rupees(t.amount_minor, &t.currency)), format!("from {}", t.counterparty), None);
+                }
             }
-        }
-        let fresh: Vec<money::Txn> = st
-            .db
-            .lock()
-            .ok()
-            .and_then(|db| money::recent(&db, 20).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|t| t.direction == "in")
-            .collect();
-        let last_alerted: i64 = setting(&app, "money.alerted_at").and_then(|s| s.parse().ok()).unwrap_or(before);
-        let mut newest = last_alerted;
-        for t in fresh.iter().filter(|t| t.date > last_alerted) {
-            newest = newest.max(t.date);
-            alert(&app, "money", format!("{} received", rupees(t.amount_minor, &t.currency)), format!("from {}", t.counterparty), None);
-        }
-        if let Ok(db) = st.db.lock() {
-            let _ = db::set_setting(&db, "money.alerted_at", &newest.max(before - 86_400).to_string());
         }
     }
     // Meeting alerts.

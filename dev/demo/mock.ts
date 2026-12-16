@@ -76,6 +76,16 @@ const txn = (id: number, dayOff: number, amt: number, dir: "in" | "out", counter
   id, account: A, msg_id: `x${id}`, date: at(dayOff, 9) , amount_minor: amt * 100, currency, direction: dir, counterparty, category, source: "email",
   subject: counterparty, period: null, hidden: false,
 });
+function daySummary(from: number, to: number) {
+  const totals: Record<string, { currency: string; income_minor: number; spent_minor: number }> = {};
+  for (const t of TXNS.filter((t: any) => !t.hidden && t.date >= from && t.date < to) as any[]) {
+    const x = (totals[t.currency] ??= { currency: t.currency, income_minor: 0, spent_minor: 0 });
+    if (t.direction === "in") x.income_minor += t.amount_minor;
+    else x.spent_minor += t.amount_minor;
+  }
+  return { totals: Object.values(totals), categories: [] };
+}
+
 const TXNS = [
   txn(1, 0, 48500, "in", "Northwind Payments", "Payout"),
   txn(2, 0, 420, "out", "Kaapi House", "Food"),
@@ -254,7 +264,8 @@ const responses: Record<string, (a: any) => unknown> = {
     void emit("calendar:changed", null);
     return null;
   },
-  money_summary: () => ({
+  // One day (Home's tile) adds up the demo rows for real; longer ranges keep the showcase numbers.
+  money_summary: (a) => (a.to - a.from <= 2 * 86400 ? daySummary(a.from, a.to) : {
     totals: [{ currency: "INR", income_minor: 86500_00, spent_minor: 8669_00 }, { currency: "USD", income_minor: 0, spent_minor: 20_00 }],
     categories: [
       { category: "Payout", direction: "in", currency: "INR", amount_minor: 74500_00, count: 2 },
@@ -270,9 +281,9 @@ const responses: Record<string, (a: any) => unknown> = {
   money_recent: () => TXNS,
   money_sync: () => [],
   subs_list: () => [
-    { name: "Claude Pro", amount_minor: 20_00, currency: "USD", period: "month", last_charged: at(-4, 9), next_renewal: at(26, 9), charges: 6, ai: true },
-    { name: "Streamly", amount_minor: 1899_00, currency: "INR", period: "month", last_charged: at(-1, 9), next_renewal: at(29, 9), charges: 11, ai: false },
-    { name: "Cloudline storage", amount_minor: 1300_00, currency: "INR", period: "year", last_charged: at(-80, 9), next_renewal: at(285, 9), charges: 2, ai: false },
+    { name: "Claude Pro", amount_minor: 20_00, currency: "USD", period: "month", last_charged: at(-4, 9), next_renewal: at(26, 9), charges: 6, ai: true, basis: "stated", dates: [at(-4, 9)] },
+    { name: "Streamly", amount_minor: 1899_00, currency: "INR", period: "month", last_charged: at(-1, 9), next_renewal: at(29, 9), charges: 11, ai: false, basis: "repeated", dates: [at(-31, 9), at(-1, 9)] },
+    { name: "Cloudline storage", amount_minor: 1300_00, currency: "INR", period: "year", last_charged: at(-80, 9), next_renewal: at(285, 9), charges: 2, ai: false, basis: "stated", dates: [at(-445, 9), at(-80, 9)] },
   ],
   usage_snapshot: () => ({
     claude: { five_hour: { used_percent: 38, resets_at: S + 2 * H + 1200, window_minutes: 300 }, weekly: { used_percent: 21, resets_at: S + 4 * 86400, window_minutes: 10080 }, read_at: S },

@@ -380,7 +380,7 @@ function Pill() {
   const now = useNow(1000);
   const [enabled] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
   const unit = s["weather.unit"] === "F" ? "F" : "C";
-  const items = tickerItems(enabled, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, weather: d.weather, media: d.media, unit, agents: d.agents });
+  const items = tickerItems(enabled, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, mail: d.mail, weather: d.weather, media: d.media, unit, agents: d.agents });
   const [i, setI] = useState(0);
   const current = items.length ? items[i % items.length] : null;
 
