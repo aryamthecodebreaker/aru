@@ -1,12 +1,41 @@
-//! App sets: Open a set of apps in their places with one click.
+//! App sets: open a set of apps in their places with one click.
 //! Called from the UI as `api.tool("app-sets", action, args)`. Owner: "Build window and keyboard tools".
+//!
+//! The sets themselves live in the `tool.app-sets.items` setting (the UI
+//! keeps them); this side captures what's open and launches a set.
 
 use serde_json::Value;
 use tauri::AppHandle;
 
-pub fn call(_app: &AppHandle, action: &str, _args: Value) -> Result<Value, String> {
-    Err(super::unknown("app-sets", action))
+use super::wk::{self, appsets};
+
+pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String> {
+    match action {
+        // The apps open right now, with where their windows are.
+        "capture" => {
+            let list = appsets::capture();
+            if list.is_empty() {
+                return Err(empty_reason());
+            }
+            wk::json(list)
+        }
+        "launch" => {
+            let apps: Vec<appsets::AppWin> = wk::arg(&args, "apps")?;
+            if apps.is_empty() {
+                return Err("This set has no apps in it".into());
+            }
+            wk::json(appsets::launch(apps))
+        }
+        _ => Err(super::unknown("app-sets", action)),
+    }
 }
 
-/// Background work started once at launch (hooks, timers). Most tools need none.
+fn empty_reason() -> String {
+    #[cfg(target_os = "macos")]
+    if let Some(p) = wk::mac::move_problem() {
+        return p;
+    }
+    "No app windows are open to save".into()
+}
+
 pub fn start(_app: &AppHandle) {}
