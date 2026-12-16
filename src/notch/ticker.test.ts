@@ -54,6 +54,19 @@ describe("ticker", () => {
     expect(tickerItems(["timer"], { ...base, timers }).map((i) => i.text)).toEqual(["TEA 2:41"]);
   });
 
+  it("keeps long timer names and the full countdown within the rotation limit", () => {
+    const timers = [timer(1, "Very long timer name", "timer", now + 3_601_000)];
+    const [item] = tickerItems(["timer"], { ...base, timers });
+    expect(item.text).toBe("VERY LO 1:00:01");
+    expect(dwell(item.text, 15)).toBe(4.5);
+  });
+
+  it("skips expired timers and removes the last one as soon as it ends", () => {
+    const timers = [timer(1, "Done", "timer", now - 1), timer(2, "Tea", "timer", now + 1000)];
+    expect(tickerItems(["timer"], { ...base, timers })[0].text).toBe("TEA 0:01");
+    expect(tickerItems(["timer"], { ...base, timers, now: now + 1000 })).toEqual([]);
+  });
+
   it("formats each reading", () => {
     const items = tickerItems([...TICKER_KEYS], {
       ...base,

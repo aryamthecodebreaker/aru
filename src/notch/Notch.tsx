@@ -35,7 +35,7 @@ import { useHang } from "./hang";
 import { createStore } from "../lib/store";
 import { PANELS, panelById } from "./panels";
 import { droppedFiles } from "./panels/tools";
-import { dwell, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
+import { dwell, PILL_WIDTH, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
 
 type Mode = "pill" | "peek" | "open";
@@ -386,9 +386,9 @@ function Pill() {
 
   useEffect(() => {
     if (!current) return;
-    const id = window.setTimeout(() => setI((n) => n + 1), dwell(current.text, 15) * 1000);
+    const id = window.setTimeout(() => setI((n) => n + 1), dwell(current.text, PILL_WIDTH) * 1000);
     return () => window.clearTimeout(id);
-  }, [current?.key, current && current.text.length > 15 ? current.text : null]);
+  }, [current?.key, current && current.text.length > PILL_WIDTH ? current.text : null]);
 
   const message = s["message.on"] === "1" && s["message.text"] ? s["message.text"] : null;
   const playing = d.media?.playing;
