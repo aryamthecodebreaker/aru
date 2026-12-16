@@ -80,7 +80,9 @@ export function relative(whenMs: number, nowMs = Date.now()): string {
   const a = Math.abs(d);
   const min = 60_000;
   if (a < min) return "now";
-  const unit = a < 60 * min ? `${Math.round(a / min)}m` : a < 24 * 60 * min ? `${Math.round(a / (60 * min))}h` : null;
+  // Under a day: hours and minutes, so 90 minutes reads "1h 30m", not "2h".
+  const mins = Math.round(a / min);
+  const unit = mins < 60 ? `${mins}m` : a < 24 * 60 * min ? (mins % 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins / 60}h`) : null;
   if (unit) return d > 0 ? `in ${unit}` : `${unit} ago`;
   const day = startOfDay(whenMs);
   const today = startOfDay(nowMs);
