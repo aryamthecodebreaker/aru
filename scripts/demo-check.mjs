@@ -144,7 +144,7 @@ await scenario("M01-mail-offline", "w=notch&fixture=mail-offline", async (page) 
   await step(page);
   if (await page.locator("[aria-label='All read']").count()) return "Home says All read while every account failed to sync";
   return "";
-}, "thread: Fix wrong mail and money summaries");
+});
 
 // P01: agent asks, a new song starts, then the ask expires.
 async function collision(page) {

@@ -102,6 +102,11 @@ export type Subscription = {
   next_renewal: number; // secs
   charges: number;
   ai: boolean;
+  /** stated: a receipt says it recurs. repeated: 2+ month-apart charges.
+   *  possible: one month-apart pair, which may be two separate purchases. */
+  basis: "stated" | "repeated" | "possible";
+  /** Charge dates behind it (secs), oldest first. */
+  dates: number[];
 };
 export type SyncResult = { account: string; scanned: number; added: number; complete: boolean };
 

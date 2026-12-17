@@ -42,11 +42,11 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 
 | ID | Transition | Required invariant | Where it's checked | Status (16 Dec) |
 | --- | --- | --- | --- | --- |
-| M01 | Two errors, then one good zero, then two good zeros | Unavailable, partial, then clear. Never earlier. | Demo `M01-mail-offline` | Gap: Home says "All read" when every account failed. Mail and money thread. |
-| M02 | One message read and another arrives | List refreshes despite the unchanged count | Mail and money thread | Not automated yet |
-| D01 | 20, 21 and 101 same-day expenses | Daily totals match the complete query | Rust test, mail and money thread | Not automated yet |
-| D02 | Hidden INR purchase and a USD deposit | Hidden excluded, currencies separate | Rust test, mail and money thread | Not automated yet |
-| K01 | A waiting row appears before the selected Join | The selected occurrence survives | Calendar thread | Not automated yet |
+| M01 | Two errors, then one good zero, then two good zeros | Unavailable, partial, then clear. Never earlier. | Demo `M01-mail-offline`, `src/lib/mailsummary.test.ts` | Fixed (PR 39): "Mail unavailable", then "N of M checked". |
+| M02 | One message read and another arrives | List refreshes despite the unchanged count | Mail panel refreshes on each check (`mailGen`, PR 39) | Not automated yet |
+| D01 | 20, 21 and 101 same-day expenses | Daily totals match the complete query | Rust `day_summary_counts_every_row_not_only_the_recent_ones` | Automated (PR 39) |
+| D02 | Hidden INR purchase and a USD deposit | Hidden excluded, currencies separate | Rust `day_summary_skips_hidden_rows_and_keeps_currencies_apart` | Automated (PR 39) |
+| K01 | A waiting row appears before the selected Join | The selected occurrence survives | `src/notch/cmdselect.test.ts` (pick kept by id; Join id = occurrence key) | Automated (PR 39) |
 | K02 | Selected event is cancelled | Enter launches nothing until reselected | Calendar thread | Not automated yet |
 | P01 | Agent A, song, agent B, expiry of A | B stays reachable, A can't be answered | Demo `P01-collision` (run twice, same tree) | Passes for one agent; second agent pending the agents thread |
 | P02 | Summary-only request or double click | No incomplete authorisation, at most one response | Agents thread | Not automated yet |

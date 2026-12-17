@@ -1,6 +1,7 @@
 // What the closed pill rolls through. Pure, so it can be tested.
 import type { Agent, CalEvent, NowPlaying, Stats, Timer, Unread, UsageSnapshot, Weather } from "../lib/api";
 import { clock, tempC } from "../lib/format";
+import { mailTicker, summarizeUnread, type MailSummary } from "../lib/mailsummary";
 
 export const TICKER_KEYS = ["time", "timer", "agents", "cpu", "mem", "claude", "codex", "meeting", "mail", "weather", "battery", "music"] as const;
 export type TickerKey = (typeof TICKER_KEYS)[number];
@@ -26,6 +27,8 @@ export type TickerInput = {
   usage: UsageSnapshot | null;
   events: CalEvent[];
   unread: Unread[];
+  /** The shared mail summary; derived from `unread` alone when missing. */
+  mail?: MailSummary;
   weather: Weather | null;
   media: NowPlaying | null;
   unit: "C" | "F";
@@ -71,8 +74,7 @@ export function tickerItems(enabled: TickerKey[], d: TickerInput): { key: Ticker
     const ms = next.start * 1000 - d.now;
     add("meeting", ms <= 0 ? `NOW ${next.title}` : `${next.title} IN ${until(ms)}`);
   }
-  const unread = d.unread.reduce((n, u) => n + (u.error ? 0 : u.primary), 0);
-  if (d.unread.length) add("mail", unread ? `${unread} UNREAD` : "INBOX CLEAR");
+  add("mail", mailTicker(d.mail ?? summarizeUnread(null, d.unread)));
   if (d.weather) add("weather", `${tempC(d.weather.temp_c, d.unit)} ${d.weather.label}`);
   if (d.stats?.battery != null) add("battery", `BAT ${d.stats.battery}%${d.stats.charging ? " ↑" : ""}`);
   if (d.media?.playing && d.media.title) add("music", `♪ ${d.media.title}`);

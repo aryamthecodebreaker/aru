@@ -6,9 +6,12 @@ import { TOOLS } from "../tools";
 import { runsHere } from "../tools/types";
 import { api } from "../../lib/api";
 import { money, relative, time } from "../../lib/format";
-import { useAsync, useEvent, useNow } from "../../lib/hooks";
+import { dayBounds, todayMoney } from "../../lib/moneytoday";
+import { homeCurrency } from "../../lib/convert";
+import { useAsync, useEvent, useNow, useSettings } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
+import { mailCopy } from "../../lib/mailsummary";
 import { needsAttention } from "./google";
 import type { PanelProps } from "./index";
 import { IS_MAC } from "../../lib/platform";
@@ -22,15 +25,20 @@ export function HomePanel({ go }: PanelProps) {
   const next = nowOrNext(d.events, now);
   const ongoing = next && !next.all_day && next.start * 1000 <= now;
   const calls = joinableCalls(d.events, now);
-  const unread = d.unread.reduce((n, u) => n + (u.error ? 0 : u.primary), 0);
-  const recent = useAsync(() => api.moneyRecent(20), []);
-  useEvent("money:changed", () => void recent.reload());
-  const startToday = new Date(now).setHours(0, 0, 0, 0) / 1000;
-  const today = (recent.data ?? []).filter((t) => t.date >= startToday && !t.hidden);
-  // Rupees unless today only has another currency.
-  const cur = today.some((t) => t.currency === "INR") || !today.length ? "INR" : today[0].currency;
-  const inToday = today.filter((t) => t.direction === "in" && t.currency === cur).reduce((n, t) => n + t.amount_minor, 0);
-  const outToday = today.filter((t) => t.direction === "out" && t.currency === cur).reduce((n, t) => n + t.amount_minor, 0);
+  const mail = mailCopy(d.mail, time);
+  // The whole local day from the database, refreshed when money changes,
+  // when the date rolls over and when the notch comes back into focus.
+  const { s: settings } = useSettings();
+  const [from, to] = dayBounds(now);
+  const daySum = useAsync(() => api.moneySummary(from, to), [from]);
+  useEvent("money:changed", () => void daySum.reload());
+  useEffect(() => {
+    const again = () => void daySum.reload();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const today = daySum.data ? todayMoney(daySum.data.totals, settings["convert.currency"] || homeCurrency()) : null;
   const c5 = d.usage?.claude?.five_hour?.used_percent;
   const x5 = d.usage?.codex?.five_hour?.used_percent;
 
@@ -73,28 +81,27 @@ export function HomePanel({ go }: PanelProps) {
 
       <button className="bay" onClick={() => go("mail")}>
         <h2 className="bay-h">Mail</h2>
-        {d.accounts.length ? (
-          <>
-            {/* The number alone fits the tile; "211 UNREAD" crawled cut off. */}
-            <Led text={unread ? String(unread) : "ALL READ"} dot={3} label={unread ? `${unread} unread` : "All read"} />
-            <p className="muted">
-              {unread ? "unread " : ""}across {d.accounts.length === 1 ? "1 account" : `${d.accounts.length} accounts`}
-            </p>
-          </>
-        ) : (
-          <p className="muted">No email added yet.</p>
-        )}
+        {/* A zero only says "read" once the checks behind it succeeded. */}
+        {mail.led != null && <Led text={mail.led} dot={3} label={mail.label} />}
+        <p className="muted">{mail.line}</p>
       </button>
 
       <button className="bay" onClick={() => go("money")}>
         <h2 className="bay-h">Today's money</h2>
-        {d.accounts.length ? (
+        {!d.accounts.length ? (
+          <p className="muted">Add your email in Settings to read receipts.</p>
+        ) : daySum.error ? (
+          <p className="muted">Today's total is unavailable.</p>
+        ) : today ? (
           <>
-            <Led text={`${money(inToday, cur, { sign: inToday > 0 })} IN`} dot={2.6} />
-            <p className="muted">{money(outToday, cur)} spent</p>
+            <Led text={`${money(today.income, today.currency, { sign: today.income > 0 })} IN`} dot={2.6} />
+            <p className="muted">
+              {money(today.spent, today.currency)} spent
+              {today.others ? ` · +${today.others} other ${today.others === 1 ? "currency" : "currencies"}` : ""}
+            </p>
           </>
         ) : (
-          <p className="muted">Add your email in Settings to read receipts.</p>
+          <p className="muted">Adding up today…</p>
         )}
       </button>
 
