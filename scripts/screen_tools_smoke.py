@@ -273,10 +273,13 @@ try:
     np_h = None
     for _ in range(40):
         time.sleep(0.25)
-        cands = [h for h, t, c, v in windows() if v and c == "Notepad"]
+        cands = [h for h, t, c, v in windows() if v and (c == "Notepad" or "Notepad" in t)]
         if cands:
             np_h = cands[0]
             break
+    print(f"  notepad window {np_h}: {[w for w in windows() if w[0] == np_h]}")
+    if not np_h:
+        print("  visible windows:", [w for w in windows() if w[3] and w[1]])
     user32.MoveWindow(np_h, 200, 150, 800, 500, True)
     user32.SetForegroundWindow(np_h)
     time.sleep(1)

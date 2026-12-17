@@ -32,8 +32,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - name: Build aru.exe (debug)
-        run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      # custom-protocol: serve the built interface from the exe (a plain
+      # debug build points at the Vite dev server, so the overlay page
+      # would never load).
+      - name: Build aru.exe (debug, bundled interface)
+        run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
