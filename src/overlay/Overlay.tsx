@@ -511,7 +511,9 @@ function Jump({ mon }: { mon: Mon }) {
       <div
         className="ovl-jump"
         style={{ left, top, width: W, height: H }}
-        onMouseDown={(e) => {
+        // On release, not press: moving the pointer while the button is
+        // still down would leave it where the release lands.
+        onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           const gx = Math.round(minX + (e.clientX - r.left) / scale);
           const gy = Math.round(minY + (e.clientY - r.top) / scale);
