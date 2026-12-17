@@ -30,4 +30,13 @@ describe("paste as", () => {
     expect(pasteAs("b64dec", "aMOpbGxv")).toBe("héllo");
     expect(() => pasteAs("b64dec", "!!!")).toThrow(/Base64/);
   });
+  it("encodes and round-trips large Base64 inputs including non-ASCII", () => {
+    const largeAscii = "a".repeat(1_048_576);
+    const encodedAscii = pasteAs("b64", largeAscii);
+    expect(pasteAs("b64dec", encodedAscii)).toBe(largeAscii);
+
+    const largeUnicode = "héllo ✓\n".repeat(150_000);
+    const encodedUnicode = pasteAs("b64", largeUnicode);
+    expect(pasteAs("b64dec", encodedUnicode)).toBe(largeUnicode);
+  });
 });
