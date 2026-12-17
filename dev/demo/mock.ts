@@ -90,6 +90,16 @@ const txn = (id: number, dayOff: number, amt: number, dir: "in" | "out", counter
   id, account: A, msg_id: `x${id}`, date: at(dayOff, 9) , amount_minor: amt * 100, currency, direction: dir, counterparty, category, source: "email",
   subject: counterparty, period: null, hidden: false,
 });
+function daySummary(from: number, to: number) {
+  const totals: Record<string, { currency: string; income_minor: number; spent_minor: number }> = {};
+  for (const t of TXNS.filter((t: any) => !t.hidden && t.date >= from && t.date < to) as any[]) {
+    const x = (totals[t.currency] ??= { currency: t.currency, income_minor: 0, spent_minor: 0 });
+    if (t.direction === "in") x.income_minor += t.amount_minor;
+    else x.spent_minor += t.amount_minor;
+  }
+  return { totals: Object.values(totals), categories: [] };
+}
+
 const TXNS = [
   txn(1, 0, 48500, "in", "Northwind Payments", "Payout"),
   txn(2, 0, 420, "out", "Kaapi House", "Food"),
@@ -170,7 +180,7 @@ const TIMERS: any[] = [
 // Coding agents: mutable so the demo can play a permission request.
 const AGENTS: any[] = [
   { id: "a1", tool: "claude", project: "website", cwd: "C:/code/website", state: "waiting", prompt: "Make the hero load faster", note: "Allow Bash?", started: S - 900, since: S - 8, updated: S - 8,
-    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, can_answer: true } },
+    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", full: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, until: S + 600, can_answer: true } },
   { id: "a2", tool: "claude", project: "aru", cwd: "C:/code/aru", state: "working", prompt: "Write tests for the money parser", note: null, started: S - 2400, since: S - 252, updated: S - 3, ask: null },
   { id: "a3", tool: "codex", project: "api", cwd: "C:/code/api", state: "working", prompt: null, note: null, started: S - 600, since: S - 95, updated: S - 5, ask: null },
   { id: "a4", tool: "claude", project: "notes", cwd: "C:/code/notes", state: "done", prompt: "Summarise this week's meetings", note: null, started: S - 4000, since: S - 1260, updated: S - 1260, ask: null },
@@ -186,6 +196,12 @@ const responses: Record<string, (a: any) => unknown> = {
     Object.assign(ag, { ask: null, note: null, state: a.allow ? "working" : "done", since: Math.floor(Date.now() / 1000) });
     agentsChanged();
     return true;
+  },
+  agents_hand_off: (a) => {
+    const ag = AGENTS.find((x) => x.ask?.id === a.id);
+    if (ag) ag.ask = { ...ag.ask, can_answer: false };
+    agentsChanged();
+    return null;
   },
   command_status: () => ({ hotkey: "auto", active: "Alt+Space" }),
   command_open: () => { void emit("notch:command", true); return null; },
@@ -275,7 +291,8 @@ const responses: Record<string, (a: any) => unknown> = {
     void emit("calendar:changed", null);
     return null;
   },
-  money_summary: () => ({
+  // One day (Home's tile) adds up the demo rows for real; longer ranges keep the showcase numbers.
+  money_summary: (a) => (a.to - a.from <= 2 * 86400 ? daySummary(a.from, a.to) : {
     totals: [{ currency: "INR", income_minor: 86500_00, spent_minor: 8669_00 }, { currency: "USD", income_minor: 0, spent_minor: 20_00 }],
     categories: [
       { category: "Payout", direction: "in", currency: "INR", amount_minor: 74500_00, count: 2 },
@@ -291,9 +308,9 @@ const responses: Record<string, (a: any) => unknown> = {
   money_recent: () => TXNS,
   money_sync: () => [],
   subs_list: () => [
-    { name: "Claude Pro", amount_minor: 20_00, currency: "USD", period: "month", last_charged: at(-4, 9), next_renewal: at(26, 9), charges: 6, ai: true },
-    { name: "Streamly", amount_minor: 1899_00, currency: "INR", period: "month", last_charged: at(-1, 9), next_renewal: at(29, 9), charges: 11, ai: false },
-    { name: "Cloudline storage", amount_minor: 1300_00, currency: "INR", period: "year", last_charged: at(-80, 9), next_renewal: at(285, 9), charges: 2, ai: false },
+    { name: "Claude Pro", amount_minor: 20_00, currency: "USD", period: "month", last_charged: at(-4, 9), next_renewal: at(26, 9), charges: 6, ai: true, basis: "stated", dates: [at(-4, 9)] },
+    { name: "Streamly", amount_minor: 1899_00, currency: "INR", period: "month", last_charged: at(-1, 9), next_renewal: at(29, 9), charges: 11, ai: false, basis: "repeated", dates: [at(-31, 9), at(-1, 9)] },
+    { name: "Cloudline storage", amount_minor: 1300_00, currency: "INR", period: "year", last_charged: at(-80, 9), next_renewal: at(285, 9), charges: 2, ai: false, basis: "stated", dates: [at(-445, 9), at(-80, 9)] },
   ],
   usage_snapshot: () => ({
     claude: { five_hour: { used_percent: 38, resets_at: S + 2 * H + 1200, window_minutes: 300 }, weekly: { used_percent: 21, resets_at: S + 4 * 86400, window_minutes: 10080 }, read_at: S },
@@ -359,6 +376,7 @@ const responses: Record<string, (a: any) => unknown> = {
     { id: 3, body: "Book recs from Priya", pinned: false, updated: S - 3 * 86400 },
   ],
   timers_list: () => TIMERS.map((t) => ({ ...t })),
+  screentime_clear: () => null,
   vault_list: () => [{ path: "C:/Users/alex/Notes", name: "Notes", exists: true }, { path: "C:/Users/alex/Work vault", name: "Work vault", exists: true }],
   vault_tree: () => VAULT_TREE,
   vault_read: () => NOTE,
@@ -545,14 +563,29 @@ if (fixture === "mail-offline") {
   });
 }
 if (fixture === "collision") {
-  // An agent asks for permission, then a new song starts, then the ask expires.
+  // The review's case: agent A asks, a new song starts, agent B asks, then
+  // A's wait runs out (A stays waiting, but only the terminal can answer it).
+  const alertAsk = (project: string, detail: string) =>
+    void emit("notch:alert", { kind: "agent-ask", title: `Claude asks · ${project}`, body: `Bash: ${detail}`, art: null });
+  steps.push(() => {
+    const a = AGENTS.find((x) => x.id === "a1");
+    alertAsk(a.project, a.ask.detail);
+  });
   steps.push(() => {
     responses.media_now = () => ({ title: "Second Song", artist: "Lumen Tide", album: "Coastline", app: "Spotify", playing: true, art: mediaArt, position_s: 0, duration_s: 200 });
     void emit("media:changed", responses.media_now(null));
+    void emit("notch:alert", { kind: "media", title: "Second Song", body: "Lumen Tide", art: mediaArt });
   });
   steps.push(() => {
-    const ag = AGENTS.find((a) => a.ask);
-    if (ag) Object.assign(ag, { ask: null, note: null, state: "working" });
+    const b = AGENTS.find((x) => x.id === "a2");
+    const now = Math.floor(Date.now() / 1000);
+    Object.assign(b, { state: "waiting", note: "Allow Bash?", since: now, ask: { id: 2, tool: "Bash", detail: "npm test", full: "npm test", at: now, until: now + 600, can_answer: true } });
+    agentsChanged();
+    alertAsk(b.project, "npm test");
+  });
+  steps.push(() => {
+    const a = AGENTS.find((x) => x.id === "a1");
+    a.ask = { ...a.ask, can_answer: false };
     agentsChanged();
   });
 }

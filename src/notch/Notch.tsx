@@ -34,9 +34,10 @@ import { NotchDataProvider, useNotch } from "./data";
 import { useHang } from "./hang";
 import { createStore } from "../lib/store";
 import { PANELS, panelById } from "./panels";
+import { COMPACT, DOCK_KEY, dockIds, togglePin } from "./dock";
 import { droppedFiles } from "./panels/tools";
 import { statsPace } from "./pace";
-import { dwell, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
+import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
 
 type Mode = "pill" | "peek" | "open";
@@ -189,6 +190,10 @@ function Notch() {
     if (h && peek?.kind === "media") setOverride("media");
     // An agent asking for you opens straight to the agents board.
     if (h && peek?.kind === "agent-ask") setOverride("agents");
+    // A request nobody has looked at yet: even after its peek is gone (a
+    // song came in, or the peek timed out) the next hover goes to it.
+    else if (h && askUnseen.current && !peek) setOverride("agents");
+    if (h && (peek?.kind === "agent-ask" || !peek)) askUnseen.current = false;
     // A meeting alert opens to the calendar, where Join is one click.
     if (h && peek?.kind === "meeting") setOverride("calendar");
     if (!h) {
@@ -220,18 +225,29 @@ function Notch() {
   const peekTimer = useRef<number>(0);
   const fullscreenRef = useRef(fullscreen);
   fullscreenRef.current = fullscreen;
+  const { agents } = useNotch();
+  const waitingCount = agents.filter((x) => x.state === "waiting").length;
+  const anyWaiting = waitingCount > 0;
+  const peekRef = useRef(peek);
+  peekRef.current = peek;
+  const waitingRef = useRef(waitingCount);
+  waitingRef.current = waitingCount;
+  // True from a new "needs you" until the board has been opened on it.
+  const askUnseen = useRef(false);
   useEvent<Alert>("notch:alert", (a) => {
     // A new track isn't worth dropping over a film or a game.
     if (fullscreenRef.current && a.kind === "media") return;
+    if (a.kind === "agent-ask") askUnseen.current = true;
+    // A song doesn't push a waiting question off the notch.
+    if (admitAlert(peekRef.current, a, waitingRef.current) !== a) return;
     setPeek(a);
     window.clearTimeout(peekTimer.current);
     // A question from an agent stays up longer: it's waiting on you.
     peekTimer.current = window.setTimeout(() => setPeek(null), a.kind === "media" ? 4500 : a.kind === "agent-ask" ? 20_000 : 6000);
   });
   // Once nothing is waiting any more, drop a stale "needs you" peek.
-  const { agents } = useNotch();
-  const anyWaiting = agents.some((x) => x.state === "waiting");
   useEffect(() => {
+    if (!anyWaiting) askUnseen.current = false;
     if (!anyWaiting && peek?.kind === "agent-ask") setPeek(null);
   }, [anyWaiting, peek?.kind]);
 
@@ -387,7 +403,10 @@ function Pill() {
   const now = useNow(1000);
   const [enabled] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
   const unit = s["weather.unit"] === "F" ? "F" : "C";
-  const items = tickerItems(enabled, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, weather: d.weather, media: d.media, unit, agents: d.agents, timers: d.timers });
+  const waiting = d.agents.some((a) => a.state === "waiting");
+  // Someone waiting on you is never hidden by turning the agents reading off.
+  const shown = waiting && !enabled.includes("agents") ? [...enabled, "agents" as const] : enabled;
+  const items = rotation(tickerItems(shown, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, mail: d.mail, weather: d.weather, media: d.media, unit, agents: d.agents, timers: d.timers }), waiting);
   const [i, setI] = useState(0);
   const current = items.length ? items[i % items.length] : null;
 
@@ -406,7 +425,7 @@ function Pill() {
   const playing = d.media?.playing;
   return (
     <div className="pill-face">
-      <span className={`pill-lamp ${playing ? "on" : ""}`} aria-hidden />
+      <span className={`pill-lamp ${waiting ? "ask" : playing ? "on" : ""}`} aria-hidden />
       {message ? (
         <Led
           text={message}
@@ -499,6 +518,13 @@ function Board(props: {
   const [hotkey, setHotkey] = useState<CommandStatus | null>(null);
   useEffect(() => void api.commandStatus().then(setHotkey).catch(() => {}), []);
   const searchTitle = hotkey?.active ? `Search apps and commands (${prettyHotkey(hotkey.active)})` : "Search apps and commands";
+  const { s: settings, set: setSetting } = useSettings();
+  const ids = PANELS.map((x) => x.id);
+  const docked = dockIds(settings[DOCK_KEY], ids);
+  const dock = docked.map((id) => panelById(id)!).filter(Boolean);
+  // A panel that isn't pinned still gets a dock button while it's open.
+  if (!props.apps && !docked.includes(p.id)) dock.push(p);
+  const pin = (id: string) => void setSetting(DOCK_KEY, JSON.stringify(togglePin(settings[DOCK_KEY], ids, id)));
   return (
     <div className="board">
       <header className="board-head">
@@ -531,20 +557,47 @@ function Board(props: {
       </header>
       <main className="board-body">
         {props.apps ? (
-          <div className="apps-grid">
-            {PANELS.map((x) => (
-              <button key={x.id} className={`app-tile ${x.id === p.id ? "on" : ""}`} onClick={() => props.onPanel(x.id)}>
-                <x.icon />
-                <span>{x.title}</span>
+          <>
+            <div className="apps-grid">
+              {PANELS.map((x) => {
+                const inDock = docked.includes(x.id);
+                return (
+                  <div key={x.id} className="app-cell">
+                    <button className={`app-tile ${x.id === p.id ? "on" : ""}`} onClick={() => props.onPanel(x.id)}>
+                      <x.icon />
+                      <span>{x.title}</span>
+                    </button>
+                    {x.id !== "home" && (
+                      <button
+                        className={`icon-btn app-pin ${inDock ? "on" : ""}`}
+                        aria-pressed={inDock}
+                        aria-label={`Show ${x.title} in the dock`}
+                        data-tip={inDock ? "In the dock" : "Add to dock"}
+                        onClick={() => pin(x.id)}
+                      >
+                        {inDock ? <Pin /> : <PinOff />}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="row apps-foot">
+              <span className="faint grow">Pin the panels you use to the dock. Every panel stays here and in search.</span>
+              <button className="btn ghost sm" onClick={() => void setSetting(DOCK_KEY, JSON.stringify({ v: 1, ids: COMPACT }))}>
+                Short dock
               </button>
-            ))}
-          </div>
+              <button className="btn ghost sm" onClick={() => void setSetting(DOCK_KEY, "")} disabled={!settings[DOCK_KEY]}>
+                Show every panel
+              </button>
+            </div>
+          </>
         ) : (
           <Comp go={props.onPanel} pickColor={props.onPickColor} pickFont={props.onPickFont} />
         )}
       </main>
       <nav className="dock" aria-label="Panels">
-        {PANELS.map((x) => (
+        {dock.map((x) => (
           <button
             key={x.id}
             className={`dock-btn ${x.id === p.id && !props.apps ? "on" : ""}`}

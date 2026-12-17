@@ -52,9 +52,39 @@ pub struct Clip {
     pub pinned: bool,
 }
 
+/// Whether automatic collection may run now. `mode` is the "on"/"off"
+/// setting (unset means on, so existing installs keep working);
+/// `pause_until` is a Unix time in milliseconds from "Pause for 15 minutes".
+/// Shared by clipboard history and screen time.
+pub fn collecting(mode: Option<&str>, pause_until: Option<&str>, now_ms: i64) -> bool {
+    if mode == Some("off") || mode == Some("0") {
+        return false;
+    }
+    match pause_until.and_then(|p| p.trim().parse::<i64>().ok()) {
+        Some(until) => now_ms >= until,
+        None => true,
+    }
+}
+
+/// Secrets copied during setup that must never land in history: Google
+/// client secrets / key files and private calendar links.
+pub fn looks_like_setup_secret(text: &str) -> bool {
+    let t = text.trim();
+    let lower = t.to_ascii_lowercase();
+    if t.contains("GOCSPX-") || lower.contains("\"client_secret\"") {
+        return true;
+    }
+    crate::mail::ical::looks_like_calendar_link(t) && (lower.starts_with("webcal") || lower.contains("/private"))
+}
+
 pub fn remember(conn: &Connection, text: &str) -> rusqlite::Result<()> {
-    // App passwords copied while adding a mail account stay out of history.
-    if text.trim().is_empty() || text.len() > 100_000 || (crate::mail::imap::looks_like_app_password(text) && text.trim().contains([' ', '-'])) {
+    // App passwords, Google keys and private calendar links copied while
+    // setting up an account stay out of history.
+    if text.trim().is_empty()
+        || text.len() > 100_000
+        || (crate::mail::imap::looks_like_app_password(text) && text.trim().contains([' ', '-']))
+        || looks_like_setup_secret(text)
+    {
         return Ok(());
     }
     conn.execute("DELETE FROM clipboard WHERE text = ?1 AND pinned = 0", [text])?;
@@ -282,6 +312,26 @@ mod tests {
         assert!(is_private(false, Some(Some(0))));
         assert!(!is_private(false, Some(Some(1))));
         assert!(is_private(false, Some(None)));
+    }
+
+    #[test]
+    fn setup_secrets_stay_out() {
+        assert!(looks_like_setup_secret("GOCSPX-abcdefghijklmnop"));
+        assert!(looks_like_setup_secret(r#"{"installed":{"client_id":"x","client_secret":"y"}}"#));
+        assert!(looks_like_setup_secret("https://calendar.google.com/calendar/ical/me%40gmail.com/private-abc123/basic.ics"));
+        assert!(looks_like_setup_secret("webcal://p01-caldav.icloud.com/published/2/abc"));
+        assert!(!looks_like_setup_secret("https://example.com/holidays.ics"));
+        assert!(!looks_like_setup_secret("hello world"));
+    }
+
+    #[test]
+    fn collecting_respects_off_and_pause() {
+        assert!(collecting(None, None, 0));
+        assert!(collecting(Some("on"), Some(""), 0));
+        assert!(!collecting(Some("off"), None, 0));
+        assert!(!collecting(None, Some("1000"), 999));
+        assert!(collecting(None, Some("1000"), 1000));
+        assert!(!collecting(Some("off"), Some("1000"), 5000));
     }
 
     #[test]

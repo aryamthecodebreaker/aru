@@ -65,11 +65,23 @@ const VIEWS: [LucideIcon, string, string][] = [
 /**
  * First-run tour: a small departure board over the main window that points
  * at the notch, waits for one hover, shows the panels and this window, and
- * leaves mail as an optional last stop. Skippable at every step.
+ * ends on optional first things to try (a timer, Agents, email). Skip and
+ * Esc just close it; email setup opens only when asked for.
  */
 export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
   const [i, setI] = useState(0);
   const [opened, setOpened] = useState(false);
+  // The id of the timer started from the last step, so it can be cancelled.
+  const [trial, setTrial] = useState<number | null>(null);
+  const startTrial = async () => {
+    try {
+      const list = await api.timerStart("First timer", "timer", 60);
+      const ids = list.filter((x) => x.label === "First timer").map((x) => x.id);
+      setTrial(ids.length ? Math.max(...ids) : -1);
+    } catch {
+      setTrial(null);
+    }
+  };
   const next = useRef<HTMLButtonElement>(null);
   useEvent("tour:notch-opened", () => setOpened(true));
   // The command bar's shortcut is whichever one was free on this PC.
@@ -190,14 +202,36 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
       ),
     },
     {
-      id: "mail",
-      board: "LAST STEP",
-      title: "Now add your email",
+      id: "start",
+      board: "TRY IT",
+      title: "Try one thing, or just start",
       body: (
-        <p>
-          Everything you've seen works without an account. If you'd like your inbox, calendar and money on the board too, add your email next: Aru walks you through it step by step. Gmail signs in
-          with Google, other mail uses an app password. It stays on this computer.
-        </p>
+        <>
+          <p>Everything you've seen works without an account. Pick something to try now, or press Done. You can do any of these later.</p>
+          <div className="tour-try">
+            {trial == null ? (
+              <button className="btn" onClick={() => void startTrial()}>
+                <Timer aria-hidden /> Start a 1-minute timer
+              </button>
+            ) : (
+              <div className="tour-status ok" role="status">
+                <Check aria-hidden /> Running. Look up: the notch counts it down, and it lives in the Timers panel.{" "}
+                <button className="btn ghost sm" onClick={() => void api.timerAction(trial, "cancel").then(() => setTrial(null)).catch(() => setTrial(null))}>
+                  Cancel it
+                </button>
+              </div>
+            )}
+          </div>
+          <ul className="tour-tips">
+            <li>
+              <Bot aria-hidden /> Coding with Claude Code or Codex? Hover the notch and open Agents to see your sessions.
+            </li>
+            <li>
+              <Inbox aria-hidden /> Want mail, calendar and money on the board? Connect email: Gmail signs in with Google, other mail uses an app password. It stays on
+              this computer. Later: Settings, Email accounts.
+            </li>
+          </ul>
+        </>
       ),
     },
   ];
@@ -220,7 +254,7 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]");
       if (typing) return;
-      if (e.key === "Escape") onClose(true);
+      if (e.key === "Escape") onClose(false);
       else if (e.key === "ArrowRight" && !last) setI((n) => n + 1);
       else if (e.key === "ArrowLeft" && i > 0) setI((n) => n - 1);
     };
@@ -249,7 +283,7 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
           </div>
           <span className="grow" />
           {!last && (
-            <button className="btn ghost" onClick={() => onClose(true)}>
+            <button className="btn ghost" onClick={() => onClose(false)}>
               Skip tour
             </button>
           )}
@@ -260,11 +294,11 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
           )}
           {last ? (
             <>
-              <button className="btn" onClick={() => onClose(false)}>
-                Not now
+              <button className="btn" onClick={() => onClose(true)}>
+                Connect email
               </button>
-              <button ref={next} className="btn primary" onClick={() => onClose(true)}>
-                Set up my email
+              <button ref={next} className="btn primary" onClick={() => onClose(false)}>
+                Done
               </button>
             </>
           ) : (

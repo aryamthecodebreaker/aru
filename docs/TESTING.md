@@ -42,22 +42,22 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 
 | ID | Transition | Required invariant | Where it's checked | Status (16 Dec) |
 | --- | --- | --- | --- | --- |
-| M01 | Two errors, then one good zero, then two good zeros | Unavailable, partial, then clear. Never earlier. | Demo `M01-mail-offline` | Gap: Home says "All read" when every account failed. Mail and money thread. |
-| M02 | One message read and another arrives | List refreshes despite the unchanged count | Mail and money thread | Not automated yet |
-| D01 | 20, 21 and 101 same-day expenses | Daily totals match the complete query | Rust test, mail and money thread | Not automated yet |
-| D02 | Hidden INR purchase and a USD deposit | Hidden excluded, currencies separate | Rust test, mail and money thread | Not automated yet |
-| K01 | A waiting row appears before the selected Join | The selected occurrence survives | Calendar thread | Not automated yet |
+| M01 | Two errors, then one good zero, then two good zeros | Unavailable, partial, then clear. Never earlier. | Demo `M01-mail-offline`, `src/lib/mailsummary.test.ts` | Fixed (PR 39): "Mail unavailable", then "N of M checked". |
+| M02 | One message read and another arrives | List refreshes despite the unchanged count | Mail panel refreshes on each check (`mailGen`, PR 39) | Not automated yet |
+| D01 | 20, 21 and 101 same-day expenses | Daily totals match the complete query | Rust `day_summary_counts_every_row_not_only_the_recent_ones` | Automated (PR 39) |
+| D02 | Hidden INR purchase and a USD deposit | Hidden excluded, currencies separate | Rust `day_summary_skips_hidden_rows_and_keeps_currencies_apart` | Automated (PR 39) |
+| K01 | A waiting row appears before the selected Join | The selected occurrence survives | `src/notch/cmdselect.test.ts` (pick kept by id; Join id = occurrence key) | Automated (PR 39) |
 | K02 | Selected event is cancelled | Enter launches nothing until reselected | Calendar thread | Not automated yet |
-| P01 | Agent A, song, agent B, expiry of A | B stays reachable, A can't be answered | Demo `P01-collision` (run twice, same tree) | Passes for one agent; second agent pending the agents thread |
+| P01 | Agent A, song, agent B, expiry of A | B stays reachable, A can't be answered | Demo `P01-collision` (run twice, same tree) | Covers both agents (PR 40) |
 | P02 | Summary-only request or double click | No incomplete authorisation, at most one response | Agents thread | Not automated yet |
 | T00 | Start, pause, resume, stop a timer | Each control changes only that timer | Demo `T00-timer-controls` | Passes |
 | T01 | Long timer text and a second ticker item | Second item appears within the cycle | Timers thread (`ticker.test.ts`) | Not automated yet |
 | T02 | Sleep, wake, restart and overdue timer | One outcome, no replay storm | Native, needs a real machine | Untested |
 | C01 | New York spring and autumn weeks | Seven local dates, correct exclusive end | Calendar thread (vitest with `TZ`) | Not automated yet |
 | C02 | Visible calendar fails, local event stays | Coverage warning without losing the local event | Calendar thread | Not automated yet |
-| R01 | Settings edited between connect and disconnect | Unrelated and newer settings survive | Privacy thread | Not automated yet |
-| R02 | Canary strings in diagnostic inputs | No copied text, path, title or app name in output | Privacy thread | Not automated yet |
-| F01 | Fresh install, Skip, start a timer | No credential prompt, one visible timer | Demo `F01-fresh-skip-tour`, `F01-fresh-timer` | Gap: Add email opens after Skip tour. First use thread. Timer part passes. |
+| R01 | Settings edited between connect and disconnect | Unrelated and newer settings survive | Rust `usage::tests::connect_then_disconnect_gives_back_what_was_there`, `disconnect_leaves_a_status_line_the_user_changed` | Passes |
+| R02 | Canary strings in diagnostic inputs | No copied text, path, title or app name in output | Rust `diagnose::tests::report_never_contains_what_was_read`; Mac smoke fails if the marker text appears in `--diagnose` | Passes |
+| F01 | Fresh install, Skip, start a timer | No credential prompt, one visible timer | Demo `F01-fresh-skip-tour`, `F01-fresh-timer` | Passes: Skip and Esc only close the tour; Inbox shows a Connect email button instead of a sign-in form. |
 | W04 | Weather at the smallest board, °C and °F | All 12 hours fit, wheel doesn't move the board | Demo `W04-weather-hours-*` | Passes (issue #4) |
 
 Store evidence by case ID, platform and commit: the `demo-check` artifact

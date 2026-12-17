@@ -47,6 +47,7 @@ import { isUrl } from "../lib/format";
 import { emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useNotch } from "./data";
+import { NO_PICK, reconcile, selectedIndex, step, type Pick } from "./cmdselect";
 import { PANELS } from "./panels";
 import { TOOLS } from "./tools";
 import { openTool, runsHere } from "./tools/types";
@@ -112,6 +113,10 @@ function boost(u: Usage | undefined, id: string, now: number): number {
 /** Examples the command bar shows one at a time, so people find what it can do. */
 const TRY = ["lock", "gmail", "5 usd in inr", "tea 5m", "15% of 80", ":fire", "note buy milk", "dark mode", "what font", "colour picker", "keep awake", "time in tokyo", "join", "yt lofi"];
 
+/** A stable DOM id for a result, so the active option a screen reader
+ * follows stays the same item when the list around it changes. */
+const optionId = (id: string) => `cmd-opt-${id.replace(/[^A-Za-z0-9_-]/g, (c) => `_${c.charCodeAt(0).toString(16)}`)}`;
+
 export function CommandBar(props: {
   onClose: (refocus: boolean) => void;
   onPanel: (id: string) => void;
@@ -140,10 +145,12 @@ export function CommandBar(props: {
       .then((r) => (r ? setRates(r) : setRatesErr(true)))
       .catch(() => setRatesErr(true));
   }, [wantsRates]);
-  const [sel, setSel] = useState(0);
+  const [pick, setPick] = useState<Pick>(NO_PICK);
+  const [notice, setNotice] = useState("");
+  // The row whose action is running; remembered for ranking only if it worked.
+  const pending = useRef<string | null>(null);
   // A call can come into range while the bar is open: re-list every 30 s.
   const tick = useNow(30_000);
-  const selId = useRef<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [apps, setApps] = useState<LauncherApp[]>([]);
   const [chrome, setChrome] = useState<ChromeProfile[] | null>(null);
@@ -172,6 +179,8 @@ export function CommandBar(props: {
   }, [q, emoji]);
 
   const done = (title?: string, body = "") => {
+    if (pending.current) remember(pending.current);
+    pending.current = null;
     props.onClose(true);
     if (title) props.flash(title, body);
   };
@@ -179,14 +188,19 @@ export function CommandBar(props: {
     api
       .clipCopy(text)
       .then(() => done("Copied", what))
-      .catch((e) => setErr(errText(e)));
+      .catch((e) => fail(e));
+  const fail = (e: unknown) => {
+    // A failed launch must not keep promoting an unusable target.
+    pending.current = null;
+    setErr(errText(e));
+  };
   // Opened only after checking the call against fresh events: it may have
   // moved, ended or changed link since the bar listed it.
   const joinCall = async (call: Call) => {
     const fresh = await api.calendarUpcoming().catch(() => null);
     const r = fresh ? revalidate(call, fresh, Date.now()) : { call };
-    if ("gone" in r) setErr(r.gone);
-    else await openUrl(r.call.url).then(() => done());
+    if ("gone" in r) fail(r.gone);
+    else await openUrl(r.call.url).then(() => done(), fail);
   };
   const remember = (id: string) => {
     const now = Date.now();
@@ -253,7 +267,7 @@ export function CommandBar(props: {
           api
             .timerStart(timer.label || "Timer", "timer", timer.secs)
             .then(() => done("Timer started", `${mins}${timer.label ? ` · ${timer.label}` : ""}`))
-            .catch((e) => setErr(errText(e))),
+            .catch((e) => fail(e)),
       });
     }
     if (isUrl(text) || looksLikeDomain(text)) {
@@ -272,7 +286,7 @@ export function CommandBar(props: {
           api
             .noteSave(null, note[1], false)
             .then(() => done("Note saved", note[1]))
-            .catch((e) => setErr(errText(e))),
+            .catch((e) => fail(e)),
       });
     }
 
@@ -330,7 +344,8 @@ export function CommandBar(props: {
     joinableCalls(events, now).slice(0, 3).forEach((call, n) => {
       const when = call.start <= now ? "on now" : relative(call.start, now);
       const join = {
-        id: n ? `join:${n}` : "join",
+        // Which occurrence, never a position: two calls must not share an id.
+        id: `join:${call.key}`,
         title: `Join ${call.title}`,
         sub: `${when} · ${time(call.start)} · ${call.source}`,
         kind: "Meeting",
@@ -347,7 +362,7 @@ export function CommandBar(props: {
     if (!text) {
       // An agent waiting on you comes first.
       for (const a of agents.filter((x) => x.state === "waiting")) {
-        push({ id: `agent:${a.id}`, title: `${a.project} needs you`, sub: a.ask?.detail || a.note || undefined, kind: "Agent", icon: Hand, score: 5000, run: () => props.onPanel("agents") });
+        push({ id: `agent:${a.tool}:${a.id}`, title: `${a.project} needs you`, sub: a.ask?.detail || a.note || undefined, kind: "Agent", icon: Hand, score: 5000, run: () => props.onPanel("agents") });
       }
       // Nothing typed: the apps and commands used most, then a few starters.
       const recent = Object.entries(usage)
@@ -389,7 +404,7 @@ export function CommandBar(props: {
     api
       .launcherOpen(a.id)
       .then(() => done())
-      .catch((e) => setErr(errText(e)));
+      .catch((e) => fail(e));
   }
 
   /** Chrome in each of its profiles, and Incognito. */
@@ -398,7 +413,7 @@ export function CommandBar(props: {
     const go = (target: string) => () =>
       void openInChrome(target, null)
         .then(() => done())
-        .catch((e) => setErr(errText(e)));
+        .catch((e) => fail(e));
     return [
       ...chrome.map((p) => ({
         id: `chrome:${p.dir}`,
@@ -414,7 +429,7 @@ export function CommandBar(props: {
 
   function actions(): { id: string; title: string; words: string[]; icon: LucideIcon; run: () => unknown }[] {
     const go = (view: string) => () => void api.openMain(view).then(() => done());
-    const quiet = (p: Promise<unknown>, title: string, body = "") => void p.then(() => done(title, body)).catch((e) => setErr(errText(e)));
+    const quiet = (p: Promise<unknown>, title: string, body = "") => void p.then(() => done(title, body)).catch((e) => fail(e));
     return [
       {
         id: "act:grabtext",
@@ -478,7 +493,7 @@ export function CommandBar(props: {
           void api
             .updateCheck()
             .then((s) => done(s.ready || s.manual ? `Aru v${s.ready ?? s.manual?.version} is out` : "Aru is up to date", s.ready ? "Click the version on the board to update" : `v${s.current}`))
-            .catch((e) => setErr(errText(e))),
+            .catch((e) => fail(e)),
       },
     ];
   }
@@ -502,30 +517,40 @@ export function CommandBar(props: {
     };
   }, [items]);
 
+  const ids = items.map((it) => it.id);
+  const sel = selectedIndex(ids, pick);
+  // A new or edited query starts fresh at the top result.
   useEffect(() => {
-    selId.current = null;
-    setSel(0);
+    setPick(NO_PICK);
+    setNotice("");
   }, [q]);
-  // When the list refreshes under you (a call comes into range), keep the
-  // highlight on the item you picked rather than on its old row.
+  // Results re-ranked under a deliberate choice: follow it by id, or drop it.
   useEffect(() => {
-    const i = selId.current ? items.findIndex((it) => it.id === selId.current) : -1;
-    if (i >= 0 && i !== sel) setSel(i);
+    const next = reconcile(ids, pick);
+    if (next !== pick) {
+      setPick(next);
+      setNotice("The result you picked went away. Choose again.");
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items]);
+  }, [ids.join("\n")]);
   useEffect(() => {
-    selId.current = items[sel]?.id ?? null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (sel >= 0) list.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" });
   }, [sel]);
-  useEffect(() => {
-    list.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [sel]);
+  const choose = (p: Pick) => {
+    setPick(p);
+    setNotice("");
+  };
 
   const run = (it: CommandItem | undefined) => {
     if (!it) return;
     setErr(null);
-    remember(it.id);
+    pending.current = it.id;
     it.run();
+    // Opening a panel or a picker never calls done(): count it as used now.
+    if (it.kind === "Panel" || it.kind === "Agent" || it.id === "act:color" || it.id === "act:font") {
+      remember(it.id);
+      pending.current = null;
+    }
   };
 
   return (
@@ -537,22 +562,28 @@ export function CommandBar(props: {
           className="cmd-input"
           value={q}
           placeholder={`Search apps and commands. Try “${TRY[tip]}”`}
+          role="combobox"
           aria-label="Command bar"
           aria-controls="cmd-list"
-          aria-activedescendant={items[sel] ? `cmd-${sel}` : undefined}
+          aria-expanded={items.length > 0}
+          aria-autocomplete="list"
+          aria-activedescendant={sel >= 0 && items[sel] ? optionId(items[sel].id) : undefined}
           spellCheck={false}
           autoFocus
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") {
               e.preventDefault();
-              setSel((s) => Math.max(0, Math.min(items.length - 1, s + 1)));
+              choose(step(ids, pick, 1));
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
-              setSel((s) => Math.max(0, s - 1));
+              choose(step(ids, pick, -1));
             } else if (e.key === "Enter") {
               e.preventDefault();
-              run(items[Math.min(sel, items.length - 1)]);
+              // Enter runs exactly the highlighted row, or nothing.
+              if (e.nativeEvent.isComposing) return;
+              if (sel < 0) setNotice("Choose a result with the arrow keys first.");
+              else run(items[sel]);
             } else if (e.key === "Escape") {
               e.preventDefault();
               if (q) setQ("");
@@ -563,6 +594,9 @@ export function CommandBar(props: {
         <kbd className="cmd-key">Esc</kbd>
       </header>
       {err && <p className="cmd-err">{err}</p>}
+      <p className="sr-only" role="status" aria-live="polite">
+        {notice}
+      </p>
       <ul className="cmd-list" id="cmd-list" role="listbox" ref={list} aria-label="Results">
         {items.map((it, i) => {
           const Icon = "img" in it.icon ? null : it.icon;
@@ -570,12 +604,12 @@ export function CommandBar(props: {
           return (
             <li
               key={it.id}
-              id={`cmd-${i}`}
+              id={optionId(it.id)}
               data-i={i}
               role="option"
               aria-selected={i === sel}
               className={`cmd-row ${i === sel ? "on" : ""}`}
-              onMouseMove={() => i !== sel && setSel(i)}
+              onMouseMove={() => i !== sel && choose({ id: it.id, lost: false })}
               onClick={() => run(it)}
             >
               <span className="cmd-icon">{Icon ? <Icon aria-hidden /> : img ? <img src={img} alt="" /> : <AppWindow aria-hidden />}</span>
@@ -589,7 +623,7 @@ export function CommandBar(props: {
           );
         })}
         {items.length === 0 && (
-          <li className="cmd-empty">
+          <li className="cmd-empty" role="option" aria-selected={false} aria-disabled="true">
             {q ? "Nothing matches." : "Type to search apps and commands. Try 12*7, 15% of 80, tea 5m, :fire, note buy milk, yt lofi."}
           </li>
         )}

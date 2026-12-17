@@ -628,6 +628,11 @@ pub fn agents_decide(app: AppHandle, id: u64, allow: bool) -> bool {
     crate::agents::decide(&app, id, allow)
 }
 
+#[tauri::command]
+pub fn agents_hand_off(app: AppHandle, id: u64) {
+    crate::agents::hand_off(&app, id)
+}
+
 /// Turn "approve from the notch" on or off (and set how long to wait), then
 /// rewrite Claude Code's hooks to match.
 #[tauri::command]
@@ -709,6 +714,12 @@ pub async fn media_control(action: String) -> R<()> {
 pub fn screentime_week(state: State<AppState>, day: String) -> R<Vec<screentime::DayTotal>> {
     let db = state.db.lock().map_err(|_| "database busy")?;
     sql(screentime::days(&db, &day, 7))
+}
+
+#[tauri::command]
+pub fn screentime_clear(state: State<AppState>) -> R<()> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(screentime::clear(&db))
 }
 
 #[derive(Serialize)]

@@ -26,6 +26,15 @@ fn flag(app: &AppHandle, key: &str, default: bool) -> bool {
     }
 }
 
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// Clipboard history / screen time may collect now (Off and Pause honoured).
+fn collecting(app: &AppHandle, mode_key: &str, pause_key: &str) -> bool {
+    clipboard::collecting(setting(app, mode_key).as_deref(), setting(app, pause_key).as_deref(), now_ms())
+}
+
 fn spawn_loop(name: &'static str, every: Duration, mut f: impl FnMut() + Send + 'static) {
     std::thread::Builder::new()
         .name(name.into())
@@ -66,6 +75,12 @@ pub fn start(app: &AppHandle) {
                     return;
                 }
                 last_seq = seq;
+                // Off or paused: don't read the copy at all (no history, no
+                // link cleaning). The baseline above has already moved on,
+                // so nothing copied during a pause is picked up later.
+                if !collecting(&app, "clipboard_history", "clipboard_pause_until") {
+                    return;
+                }
                 let Some(text) = clipboard::native::read_text() else { return };
                 if flag(&app, "clean_links", false) {
                     if let Some(clean) = clipboard::clean_url(&text) {
@@ -132,7 +147,7 @@ pub fn start(app: &AppHandle) {
     {
         let app = app.clone();
         spawn_loop("aru-screentime", Duration::from_secs(screentime::TICK_SECS as u64), move || {
-            if screentime::idle_secs() > 120 {
+            if !collecting(&app, "screentime", "screentime_pause_until") || screentime::idle_secs() > 120 {
                 return;
             }
             let Some(exe) = screentime::foreground_app() else { return };
@@ -291,29 +306,16 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
         let _ = app.emit("calendar:changed", ());
     }
     if tick % 60 == 3 && !accounts.is_empty() {
-        let before = chrono::Utc::now().timestamp();
+        // Alert on what this sync stored for the first time, not on a window
+        // of recent rows (a burst of expenses could push a deposit out of it).
+        let now = chrono::Utc::now().timestamp();
         for a in commands::money_accounts(&st) {
-            if money::sync(&st, &a).await.is_ok() {
+            if let Ok(r) = money::sync(&st, &a).await {
                 let _ = app.emit("money:changed", ());
+                for t in money::alert_worthy(&r.new_in, r.backfill, now) {
+                    alert(&app, "money", format!("{} received", rupees(t.amount_minor, &t.currency)), format!("from {}", t.counterparty), None);
+                }
             }
-        }
-        let fresh: Vec<money::Txn> = st
-            .db
-            .lock()
-            .ok()
-            .and_then(|db| money::recent(&db, 20).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|t| t.direction == "in")
-            .collect();
-        let last_alerted: i64 = setting(&app, "money.alerted_at").and_then(|s| s.parse().ok()).unwrap_or(before);
-        let mut newest = last_alerted;
-        for t in fresh.iter().filter(|t| t.date > last_alerted) {
-            newest = newest.max(t.date);
-            alert(&app, "money", format!("{} received", rupees(t.amount_minor, &t.currency)), format!("from {}", t.counterparty), None);
-        }
-        if let Ok(db) = st.db.lock() {
-            let _ = db::set_setting(&db, "money.alerted_at", &newest.max(before - 86_400).to_string());
         }
     }
     // Meeting alerts.

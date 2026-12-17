@@ -19,11 +19,11 @@ Free, open source, and everything stays on your computer.</p>
 <p align="center">
   <a href="../../releases/latest"><b>Download for Windows or Mac</b></a> ·
   <a href="https://tryaru.app">tryaru.app</a> ·
-  <a href="https://tryaru.app/assets/aru-launch.mp4?v=2">Watch the launch film</a>
+  <a href="https://tryaru.app/assets/aru-launch.mp4?v=3">Watch the launch film</a>
 </p>
 
 <p align="center">
-  <a href="https://tryaru.app/assets/aru-launch.mp4?v=2"><img src="docs/media/launch-poster.jpg" width="820" alt="Aru launch film. Click to play."></a>
+  <a href="https://tryaru.app/assets/aru-launch.mp4?v=3"><img src="docs/media/launch-poster.jpg" width="820" alt="Aru launch film. Click to play."></a>
   <br><sub>Click to watch the 70-second launch film.</sub>
 </p>
 
@@ -114,7 +114,7 @@ Code signing: free code signing provided by [SignPath.io](https://about.signpath
 
 ## Connect your email (about a minute)
 
-Aru needs no account of its own, no API keys and no server. Gmail connects with **Sign in with Google** through a free Google key you make yourself (Aru walks you through it), and other mail over IMAP with an **app password**. Calendars come from their private iCal link, and events you add in Aru stay on your computer. Everything stays on your computer: passwords and links sit in Windows Credential Manager or the macOS Keychain, and data in a local SQLite file.
+Aru needs no account of its own, no API keys and no server. Gmail connects with **Sign in with Google** through a free Google key you make yourself (Aru walks you through it), and other mail over IMAP with an **app password**. Calendars come from their private iCal link. Events you add in Aru stay on your computer unless you pick a Google account under **Save to**, which saves that event to that Google Calendar. Everything else stays on your computer: passwords and links sit in Windows Credential Manager or the macOS Keychain, and data in a local SQLite file.
 
 The last stop of the first-run tour does this for you, or find it later in Settings → Email accounts.
 
@@ -153,7 +153,7 @@ Design notes: [DESIGN.md](DESIGN.md).
 
 ## Privacy
 
-Aru has no account, no server and no telemetry. Remote images in email stay blocked until you ask, so senders can't tell when you read them. It connects only to the services you set up: your mail provider, your calendar link, and Open-Meteo for weather. Read the full [privacy policy](PRIVACY.md).
+Aru has no account, no server and no telemetry. Remote images in email stay blocked until you ask, so senders can't tell when you read them. Connected features talk straight to their own providers: your mail provider and calendar link, Google if you sign in with it, Open-Meteo and Photon for weather and city search, Frankfurter for currency rates, and GitHub for updates. Clipboard history and screen time can each be paused for 15 minutes or switched off. The [privacy policy](PRIVACY.md) lists what each feature sends, when, and how to turn it off.
 
 ## Code signing policy
 

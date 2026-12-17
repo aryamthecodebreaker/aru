@@ -1,6 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowDownLeft, ArrowUpRight, Video } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, MY_EVENTS, type CalEvent, type CalStatus } from "../../lib/api";
 import { addDays, dayMonth, money, moneyShort, relative, startOfDay, time } from "../../lib/format";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";
@@ -9,6 +9,7 @@ import { CopyLink, Linked } from "../../ui/links";
 import { meetingUrl } from "../../lib/links";
 import { useNotch } from "../data";
 import { friendlySyncError, needsSignIn } from "../../lib/syncerror";
+import { mailCopy } from "../../lib/mailsummary";
 
 function NotConnected({ what }: { what: string }) {
   return (
@@ -25,13 +26,22 @@ function NotConnected({ what }: { what: string }) {
 // --------------------------------------------------------------------- mail
 
 export function MailPanel() {
-  const { accounts, unread } = useNotch();
-  const total = unread.reduce((n, u) => n + (u.error ? 0 : u.primary), 0);
-  const ok = accounts.filter((a) => !a.needs_auth).map((a) => a.email);
-  // The newest unread mail itself, not only counts. Reloads when the counts change.
+  const { accounts, unread, mail, mailGen } = useNotch();
+  const total = mail.total;
+  const copy = mailCopy(mail, time);
+  const ok = accounts.filter((a) => !a.needs_auth && !mail.failing.includes(a.email)).map((a) => a.email);
+  // The newest unread mail itself, not only counts. Reloads after every
+  // check (reading one mail while another arrives leaves the total the
+  // same), at most once every 20 seconds so bursts of events don't pile up calls.
+  const [gen, setGen] = useState(mailGen);
+  useEffect(() => {
+    const id = window.setTimeout(() => setGen(mailGen), gen === 0 ? 0 : 20_000);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mailGen]);
   const latest = useAsync(
     () => (ok.length ? api.mailList(ok, "in:inbox category:primary is:unread", {}) : Promise.resolve({ messages: [], pages: {}, errors: {} })),
-    [ok.join(","), total],
+    [ok.join(","), gen],
   );
   if (!accounts.length) return <NotConnected what="your unread mail" />;
   const colors = Object.fromEntries(accounts.map((a) => [a.email, a.color]));
@@ -40,8 +50,8 @@ export function MailPanel() {
     <div className="mailp">
       <div className="mailp-total">
         {/* The number alone: "211 UNREAD" is too wide for the column and crawled. */}
-        <Led text={total ? String(total) : "ALL READ"} dot={total ? 5 : 4} label={total ? `${total} unread` : "All read"} />
-        <p className="muted">{total ? "unread" : ""} in Primary, across all accounts</p>
+        {copy.led != null && <Led text={copy.led} dot={total ? 5 : 4} label={copy.label} />}
+        <p className="muted">{mail.state === "ok" ? (total ? "unread in Primary, across all accounts" : copy.line) : copy.line}</p>
         <button className="btn" onClick={() => void api.openMain("inbox:all")}>
           Open all inboxes
         </button>
@@ -84,7 +94,13 @@ export function MailPanel() {
           </li>
         ))}
         {!msgs.length && (
-          <li className="empty faint">{latest.loading && !latest.data ? "Loading your mail…" : total ? "Couldn't load the messages. Open your inbox to see them." : "Nothing unread. Nice."}</li>
+          <li className="empty faint">{(latest.loading && !latest.data) || mail.state === "checking"
+              ? "Loading your mail…"
+              : mail.state === "unavailable"
+                ? "Mail couldn't be checked. See the accounts on the left."
+                : total
+                  ? "Couldn't load the messages. Open your inbox to see them."
+                  : "Nothing unread. Nice."}</li>
         )}
       </ul>
     </div>
