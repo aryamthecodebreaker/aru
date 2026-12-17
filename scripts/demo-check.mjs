@@ -98,7 +98,7 @@ async function mainSections(page, shotPrefix) {
 }
 await check("main-sections", (p) => mainSections(p, "main"), "");
 
-// ---- scenarios (see docs/testing/regression-matrix.md for the case IDs)
+// ---- scenarios (see docs/TESTING.md#regression-matrix for the case IDs)
 // `gap` marks an invariant that main doesn't meet yet, with the thread or
 // issue that owns the fix: it's reported, not failed. Remove the marker in
 // the change that fixes it.

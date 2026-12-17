@@ -53,7 +53,7 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 | T00 | Start, pause, resume, stop a timer | Each control changes only that timer | Demo `T00-timer-controls` | Passes |
 | T01 | Long timer text and a second ticker item | Second item appears within the cycle | Timers thread (`ticker.test.ts`) | Not automated yet |
 | T02 | Sleep, wake, restart and overdue timer | One outcome, no replay storm | Native, needs a real machine | Untested |
-| C01 | New York spring and autumn weeks | Seven local dates, correct exclusive end | Calendar thread (vitest with `TZ`) | Not automated yet |
+| C01 | New York spring and autumn weeks | Seven local dates, correct exclusive end | Vitest in `src/lib/dates.test.ts` (`TZ=America/New_York`) | Automated |
 | C02 | Visible calendar fails, local event stays | Coverage warning without losing the local event | Calendar thread | Not automated yet |
 | R01 | Settings edited between connect and disconnect | Unrelated and newer settings survive | Rust `usage::tests::connect_then_disconnect_gives_back_what_was_there`, `disconnect_leaves_a_status_line_the_user_changed` | Passes |
 | R02 | Canary strings in diagnostic inputs | No copied text, path, title or app name in output | Rust `diagnose::tests::report_never_contains_what_was_read`; Mac smoke fails if the marker text appears in `--diagnose` | Passes |
