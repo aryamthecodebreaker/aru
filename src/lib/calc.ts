@@ -19,6 +19,12 @@ const FUNCS: Record<string, (x: number) => number> = {
   sin: Math.sin,
   cos: Math.cos,
   tan: Math.tan,
+  asin: Math.asin,
+  acos: Math.acos,
+  atan: Math.atan,
+  exp: Math.exp,
+  log2: Math.log2,
+  cbrt: Math.cbrt,
 };
 const CONSTS: Record<string, number> = { pi: Math.PI, e: Math.E };
 
@@ -48,7 +54,7 @@ function tokenize(src: string): Tok[] | null {
       out.push({ t: "op", v: "/" });
       i++;
     } else if (/[a-z]/i.test(c)) {
-      const m = /^[a-z]+/i.exec(src.slice(i))!;
+      const m = /^[a-z][a-z0-9]*/i.exec(src.slice(i))!;
       out.push({ t: "name", v: m[0].toLowerCase() });
       i += m[0].length;
     } else {

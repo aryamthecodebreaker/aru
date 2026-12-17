@@ -24,6 +24,22 @@ describe("calc", () => {
     expect(calc("200 * 15%")).toBe(30);
     expect(calc("sqrt(16) + pi")).toBeCloseTo(4 + Math.PI);
   });
+  it("calculates inverse trigonometry in radians", () => {
+    expect(calc("asin(1)")).toBeCloseTo(Math.PI / 2);
+    expect(calc("acos(-1)")).toBeCloseTo(Math.PI);
+    expect(calc("atan(1)")).toBeCloseTo(Math.PI / 4);
+  });
+  it("supports exp, log2 and cbrt in expressions", () => {
+    expect(calc("exp(1)")).toBeCloseTo(Math.E);
+    expect(calc("LOG2(8) + cbrt(-27)")).toBe(0);
+    expect(calc("log2(exp(0))")).toBe(0);
+    expect(calc("log(100) + ln(e)")).toBeCloseTo(3);
+  });
+  it("rejects out-of-domain results and malformed function names or calls", () => {
+    for (const input of ["asin(2)", "acos(-2)", "log2(0)", "log2(-1)", "exp(1000)", "log22(8)", "log2", "log2()"]) {
+      expect(calc(input), input).toBeNull();
+    }
+  });
   it("ignores things that aren't sums", () => {
     expect(calc("42")).toBeNull();
     expect(calc("spotify")).toBeNull();
