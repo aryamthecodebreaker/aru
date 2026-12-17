@@ -1,0 +1,355 @@
+"""End-to-end check of the screen and mouse tools on a real Windows desktop
+(the CI runner). Starts Aru, drives it with real key and mouse input, and
+checks what happens on screen. Run by .github/workflows/screen-tools-smoke.yml.
+
+    python scripts/screen_tools_smoke.py <path to aru.exe> <screenshot dir>
+"""
+
+import ctypes
+import os
+import sqlite3
+import subprocess
+import sys
+import time
+from ctypes import wintypes
+
+from PIL import ImageGrab
+
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+user32.SetProcessDPIAware()
+
+ARU, SHOTS = sys.argv[1], sys.argv[2]
+os.makedirs(SHOTS, exist_ok=True)
+DATA = os.path.join(os.environ["APPDATA"], "dev.aru.app")
+W, H = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+print(f"screen {W}x{H}")
+
+# ------------------------------------------------------------------ input
+
+ULONG_PTR = ctypes.c_size_t
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+
+class _U(ctypes.Union):
+    _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT), ("pad", ctypes.c_byte * 32)]
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+
+
+def _send(*inputs):
+    arr = (INPUT * len(inputs))(*inputs)
+    user32.SendInput(len(inputs), arr, ctypes.sizeof(INPUT))
+
+
+def key(vk, up=False):
+    i = INPUT(type=1)
+    i.u.ki = KEYBDINPUT(vk, 0, 2 if up else 0, 0, 0)
+    _send(i)
+    time.sleep(0.03)
+
+
+def tap(vk):
+    key(vk)
+    key(vk, True)
+
+
+def chord(*vks):
+    for v in vks:
+        key(v)
+    for v in reversed(vks):
+        key(v, True)
+    time.sleep(0.1)
+
+
+def mouse(flags):
+    i = INPUT(type=0)
+    i.u.mi = MOUSEINPUT(0, 0, 0, flags, 0, 0)
+    _send(i)
+    time.sleep(0.03)
+
+
+def move(x, y):
+    # An absolute move event (like a real mouse), so low-level hooks see it;
+    # SetCursorPos alone never reaches them.
+    i = INPUT(type=0)
+    i.u.mi = MOUSEINPUT(int(x * 65535 / (W - 1)), int(y * 65535 / (H - 1)), 0, 0x0001 | 0x8000, 0, 0)
+    _send(i)
+    time.sleep(0.03)
+
+
+def click(x, y):
+    move(x, y)
+    mouse(0x0002)
+    mouse(0x0004)
+
+
+def drag(x0, y0, x1, y1, steps=12):
+    move(x0, y0)
+    mouse(0x0002)
+    for s in range(1, steps + 1):
+        move(x0 + (x1 - x0) * s / steps, y0 + (y1 - y0) * s / steps)
+        time.sleep(0.02)
+    mouse(0x0004)
+
+
+def cursor():
+    p = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(p))
+    return p.x, p.y
+
+
+VK_LWIN, VK_MENU, VK_LCONTROL, VK_ESCAPE, VK_SPACE = 0x5B, 0x12, 0xA2, 0x1B, 0x20
+
+# ---------------------------------------------------------------- windows
+
+EnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+
+def windows():
+    out = []
+
+    def cb(h, _):
+        n = user32.GetWindowTextLengthW(h)
+        b = ctypes.create_unicode_buffer(n + 1)
+        user32.GetWindowTextW(h, b, n + 1)
+        c = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(h, c, 256)
+        out.append((h, b.value, c.value, bool(user32.IsWindowVisible(h))))
+        return True
+
+    user32.EnumWindows(EnumProc(cb), 0)
+    return out
+
+
+def overlay_visible():
+    return any(t == "Aru overlay" and v for _, t, _, v in windows())
+
+
+def wait(pred, secs, what):
+    end = time.time() + secs
+    while time.time() < end:
+        if pred():
+            return True
+        time.sleep(0.1)
+    print(f"  timed out waiting for {what}")
+    return False
+
+
+def rect(h):
+    r = wintypes.RECT()
+    user32.GetWindowRect(h, ctypes.byref(r))
+    return r.left, r.top, r.right, r.bottom
+
+
+def shot(name):
+    ImageGrab.grab(all_screens=True).save(os.path.join(SHOTS, f"{name}.png"))
+
+
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append((name, ok))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}")
+
+
+# ------------------------------------------------------------ start Aru
+
+def start():
+    p = subprocess.Popen([ARU, "--background"])
+    time.sleep(12)
+    return p
+
+
+def stop(p):
+    p.kill()
+    p.wait()
+    time.sleep(2)
+
+
+# First run creates the database; then switch the opt-in tools on.
+aru = start()
+stop(aru)
+db = sqlite3.connect(os.path.join(DATA, "aru.db"))
+for k in ["tool.drag-windows.on", "tool.accent-picker.on", "tool.mouse-helpers.find", "tool.mouse-helpers.wrap"]:
+    db.execute("INSERT INTO settings(key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = '1'", (k,))
+db.commit()
+db.close()
+aru = start()
+
+try:
+    # ---- ruler: shortcut opens a frozen, interactive overlay; Esc closes
+    move(W / 2, H / 2)
+    chord(VK_LWIN, VK_MENU, ord("L"))
+    ok = wait(overlay_visible, 8, "ruler overlay")
+    time.sleep(1.5)
+    move(W / 2 + 40, H / 2 + 30)
+    time.sleep(0.5)
+    shot("ruler")
+    tap(VK_ESCAPE)
+    closed = wait(lambda: not overlay_visible(), 4, "ruler to close")
+    if not closed:
+        chord(VK_LWIN, VK_MENU, ord("L"))
+        closed = wait(lambda: not overlay_visible(), 4, "ruler to close by shortcut")
+    check("ruler opens and closes", ok and closed)
+
+    # ---- zoom
+    chord(VK_LWIN, VK_MENU, ord("Z"))
+    ok = wait(overlay_visible, 8, "zoom overlay")
+    time.sleep(1.5)
+    drag(W / 2 - 100, H / 2, W / 2 + 100, H / 2 + 60)
+    time.sleep(0.4)
+    shot("zoom")
+    tap(VK_ESCAPE)
+    closed = wait(lambda: not overlay_visible(), 4, "zoom to close")
+    if not closed:
+        chord(VK_LWIN, VK_MENU, ord("Z"))
+        closed = wait(lambda: not overlay_visible(), 4, "zoom to close by shortcut")
+    check("zoom opens, draws, closes", ok and closed)
+
+    # ---- crosshairs on and off
+    chord(VK_LWIN, VK_MENU, ord("X"))
+    ok = wait(overlay_visible, 8, "crosshairs")
+    move(W / 3, H / 3)
+    time.sleep(0.6)
+    shot("crosshairs")
+    chord(VK_LWIN, VK_MENU, ord("X"))
+    off = wait(lambda: not overlay_visible(), 4, "crosshairs off")
+    check("crosshairs toggle", ok and off)
+
+    # ---- click rings
+    chord(VK_LWIN, VK_MENU, ord("H"))
+    ok = wait(overlay_visible, 8, "click rings")
+    click(W / 2, H / 2)
+    time.sleep(0.15)
+    shot("click-ring")
+    chord(VK_LWIN, VK_MENU, ord("H"))
+    off = wait(lambda: not overlay_visible(), 4, "click rings off")
+    check("click rings toggle", ok and off)
+
+    # ---- find my pointer: Ctrl twice
+    move(W / 2, H / 2)
+    time.sleep(0.3)
+    tap(VK_LCONTROL)
+    time.sleep(0.12)
+    tap(VK_LCONTROL)
+    ok = wait(overlay_visible, 3, "spotlight")
+    time.sleep(0.4)
+    shot("spotlight")
+    gone = wait(lambda: not overlay_visible(), 5, "spotlight to end")
+    check("find my pointer (Ctrl twice)", ok and gone)
+
+    # ---- pointer jump: click right of centre on the map
+    move(W / 2, H / 2)
+    chord(VK_LWIN, VK_MENU, ord("J"))
+    ok = wait(overlay_visible, 8, "jump map")
+    time.sleep(1.5)
+    shot("jump")
+    scale = min(560 / W, 320 / H)
+    click(W / 2 + 100, H / 2)
+    time.sleep(0.5)
+    x, _ = cursor()
+    want = W / 2 + 100 / scale
+    check("pointer jump moves the pointer", ok and abs(x - want) < 40, f"x={x} want~{want:.0f}")
+    wait(lambda: not overlay_visible(), 4, "jump to close")
+
+    # ---- wrap around the edges
+    move(W / 2, H / 2)
+    user32.SetCursorPos(0, H // 2)
+    time.sleep(0.4)
+    x, _ = cursor()
+    check("edge wrap", x >= W - 4, f"x={x}")
+    move(W / 2, H / 2)
+
+    # ---- Notepad for drag, accents, crop
+    np = subprocess.Popen(["notepad.exe"])
+    np_h = None
+    for _ in range(40):
+        time.sleep(0.25)
+        cands = [h for h, t, c, v in windows() if v and (c == "Notepad" or "Notepad" in t)]
+        if cands:
+            np_h = cands[0]
+            break
+    print(f"  notepad window {np_h}: {[w for w in windows() if w[0] == np_h]}")
+    if not np_h:
+        print("  visible windows:", [w for w in windows() if w[3] and w[1]])
+    user32.MoveWindow(np_h, 200, 150, 800, 500, True)
+    user32.SetForegroundWindow(np_h)
+    time.sleep(1)
+
+    # ---- Alt-drag moves the window
+    l, t, _, _ = rect(np_h)
+    key(VK_MENU)
+    drag(l + 300, t + 250, l + 450, t + 330)
+    key(VK_MENU, True)
+    time.sleep(0.6)
+    l2, t2, _, _ = rect(np_h)
+    check("Alt-drag moves a window", abs((l2 - l) - 150) < 12 and abs((t2 - t) - 80) < 12, f"moved {l2 - l},{t2 - t}")
+
+    # ---- accent keys: hold E, Space twice, let go -> é
+    user32.SetForegroundWindow(np_h)
+    l, t, r, b = rect(np_h)
+    click((l + r) / 2, (t + b) / 2)
+    time.sleep(0.4)
+    key(ord("E"))
+    time.sleep(0.4)
+    tap(VK_SPACE)
+    time.sleep(0.15)
+    shot("accent-strip")
+    tap(VK_SPACE)
+    time.sleep(0.15)
+    key(ord("E"), True)
+    time.sleep(0.6)
+    texts = []
+
+    def child(h, _):
+        c = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(h, c, 256)
+        if c.value == "Edit" or c.value.startswith("RichEdit"):
+            buf = ctypes.create_unicode_buffer(4096)
+            user32.SendMessageW(h, 0x000D, 4096, buf)  # WM_GETTEXT
+            texts.append(buf.value)
+        return True
+
+    user32.EnumChildWindows(np_h, EnumProc(child), 0)
+    text = "".join(texts)
+    check("accent keys type é", text == "é", f"notepad has {text!r}")
+
+    # ---- window crop: shortcut, drag a box, a live crop window opens
+    user32.SetForegroundWindow(np_h)
+    time.sleep(0.5)
+    l, t, r, b = rect(np_h)
+    chord(VK_LWIN, VK_MENU, ord("C"))
+    ok = wait(overlay_visible, 8, "crop picker")
+    time.sleep(1.5)
+    shot("crop-picker")
+    drag(l + 40, t + 60, l + 400, t + 300)
+    got = wait(lambda: any(c == "AruCropWindow" and v for _, _, c, v in windows()), 6, "crop window")
+    time.sleep(1)
+    shot("crop-window")
+    if got:
+        crop = [h for h, _, c, v in windows() if c == "AruCropWindow" and v][0]
+        cl, ct, cr, cb = rect(crop)
+        print(f"  crop window {cr - cl}x{cb - ct}")
+        user32.PostMessageW(crop, 0x0010, 0, 0)  # WM_CLOSE
+    check("window crop opens a live crop", ok and got)
+    np.kill()
+finally:
+    stop(aru)
+    log = os.path.join(DATA, "aru.log")
+    if os.path.exists(log):
+        print("---- aru.log (tail)")
+        print("".join(open(log, encoding="utf-8", errors="replace").readlines()[-40:]))
+
+failed = [n for n, ok in results if not ok]
+print(f"\n{len(results) - len(failed)}/{len(results)} passed")
+sys.exit(1 if failed else 0)

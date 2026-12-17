@@ -70,6 +70,9 @@ export type MyEvent = {
 };
 /** The calendar name for the user's own events, in `calendar.hidden` and `CalEvent.account`. */
 export const MY_EVENTS = "local";
+/** Which calendars made it into the notch's last refresh. */
+export type CalProblem = { account: string; reason: "sign_in" | "error"; detail: string; last_known: boolean };
+export type CalStatus = { checked: number; hidden: number; attention: CalProblem[]; refreshed_at: number };
 export type EventsPage = { events: CalEvent[]; errors: Record<string, string> };
 
 export type Txn = {
@@ -99,10 +102,21 @@ export type Subscription = {
   next_renewal: number; // secs
   charges: number;
   ai: boolean;
+  /** stated: a receipt says it recurs. repeated: 2+ month-apart charges.
+   *  possible: one month-apart pair, which may be two separate purchases. */
+  basis: "stated" | "repeated" | "possible";
+  /** Charge dates behind it (secs), oldest first. */
+  dates: number[];
 };
 export type SyncResult = { account: string; scanned: number; added: number; complete: boolean };
 
-export type UsageWindow = { used_percent: number; resets_at: number | null; window_minutes: number | null };
+export type UsageWindow = {
+  used_percent: number;
+  resets_at: number | null;
+  window_minutes: number | null;
+  /** The reset passed after the last reading: the 0% is inferred, not read. */
+  reset_passed?: boolean;
+};
 export type Limits = { five_hour: UsageWindow | null; weekly: UsageWindow | null; read_at: number };
 export type UsageSnapshot = { claude: Limits | null; codex: Limits | null; claude_connected: boolean; claude_plan: string | null };
 
@@ -197,7 +211,18 @@ export type Converted = { src: string; out: string | null; error: string | null 
 export type Picked = { hex: string; r: number; g: number; b: number; x: number; y: number };
 /** A font read from the app under the pointer (system/font.rs). */
 export type FontInfo = { family: string; px: number | null; weight: number | null; italic: boolean; sample: string };
-export type AgentAsk = { id: number; tool: string; detail: string; at: number; can_answer: boolean };
+export type AgentAsk = {
+  id: number;
+  tool: string;
+  /** One line, for alerts and the board. */
+  detail: string;
+  /** The whole request as it will run (command, or file and change). */
+  full: string;
+  at: number;
+  /** When the notch stops waiting and the terminal asks instead. */
+  until: number;
+  can_answer: boolean;
+};
 export type Agent = {
   id: string;
   tool: "claude" | "codex";
@@ -267,6 +292,7 @@ export const api = {
 
   calendarEvents: (accounts: string[], from: number, to: number) => call<EventsPage>("calendar_events", { accounts, from, to }),
   calendarUpcoming: () => call<CalEvent[]>("calendar_upcoming"),
+  calendarStatus: () => call<CalStatus>("calendar_status"),
   myEventGet: (id: number) => call<MyEvent | null>("my_event_get", { id }),
   myEventSave: (event: MyEvent) => call<number>("my_event_save", { event }),
   myEventDelete: (id: number) => call<void>("my_event_delete", { id }),
@@ -288,6 +314,7 @@ export const api = {
   claudeStats: () => call<ClaudeStats>("claude_stats"),
   agents: () => call<Agent[]>("agents_list"),
   agentsDecide: (id: number, allow: boolean) => call<boolean>("agents_decide", { id, allow }),
+  agentsHandOff: (id: number) => call<void>("agents_hand_off", { id }),
   agentsSetApprove: (on: boolean, hold?: number) => call<void>("agents_set_approve", { on, hold: hold ?? null }),
 
   clipHistory: () => call<Clip[]>("clip_history"),
@@ -302,6 +329,7 @@ export const api = {
 
   screentimeDay: (day: string) => call<AppTime[]>("screentime_day", { day }),
   screentimeWeek: (day: string) => call<DayTotal[]>("screentime_week", { day }),
+  screentimeClear: () => call<void>("screentime_clear"),
 
   fxRates: () => call<import("./convert").Rates | null>("fx_rates"),
   weather: (force = false) => call<Weather | null>("weather_get", { force }),
@@ -324,6 +352,8 @@ export const api = {
   notchDragStart: () => call<void>("notch_drag_start"),
   notchOpen: () => call<void>("notch_open"),
   commandOpen: () => call<void>("command_open"),
+  /** One action of a Tools panel tool (src-tauri/src/tools/<tool>.rs). */
+  tool: <T = unknown>(tool: string, action: string, args?: unknown) => call<T>("tool_call", { tool, action, args: args ?? null }),
   commandClose: (refocus: boolean) => call<void>("command_close", { refocus }),
   commandStatus: () => call<CommandStatus>("command_status"),
   launcherApps: () => call<LauncherApp[]>("launcher_apps"),

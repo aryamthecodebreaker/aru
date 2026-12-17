@@ -3,6 +3,35 @@ import { ArrowLeft, Check, Copy, ExternalLink } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errText } from "../lib/api";
 import { Notice, Spinner } from "../ui/controls";
+import { friendlyGoogleSignInError } from "../lib/syncerror";
+
+/** What Google's screen will ask for, and what Aru actually does with it,
+ * shown before any setup so people know what they're agreeing to and that
+ * they can stop at any point. */
+export function GoogleAccessNote() {
+  return (
+    <details className="gaccess">
+      <summary>What Aru gets, and what it does with it</summary>
+      <ul className="faint">
+        <li>
+          <b>Gmail.</b> Google asks to allow Aru to read and change your mail. That access is broader than Aru needs: Aru reads mail, and marks it read, stars,
+          archives or moves it to the Bin only when you click. It never sends email.
+        </li>
+        <li>
+          <b>Calendar.</b> Aru reads your calendars, and adds an event only when you save one with this account picked under Save to.
+        </li>
+        <li>
+          <b>Where it goes.</b> Straight between this computer and Google, through a key you make in your own Google Cloud project. Your key and sign-in stay in{" "}
+          this computer's password store. Nobody behind Aru sees any of it.
+        </li>
+        <li>
+          <b>Stopping.</b> Stop at any step: Aru remembers where you got to. Remove the account in Settings to disconnect, or use an app password instead
+          (Other way) to skip Google Cloud altogether.
+        </li>
+      </ul>
+    </details>
+  );
+}
 
 /**
  * Gmail's main way in: "Sign in with Google" through the user's own free
@@ -255,6 +284,7 @@ export function GoogleSignIn({ email, onAdded }: { email: string; onAdded: (emai
     return (
       <div className="add-step">
         <p className="faint srow-h">The first time, Aru needs its own free Google key. Seven short steps, about five minutes, once. Then it's one click forever.</p>
+        <GoogleAccessNote />
         <GoogleKeyGuide email={email} onSaved={() => setReady(true)} />
       </div>
     );
@@ -265,7 +295,7 @@ export function GoogleSignIn({ email, onAdded }: { email: string; onAdded: (emai
     try {
       onAdded(await api.accountAdd(email.trim() || undefined));
     } catch (e) {
-      setErr(errText(e));
+      setErr(friendlyGoogleSignInError(errText(e)));
     } finally {
       setBusy(false);
     }
@@ -286,6 +316,7 @@ export function GoogleSignIn({ email, onAdded }: { email: string; onAdded: (emai
         and try again.
       </p>
       <p className="faint srow-h">If you couldn't publish your key, Google asks you to sign in again about once a week. Aru shows a Sign in again button when it does: one click.</p>
+      <GoogleAccessNote />
       {err && <Notice>{err}</Notice>}
     </div>
   );

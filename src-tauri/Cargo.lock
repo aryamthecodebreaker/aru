@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "aru"
-version = "0.2.12"
+version = "0.3.1"
 dependencies = [
  "ammonia",
  "async-imap",
@@ -103,6 +103,7 @@ dependencies = [
  "rand 0.8.8",
  "regex",
  "reqwest 0.12.28",
+ "ring",
  "rrule",
  "rusqlite",
  "serde",

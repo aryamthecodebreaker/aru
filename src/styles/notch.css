@@ -143,6 +143,23 @@ html.notch #root {
   background: var(--amber);
   box-shadow: 0 0 6px var(--amber);
 }
+/* An agent is waiting on you: the lamp breathes until you look. */
+.pill-lamp.ask {
+  background: var(--amber);
+  box-shadow: 0 0 6px var(--amber);
+  animation: lamp-ask 1.6s ease-in-out infinite;
+}
+@keyframes lamp-ask {
+  50% {
+    opacity: 0.3;
+    box-shadow: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill-lamp.ask {
+    animation: none;
+  }
+}
 .pill-led {
   height: 17px;
 }
@@ -634,4 +651,38 @@ button.ver:not(.ready):hover:not(:disabled) {
 }
 .cmd-try:hover b {
   text-decoration: underline;
+}
+
+/* Apps view: pin a panel to the dock. */
+.app-cell {
+  position: relative;
+  display: grid;
+}
+.app-pin {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-1, 6px);
+  color: var(--ink-3);
+  opacity: 0.55;
+}
+.app-pin svg {
+  width: 13px;
+  height: 13px;
+}
+.app-pin.on {
+  color: var(--ink);
+  opacity: 1;
+}
+.app-cell:hover .app-pin,
+.app-pin:focus-visible {
+  opacity: 1;
+}
+.apps-foot {
+  margin-top: 10px;
+  gap: 8px;
 }

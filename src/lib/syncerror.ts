@@ -15,3 +15,24 @@ export function friendlySyncError(error: string): string {
   if (/^offline:/i.test(error.trim())) return "Can't reach the internet right now. Aru tries again by itself.";
   return error;
 }
+
+/**
+ * Why "Sign in with Google" didn't finish, in plain words, so a cancelled
+ * sign-in, a missing test user, an expired grant and no network don't all
+ * look alike. Raw Google text never reaches the screen.
+ */
+export function friendlyGoogleSignInError(error: string): string {
+  const e = error.toLowerCase();
+  if (e.includes("access_denied"))
+    return "Sign-in was cancelled on Google's page, so nothing was connected. Press Sign in with Google to try again whenever you like.";
+  if (e.includes("timed out"))
+    return 'The browser sign-in wasn\'t finished. If Google said "Access blocked", add yourself as a test user on the Audience page, then try again.';
+  if (needsSignIn(error) || e.includes("invalid_grant"))
+    return "Google needs you to sign in again. Press Sign in with Google.";
+  if (/^offline:/.test(e.trim()) || e.includes("error sending request") || e.includes("dns") || e.includes("connect"))
+    return "Can't reach Google right now. Check your internet connection and try again.";
+  if (e.includes("invalid_client") || e.includes("unauthorized_client"))
+    return "Google didn't accept the key. Make the key again (last step, Desktop app) and Aru will pick up the new file.";
+  if (e.includes("state did not match")) return "That sign-in tab was from an earlier try. Press Sign in with Google again.";
+  return "Sign-in didn't finish. Press Sign in with Google to try again.";
+}

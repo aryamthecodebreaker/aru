@@ -1,5 +1,6 @@
 import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { useState } from "react";
+import { subEvidence, subKey, subLine } from "../lib/subs";
 import { api, errText, type Txn } from "../lib/api";
 import { money, relative } from "../lib/format";
 import { useAsync, useEvent, useNow, useSettings } from "../lib/hooks";
@@ -173,14 +174,12 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
             {upcoming.length === 0 && <p className="muted">No repeating charges spotted yet.</p>}
             <ul className="list subs">
               {upcoming.map((x) => (
-                <li key={x.name}>
+                <li key={subKey(x)} title={subEvidence(x)}>
                   <div className="grow">
                     <div className="truncate">
                       {x.name} {x.ai && <span className="tag">AI</span>}
                     </div>
-                    <div className="faint">
-                      {x.period === "year" ? "Yearly" : "Monthly"} · renews {relative(x.next_renewal * 1000, now)}
-                    </div>
+                    <div className="faint">{subLine(x, now)}</div>
                   </div>
                   <span className="num">{money(x.amount_minor, x.currency)}</span>
                 </li>

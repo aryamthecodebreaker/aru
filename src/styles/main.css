@@ -1567,3 +1567,28 @@
 .ev-saveto select {
   max-width: 340px;
 }
+
+/* Last tour step: optional first things to try. */
+.tour-try {
+  margin: 0 0 12px;
+}
+.tour-try .btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Google sign-in: what access is asked for, before setup. */
+.gaccess {
+  margin: 6px 0 10px;
+}
+.gaccess summary {
+  cursor: pointer;
+  color: var(--ink-2);
+}
+.gaccess ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.gaccess li {
+  margin: 4px 0;
+}

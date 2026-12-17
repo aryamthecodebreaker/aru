@@ -69,8 +69,11 @@ export function AgentsPanel() {
 
 function AskCard({ a }: { a: Agent }) {
   const ask = a.ask!;
+  const now = useNow(1000);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // Rust decides when the wait ends; this only counts down to it.
+  const left = Math.ceil(ask.until - now / 1000);
   const answer = (allow: boolean) => {
     setBusy(true);
     api
@@ -79,20 +82,33 @@ function AskCard({ a }: { a: Agent }) {
       .catch((e) => setErr(errText(e)))
       .finally(() => setBusy(false));
   };
+  // Leave without choosing: Claude Code asks in the terminal as usual.
+  const handOff = () => {
+    setBusy(true);
+    api
+      .agentsHandOff(ask.id)
+      .catch(() => {})
+      .finally(() => setBusy(false));
+  };
+  const live = ask.can_answer && !err && left > 0;
   return (
     <section className="ask" aria-label={`${a.project} asks for permission`}>
       <div className="ask-head">
         <Led text={`${a.project.toUpperCase()} ASKS`} dot={2.4} fit />
-        <span className="faint">wants to use {ask.tool}</span>
+        <span className="faint grow">wants to use {ask.tool}</span>
+        {live && <span className="faint num">{left > 90 ? duration(left) : `${left}s`}</span>}
       </div>
-      {ask.detail && <code className="ask-detail">{ask.detail}</code>}
-      {ask.can_answer && !err ? (
+      {(ask.full || ask.detail) && <code className="ask-detail">{ask.full || ask.detail}</code>}
+      {live ? (
         <div className="ask-btns">
           <button className="btn primary sm" disabled={busy} onClick={() => answer(true)}>
             Allow once
           </button>
           <button className="btn sm" disabled={busy} onClick={() => answer(false)}>
             Deny
+          </button>
+          <button className="btn sm ghost" disabled={busy} onClick={handOff}>
+            Answer in terminal
           </button>
         </div>
       ) : (

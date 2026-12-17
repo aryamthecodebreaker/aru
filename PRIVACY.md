@@ -1,32 +1,46 @@
 # Privacy policy
 
-Aru has no account, no server and no telemetry. Nobody behind Aru, the project or its authors, receives any of your data.
+Aru has no Aru account and no telemetry. Your working data is stored on this device. Connected features talk directly to their own providers; nobody behind Aru, the project or its authors, receives any of it. Below is what each feature sends, what it saves and how to turn it off.
 
-## What stays on your PC
+## What stays on your computer
 
-- Mail, calendar events, money entries, notes, clipboard history, timers and settings live in a local SQLite file in `%APPDATA%\dev.aru.app`.
+- Mail, calendar events, money entries, notes, clipboard history, screen time, timers and settings live in a local SQLite file in `%APPDATA%\dev.aru.app` (on a Mac, `~/Library/Application Support/dev.aru.app`).
 - App passwords, calendar links and sign-in tokens live in Windows Credential Manager (on a Mac, the login Keychain).
+- **Clipboard history:** while it's on, Aru checks the clipboard every 0.6 seconds and keeps text you copy (up to 200 unpinned items; known app-password shapes and copies other apps mark as private are skipped). Copied passwords can still be saved. **Pause for 15 minutes** or **Off** (Clipboard panel, or Settings > Privacy) stops Aru reading the clipboard at all, link cleaning included; nothing copied during a pause is picked up later. Pinned items stay until you delete them; **Clear unpinned** removes the rest.
+- **Screen time:** while it's on, Aru adds up seconds per app in front, per day, and pauses after two minutes without input. Pause or turn it off on its own in Settings > Privacy or the Screen time panel; **Clear history** there deletes all of it. Timers, search and everything else work with both off.
 - Text snippets: the keyboard hook keeps only the last 64 typed characters, in memory, and clears them when you switch windows. It only runs while snippets are switched on.
-- Claude and Codex limits are read from files those tools already write on your PC.
+- Claude and Codex limits and sessions are read from files those tools already write on your computer (`~/.claude`, `~/.codex`).
 
-## What Aru connects to, and only when you set it up
+## What Aru connects to
 
-| Service | Why | What is sent |
-|---|---|---|
-| Your mail provider (IMAP, for example imap.gmail.com) | Read, star and archive your mail | Your email address and app password, sent straight to your provider over TLS |
-| Your calendar's iCal link | Show your events | A request to the link you pasted |
-| Open-Meteo (open-meteo.com) | Weather in the notch | The city you search for, or its coordinates |
-| Google (only if you choose "own Google Cloud app" under Settings > Advanced) | Gmail and Calendar through Google's API | Your Google sign-in, made with your own Google Cloud app |
+Every request goes straight from your computer to the service named here.
 
-You can turn each one off: remove the account in Settings, or switch weather off.
+| Feature | When | Where it goes | What is sent |
+|---|---|---|---|
+| Mail (IMAP) | You add an account; then while Aru runs | Your mail provider, for example imap.gmail.com | Your email address and app password over TLS |
+| Mail server lookup | Once, while adding an account on an unknown domain | autoconfig.thunderbird.net and cloudflare-dns.com | Only the domain after the @ |
+| Calendar link | You paste an iCal link; then while Aru runs | The address in that link | A request to the link |
+| Google sign-in | Only if you choose Sign in with Google | accounts.google.com, oauth2.googleapis.com, gmail.googleapis.com, www.googleapis.com | Your sign-in, made with your own Google Cloud app; then mail and calendar requests |
+| Saving a calendar event to Google | Only when you pick a Google account under **Save to** in the event editor | Google Calendar, that account | The event's title, time, place and notes. **This computer** keeps it local |
+| Weather | Weather is on | api.open-meteo.com | The coordinates of the city you chose |
+| City search | You search for a city | geocoding-api.open-meteo.com and photon.komoot.io | What you type in the city box |
+| Currency conversion | You convert a currency in the command bar | api.frankfurter.dev (fallback api.frankfurter.app) | Nothing about you: Aru downloads the day's rates table and converts on your computer |
+| Updates | A minute after Aru starts, then every two hours | github.com and api.github.com (this project's releases) | A normal download request. Updates are signed and checked before they install. The Microsoft Store version is updated by the Store instead |
+| Coding agents | You click **Connect Claude Code** | Nothing leaves your computer | Claude Code's hooks hand events to Aru on 127.0.0.1 only |
+
+You can turn each one off: remove the account in Settings, switch weather off, or disconnect Claude Code.
 
 ## Changes Aru makes to your system
 
 - **Start with Windows:** a startup entry and a scheduled task named "Aru start" (in the Microsoft Store version, a startup task that Windows manages). Switch this off in Settings, or in Windows' Startup apps list. On a Mac, **Open at login** adds a LaunchAgent (`~/Library/LaunchAgents/Aru.plist`), listed under System Settings > General > Login Items.
-- **Connect Claude Code (only if you click it):** adds a small status-line command to Claude Code's settings. Your old status line is saved and put back when you disconnect.
+- **Connect Claude Code (only if you click it):** adds Aru's hooks and a small status-line command to Claude Code's settings (`~/.claude/settings.json`), leaving other hooks alone. Your old status line is saved and put back, and Aru's hooks are removed, when you disconnect. With hooks connected, Allow / Deny on the notch answers Claude Code's permission prompts.
 
 ## Uninstalling
 
 Use **Settings > Apps > Installed apps > Aru > Uninstall**. To remove your data too, delete `%APPDATA%\dev.aru.app` and the Aru entries in Credential Manager. On a Mac, quit Aru, drag it from Applications to the Bin, and to remove your data delete `~/Library/Application Support/dev.aru.app`, `~/Library/LaunchAgents/Aru.plist` and the `dev.aru.app/…` items in Keychain Access.
 
 Questions: [open an issue](https://github.com/aryamthecodebreaker/aru/issues).
+
+## Keeping this page true
+
+A change that adds a network destination, keeps new data or changes a system setting updates this page, the README and Settings in the same pull request.

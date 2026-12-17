@@ -15,6 +15,12 @@ pub fn add(conn: &Connection, day: &str, app: &str, secs: i64) -> rusqlite::Resu
     Ok(())
 }
 
+/// Delete every screen-time record.
+pub fn clear(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM screentime", [])?;
+    Ok(())
+}
+
 #[derive(Serialize)]
 pub struct AppTime {
     pub app: String,

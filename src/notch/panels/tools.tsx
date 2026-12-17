@@ -2,6 +2,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   ClipboardPaste,
+  ClipboardType,
   Copy,
   FilePlus,
   FileText,
@@ -25,7 +26,11 @@ import { isUrl, relative, textMeta } from "../../lib/format";
 import { useAsync, useEvent, useJsonSetting, useNow, useSettings } from "../../lib/hooks";
 import { createStore } from "../../lib/store";
 import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
+import { CollectControl } from "../../ui/collect";
+import { collectState } from "../../lib/collect";
 import type { PanelProps } from "./index";
+import { pasteSource } from "../tools/paste-as";
+import { openTool } from "../tools/types";
 import { FILE_MANAGER, IS_MAC } from "../../lib/platform";
 import { ChromePicker, INCOGNITO, ProfileMark, openInChrome, targetName, useChromeProfiles } from "../chrome";
 
@@ -36,7 +41,7 @@ const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 // ---------------------------------------------------------------- clipboard
 
-export function ClipboardPanel() {
+export function ClipboardPanel({ go }: PanelProps) {
   const list = useAsync(() => api.clipHistory(), []);
   useEvent("clipboard:changed", () => void list.reload());
   const { s, set } = useSettings();
@@ -73,7 +78,14 @@ export function ClipboardPanel() {
           <span className="muted">Auto-clean links</span>
         </label>
       </div>
+      <CollectControl what="Remember what I copy" modeKey="clipboard_history" pauseKey="clipboard_pause_until" />
       {err && <Notice>{err}</Notice>}
+      {collectState(s["clipboard_history"], s["clipboard_pause_until"], now).kind !== "on" && (
+        <p className="faint">
+          Aru isn't reading your clipboard{s["clipboard_history"] === "off" ? "" : " until the pause ends"}, and link cleaning is paused too. What's below
+          stays until you delete it.
+        </p>
+      )}
       {list.data?.length === 0 && <p className="muted">Copy anything and it lands here.</p>}
       <ul className="list clip-list">
         {items.map((c) => {
@@ -100,6 +112,18 @@ export function ClipboardPanel() {
                     <Wand2 />
                   </button>
                 )}
+                <button
+                  className="icon-btn"
+                  aria-label="Paste as…"
+                  title="Paste as plain text, JSON, another case…"
+                  onClick={() => {
+                    pasteSource.set(c.text);
+                    openTool.set("paste-as");
+                    go("tools");
+                  }}
+                >
+                  <ClipboardType />
+                </button>
                 <button className="icon-btn" aria-label={c.pinned ? "Unpin" : "Pin"} title={c.pinned ? "Unpin" : "Pin"} onClick={() => void api.clipPin(c.id, !c.pinned).then(list.reload)}>
                   {c.pinned ? <PinOff /> : <Pin />}
                 </button>
@@ -112,7 +136,7 @@ export function ClipboardPanel() {
         })}
       </ul>
       <div className="row clip-foot">
-        <span className="faint grow">Passwords you copy are saved here too. Delete them, or clear the unpinned history.</span>
+        <span className="faint grow">Kept only on this computer. Passwords you copy can be saved too: pause first, or delete them. Clearing keeps pinned items.</span>
         <button className="btn ghost sm" onClick={() => void api.clipClear().then(list.reload)} disabled={!list.data?.some((c) => !c.pinned)}>
           Clear unpinned
         </button>

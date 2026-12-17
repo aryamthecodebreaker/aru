@@ -5,6 +5,12 @@
 //                  or http://localhost:1420/dev/demo/?w=notch (the notch)
 //                  add ?fresh (or &fresh) for a brand-new install with the tour
 //                  add ?nocal for mail accounts whose calendars aren't linked yet
+//                  add ?strict to make a command with no fake answer throw
+//                  add ?fixture=mail-offline|collision for a seeded scenario
+//                  (window.__aruStep() moves it on; see scripts/demo-check.mjs)
+//
+// A command with no fake answer warns once in the console. New commands need
+// an answer here; window plumbing goes in the null list near the bottom.
 //
 // Handy for UI work without Rust or a Windows PC, and for screenshots.
 // In the console, window.__aruEmit("notch:hover", true) opens the board.
@@ -60,8 +66,16 @@ const ev = (i: number, day: number, e: (typeof EVENTS)[number]) => ({
   location: (e as { loc?: string }).loc ?? "", description: "", start: at(day, e.h, e.m), end: at(day, e.h, e.m) + e.len * 60, all_day: false,
   link: "", meet: (e as { meet?: boolean }).meet ? "https://meet.example.com/abc" : "",
 });
+// ?calls: a focus block on now plus two calls at 15:00 (try the clock at 14:50).
+const CALLS = new URLSearchParams(location.search).has("calls");
 const WEEK = [
   ...EVENTS.map((e, i) => ev(i, 0, e)),
+  ...(CALLS
+    ? [
+        ev(20, 0, { title: "Focus block", h: 14, m: 0, len: 120, cal: A, color: "#5aa9ff" }),
+        { ...ev(21, 0, { title: "Client check-in", h: 15, m: 0, len: 30, cal: B, color: "#c58bff", meet: true }), meet: "https://zoom.us/j/555" },
+      ]
+    : []),
   ev(10, 1, { title: "Investor update call", h: 11, m: 30, len: 30, cal: A, color: "#5aa9ff", meet: true }),
   ev(11, 1, { title: "Ship v0.3", h: 16, m: 0, len: 60, cal: A, color: "#5aa9ff" }),
   ev(12, 2, { title: "1:1 with Jonah", h: 10, m: 30, len: 30, cal: A, color: "#5aa9ff" }),
@@ -76,6 +90,16 @@ const txn = (id: number, dayOff: number, amt: number, dir: "in" | "out", counter
   id, account: A, msg_id: `x${id}`, date: at(dayOff, 9) , amount_minor: amt * 100, currency, direction: dir, counterparty, category, source: "email",
   subject: counterparty, period: null, hidden: false,
 });
+function daySummary(from: number, to: number) {
+  const totals: Record<string, { currency: string; income_minor: number; spent_minor: number }> = {};
+  for (const t of TXNS.filter((t: any) => !t.hidden && t.date >= from && t.date < to) as any[]) {
+    const x = (totals[t.currency] ??= { currency: t.currency, income_minor: 0, spent_minor: 0 });
+    if (t.direction === "in") x.income_minor += t.amount_minor;
+    else x.spent_minor += t.amount_minor;
+  }
+  return { totals: Object.values(totals), categories: [] };
+}
+
 const TXNS = [
   txn(1, 0, 48500, "in", "Northwind Payments", "Payout"),
   txn(2, 0, 420, "out", "Kaapi House", "Food"),
@@ -147,10 +171,16 @@ const SETTINGS: Record<string, string> = {
   scratchpad: "Call Dev about the installer\nBuy coffee beans\nIdea: LED countdown to launch",
 };
 
+// Timers: mutable so starting, pausing and cancelling can be tried.
+const TIMERS: any[] = [
+  { id: 1, label: "Deep work", kind: "focus", duration_ms: 50 * 60000, ends_at: NOW + 32 * 60000 + 14000, paused_left: null, cycles: 2 },
+  { id: 2, label: "Tea", kind: "timer", duration_ms: 4 * 60000, ends_at: NOW + 2 * 60000 + 41000, paused_left: null, cycles: 0 },
+];
+
 // Coding agents: mutable so the demo can play a permission request.
 const AGENTS: any[] = [
   { id: "a1", tool: "claude", project: "website", cwd: "C:/code/website", state: "waiting", prompt: "Make the hero load faster", note: "Allow Bash?", started: S - 900, since: S - 8, updated: S - 8,
-    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, can_answer: true } },
+    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", full: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, until: S + 600, can_answer: true } },
   { id: "a2", tool: "claude", project: "aru", cwd: "C:/code/aru", state: "working", prompt: "Write tests for the money parser", note: null, started: S - 2400, since: S - 252, updated: S - 3, ask: null },
   { id: "a3", tool: "codex", project: "api", cwd: "C:/code/api", state: "working", prompt: null, note: null, started: S - 600, since: S - 95, updated: S - 5, ask: null },
   { id: "a4", tool: "claude", project: "notes", cwd: "C:/code/notes", state: "done", prompt: "Summarise this week's meetings", note: null, started: S - 4000, since: S - 1260, updated: S - 1260, ask: null },
@@ -166,6 +196,12 @@ const responses: Record<string, (a: any) => unknown> = {
     Object.assign(ag, { ask: null, note: null, state: a.allow ? "working" : "done", since: Math.floor(Date.now() / 1000) });
     agentsChanged();
     return true;
+  },
+  agents_hand_off: (a) => {
+    const ag = AGENTS.find((x) => x.ask?.id === a.id);
+    if (ag) ag.ask = { ...ag.ask, can_answer: false };
+    agentsChanged();
+    return null;
   },
   command_status: () => ({ hotkey: "auto", active: "Alt+Space" }),
   command_open: () => { void emit("notch:command", true); return null; },
@@ -231,6 +267,7 @@ const responses: Record<string, (a: any) => unknown> = {
   ],
   calendar_events: (a) => ({ events: [...(FRESH ? [] : WEEK), ...((a.accounts as string[]).includes("local") ? myEvents() : [])], errors: {} }),
   calendar_upcoming: () => [...(FRESH ? [] : WEEK), ...myEvents()],
+  calendar_status: () => ({ checked: FRESH ? 1 : 3, hidden: 0, attention: [], refreshed_at: Math.floor(NOW / 1000) }),
   // Saving to Google Calendar: a signed-out (or pre-0.2.11) account needs a new sign-in first.
   gcal_event_create: (a) => {
     const acct = ACCOUNTS.find((x) => x.email === a.account);
@@ -254,7 +291,8 @@ const responses: Record<string, (a: any) => unknown> = {
     void emit("calendar:changed", null);
     return null;
   },
-  money_summary: () => ({
+  // One day (Home's tile) adds up the demo rows for real; longer ranges keep the showcase numbers.
+  money_summary: (a) => (a.to - a.from <= 2 * 86400 ? daySummary(a.from, a.to) : {
     totals: [{ currency: "INR", income_minor: 86500_00, spent_minor: 8669_00 }, { currency: "USD", income_minor: 0, spent_minor: 20_00 }],
     categories: [
       { category: "Payout", direction: "in", currency: "INR", amount_minor: 74500_00, count: 2 },
@@ -270,9 +308,9 @@ const responses: Record<string, (a: any) => unknown> = {
   money_recent: () => TXNS,
   money_sync: () => [],
   subs_list: () => [
-    { name: "Claude Pro", amount_minor: 20_00, currency: "USD", period: "month", last_charged: at(-4, 9), next_renewal: at(26, 9), charges: 6, ai: true },
-    { name: "Streamly", amount_minor: 1899_00, currency: "INR", period: "month", last_charged: at(-1, 9), next_renewal: at(29, 9), charges: 11, ai: false },
-    { name: "Cloudline storage", amount_minor: 1300_00, currency: "INR", period: "year", last_charged: at(-80, 9), next_renewal: at(285, 9), charges: 2, ai: false },
+    { name: "Claude Pro", amount_minor: 20_00, currency: "USD", period: "month", last_charged: at(-4, 9), next_renewal: at(26, 9), charges: 6, ai: true, basis: "stated", dates: [at(-4, 9)] },
+    { name: "Streamly", amount_minor: 1899_00, currency: "INR", period: "month", last_charged: at(-1, 9), next_renewal: at(29, 9), charges: 11, ai: false, basis: "repeated", dates: [at(-31, 9), at(-1, 9)] },
+    { name: "Cloudline storage", amount_minor: 1300_00, currency: "INR", period: "year", last_charged: at(-80, 9), next_renewal: at(285, 9), charges: 2, ai: false, basis: "stated", dates: [at(-445, 9), at(-80, 9)] },
   ],
   usage_snapshot: () => ({
     claude: { five_hour: { used_percent: 38, resets_at: S + 2 * H + 1200, window_minutes: 300 }, weekly: { used_percent: 21, resets_at: S + 4 * 86400, window_minutes: 10080 }, read_at: S },
@@ -337,11 +375,8 @@ const responses: Record<string, (a: any) => unknown> = {
     { id: 2, body: "Gift ideas\n- Film camera for Sofia\n- Pottery class voucher", pinned: false, updated: S - 86400 },
     { id: 3, body: "Book recs from Priya", pinned: false, updated: S - 3 * 86400 },
   ],
-  timers_list: () => [
-    { id: 1, label: "Deep work", kind: "focus", duration_ms: 50 * 60000, ends_at: NOW + 32 * 60000 + 14000, paused_left: null, cycles: 2 },
-    { id: 2, label: "Tea", kind: "timer", duration_ms: 4 * 60000, ends_at: NOW + 2 * 60000 + 41000, paused_left: null, cycles: 0 },
-  ],
-  water_get: () => ({ today: 5, goal: 8 }),
+  timers_list: () => TIMERS.map((t) => ({ ...t })),
+  screentime_clear: () => null,
   vault_list: () => [{ path: "C:/Users/alex/Notes", name: "Notes", exists: true }, { path: "C:/Users/alex/Work vault", name: "Work vault", exists: true }],
   vault_tree: () => VAULT_TREE,
   vault_read: () => NOTE,
@@ -360,7 +395,129 @@ const responses: Record<string, (a: any) => unknown> = {
     { name: "notch-hero.png", path: "C:/Users/alex/Downloads/notch-hero.png", size: 3.1e6, modified: NOW - 7200000, is_dir: false },
     { name: "Aru_0.3.0_x64-setup.exe", path: "C:/Users/alex/Downloads/Aru_0.3.0_x64-setup.exe", size: 6.2e6, modified: NOW - 86400000, is_dir: false },
   ],
+  // Tools panel: one command, tool + action (src-tauri/src/tools).
+  tool_call: (a: any) => {
+    const key = `${a?.tool}:${a?.action}`;
+    const T: Record<string, () => unknown> = {
+      "auto-dark:status": () => ({ dark: true, wanted: true, on: SETTINGS["tool.auto-dark.on"] === "1" }),
+      "pin-on-top:windows": () => DEMO_WINDOWS,
+      "pin-on-top:toggle": () => {
+        const w = DEMO_WINDOWS.find((x) => x.handle === a.args?.handle)!;
+        w.pinned = !w.pinned;
+        return w;
+      },
+      "pin-on-top:toggle_front": () => ({ ...DEMO_WINDOWS[0], pinned: true }),
+      "text-grab:grab": () => ({ text: "Q1 roadmap: final draft\nLock scope before Thursday's review.\nOpen questions on page 4." }),
+    };
+    const f = T[key];
+    if (!f) throw `${a?.tool} has no action "${a?.action}" yet`;
+    return f();
+  },
 };
+
+const DEMO_WINDOWS = [
+  { handle: 101, title: "Q1 roadmap.pdf - Reader", app: "reader", pinned: true },
+  { handle: 102, title: "Inbox - alex@example.com", app: "browser", pinned: false },
+  { handle: 103, title: "Calculator", app: "calculator", pinned: false },
+  { handle: 104, title: "notch-hero.png - Photos", app: "photos", pinned: false },
+];
+
+// Answers for actions and the System panel's task manager. Each changes the
+// in-memory state the real command would, so clicking through panels shows
+// the result, and every name stays made up.
+const timersChanged = () => {
+  const list = TIMERS.map((t) => ({ ...t }));
+  void emit("timers:changed", list);
+  return list;
+};
+const CLIPS = responses.clip_history!(null) as any[];
+const NOTES = responses.notes_list!(null) as any[];
+const STARTUP = [
+  { id: "hkcu:Music", name: "Music", command: "C:/Program Files/Music/music.exe --minimized", exe: "C:/Program Files/Music/music.exe", scope: "user", enabled: true, can_change: true },
+  { id: "hkcu:Chat", name: "Team chat", command: "C:/Users/alex/AppData/Local/Chat/chat.exe", exe: null, scope: "user", enabled: false, can_change: true },
+  { id: "hklm:Drivers", name: "Audio helper", command: "C:/Program Files/Audio/helper.exe", exe: null, scope: "machine", enabled: true, can_change: false },
+];
+let water = 5;
+Object.assign(responses, {
+  timer_start: (a: any) => {
+    TIMERS.push({ id: Math.max(0, ...TIMERS.map((t) => t.id)) + 1, label: a.label, kind: a.kind, duration_ms: a.secs * 1000, ends_at: Date.now() + a.secs * 1000, paused_left: null, cycles: 0 });
+    return timersChanged();
+  },
+  timer_action: (a: any) => {
+    const i = TIMERS.findIndex((t) => t.id === a.id);
+    if (i < 0) throw "That timer has already finished.";
+    const t = TIMERS[i];
+    if (a.action === "cancel") TIMERS.splice(i, 1);
+    else if (a.action === "pause" && t.ends_at != null) Object.assign(t, { paused_left: Math.max(0, t.ends_at - Date.now()), ends_at: null });
+    else if (a.action === "resume" && t.paused_left != null) Object.assign(t, { ends_at: Date.now() + t.paused_left, paused_left: null });
+    return timersChanged();
+  },
+  water_add: (a: any) => ({ today: (water = Math.max(0, water + a.delta)), goal: 8 }),
+  water_get: () => ({ today: water, goal: 8 }),
+  clip_history: () => CLIPS.map((c) => ({ ...c })),
+  clip_copy: (a: any) => { (window as any).__aruCopied = a.text; return null; },
+  clip_delete: (a: any) => { CLIPS.splice(CLIPS.findIndex((c) => c.id === a.id) >>> 0, 1); return null; },
+  clip_pin: (a: any) => { const c = CLIPS.find((x) => x.id === a.id); if (c) c.pinned = a.pinned; return null; },
+  clip_clear: () => { for (let i = CLIPS.length - 1; i >= 0; i--) if (!CLIPS[i].pinned) CLIPS.splice(i, 1); return null; },
+  notes_list: () => NOTES.map((n) => ({ ...n })),
+  note_save: (a: any) => {
+    const n = a.id != null ? NOTES.find((x) => x.id === a.id) : null;
+    if (n) return Object.assign(n, { body: a.body, pinned: a.pinned, updated: Math.floor(Date.now() / 1000) }).id;
+    const id = Math.max(0, ...NOTES.map((x) => x.id)) + 1;
+    NOTES.unshift({ id, body: a.body, pinned: a.pinned, updated: Math.floor(Date.now() / 1000) });
+    return id;
+  },
+  note_delete: (a: any) => { NOTES.splice(NOTES.findIndex((x) => x.id === a.id) >>> 0, 1); return null; },
+  procs_snapshot: () => ({
+    processes: 214,
+    cpu_name: "Demo CPU 8-core",
+    physical_cores: 8,
+    cores: Array.from({ length: 8 }, (_, i) => ({ usage: [22, 9, 31, 4, 12, 7, 18, 3][i], mhz: 3200 })),
+    groups: [
+      { key: "browser", name: "Browser", exe: "C:/Program Files/Browser/browser.exe", pids: [4100, 4120, 4188], cpu: 6.2, mem: 1.4e9, disk: 2.1e5, app: true, critical: false },
+      { key: "code", name: "Code editor", exe: "C:/Program Files/Code/code.exe", pids: [5200, 5230], cpu: 3.8, mem: 9.2e8, disk: 6.4e4, app: true, critical: false },
+      { key: "aru", name: "Aru", exe: "C:/Program Files/Aru/aru.exe", pids: [6100], cpu: 0.4, mem: 1.1e8, disk: 0, app: true, critical: false },
+      { key: "music", name: "Music", exe: "C:/Program Files/Music/music.exe", pids: [7300], cpu: 1.1, mem: 2.6e8, disk: 0, app: true, critical: false },
+      { key: "search", name: "Search indexer", exe: null, pids: [880], cpu: 0.8, mem: 6.1e7, disk: 4.0e5, app: false, critical: false },
+      { key: "system", name: "System", exe: null, pids: [4], cpu: 0.6, mem: 1.2e7, disk: 1.0e5, app: false, critical: true },
+    ],
+  }),
+  procs_end: (a: any) => a.pids.length,
+  startup_apps_list: () => STARTUP.map((x) => ({ ...x })),
+  startup_app_set: (a: any) => { const x = STARTUP.find((y) => y.id === a.id); if (!x?.can_change) throw "Windows doesn't let Aru change this one."; x.enabled = a.enabled; return null; },
+  audio_set_master: () => null,
+  audio_set_master_mute: () => null,
+  audio_set_mic_mute: () => null,
+  audio_set_app: () => null,
+  audio_set_app_mute: () => null,
+  awake_set: (a: any) => a.minutes,
+  dark_mode_set: () => null,
+  autostart_set: () => null,
+  mail_modify: () => null,
+  money_override: () => null,
+  account_remove: (a: any) => { ACCOUNTS.splice(ACCOUNTS.findIndex((x) => x.email === a.email) >>> 0, 1); void emit("accounts:changed", null); return null; },
+  account_set_calendar: (a: any) => { const x = ACCOUNTS.find((y) => y.email === a.email); if (x) x.has_calendar = true; return null; },
+  weather_set_place: (a: any) => { SETTINGS["weather.place"] = a.place.name; return null; },
+  vault_add: () => null,
+  vault_remove: () => null,
+  vault_write: () => null,
+  vault_create: () => null,
+  claude_connect: () => null,
+  claude_disconnect: () => null,
+  image_convert: (a: any) => a.paths.map((src: string) => ({ src, out: src.replace(/\.[^.]+$/, `.${a.format}`), error: null })),
+  notch_test_alert: () => null,
+  media_control: (a: any) => {
+    const m = responses.media_now!(null) as any;
+    if (a.action === "toggle") m.playing = !m.playing;
+    responses.media_now = () => ({ ...m });
+    void emit("media:changed", { ...m });
+    return null;
+  },
+  update_check: () => responses.update_status!(null),
+});
+// Window and OS plumbing with nothing to show in a browser: deliberately null.
+for (const c of ["notch_set_hit", "notch_drag_start", "open_main", "app_quit", "lock_pc", "file_open", "show_in_folder", "startup_apps_settings", "color_pick", "update_install"])
+  responses[c] = () => null;
 
 const MINE: any[] = [];
 function myEvents() {
@@ -382,6 +539,7 @@ if (new URLSearchParams(location.search).has("signedout")) {
   responses.mail_list = (a) => ({ ...(ml(a) as object), errors: { [B2.email]: "SIGN_IN_AGAIN" } });
   responses.calendar_events = (a) => ({ ...(ce(a) as object), errors: { [B2.email]: "SIGN_IN_AGAIN" } });
   responses.mail_unread = (a) => (mu(a) as any[]).map((u) => (u.account === B2.email ? { ...u, error: "SIGN_IN_AGAIN" } : u));
+  responses.calendar_status = () => ({ checked: 2, hidden: 0, attention: [{ account: B2.email, reason: "sign_in", detail: "", last_known: false }], refreshed_at: Math.floor(NOW / 1000) });
   responses.account_add = () => {
     B2.needs_auth = false;
     responses.mail_list = ml;
@@ -391,10 +549,52 @@ if (new URLSearchParams(location.search).has("signedout")) {
   };
 }
 
+// ?fixture=<name>: a seeded scenario for scripts/demo-check.mjs. Each one
+// starts healthy and changes state when window.__aruStep() is called, so a
+// check can capture before and after without sleeping.
+const steps: (() => void)[] = [];
+(window as any).__aruStep = () => steps.shift()?.();
+const fixture = new URLSearchParams(location.search).get("fixture");
+if (fixture === "mail-offline") {
+  // Two healthy accounts, then both fail to sync.
+  steps.push(() => {
+    responses.mail_unread = () => ACCOUNTS.map((a) => ({ account: a.email, primary: 0, inbox: 0, error: "NETWORK" }));
+    void emit("mail:unread", responses.mail_unread(null));
+  });
+}
+if (fixture === "collision") {
+  // The review's case: agent A asks, a new song starts, agent B asks, then
+  // A's wait runs out (A stays waiting, but only the terminal can answer it).
+  const alertAsk = (project: string, detail: string) =>
+    void emit("notch:alert", { kind: "agent-ask", title: `Claude asks · ${project}`, body: `Bash: ${detail}`, art: null });
+  steps.push(() => {
+    const a = AGENTS.find((x) => x.id === "a1");
+    alertAsk(a.project, a.ask.detail);
+  });
+  steps.push(() => {
+    responses.media_now = () => ({ title: "Second Song", artist: "Lumen Tide", album: "Coastline", app: "Spotify", playing: true, art: mediaArt, position_s: 0, duration_s: 200 });
+    void emit("media:changed", responses.media_now(null));
+    void emit("notch:alert", { kind: "media", title: "Second Song", body: "Lumen Tide", art: mediaArt });
+  });
+  steps.push(() => {
+    const b = AGENTS.find((x) => x.id === "a2");
+    const now = Math.floor(Date.now() / 1000);
+    Object.assign(b, { state: "waiting", note: "Allow Bash?", since: now, ask: { id: 2, tool: "Bash", detail: "npm test", full: "npm test", at: now, until: now + 600, can_answer: true } });
+    agentsChanged();
+    alertAsk(b.project, "npm test");
+  });
+  steps.push(() => {
+    const a = AGENTS.find((x) => x.id === "a1");
+    a.ask = { ...a.ask, can_answer: false };
+    agentsChanged();
+  });
+}
+
 if (FRESH) {
   for (const k of Object.keys(SETTINGS)) delete SETTINGS[k];
   AGENTS.length = 0;
   ACCOUNTS.length = 0;
+  TIMERS.length = 0;
 }
 const FRESH_EMPTY: Record<string, unknown> = {
   mail_list: { messages: [], pages: {}, errors: {} },
@@ -407,7 +607,6 @@ const FRESH_EMPTY: Record<string, unknown> = {
   claude_stats: null,
   clip_history: [],
   notes_list: [],
-  timers_list: [],
   water_get: { today: 0, goal: 8 },
   vault_list: [],
   vault_tree: [],
@@ -419,12 +618,27 @@ const FRESH_EMPTY: Record<string, unknown> = {
   update_status: { current: "0.2.5", ready: null, manual: null },
 };
 
+// Commands that really do nothing in a browser (window plumbing the demo
+// can't perform). Anything else without a fake answer is a missing fixture.
+const NOOP_PREFIXES = ["plugin:window|", "plugin:webview|", "plugin:opener|", "plugin:dialog|"];
+// ?strict: an unknown command throws (its name and the fixture, never its
+// arguments), so the scenario checks fail instead of rendering a quietly
+// empty panel. Without it, each unknown name is warned about once.
+const STRICT = new URLSearchParams(location.search).has("strict");
+const FIXTURE = FRESH ? "fresh" : new URLSearchParams(location.search).get("fixture") ?? "default";
+const unknown = new Set<string>();
+(window as any).__aruUnknown = unknown;
+
 mockIPC(
   (cmd, args) => {
     if (FRESH && cmd in FRESH_EMPTY) return FRESH_EMPTY[cmd];
     const f = responses[cmd];
     if (f) return f(args);
-    if (cmd.startsWith("plugin:window|") || cmd.startsWith("plugin:webview|")) return null;
+    if (NOOP_PREFIXES.some((p) => cmd.startsWith(p))) return null;
+    const first = !unknown.has(cmd);
+    unknown.add(cmd);
+    if (STRICT) throw new Error(`demo mock: no fake answer for "${cmd}" (fixture: ${FIXTURE})`);
+    if (first) console.warn(`[demo] no fake answer for "${cmd}" (fixture: ${FIXTURE}); returning null`);
     return null;
   },
   { shouldMockEvents: true },
