@@ -1,0 +1,97 @@
+# Measures how much memory Aru uses on Windows, the way Task Manager counts
+# it: the private working set of Aru.exe plus every WebView2 process it owns.
+#
+#   powershell -File scripts/mem-check.ps1 -Exe path\to\Aru.exe [-Label name] [-Budget path\to\budget.json]
+#
+# Phases:
+#   idle      started with --background (as at login), pill only, after settling
+#   main      second launch opens the main window (single instance)
+#   closed    main window closed, after Aru has had time to let it go
+# Writes a Markdown table to $env:GITHUB_STEP_SUMMARY when set, and fails if a
+# phase is over its budget (MB) in the budget file.
+param(
+  [Parameter(Mandatory = $true)][string]$Exe,
+  [string]$Label = "Aru",
+  [string]$Budget = "",
+  [int]$Settle = 45,
+  [int]$AfterClose = 100
+)
+$ErrorActionPreference = "Stop"
+
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class W {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+}
+"@
+
+function Tree([int]$root) {
+  $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name
+  $ids = @($root)
+  $grew = $true
+  while ($grew) {
+    $grew = $false
+    foreach ($p in $all) {
+      if ($ids -notcontains $p.ProcessId -and $ids -contains $p.ParentProcessId) { $ids += $p.ProcessId; $grew = $true }
+    }
+  }
+  return $all | Where-Object { $ids -contains $_.ProcessId }
+}
+
+function Measure([string]$phase) {
+  $aru = Get-Process -Name Aru -ErrorAction Stop | Sort-Object StartTime | Select-Object -First 1
+  $procs = Tree $aru.Id
+  # Private working set = Task Manager's "Memory" column.
+  $pws = @{}
+  foreach ($s in (Get-CimInstance Win32_PerfRawData_PerfProc_Process)) { $pws[[int]$s.IDProcess] = [int64]$s.WorkingSetPrivate }
+  $rows = foreach ($p in $procs) {
+    $gp = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
+    if (-not $gp) { continue }
+    [pscustomobject]@{
+      Name = $p.Name; Id = $p.ProcessId
+      PrivateMB = [math]::Round($pws[[int]$p.ProcessId] / 1MB, 1)
+      CommitMB = [math]::Round($gp.PrivateMemorySize64 / 1MB, 1)
+    }
+  }
+  $rows | Sort-Object PrivateMB -Descending | Format-Table -AutoSize | Out-String | Write-Host
+  $total = [math]::Round(($rows | Measure-Object PrivateMB -Sum).Sum, 1)
+  $commit = [math]::Round(($rows | Measure-Object CommitMB -Sum).Sum, 1)
+  Write-Host "$Label / ${phase}: $total MB private working set, $commit MB committed, $(@($rows).Count) processes"
+  return [pscustomobject]@{ Phase = $phase; MB = $total; Commit = $commit; Procs = @($rows).Count }
+}
+
+Get-Process -Name Aru -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 2
+$results = @()
+
+Start-Process -FilePath $Exe -ArgumentList "--background"
+Start-Sleep $Settle
+$results += Measure "idle"
+
+Start-Process -FilePath $Exe
+Start-Sleep 20
+$results += Measure "main"
+
+$h = [W]::FindWindow($null, "Aru")
+if ($h -ne [IntPtr]::Zero) { [void][W]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) } else { Write-Host "main window not found" }
+Start-Sleep $AfterClose
+$results += Measure "closed"
+
+Get-Process -Name Aru -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*EBWebView*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+
+$over = @()
+$limits = $null
+if ($Budget) { $limits = Get-Content $Budget -Raw | ConvertFrom-Json }
+$md = "### Memory: $Label`n`n| Phase | Private working set | Committed | Processes | Budget |`n|---|---|---|---|---|`n"
+foreach ($r in $results) {
+  $b = if ($limits) { $limits.($r.Phase) } else { $null }
+  $mark = ""
+  if ($b -and $r.MB -gt $b) { $over += "$($r.Phase) $($r.MB) MB > $b MB"; $mark = " (over)" }
+  $md += "| $($r.Phase) | $($r.MB) MB$mark | $($r.Commit) MB | $($r.Procs) | $(if ($b) { "$b MB" } else { "-" }) |`n"
+}
+Write-Host $md
+if ($env:GITHUB_STEP_SUMMARY) { Add-Content $env:GITHUB_STEP_SUMMARY $md }
+if ($over.Count) { throw "Over memory budget: $($over -join '; ')" }
