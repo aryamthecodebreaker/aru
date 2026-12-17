@@ -17,7 +17,9 @@ export function ToolsPanel(props: PanelProps) {
   if (open?.Comp && open.status === "ready") {
     const Comp = open.Comp;
     return (
-      <div className="tool-screen">
+      // Keyed so the tool view is a fresh element: otherwise it inherits the
+      // grid's scroll position and opens part-way down.
+      <div className="tool-screen" key={`tool-${open.id}`}>
         <div className="row tool-screen-head">
           <button className="btn ghost sm" onClick={() => openTool.set(null)}>
             <ArrowLeft /> All tools
@@ -46,7 +48,7 @@ export function ToolsPanel(props: PanelProps) {
   const ready = TOOLS.filter((t) => t.status === "ready" && runsHere(t)).length;
 
   return (
-    <div className="tools">
+    <div className="tools" key="grid">
       <div className="row">
         <div className="search grow">
           <Search width={15} />

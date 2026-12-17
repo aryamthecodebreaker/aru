@@ -44,8 +44,8 @@ pub fn imap_config_for(state: &AppState, email: &str) -> Option<imap::Config> {
     serde_json::from_str(&secrets::read(&imap_key(email))?).ok()
 }
 
-pub fn ical_url(email: &str) -> Option<String> {
-    secrets::read(&ical_key(email)).filter(|s| !s.is_empty())
+pub fn ical_url(email: &str) -> Result<Option<String>, String> {
+    secrets::try_read(&ical_key(email)).map_err(|_| "CALENDAR_LINK_UNAVAILABLE".to_string())
 }
 
 fn is_loopback(h: &str) -> bool {
@@ -379,7 +379,7 @@ async fn fetch_ical(state: &AppState, url: &str, fresh: bool) -> Result<String, 
 
 /// Events in [from, to) from an account's calendar link (none if no link).
 pub async fn events(state: &AppState, email: &str, color: &str, from: i64, to: i64) -> Result<Vec<Event>, String> {
-    let Some(url) = ical_url(email) else { return Ok(vec![]) };
+    let Some(url) = ical_url(email)? else { return Ok(vec![]) };
     let body = fetch_ical(state, &url, false).await?;
     if !ical::looks_like_ics(&body) {
         return Err("The calendar link no longer returns a calendar.".into());

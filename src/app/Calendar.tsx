@@ -116,6 +116,7 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
   const today = startOfDay(now);
   const nowTop = wallHours(now, today) * HOUR_PX;
   const label = `${new Date(week).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${new Date(addDays(week, 6)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
+  const linkUnavailable = Object.values(page.data?.errors ?? {}).includes("CALENDAR_LINK_UNAVAILABLE");
   const linked = (accounts.data ?? []).some(hasCalendar);
   const loaded = accounts.data !== undefined && accounts.data !== null;
 
@@ -193,7 +194,7 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
           <Plus /> New event
         </button>
       </header>
-      {loaded && !linked && !enableLater && (
+      {loaded && !linked && !linkUnavailable && !enableLater && (
         <div className="cal-enable" role="region" aria-label="Enable calendar">
           <CalendarPlus aria-hidden />
           <div className="grow">
@@ -212,6 +213,9 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
         <SyncNotice key={a} account={a} error={e} onSignedIn={() => void page.reload()} />
       ))}
 
+      {loaded && !linked && enableLater && page.data && !events.length && !Object.keys(page.data.errors).length && (
+        <Notice>No calendar connected. Connect a calendar to see your events here.</Notice>
+      )}
       <div className="week">
         <div className="week-head">
           <span />

@@ -63,6 +63,8 @@ struct State {
     modes: HashMap<usize, Mode>,
     shots: HashMap<usize, (u32, u32, Vec<u8>)>,
     jump: Vec<Value>,
+    /// Where the pointer was when the jump map opened (the map centres there).
+    jump_at: (i32, i32),
     fx: Fx,
     spot_until: Option<Instant>,
     /// Overlays whose page has loaded (shown only then: no flash of an
@@ -239,6 +241,9 @@ fn overlay(app: &AppHandle, i: usize, m: &Mon) -> Option<WebviewWindow> {
         .skip_taskbar(true)
         .resizable(false)
         .focused(false)
+        // On a Mac the first click on a window of a background app only
+        // brings it forward; the jump map and crop picker need that click.
+        .accept_first_mouse(true)
         .visible(false)
         .build()
         .map_err(|e| crate::life::log(&format!("screen tools: overlay failed: {e}")))
@@ -383,7 +388,11 @@ pub fn jump() -> Result<Value, String> {
         let url = thumb.and_then(|t| capture::png(&t).ok()).map(|p| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(p)));
         maps.push(json!({ "x": m.x, "y": m.y, "w": m.w, "h": m.h, "img": url }));
     }
-    with(|s| s.jump = maps);
+    let at = input::cursor();
+    with(|s| {
+        s.jump = maps;
+        s.jump_at = at;
+    });
     set_mode(i, Mode::Jump);
     Ok(json!({ "opened": true }))
 }
@@ -473,7 +482,7 @@ pub fn overlay_call(action: &str, args: &Value) -> Option<Result<Value, String>>
             with(|s| s.shots.get(&i).map(|(w, h, png)| json!({ "w": w, "h": h, "url": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)) })))
                 .ok_or_else(|| "no screenshot".to_string())
         }),
-        "jump-data" => Ok(json!({ "screens": with(|s| s.jump.clone()) })),
+        "jump-data" => Ok(with(|s| json!({ "screens": s.jump.clone(), "at": s.jump_at }))),
         "jump-to" => {
             let (x, y) = (num("x"), num("y"));
             input::set_cursor(x, y);

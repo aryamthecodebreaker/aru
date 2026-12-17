@@ -1723,13 +1723,16 @@ button.bay:hover {
 
 /* ------------------------------------------------------------------ tools */
 .tools {
-  display: grid;
-  grid-template-rows: auto auto 1fr;
+  /* Column of: search row, optional notice, tool grid. The last child takes
+     the rest of the height and scrolls on its own, so nothing is pushed off. */
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   height: 100%;
   min-height: 0;
 }
 .tools-grid {
+  flex: 1;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 8px;
@@ -1791,8 +1794,8 @@ button.bay:hover {
   white-space: nowrap;
 }
 .tool-screen {
-  display: grid;
-  grid-template-rows: auto auto 1fr;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   height: 100%;
   min-height: 0;
@@ -1802,8 +1805,19 @@ button.bay:hover {
   height: 18px;
   color: var(--ink-2);
 }
+.tool-screen-head {
+  flex: none;
+  align-items: center;
+}
+.tool-screen-head > .bay-h {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
 .tool-screen-body {
+  flex: 1;
   min-height: 0;
+  padding-bottom: 4px;
   overflow-y: auto;
 }
 .home-tools {
@@ -1899,6 +1913,7 @@ button.bay:hover {
   overflow: auto;
   font-size: 12px;
   white-space: pre-wrap;
+}
 
 /* tool: mouse-helpers (shared by screen-ruler, window-crop, zoom-draw, drag-windows, accent-picker) */
 .sk {
@@ -2692,4 +2707,14 @@ button.bay:hover {
 .collect {
   gap: 8px;
   margin: 6px 0;
+}
+
+/* tool: auto-dark (time pickers keep their size so "Dark at" / "Light at" stay readable) */
+.ctl-row input[type="time"] {
+  flex: none;
+  width: 130px;
+}
+.tools > :not(.tools-grid),
+.tool-screen > :not(.tool-screen-body) {
+  flex: none;
 }

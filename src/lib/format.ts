@@ -21,13 +21,23 @@ export function moneyShort(minor: number, currency: string): string {
   const sym = SYMBOL[currency] ?? `${currency} `;
   const v = Math.abs(minor) / 100;
   const sign = minor < 0 ? "−" : "";
-  if (currency === "INR") {
-    if (v >= 1e7) return `${sign}${sym}${trim(v / 1e7)}Cr`;
-    if (v >= 1e5) return `${sign}${sym}${trim(v / 1e5)}L`;
+  const value = currency === "INR"
+    ? compact(v, [[1, ""], [1e3, "K"], [1e5, "L"], [1e7, "Cr"]])
+    : compact(v, [[1, ""], [1e3, "K"], [1e6, "M"]]);
+  return `${sign}${sym}${value}`;
+}
+
+/** Advance if the same rounding used for display reaches the next unit. */
+function compact(n: number, units: readonly (readonly [number, string])[]): string {
+  let i = 0;
+  while (i < units.length - 1) {
+    const scale = units[i][0];
+    const next = units[i + 1][0];
+    if (!(n >= next || Number(trim(n / scale)) >= next / scale)) break;
+    i++;
   }
-  if (v >= 1e6) return `${sign}${sym}${trim(v / 1e6)}M`;
-  if (v >= 1e3) return `${sign}${sym}${trim(v / 1e3)}K`;
-  return `${sign}${sym}${trim(v)}`;
+  const [scale, suffix] = units[i];
+  return `${trim(n / scale)}${suffix}`;
 }
 
 function trim(n: number): string {
@@ -42,14 +52,14 @@ export function bytes(n: number): string {
     n /= 1024;
     i++;
   }
-  return `${i === 0 ? Math.round(n) : n.toFixed(n >= 100 ? 0 : 1)} ${units[i]}`;
+  const rounded = i === 0 ? String(Math.round(n)) : n.toFixed(n >= 100 ? 0 : 1);
+  if (Number(rounded) === 1024 && i < units.length - 1) return `1 ${units[i + 1]}`;
+  return `${rounded} ${units[i]}`;
 }
 
 /** 2_400_000 -> "2.4M"; 15_300 -> "15.3K" */
 export function count(n: number): string {
-  if (n >= 1e9) return `${trim(n / 1e9)}B`;
-  if (n >= 1e6) return `${trim(n / 1e6)}M`;
-  if (n >= 1e4) return `${trim(n / 1e3)}K`;
+  if (n >= 1e4) return compact(n, [[1e3, "K"], [1e6, "M"], [1e9, "B"]]);
   return n.toLocaleString("en-US");
 }
 

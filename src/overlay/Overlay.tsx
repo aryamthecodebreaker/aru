@@ -51,7 +51,7 @@ export function Overlay() {
     <div className="ovl">
       {mode.kind === "ruler" && <Ruler mon={mon} mac={mac} />}
       {mode.kind === "zoom" && <Zoom mon={mon} />}
-      {mode.kind === "jump" && <Jump mon={mon} cur={cur} />}
+      {mode.kind === "jump" && <Jump mon={mon} />}
       {mode.kind === "crop" && <Crop mon={mon} mode={mode} />}
       {fx.spot && cur && <Spotlight x={cur.x} y={cur.y} on={inside} />}
       {fx.cross && cur && <Crosshairs x={cur.x} y={cur.y} w={w} h={h} />}
@@ -481,12 +481,17 @@ function drawMark(g: CanvasRenderingContext2D, m: Mark, caret: boolean) {
 
 type JumpScreen = { x: number; y: number; w: number; h: number; img: string | null };
 
-function Jump({ mon, cur }: { mon: Mon; cur: { x: number; y: number } | null }) {
+function Jump({ mon }: { mon: Mon }) {
   const [screens, setScreens] = useState<JumpScreen[]>([]);
-  const start = useRef(cur);
+  // Centre the map where the pointer was when it opened (the overlay's own
+  // idea of the pointer is only kept up to date while an effect is on).
+  const start = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
-    void call<{ screens: JumpScreen[] }>("jump-data").then((d) => setScreens(d.screens));
-  }, []);
+    void call<{ screens: JumpScreen[]; at: [number, number] }>("jump-data").then((d) => {
+      start.current = toLocal(mon, d.at[0], d.at[1]);
+      setScreens(d.screens);
+    });
+  }, [mon]);
   useExit();
   if (!screens.length) return <div className="ovl-live" />;
   const minX = Math.min(...screens.map((s) => s.x));
@@ -506,7 +511,9 @@ function Jump({ mon, cur }: { mon: Mon; cur: { x: number; y: number } | null }) 
       <div
         className="ovl-jump"
         style={{ left, top, width: W, height: H }}
-        onMouseDown={(e) => {
+        // On release, not press: moving the pointer while the button is
+        // still down would leave it where the release lands.
+        onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           const gx = Math.round(minX + (e.clientX - r.left) / scale);
           const gy = Math.round(minY + (e.clientY - r.top) / scale);
