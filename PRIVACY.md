@@ -23,12 +23,13 @@ Every request goes straight from your computer to the service named here.
 | Google sign-in | Only if you choose Sign in with Google | accounts.google.com, oauth2.googleapis.com, gmail.googleapis.com, www.googleapis.com | Your sign-in, made with your own Google Cloud app; then mail and calendar requests |
 | Saving a calendar event to Google | Only when you pick a Google account under **Save to** in the event editor | Google Calendar, that account | The event's title, time, place and notes. **This computer** keeps it local |
 | Weather | Weather is on | api.open-meteo.com | The coordinates of the city you chose |
+| News | You turned News on and added a source | Only the news sites you added (Aru ships none) | A plain request for each site's RSS or Atom feed, about every 15 minutes |
 | City search | You search for a city | geocoding-api.open-meteo.com and photon.komoot.io | What you type in the city box |
 | Currency conversion | You convert a currency in the command bar | api.frankfurter.dev (fallback api.frankfurter.app) | Nothing about you: Aru downloads the day's rates table and converts on your computer |
 | Updates | A minute after Aru starts, then every two hours | github.com and api.github.com (this project's releases) | A normal download request. Updates are signed and checked before they install. The Microsoft Store version is updated by the Store instead |
 | Coding agents | You click **Connect Claude Code** | Nothing leaves your computer | Claude Code's hooks hand events to Aru on 127.0.0.1 only |
 
-You can turn each one off: remove the account in Settings, switch weather off, or disconnect Claude Code.
+You can turn each one off: remove the account in Settings, switch weather off, switch News off or remove its sources, or disconnect Claude Code.
 
 ## Changes Aru makes to your system
 

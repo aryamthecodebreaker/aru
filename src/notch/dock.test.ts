@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { COMPACT, dockIds, togglePin } from "./dock";
 
-const ALL = ["home", "agents", "media", "mail", "calendar", "timers", "clipboard", "weather"];
+const ALL = ["home", "news", "agents", "media", "mail", "calendar", "timers", "clipboard", "weather"];
 
 describe("dockIds", () => {
   it("shows every panel until someone chooses", () => {

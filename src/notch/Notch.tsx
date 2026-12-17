@@ -14,6 +14,7 @@ import {
   PinOff,
   Pipette,
   Play,
+  Newspaper,
   Search,
   Settings,
   SkipBack,
@@ -76,6 +77,7 @@ const ALERT_ICON: Record<string, LucideIcon> = {
   font: TypeIcon,
   tour: Sparkles,
   command: Search,
+  news: Newspaper,
 };
 
 /** The version Aru last ran, to notice an auto-update. */
@@ -196,6 +198,8 @@ function Notch() {
     if (h && (peek?.kind === "agent-ask" || !peek)) askUnseen.current = false;
     // A meeting alert opens to the calendar, where Join is one click.
     if (h && peek?.kind === "meeting") setOverride("calendar");
+    // A news pop-up opens to the story list.
+    if (h && peek?.kind === "news") setOverride("news");
     if (!h) {
       setApps(false);
       setOverride(null);

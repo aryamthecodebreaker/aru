@@ -14,6 +14,7 @@ pub mod life;
 mod mail;
 mod money;
 mod mycal;
+mod news;
 mod notch;
 mod secrets;
 mod snippets;
@@ -223,6 +224,20 @@ fn init_state(app: &tauri::App) -> Result<AppState, String> {
         }
         let _ = db::set_setting(&conn, "ticker.agents_added", "1");
     }
+    // 0.3.4 added News (off until turned on). People who picked their own
+    // dock get it next to Home, where it's meant to be found.
+    if db::get_setting(&conn, "dock.news_added").is_none() {
+        if let Some(mut pins) = db::get_setting(&conn, "dock.pins").and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) {
+            if let Some(ids) = pins.get_mut("ids").and_then(|v| v.as_array_mut()) {
+                if !ids.iter().any(|v| v == "news") {
+                    let at = ids.iter().position(|v| v == "home").map_or(0, |i| i + 1);
+                    ids.insert(at, "news".into());
+                    let _ = db::set_setting(&conn, "dock.pins", &pins.to_string());
+                }
+            }
+        }
+        let _ = db::set_setting(&conn, "dock.news_added", "1");
+    }
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(25))
         .user_agent("Aru/0.2 (desktop)")
@@ -295,6 +310,7 @@ pub fn run() {
             notch::start_hover_loop(app.handle().clone());
             launcher::start_hotkey(app.handle());
             bg::start(app.handle());
+            news::start(app.handle());
             tools::start(app.handle());
             agents::start(app.handle());
             commands::refresh_claude_hooks(app.handle());
@@ -427,6 +443,12 @@ pub fn run() {
             commands::image_convert,
             commands::color_pick,
             commands::font_pick,
+            news::news_state,
+            news::news_set_on,
+            news::news_add_source,
+            news::news_remove_source,
+            news::news_set_local,
+            news::news_refresh,
         ])
         .build(tauri::generate_context!())
         .expect("error while running Aru")
