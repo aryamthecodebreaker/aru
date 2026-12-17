@@ -26,13 +26,32 @@ export function InboxView({ account, unread, onAccount, goSettings }: Props) {
   // First launch: connect an email right here. Stays up after mail connects
   // so the calendar step that follows isn't swapped out from under the user.
   const [setup, setSetup] = useState(false);
-  if (accounts.data?.length === 0 || setup)
+  // No email yet: say so calmly and let the person choose to connect. The
+  // form only appears once they ask for it, so a first run that skipped
+  // the tour doesn't land on a sign-in form.
+  if (accounts.data?.length === 0 && !setup)
+    return (
+      <div className="empty first-run">
+        <h3>No email connected</h3>
+        <p className="muted first-run-note">
+          That's fine: the notch, timers, agents, weather and everything else in Aru work without it. Connect an email when you want mail, calendar and money here too. It
+          stays on this computer.
+        </p>
+        <div className="row">
+          <button className="btn primary" onClick={() => setSetup(true)}>
+            <Plus aria-hidden /> Connect email
+          </button>
+        </div>
+      </div>
+    );
+  if (setup)
     return (
       <div className="empty first-run">
         <h3>Add your email</h3>
         <p className="muted first-run-note">Optional. The notch and everything else in Aru work without it.</p>
         <AddAccount
           first
+          onCancel={accounts.data?.length === 0 ? () => setSetup(false) : undefined}
           onConnected={() => setSetup(true)}
           onAdded={(email) => {
             setSetup(false);

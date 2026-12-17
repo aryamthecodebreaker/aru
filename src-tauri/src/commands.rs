@@ -716,6 +716,12 @@ pub fn screentime_week(state: State<AppState>, day: String) -> R<Vec<screentime:
     sql(screentime::days(&db, &day, 7))
 }
 
+#[tauri::command]
+pub fn screentime_clear(state: State<AppState>) -> R<()> {
+    let db = state.db.lock().map_err(|_| "database busy")?;
+    sql(screentime::clear(&db))
+}
+
 #[derive(Serialize)]
 pub struct AppTimePretty {
     pub app: String,

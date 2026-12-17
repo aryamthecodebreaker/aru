@@ -82,7 +82,13 @@ export function HomePanel({ go }: PanelProps) {
         <JoinCalls calls={calls} />
       </div>
 
-      <button className="bay" onClick={() => go("mail")}>
+      <button
+        className="bay"
+        onClick={() => go("mail")}
+        // One coherent name ("Mail: 4 unread across 2 accounts"), not the
+        // LED's label followed by a line that repeats "unread".
+        aria-label={`Mail: ${mail.label}${mail.line.startsWith("unread across") ? mail.line.slice("unread".length) : ""}`}
+      >
         <h2 className="bay-h">Mail</h2>
         {/* A zero only says "read" once the checks behind it succeeded. */}
         {mail.led != null && <Led text={mail.led} dot={3} label={mail.label} />}

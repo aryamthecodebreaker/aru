@@ -2687,3 +2687,9 @@ button.bay:hover {
   gap: 8px;
   min-width: 0;
 }
+
+/* On / Pause 15 min / Off for clipboard history and screen time. */
+.collect {
+  gap: 8px;
+  margin: 6px 0;
+}

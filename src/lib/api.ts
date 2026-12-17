@@ -329,6 +329,7 @@ export const api = {
 
   screentimeDay: (day: string) => call<AppTime[]>("screentime_day", { day }),
   screentimeWeek: (day: string) => call<DayTotal[]>("screentime_week", { day }),
+  screentimeClear: () => call<void>("screentime_clear"),
 
   fxRates: () => call<import("./convert").Rates | null>("fx_rates"),
   weather: (force = false) => call<Weather | null>("weather_get", { force }),

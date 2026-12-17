@@ -225,7 +225,7 @@ await scenario("F01-fresh-skip-tour", "fresh", async (page) => {
   if (await page.getByRole("dialog").count()) return "a dialog appeared after skipping the tour";
   if (await page.getByText(/app password|add (an )?email|sign in to/i).count()) return "an email sign-in prompt appeared after skipping the tour";
   return "";
-}, "thread: Improve first use, privacy and navigation");
+});
 await scenario("F01-fresh-timer", "w=notch&fresh", async (page) => {
   await openBoard(page, "Timers");
   await page.getByLabel("Custom minutes").fill("5");

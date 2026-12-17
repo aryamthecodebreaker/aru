@@ -292,6 +292,7 @@ pub fn run() {
             commands::clip_clear,
             commands::media_now,
             commands::media_control,
+            commands::screentime_clear,
             commands::screentime_day,
             commands::weather_get,
             commands::weather_search,

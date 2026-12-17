@@ -376,6 +376,7 @@ const responses: Record<string, (a: any) => unknown> = {
     { id: 3, body: "Book recs from Priya", pinned: false, updated: S - 3 * 86400 },
   ],
   timers_list: () => TIMERS.map((t) => ({ ...t })),
+  screentime_clear: () => null,
   vault_list: () => [{ path: "C:/Users/alex/Notes", name: "Notes", exists: true }, { path: "C:/Users/alex/Work vault", name: "Work vault", exists: true }],
   vault_tree: () => VAULT_TREE,
   vault_read: () => NOTE,

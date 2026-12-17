@@ -1,0 +1,38 @@
+import { collectState, PAUSE_MS } from "../lib/collect";
+import { useNow, useSettings } from "../lib/hooks";
+import { Seg } from "./controls";
+
+/** On / Pause 15 min / Off for a background collector. The setting is
+ * enforced in the background loop itself, so it holds even while this panel
+ * and the main window are closed. */
+export function CollectControl({ what, modeKey, pauseKey, bare }: { what: string; modeKey: string; pauseKey: string; bare?: boolean }) {
+  const { s, set } = useSettings();
+  const now = useNow(15_000);
+  const st = collectState(s[modeKey], s[pauseKey], now);
+  const value = st.kind;
+  const choose = async (v: "on" | "paused" | "off") => {
+    if (v === "paused") {
+      await set(modeKey, "on");
+      await set(pauseKey, String(Date.now() + PAUSE_MS));
+    } else {
+      await set(pauseKey, "");
+      await set(modeKey, v);
+    }
+  };
+  const time = st.kind === "paused" ? new Date(st.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+  return (
+    <div className="row collect">
+      {!bare && <span className="muted">{what}</span>}
+      <Seg
+        label={what}
+        value={value}
+        onChange={(v) => void choose(v)}
+        options={[
+          { value: "on", label: "On" },
+          { value: "paused", label: st.kind === "paused" ? `Paused till ${time}` : "Pause 15 min" },
+          { value: "off", label: "Off" },
+        ]}
+      />
+    </div>
+  );
+}

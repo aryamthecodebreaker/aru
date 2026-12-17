@@ -34,6 +34,7 @@ import { NotchDataProvider, useNotch } from "./data";
 import { useHang } from "./hang";
 import { createStore } from "../lib/store";
 import { PANELS, panelById } from "./panels";
+import { COMPACT, DOCK_KEY, dockIds, togglePin } from "./dock";
 import { droppedFiles } from "./panels/tools";
 import { statsPace } from "./pace";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
@@ -517,6 +518,13 @@ function Board(props: {
   const [hotkey, setHotkey] = useState<CommandStatus | null>(null);
   useEffect(() => void api.commandStatus().then(setHotkey).catch(() => {}), []);
   const searchTitle = hotkey?.active ? `Search apps and commands (${prettyHotkey(hotkey.active)})` : "Search apps and commands";
+  const { s: settings, set: setSetting } = useSettings();
+  const ids = PANELS.map((x) => x.id);
+  const docked = dockIds(settings[DOCK_KEY], ids);
+  const dock = docked.map((id) => panelById(id)!).filter(Boolean);
+  // A panel that isn't pinned still gets a dock button while it's open.
+  if (!props.apps && !docked.includes(p.id)) dock.push(p);
+  const pin = (id: string) => void setSetting(DOCK_KEY, JSON.stringify(togglePin(settings[DOCK_KEY], ids, id)));
   return (
     <div className="board">
       <header className="board-head">
@@ -549,20 +557,47 @@ function Board(props: {
       </header>
       <main className="board-body">
         {props.apps ? (
-          <div className="apps-grid">
-            {PANELS.map((x) => (
-              <button key={x.id} className={`app-tile ${x.id === p.id ? "on" : ""}`} onClick={() => props.onPanel(x.id)}>
-                <x.icon />
-                <span>{x.title}</span>
+          <>
+            <div className="apps-grid">
+              {PANELS.map((x) => {
+                const inDock = docked.includes(x.id);
+                return (
+                  <div key={x.id} className="app-cell">
+                    <button className={`app-tile ${x.id === p.id ? "on" : ""}`} onClick={() => props.onPanel(x.id)}>
+                      <x.icon />
+                      <span>{x.title}</span>
+                    </button>
+                    {x.id !== "home" && (
+                      <button
+                        className={`icon-btn app-pin ${inDock ? "on" : ""}`}
+                        aria-pressed={inDock}
+                        aria-label={`Show ${x.title} in the dock`}
+                        data-tip={inDock ? "In the dock" : "Add to dock"}
+                        onClick={() => pin(x.id)}
+                      >
+                        {inDock ? <Pin /> : <PinOff />}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="row apps-foot">
+              <span className="faint grow">Pin the panels you use to the dock. Every panel stays here and in search.</span>
+              <button className="btn ghost sm" onClick={() => void setSetting(DOCK_KEY, JSON.stringify({ v: 1, ids: COMPACT }))}>
+                Short dock
               </button>
-            ))}
-          </div>
+              <button className="btn ghost sm" onClick={() => void setSetting(DOCK_KEY, "")} disabled={!settings[DOCK_KEY]}>
+                Show every panel
+              </button>
+            </div>
+          </>
         ) : (
           <Comp go={props.onPanel} pickColor={props.onPickColor} pickFont={props.onPickFont} />
         )}
       </main>
       <nav className="dock" aria-label="Panels">
-        {PANELS.map((x) => (
+        {dock.map((x) => (
           <button
             key={x.id}
             className={`dock-btn ${x.id === p.id && !props.apps ? "on" : ""}`}
