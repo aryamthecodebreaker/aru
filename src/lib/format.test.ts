@@ -30,6 +30,19 @@ describe("numbers and time", () => {
     expect(count(15_300)).toBe("15.3K");
     expect(count(950)).toBe("950");
   });
+  it("carries rounded compact values into the next unit", () => {
+    expect(moneyShort(99_999_900, "USD")).toBe("$1M");
+    expect(moneyShort(-99_999_900, "USD")).toBe("−$1M");
+    expect(moneyShort(9_996_000, "INR")).toBe("₹1L");
+    expect(moneyShort(999_999_900, "INR")).toBe("₹1Cr");
+    expect(moneyShort(9_940_000, "INR")).toBe("₹99.4K");
+    expect(count(999_960)).toBe("1M");
+    expect(count(999_999_999)).toBe("1B");
+    expect(count(999_400)).toBe("999K");
+    expect(bytes(1023.9)).toBe("1 KB");
+    expect(bytes(1048575)).toBe("1 MB");
+    expect(bytes(1023.4)).toBe("1023 B");
+  });
   it("durations and clocks", () => {
     expect(duration(7500)).toBe("2h 05m");
     expect(duration(161 * 3600 + 43 * 60)).toBe("6d 17h");
