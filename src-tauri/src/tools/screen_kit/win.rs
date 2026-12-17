@@ -23,6 +23,9 @@ use super::accents;
 
 // ------------------------------------------------------------------ hooks
 
+/// Tag on the key presses Aru sends itself, so its own hooks let them by.
+const OWN_INPUT: usize = 0x4152_5531; // "ARU1"
+
 static GRAB_ON: AtomicBool = AtomicBool::new(false);
 static ACCENT_ON: AtomicBool = AtomicBool::new(false);
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
@@ -133,7 +136,7 @@ unsafe extern "system" fn mouse_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT
         return CallNextHookEx(None, code, w, l);
     }
     let info = &*(l.0 as *const MSLLHOOKSTRUCT);
-    if info.flags & LLMHF_INJECTED != 0 {
+    if info.dwExtraInfo == OWN_INPUT {
         return CallNextHookEx(None, code, w, l);
     }
     let msg = w.0 as u32;
@@ -233,7 +236,7 @@ fn show_accents(ui: Option<(Vec<String>, usize)>) {
 fn key(vk: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: OWN_INPUT } },
     }
 }
 
@@ -241,7 +244,7 @@ fn unicode(unit: u16, up: bool) -> INPUT {
     let flags = if up { KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } else { KEYEVENTF_UNICODE };
     INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: flags, time: 0, dwExtraInfo: OWN_INPUT } },
     }
 }
 
@@ -276,7 +279,9 @@ unsafe extern "system" fn key_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         return CallNextHookEx(None, code, w, l);
     }
     let info = &*(l.0 as *const KBDLLHOOKSTRUCT);
-    if info.flags.0 & LLKHF_INJECTED.0 != 0 {
+    // Skip only Aru's own typing (the accent it sends); keys sent by
+    // remappers, on-screen keyboards or tests still count.
+    if info.dwExtraInfo == OWN_INPUT {
         return CallNextHookEx(None, code, w, l);
     }
     let msg = w.0 as u32;
