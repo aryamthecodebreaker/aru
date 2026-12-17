@@ -136,6 +136,11 @@ jobs:
           fi
           sleep 5
           W=$(xdotool search --name "Aru notch" | head -1)
+          if [ -z "$W" ]; then
+            echo "::error::the notch window went away after it opened"
+            ps aux | grep -i aru | grep -v grep; cat /tmp/aru-out.log; cat ~/.local/share/dev.aru.app/aru.log 2>/dev/null; dmesg 2>/dev/null | tail -5
+            shot 0-gone; exit 1
+          fi
           xwininfo -id $W | tee /tmp/notch.txt
           xprop -id $W _NET_WM_WINDOW_TYPE _NET_WM_STATE
           x=$(awk '/Absolute upper-left X/ {print $4}' /tmp/notch.txt)
