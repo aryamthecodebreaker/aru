@@ -1,0 +1,121 @@
+# Testing and releasing Aru
+
+What has to be true before a release goes out, which checks prove it, and
+where each check runs. A missing result is never a pass: write "untested"
+when the hardware or account isn't available.
+
+## The checks
+
+| Check | Runs | What it proves |
+| --- | --- | --- |
+| Type check, build, vitest | `ci.yml`, Windows and macOS | Pure logic (ticker, money, dates, pacing). |
+| Clippy and Rust tests | `ci.yml`, Windows and macOS | Native code compiles and its tests pass on each OS. |
+| Demo checks | `demo-checks.yml`, Linux browser | Every notch panel and main-window section renders against the mock with no unknown command and no page error, at normal and narrow widths, plus the scenarios below. Screenshots and `results.json` are uploaded. |
+| Mac walkthrough | `mac-qa.yml` (manual) | The real app launches on a macOS runner and each panel opens. |
+| Mac and install smoke | `mac-smoke.yml`, `install-smoke.yml` | Installers install, start and uninstall. |
+
+Run the demo checks locally:
+
+```sh
+npx vite --port 1420 &
+node scripts/demo-check.mjs            # --loose to warn instead of fail
+```
+
+Playwright isn't an app dependency: `npm i --no-save playwright` first, or
+use a global install with `NODE_PATH`. The browser clock is fixed to
+Wed 9 Dec 2026, 14:05, so every run renders the same board.
+
+Demo mode in strict mode (`?strict`) throws for any command
+`dev/demo/mock.ts` has no answer for, naming the command and fixture (never
+its arguments). Window and OS plumbing that does nothing in a browser is in
+an explicit null list at the bottom of the mock. A new command needs a fake
+answer in the same change.
+
+Seeded scenarios use `?fixture=<name>`; each starts healthy and moves on
+when the check calls `window.__aruStep()`, so no check sleeps for real time.
+
+## Regression matrix
+
+Case IDs come from the December 2026 review. "Gap" means main doesn't meet
+the invariant yet: the check reports it without failing CI, and the change
+that fixes it removes the gap marker in `scripts/demo-check.mjs`.
+
+| ID | Transition | Required invariant | Where it's checked | Status (16 Dec) |
+| --- | --- | --- | --- | --- |
+| M01 | Two errors, then one good zero, then two good zeros | Unavailable, partial, then clear. Never earlier. | Demo `M01-mail-offline`, `src/lib/mailsummary.test.ts` | Fixed (PR 39): "Mail unavailable", then "N of M checked". |
+| M02 | One message read and another arrives | List refreshes despite the unchanged count | Mail panel refreshes on each check (`mailGen`, PR 39) | Not automated yet |
+| D01 | 20, 21 and 101 same-day expenses | Daily totals match the complete query | Rust `day_summary_counts_every_row_not_only_the_recent_ones` | Automated (PR 39) |
+| D02 | Hidden INR purchase and a USD deposit | Hidden excluded, currencies separate | Rust `day_summary_skips_hidden_rows_and_keeps_currencies_apart` | Automated (PR 39) |
+| K01 | A waiting row appears before the selected Join | The selected occurrence survives | `src/notch/cmdselect.test.ts` (pick kept by id; Join id = occurrence key) | Automated (PR 39) |
+| K02 | Selected event is cancelled | Enter launches nothing until reselected | Calendar thread | Not automated yet |
+| P01 | Agent A, song, agent B, expiry of A | B stays reachable, A can't be answered | Demo `P01-collision` (run twice, same tree) | Covers both agents (PR 40) |
+| P02 | Summary-only request or double click | No incomplete authorisation, at most one response | Agents thread | Not automated yet |
+| T00 | Start, pause, resume, stop a timer | Each control changes only that timer | Demo `T00-timer-controls` | Passes |
+| T01 | Long timer text and a second ticker item | Second item appears within the cycle | Timers thread (`ticker.test.ts`) | Not automated yet |
+| T02 | Sleep, wake, restart and overdue timer | One outcome, no replay storm | Native, needs a real machine | Untested |
+| C01 | New York spring and autumn weeks | Seven local dates, correct exclusive end | Calendar thread (vitest with `TZ`) | Not automated yet |
+| C02 | Visible calendar fails, local event stays | Coverage warning without losing the local event | Calendar thread | Not automated yet |
+| R01 | Settings edited between connect and disconnect | Unrelated and newer settings survive | Rust `usage::tests::connect_then_disconnect_gives_back_what_was_there`, `disconnect_leaves_a_status_line_the_user_changed` | Passes |
+| R02 | Canary strings in diagnostic inputs | No copied text, path, title or app name in output | Rust `diagnose::tests::report_never_contains_what_was_read`; Mac smoke fails if the marker text appears in `--diagnose` | Passes |
+| F01 | Fresh install, Skip, start a timer | No credential prompt, one visible timer | Demo `F01-fresh-skip-tour`, `F01-fresh-timer` | Passes: Skip and Esc only close the tour; Inbox shows a Connect email button instead of a sign-in form. |
+| W04 | Weather at the smallest board, °C and °F | All 12 hours fit, wheel doesn't move the board | Demo `W04-weather-hours-*` | Passes (issue #4) |
+
+Store evidence by case ID, platform and commit: the `demo-check` artifact
+of each run holds `results.json` and screenshots.
+
+## Platform matrix for a release
+
+A source version, an installer that exists, and behaviour someone saw on
+the OS are three different claims. Each release note says which were
+checked, per channel:
+
+| Channel | Evidence needed | How |
+| --- | --- | --- |
+| Windows installer (.exe) | Hash, clean install, upgrade from the last release, starts at login, uninstall | `install-smoke.yml`, then a real PC |
+| Microsoft Store (MSIX) | Store-managed updates; Aru's own updater stays off | `updater.rs` refuses in a package; check on a real install |
+| macOS Apple silicon | Launches, pill beside the camera notch, permission prompts, update | `mac-qa.yml` for launch; notch placement needs a real Mac |
+| macOS Intel | The universal .dmg has an x86_64 slice and launches | `lipo -archs` on the built app (not automated yet); launch is untested without an Intel Mac |
+
+Tauri's updater signature protects the update download. It is not
+Windows publisher signing or Apple notarisation; neither is in place today
+(see `CODE_SIGNING.md`), so release notes keep the "Run anyway" and "Open
+Anyway" steps.
+
+On real displays, before calling a release done: move Aru between monitors
+with different scaling, drag near an edge, unplug a display, sleep and wake,
+and play a full-screen video (the pill tucks away). On a Mac also check a
+menu-bar-only session.
+
+## Release gates
+
+| Gate | Evidence | If it fails |
+| --- | --- | --- |
+| Frontend | Build, vitest, demo checks with no new failure | Hold that change and reproduce it in demo mode |
+| Native | Clippy and Rust tests on Windows and macOS, plus the smoke workflow for what changed | Name the failing platform in the notes; don't claim parity |
+| Upgrade | Settings, notes, pinned clips, hidden transactions and running timers survive an update from the last release | Stop the rollout; restore only a copy that was checked |
+| Data | A schema change is additive and runs twice cleanly; the previous version still opens the upgraded database | Don't ship it |
+
+Stop an automatic rollout for any channel that loses a running timer,
+offers the wrong action, or fails a clean upgrade. For a correctness bug,
+roll forward to "unavailable" rather than back to a misleading all-clear.
+
+Every release note names the operating systems it was tested on, what is
+still untested, and anything a user will notice after the restart.
+
+## Idle cost
+
+Aru runs all day, so the cost of a closed pill matters more than bundle
+size. Machine stats (CPU, memory, network, battery) are read every 2 s only
+while the board is open, every 5 s while the closed pill rolls CPU or
+memory, and once a minute otherwise (`src/notch/pace.ts`). Opening the board
+reads straight away.
+
+To measure a change, on the same machine and plugged in:
+
+1. Closed pill, no accounts, 15 minutes: CPU time, wakeups, memory, disk.
+2. Open and close the board 100 times: memory after settling should be flat.
+3. First command-bar query and first `:emoji`: keypress to painted results, then warm.
+
+Run five matched trials and an idle pass on battery. Record OS build,
+hardware, power mode and display count, and report the median with the raw
+values. Keep timings local; Aru has no telemetry.

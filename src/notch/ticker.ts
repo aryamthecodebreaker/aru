@@ -1,12 +1,14 @@
 // What the closed pill rolls through. Pure, so it can be tested.
-import type { Agent, CalEvent, NowPlaying, Stats, Unread, UsageSnapshot, Weather } from "../lib/api";
-import { tempC } from "../lib/format";
+import type { Agent, CalEvent, NowPlaying, Stats, Timer, Unread, UsageSnapshot, Weather } from "../lib/api";
+import { clock, tempC } from "../lib/format";
+import { mailTicker, summarizeUnread, type MailSummary } from "../lib/mailsummary";
 
-export const TICKER_KEYS = ["time", "agents", "cpu", "mem", "claude", "codex", "meeting", "mail", "weather", "battery", "music"] as const;
+export const TICKER_KEYS = ["time", "timer", "agents", "cpu", "mem", "claude", "codex", "meeting", "mail", "weather", "battery", "music"] as const;
 export type TickerKey = (typeof TICKER_KEYS)[number];
 
 export const TICKER_LABELS: Record<TickerKey, string> = {
   time: "Time",
+  timer: "Timer",
   agents: "Coding agents",
   cpu: "CPU load",
   mem: "Memory",
@@ -25,11 +27,14 @@ export type TickerInput = {
   usage: UsageSnapshot | null;
   events: CalEvent[];
   unread: Unread[];
+  /** The shared mail summary; derived from `unread` alone when missing. */
+  mail?: MailSummary;
   weather: Weather | null;
   media: NowPlaying | null;
   unit: "C" | "F";
   /** Live Claude Code and Codex sessions. */
   agents?: Agent[];
+  timers?: Timer[];
 };
 
 function until(ms: number): string {
@@ -47,6 +52,7 @@ export function tickerItems(enabled: TickerKey[], d: TickerInput): { key: Ticker
   };
   const date = new Date(d.now);
   add("time", `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`);
+  add("timer", timerText(d.timers ?? [], d.now));
   add("agents", agentsText(d.agents ?? []));
   if (d.stats) {
     add("cpu", `CPU ${Math.round(d.stats.cpu)}%`);
@@ -55,7 +61,8 @@ export function tickerItems(enabled: TickerKey[], d: TickerInput): { key: Ticker
   // A full 5-hour limit says when it frees up instead of a bare 100%.
   const limit = (name: string, l: UsageSnapshot["claude"]) => {
     const w = l?.five_hour;
-    if (!w) return null;
+    // Reset since the last reading: a 0% would be a guess, so say nothing.
+    if (!w || w.reset_passed) return null;
     const left = w.resets_at != null ? w.resets_at * 1000 - d.now : 0;
     return w.used_percent >= 100 && left > 0 ? `${name} FULL ${until(left)}` : `${name} ${Math.round(w.used_percent)}%`;
   };
@@ -68,12 +75,31 @@ export function tickerItems(enabled: TickerKey[], d: TickerInput): { key: Ticker
     const ms = next.start * 1000 - d.now;
     add("meeting", ms <= 0 ? `NOW ${next.title}` : `${next.title} IN ${until(ms)}`);
   }
-  const unread = d.unread.reduce((n, u) => n + (u.error ? 0 : u.primary), 0);
-  if (d.unread.length) add("mail", unread ? `${unread} UNREAD` : "INBOX CLEAR");
+  add("mail", mailTicker(d.mail ?? summarizeUnread(null, d.unread)));
   if (d.weather) add("weather", `${tempC(d.weather.temp_c, d.unit)} ${d.weather.label}`);
   if (d.stats?.battery != null) add("battery", `BAT ${d.stats.battery}%${d.stats.charging ? " ↑" : ""}`);
   if (d.media?.playing && d.media.title) add("music", `♪ ${d.media.title}`);
   return out;
+}
+
+/** Longest timer name on the pill, so "NAME 12:04 +1" fits without crawling. */
+const TIMER_NAME_MAX = 6;
+
+/** The running timer that ends soonest, e.g. "FOCUS 12:04" or "TEA 2:41 +1"
+ *  when others are running too. Paused timers stay off the pill. */
+export function timerText(timers: Timer[], now: number): string | null {
+  const running = timers.filter((t) => t.ends_at != null && t.ends_at > now).sort((a, b) => a.ends_at! - b.ends_at!);
+  const t = running[0];
+  if (!t) return null;
+  // Pomodoro phases read FOCUS / BREAK whatever they're called; a plain
+  // timer shows its name, cut by characters (not bytes) to stay short.
+  const raw = t.kind === "focus" ? "FOCUS" : t.kind === "break" ? "BREAK" : t.label.trim().toUpperCase() || "TIMER";
+  const chars = Array.from(raw);
+  const name = chars.length > TIMER_NAME_MAX ? chars.slice(0, TIMER_NAME_MAX).join("") : raw;
+  const more = running.length > 1 ? ` +${running.length - 1}` : "";
+  // Over an hour, minutes are enough: "LAUNDR 1H 1M", not "1:01:00".
+  const left = t.ends_at! - now;
+  return `${name} ${left >= 3_600_000 ? until(left) : clock(left)}${more}`;
 }
 
 /** What the pill says about coding agents: who needs you, else how many are working. */
@@ -89,4 +115,25 @@ export function agentsText(agents: Agent[]): string | null {
 /** Seconds to keep an item up: long text gets time to crawl past. */
 export function dwell(text: string, fitChars: number): number {
   return text.length <= fitChars ? 4.5 : 4.5 + (text.length - fitChars) * 0.28;
+}
+
+/** The pill's rotation. While an agent waits on you, its line comes back
+ *  after every other reading, so a song or the clock never hides it for long. */
+export function rotation(items: { key: TickerKey; text: string }[], agentsWaiting: boolean): { key: TickerKey; text: string }[] {
+  const ask = agentsWaiting ? items.find((x) => x.key === "agents") : undefined;
+  if (!ask) return items;
+  const rest = items.filter((x) => x !== ask);
+  if (!rest.length) return [ask];
+  return rest.flatMap((x) => [ask, x]);
+}
+
+type Peekable = { kind: string };
+
+/** Which alert the notch should show when `incoming` arrives while `current`
+ *  is up. A question from an agent outranks a passing announcement such as a
+ *  new track: the track still updates the player, it just doesn't take the
+ *  question's place while someone is waiting. */
+export function admitAlert<A extends Peekable>(current: A | null, incoming: A, agentsWaiting: number): A | null {
+  if (current?.kind === "agent-ask" && agentsWaiting > 0 && incoming.kind === "media") return current;
+  return incoming;
 }

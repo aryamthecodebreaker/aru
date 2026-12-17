@@ -36,7 +36,8 @@ import { createStore } from "../lib/store";
 import { PANELS, panelById } from "./panels";
 import { COMPACT, DOCK_KEY, dockIds, togglePin } from "./dock";
 import { droppedFiles } from "./panels/tools";
-import { dwell, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
+import { statsPace } from "./pace";
+import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
 
 type Mode = "pill" | "peek" | "open";
@@ -120,6 +121,12 @@ function Notch() {
   const [fullscreen, setFullscreen] = useState(false);
   useEvent<boolean>("notch:fullscreen", setFullscreen);
   const away = fullscreen && mode === "pill";
+  // Read machine stats only as often as something on show needs them.
+  const { setStatsPace } = useNotch();
+  const [tickerKeys] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
+  const hasMessage = s["message.on"] === "1" && !!s["message.text"];
+  const statsMs = statsPace({ open: mode === "open", away, message: hasMessage, ticker: tickerKeys });
+  useEffect(() => setStatsPace(statsMs), [statsMs]); // eslint-disable-line react-hooks/exhaustive-deps
   // Beside Numa the board grows from the pill's outer end, so the faces
   // hang from that end too (opening, and folding back into the pill), not
   // from the middle, or they'd slide across while the housing moves.
@@ -183,6 +190,10 @@ function Notch() {
     if (h && peek?.kind === "media") setOverride("media");
     // An agent asking for you opens straight to the agents board.
     if (h && peek?.kind === "agent-ask") setOverride("agents");
+    // A request nobody has looked at yet: even after its peek is gone (a
+    // song came in, or the peek timed out) the next hover goes to it.
+    else if (h && askUnseen.current && !peek) setOverride("agents");
+    if (h && (peek?.kind === "agent-ask" || !peek)) askUnseen.current = false;
     // A meeting alert opens to the calendar, where Join is one click.
     if (h && peek?.kind === "meeting") setOverride("calendar");
     if (!h) {
@@ -214,18 +225,29 @@ function Notch() {
   const peekTimer = useRef<number>(0);
   const fullscreenRef = useRef(fullscreen);
   fullscreenRef.current = fullscreen;
+  const { agents } = useNotch();
+  const waitingCount = agents.filter((x) => x.state === "waiting").length;
+  const anyWaiting = waitingCount > 0;
+  const peekRef = useRef(peek);
+  peekRef.current = peek;
+  const waitingRef = useRef(waitingCount);
+  waitingRef.current = waitingCount;
+  // True from a new "needs you" until the board has been opened on it.
+  const askUnseen = useRef(false);
   useEvent<Alert>("notch:alert", (a) => {
     // A new track isn't worth dropping over a film or a game.
     if (fullscreenRef.current && a.kind === "media") return;
+    if (a.kind === "agent-ask") askUnseen.current = true;
+    // A song doesn't push a waiting question off the notch.
+    if (admitAlert(peekRef.current, a, waitingRef.current) !== a) return;
     setPeek(a);
     window.clearTimeout(peekTimer.current);
     // A question from an agent stays up longer: it's waiting on you.
     peekTimer.current = window.setTimeout(() => setPeek(null), a.kind === "media" ? 4500 : a.kind === "agent-ask" ? 20_000 : 6000);
   });
   // Once nothing is waiting any more, drop a stale "needs you" peek.
-  const { agents } = useNotch();
-  const anyWaiting = agents.some((x) => x.state === "waiting");
   useEffect(() => {
+    if (!anyWaiting) askUnseen.current = false;
     if (!anyWaiting && peek?.kind === "agent-ask") setPeek(null);
   }, [anyWaiting, peek?.kind]);
 
@@ -381,21 +403,29 @@ function Pill() {
   const now = useNow(1000);
   const [enabled] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
   const unit = s["weather.unit"] === "F" ? "F" : "C";
-  const items = tickerItems(enabled, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, weather: d.weather, media: d.media, unit, agents: d.agents });
+  const waiting = d.agents.some((a) => a.state === "waiting");
+  // Someone waiting on you is never hidden by turning the agents reading off.
+  const shown = waiting && !enabled.includes("agents") ? [...enabled, "agents" as const] : enabled;
+  const items = rotation(tickerItems(shown, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, mail: d.mail, weather: d.weather, media: d.media, unit, agents: d.agents, timers: d.timers }), waiting);
   const [i, setI] = useState(0);
   const current = items.length ? items[i % items.length] : null;
 
+  // Each reading gets one turn, timed when it comes up. Keyed by the turn
+  // (not the text), so a reading that changes every second, like a timer
+  // counting down, can't keep restarting the wait and stall the rotation.
+  const hasItems = items.length > 0;
   useEffect(() => {
     if (!current) return;
     const id = window.setTimeout(() => setI((n) => n + 1), dwell(current.text, 15) * 1000);
     return () => window.clearTimeout(id);
-  }, [current?.key, current && current.text.length > 15 ? current.text : null]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [i, current?.key, hasItems]);
 
   const message = s["message.on"] === "1" && s["message.text"] ? s["message.text"] : null;
   const playing = d.media?.playing;
   return (
     <div className="pill-face">
-      <span className={`pill-lamp ${playing ? "on" : ""}`} aria-hidden />
+      <span className={`pill-lamp ${waiting ? "ask" : playing ? "on" : ""}`} aria-hidden />
       {message ? (
         <Led
           text={message}

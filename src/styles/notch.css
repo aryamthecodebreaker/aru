@@ -143,6 +143,23 @@ html.notch #root {
   background: var(--amber);
   box-shadow: 0 0 6px var(--amber);
 }
+/* An agent is waiting on you: the lamp breathes until you look. */
+.pill-lamp.ask {
+  background: var(--amber);
+  box-shadow: 0 0 6px var(--amber);
+  animation: lamp-ask 1.6s ease-in-out infinite;
+}
+@keyframes lamp-ask {
+  50% {
+    opacity: 0.3;
+    box-shadow: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill-lamp.ask {
+    animation: none;
+  }
+}
 .pill-led {
   height: 17px;
 }

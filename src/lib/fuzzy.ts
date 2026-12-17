@@ -111,7 +111,7 @@ export function emojiScore(e: { label: string; tags?: string[] }, t: string): nu
 
 /** File endings that are also (rare) domain endings: "notes.md" or
  *  "node.js" is a file name, not a site. */
-const FILE_ENDINGS = new Set("js ts jsx tsx mjs cjs py rs go md txt json yml yaml toml lock exe msi dll bat sh ps1 cmd pdf png jpg jpeg gif webp svg mp3 mp4 mov zip rar csv doc docx xls xlsx ppt pptx log ini cfg c h cpp cs java kt rb php".split(" "));
+const FILE_ENDINGS = new Set("js ts jsx tsx mjs cjs py rs go md txt json yml yaml toml lock exe msi dll bat sh ps1 cmd pdf png jpg jpeg gif webp svg mp3 mp4 mov zip rar csv doc docx xls xlsx ppt pptx log ini cfg c h cpp cs java kt rb php tar gz tgz bz2 xz 7z iso dmg deb rpm apk msix appx".split(" "));
 
 /** "github.com", "news.ycombinator.com/item" — a bare site name to open. */
 export function looksLikeDomain(text: string): boolean {

@@ -1,0 +1,244 @@
+// Browser checks against demo mode (dev/demo/mock.ts): clicks through every
+// notch panel and main-window section with a fixed clock and records
+// commands the mock can't answer, page errors and screenshots.
+//
+//   npx vite --port 1420 &           (or: npm run demo)
+//   node scripts/demo-check.mjs      [--url http://localhost:1420] [--out demo-check] [--loose]
+//
+// --loose: warn about unknown commands instead of failing (for exploring).
+// Exit code 1 on any unknown command, page error or failed scenario.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+// Playwright isn't an app dependency: CI installs it for this job; locally a
+// global install works too (NODE_PATH).
+const { chromium } = await import("playwright").catch(() => createRequire(import.meta.url)("playwright"));
+
+const arg = (k, d) => {
+  const i = process.argv.indexOf(k);
+  return i > 0 ? process.argv[i + 1] : d;
+};
+const BASE = arg("--url", "http://localhost:1420");
+const OUT = arg("--out", "demo-check");
+const LOOSE = process.argv.includes("--loose");
+// A fixed, ordinary weekday afternoon so every run renders the same board.
+const CLOCK = new Date("2026-12-09T14:05:00");
+mkdirSync(OUT, { recursive: true });
+
+const results = [];
+const record = (id, ok, detail = "") => {
+  results.push({ id, ok, detail });
+  console.log(`${ok === true ? "PASS" : ok === "gap" ? "GAP " : "FAIL"}  ${id}${detail ? `  ${detail}` : ""}`);
+};
+
+const browser = await chromium.launch();
+
+async function open(query, viewport = { width: 1280, height: 800 }) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  await page.clock.install({ time: CLOCK });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e.message ?? e)));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  const q = new URLSearchParams(query);
+  if (!LOOSE) q.set("strict", "");
+  await page.goto(`${BASE}/dev/demo/?${q.toString().replace(/=(&|$)/g, "$1")}`);
+  await page.waitForTimeout(800);
+  return { page, ctx, errors };
+}
+
+async function unknownOf(page) {
+  return page.evaluate(() => [...(window.__aruUnknown ?? [])]);
+}
+
+async function check(id, run, query = "", viewport) {
+  const { page, ctx, errors } = await open(query, viewport);
+  let fail = "";
+  try {
+    fail = (await run(page)) || "";
+  } catch (e) {
+    fail = String(e.message ?? e).split("\n")[0];
+  }
+  const unk = await unknownOf(page).catch(() => []);
+  const problems = [fail, unk.length ? `unknown commands: ${unk.join(", ")}` : "", errors.length ? `errors: ${[...new Set(errors)].slice(0, 3).join(" | ")}` : ""].filter(Boolean);
+  record(id, problems.length ? false : true, problems.join("; "));
+  await ctx.close();
+}
+
+// ---- notch: every panel, normal and narrow
+async function boardPanels(page, shotPrefix) {
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.waitForTimeout(500);
+  await page.locator("button.apps-btn").click();
+  const titles = await page.locator(".apps-grid .app-tile span").allInnerTexts();
+  for (const t of titles) {
+    await page.locator(".apps-grid .app-tile", { hasText: t }).first().click();
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: `${OUT}/${shotPrefix}-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png` });
+    await page.locator("button.apps-btn").click();
+  }
+  return "";
+}
+
+await check("notch-panels", (p) => boardPanels(p, "notch"), "w=notch");
+await check("notch-panels-narrow", (p) => boardPanels(p, "narrow"), "w=notch", { width: 900, height: 640 });
+await check("notch-fresh", (p) => boardPanels(p, "fresh"), "w=notch&fresh");
+
+// ---- main window: every section
+async function mainSections(page, shotPrefix) {
+  const names = await page.locator("nav.rail .rail-btn .grow").allInnerTexts();
+  for (const n of names) {
+    await page.locator("nav.rail .rail-btn", { hasText: n }).first().click();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${OUT}/${shotPrefix}-${n.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png` });
+  }
+  return names.length ? "" : "no sections found";
+}
+await check("main-sections", (p) => mainSections(p, "main"), "");
+
+// ---- scenarios (see docs/testing/regression-matrix.md for the case IDs)
+// `gap` marks an invariant that main doesn't meet yet, with the thread or
+// issue that owns the fix: it's reported, not failed. Remove the marker in
+// the change that fixes it.
+async function scenario(id, query, run, gap) {
+  const { page, ctx, errors } = await open(query);
+  let fail = "";
+  try {
+    fail = (await run(page)) || "";
+  } catch (e) {
+    fail = String(e.message ?? e).split("\n")[0];
+  }
+  const unk = await unknownOf(page).catch(() => []);
+  if (unk.length) fail = [fail, `unknown commands: ${unk.join(", ")}`].filter(Boolean).join("; ");
+  if (errors.length) fail = [fail, `errors: ${[...new Set(errors)].slice(0, 3).join(" | ")}`].filter(Boolean).join("; ");
+  const snap = await page.locator("body").ariaSnapshot().catch(() => "");
+  await page.screenshot({ path: `${OUT}/scenario-${id}.png` }).catch(() => {});
+  await ctx.close();
+  if (gap && fail) record(id, "gap", `known gap (${gap}): ${fail}`);
+  else if (gap) record(id, true, `now passes: remove the gap marker (${gap})`);
+  else record(id, fail ? false : true, fail);
+  return snap;
+}
+const openBoard = async (page, panel) => {
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.waitForTimeout(400);
+  if (panel) {
+    await page.locator("button.apps-btn").click();
+    await page.locator(".apps-grid .app-tile", { hasText: panel }).first().click();
+    await page.waitForTimeout(300);
+  }
+};
+const step = async (page) => {
+  await page.evaluate(() => window.__aruStep());
+  await page.clock.runFor(1000);
+  await page.waitForTimeout(200);
+};
+
+// M01: every account fails to sync. Home must not say all read.
+await scenario("M01-mail-offline", "w=notch&fixture=mail-offline", async (page) => {
+  await openBoard(page);
+  const before = await page.locator("[aria-label='All read'], [aria-label$=' unread']").count();
+  if (!before) return "mail tile not found before the failure";
+  await step(page);
+  if (await page.locator("[aria-label='All read']").count()) return "Home says All read while every account failed to sync";
+  return "";
+});
+
+// P01: agent A asks, a song starts, agent B asks, A's wait runs out. The
+// pill never loses the way to a waiting request, and only B can be allowed.
+async function collision(page) {
+  // The peek's title is drawn on an LED canvas: read it the way a screen reader does.
+  const status = () => page.locator(".peek-face").ariaSnapshot().catch(() => "");
+  await step(page); // A asks (board closed: the notch peeks)
+  if (!/website/i.test(await status())) return "A's request isn't shown";
+  await page.clock.runFor(500);
+  await step(page); // a new song half a second later
+  if (!/website/i.test(await status())) return "the song replaced A's request";
+  await step(page); // B asks
+  await step(page); // A's wait runs out
+  await page.clock.runFor(25_000); // past every peek timeout
+  if ((await page.locator(".pill-lamp.ask").count()) !== 1) return "the pill shows no sign that agents are waiting";
+  await openBoard(page); // hovering goes straight to the requests
+  const a = page.getByRole("region", { name: /website asks/ });
+  const b = page.getByRole("region", { name: /aru asks/ });
+  if (!(await b.count())) return "B's request isn't reachable";
+  if (!(await b.getByRole("button", { name: "Allow once" }).count())) return "B can't be answered";
+  if (await a.getByRole("button", { name: "Allow once" }).count()) return "Allow is still offered on A after its wait ran out";
+  return "";
+}
+const c1 = await scenario("P01-collision", "w=notch&fixture=collision", collision);
+const c2 = await scenario("P01-collision-repeat", "w=notch&fixture=collision", collision);
+record("P01-deterministic", c1 === c2, c1 === c2 ? "" : "two runs rendered different accessibility trees");
+
+// T00: start, pause, resume and stop a timer.
+await scenario("T00-timer-controls", "w=notch", async (page) => {
+  await openBoard(page, "Timers");
+  await page.getByLabel("Custom minutes").fill("7");
+  await page.getByRole("button", { name: "Start custom countdown" }).click();
+  await page.waitForTimeout(300);
+  const stops = page.getByRole("button", { name: /^Stop / });
+  const n = await stops.count();
+  if (n !== 3) return `expected 3 running timers, saw ${n}`;
+  const body = page.locator(".board-body");
+  await body.getByRole("button", { name: "Pause", exact: true }).first().click();
+  await page.waitForTimeout(200);
+  if (!(await body.getByRole("button", { name: "Resume", exact: true }).count())) return "pause didn't show Resume";
+  await body.getByRole("button", { name: "Resume", exact: true }).first().click();
+  await stops.last().click();
+  await page.waitForTimeout(200);
+  if ((await stops.count()) !== 2) return "stop didn't remove the timer";
+  return "";
+});
+
+// W04 (issue #4): all 12 hours fit the Weather board, in °C and °F, and a
+// burst of wheel input doesn't move the board.
+for (const unit of ["C", "F"]) {
+  await scenario(`W04-weather-hours-${unit}`, "w=notch", async (page) => {
+    await openBoard(page, "Weather");
+    if (unit === "F") await page.getByRole("button", { name: "°F", exact: true }).click();
+    await page.waitForTimeout(200);
+    const m = await page.evaluate(() => {
+      const u = document.querySelector(".wp-hours");
+      return u && { n: u.children.length, sw: u.scrollWidth, cw: u.clientWidth, tab: u.tabIndex };
+    });
+    if (!m) return "hourly strip not found";
+    if (m.n !== 12) return `expected 12 hours, saw ${m.n}`;
+    if (m.sw > m.cw + 1) return `hours overflow: ${m.sw}px content in ${m.cw}px`;
+    const box = await page.locator(".wp-hours").boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 400);
+    await page.waitForTimeout(200);
+    const moved = await page.evaluate(() => document.querySelector(".board-body").scrollTop + window.scrollY);
+    return moved ? `wheel input scrolled the board by ${moved}px` : "";
+  });
+}
+
+// F01: fresh install, skip the tour: no email prompt; a timer starts.
+await scenario("F01-fresh-skip-tour", "fresh", async (page) => {
+  const skip = page.getByRole("button", { name: /Skip tour/ });
+  if (!(await skip.count())) return "tour not shown on a fresh install";
+  await skip.click();
+  await page.clock.runFor(5000);
+  await page.waitForTimeout(300);
+  if (await page.getByRole("dialog").count()) return "a dialog appeared after skipping the tour";
+  if (await page.getByText(/app password|add (an )?email|sign in to/i).count()) return "an email sign-in prompt appeared after skipping the tour";
+  return "";
+});
+await scenario("F01-fresh-timer", "w=notch&fresh", async (page) => {
+  await openBoard(page, "Timers");
+  await page.getByLabel("Custom minutes").fill("5");
+  await page.getByRole("button", { name: "Start custom countdown" }).click();
+  await page.waitForTimeout(300);
+  const n = await page.getByRole("button", { name: /^Stop / }).count();
+  return n === 1 ? "" : `expected one visible timer, saw ${n}`;
+});
+
+await browser.close();
+writeFileSync(`${OUT}/results.json`, JSON.stringify({ clock: CLOCK.toISOString(), results }, null, 2));
+const failed = results.filter((r) => r.ok === false);
+const gaps = results.filter((r) => r.ok === "gap");
+if (gaps.length) console.log(`${gaps.length} known gap(s), reported but not failing`);
+console.log(`\n${results.filter((r) => r.ok === true).length}/${results.length} passed`);
+process.exit(failed.length ? 1 : 0);

@@ -1,0 +1,56 @@
+# Browser checks against demo mode, kept apart from vitest and the native
+# checks: every notch panel and main-window section in strict mode (a mock
+# with no fake answer fails with its name), plus the seeded scenarios in
+# scripts/demo-check.mjs. Screenshots and results.json are uploaded.
+name: Demo checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  demo:
+    name: Demo scenarios (browser)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save playwright@1
+          npx playwright install --with-deps chromium
+
+      - name: Start demo server
+        run: |
+          npx vite --port 1420 --strictPort > vite.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:1420/dev/demo/ > /dev/null && exit 0; sleep 1; done
+          cat vite.log; exit 1
+
+      - name: Run scenarios
+        run: node scripts/demo-check.mjs --out demo-check
+
+      - name: Upload screenshots and results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-check
+          path: demo-check/
+          retention-days: 14

@@ -163,6 +163,26 @@ pub fn start(app: &AppHandle) {
     {
         let app = app.clone();
         let mut last_water = Instant::now();
+        // Timers from before a restart (an update, a crash, a quit) first.
+        // Ones that ran out meanwhile get one quiet note on the notch: no
+        // system notification, no replayed alerts.
+        let missed = commands::restore_timers(&app.state::<AppState>());
+        if let Some(first) = missed.first() {
+            let body = match missed.len() {
+                1 => first.clone(),
+                n => format!("{first} and {} more", n - 1),
+            };
+            // After the notch has loaded, or the note would go nowhere.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(8));
+                alert(&app, "timer", "Ended while Aru was closed", body, None);
+            });
+        }
+        if !missed.is_empty() || app.state::<AppState>().timers.lock().is_ok_and(|t| !t.list.is_empty()) {
+            let list = app.state::<AppState>().timers.lock().map(|t| t.list.clone()).unwrap_or_default();
+            let _ = app.emit("timers:changed", &list);
+        }
         spawn_loop("aru-timers", Duration::from_millis(500), move || {
             let st = app.state::<AppState>();
             let done = st.timers.lock().map(|mut t| t.tick(chrono::Utc::now().timestamp_millis())).unwrap_or_default();
@@ -178,6 +198,7 @@ pub fn start(app: &AppHandle) {
                         let _ = app.notification().builder().title(title).body(body).show();
                     }
                 }
+                commands::save_timers(&st);
                 let list = st.timers.lock().map(|t| t.list.clone()).unwrap_or_default();
                 let _ = app.emit("timers:changed", &list);
             }
@@ -248,42 +269,53 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
             let _ = app.emit("mail:unread", &unread);
         }
 
-        let hidden: Vec<String> = setting(&app, "calendar.hidden").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        let mut visible: Vec<String> = accounts.iter().filter(|a| !hidden.contains(&a.email) && !a.needs_auth).map(|a| a.email.clone()).collect();
-        if !hidden.iter().any(|h| h == crate::mycal::ACCOUNT) {
-            visible.push(crate::mycal::ACCOUNT.to_string());
-        }
+        // Only accounts that have a calendar count: a mail-only account
+        // isn't a calendar that failed.
+        let with_cal = |a: &&commands::Account| a.kind == "google" || a.has_calendar;
+        let visible_now = |app: &AppHandle| {
+            let hidden: Vec<String> = setting(app, "calendar.hidden").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+            let accounts = commands::list_accounts(&app.state::<AppState>()).unwrap_or_default();
+            let mut visible: Vec<String> = accounts.iter().filter(with_cal).filter(|a| !hidden.contains(&a.email) && !a.needs_auth).map(|a| a.email.clone()).collect();
+            let signed_out: Vec<String> = accounts.iter().filter(with_cal).filter(|a| !hidden.contains(&a.email) && a.needs_auth).map(|a| a.email.clone()).collect();
+            let hidden_n = accounts.iter().filter(with_cal).filter(|a| hidden.contains(&a.email)).count() + usize::from(hidden.iter().any(|h| h == crate::mycal::ACCOUNT));
+            if !hidden.iter().any(|h| h == crate::mycal::ACCOUNT) {
+                visible.push(crate::mycal::ACCOUNT.to_string());
+            }
+            (visible, signed_out, hidden_n)
+        };
+        let (visible, _, _) = visible_now(&app);
         let now = chrono::Utc::now().timestamp();
         let page = commands::events_for(&st, &visible, now - 3600, now + 7 * 86_400).await;
+        // Accounts can be removed or hidden while the fetch was out: judge
+        // the answer against the accounts as they are now.
+        let (still, signed_out, hidden_n) = visible_now(&app);
+        // Say once (per run of Aru) when Google signs an account out, so the
+        // calendar doesn't just go quiet. The notch Calendar has the
+        // one-click Sign in again.
+        for a in &signed_out {
+            let fresh = alerted.lock().is_ok_and(|mut s| s.insert(format!("signout:{a}")));
+            if fresh {
+                alert(&app, "meeting", "Google signed you out", format!("{a}: open Calendar on the notch and click Sign in again"), None);
+            }
+        }
         if let Ok(mut c) = st.cache.lock() {
-            c.events = page.events;
+            let (events, status) = commands::merge_refresh(&c.events, page, &still, &signed_out, hidden_n, now);
+            c.events = events;
+            c.cal_status = status;
         }
         let _ = app.emit("calendar:changed", ());
     }
     if tick % 60 == 3 && !accounts.is_empty() {
-        let before = chrono::Utc::now().timestamp();
+        // Alert on what this sync stored for the first time, not on a window
+        // of recent rows (a burst of expenses could push a deposit out of it).
+        let now = chrono::Utc::now().timestamp();
         for a in commands::money_accounts(&st) {
-            if money::sync(&st, &a).await.is_ok() {
+            if let Ok(r) = money::sync(&st, &a).await {
                 let _ = app.emit("money:changed", ());
+                for t in money::alert_worthy(&r.new_in, r.backfill, now) {
+                    alert(&app, "money", format!("{} received", rupees(t.amount_minor, &t.currency)), format!("from {}", t.counterparty), None);
+                }
             }
-        }
-        let fresh: Vec<money::Txn> = st
-            .db
-            .lock()
-            .ok()
-            .and_then(|db| money::recent(&db, 20).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|t| t.direction == "in")
-            .collect();
-        let last_alerted: i64 = setting(&app, "money.alerted_at").and_then(|s| s.parse().ok()).unwrap_or(before);
-        let mut newest = last_alerted;
-        for t in fresh.iter().filter(|t| t.date > last_alerted) {
-            newest = newest.max(t.date);
-            alert(&app, "money", format!("{} received", rupees(t.amount_minor, &t.currency)), format!("from {}", t.counterparty), None);
-        }
-        if let Ok(db) = st.db.lock() {
-            let _ = db::set_setting(&db, "money.alerted_at", &newest.max(before - 86_400).to_string());
         }
     }
     // Meeting alerts.
