@@ -2687,3 +2687,9 @@ button.bay:hover {
   gap: 8px;
   min-width: 0;
 }
+
+/* tool: auto-dark (time pickers keep their size so "Dark at" / "Light at" stay readable) */
+.ctl-row input[type="time"] {
+  flex: none;
+  width: 130px;
+}
