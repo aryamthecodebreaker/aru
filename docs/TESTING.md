@@ -48,7 +48,7 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 | D02 | Hidden INR purchase and a USD deposit | Hidden excluded, currencies separate | Rust `day_summary_skips_hidden_rows_and_keeps_currencies_apart` | Automated (PR 39) |
 | K01 | A waiting row appears before the selected Join | The selected occurrence survives | `src/notch/cmdselect.test.ts` (pick kept by id; Join id = occurrence key) | Automated (PR 39) |
 | K02 | Selected event is cancelled | Enter launches nothing until reselected | Calendar thread | Not automated yet |
-| P01 | Agent A, song, agent B, expiry of A | B stays reachable, A can't be answered | Demo `P01-collision` (run twice, same tree) | Passes for one agent; second agent pending the agents thread |
+| P01 | Agent A, song, agent B, expiry of A | B stays reachable, A can't be answered | Demo `P01-collision` (run twice, same tree) | Covers both agents (PR 40) |
 | P02 | Summary-only request or double click | No incomplete authorisation, at most one response | Agents thread | Not automated yet |
 | T00 | Start, pause, resume, stop a timer | Each control changes only that timer | Demo `T00-timer-controls` | Passes |
 | T01 | Long timer text and a second ticker item | Second item appears within the cycle | Timers thread (`ticker.test.ts`) | Not automated yet |

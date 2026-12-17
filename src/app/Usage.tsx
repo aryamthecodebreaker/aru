@@ -2,14 +2,13 @@ import { RefreshCw } from "lucide-react";
 import { AiUsage } from "../notch/panels/ai";
 import { api } from "../lib/api";
 import { subEvidence, subKey, subLine } from "../lib/subs";
-import { money, relative } from "../lib/format";
+import { money } from "../lib/format";
 import { useAsync, useNow, usePoll } from "../lib/hooks";
 
 export function UsageView() {
   const usage = usePoll(() => api.usage(), 60_000);
   const subs = useAsync(() => api.subs(), []);
   const now = useNow(60_000);
-  const readAt = Math.max(usage.data?.claude?.read_at ?? 0, usage.data?.codex?.read_at ?? 0);
   const ai = (subs.data ?? []).filter((x) => x.ai);
   // Rough monthly cost: yearly plans divided by 12. A possible repeat (one
   // month-apart pair) is not counted as a plan.
@@ -20,7 +19,6 @@ export function UsageView() {
       <header className="view-head">
         <h1>AI usage</h1>
         <span className="grow" />
-        <span className="faint">{readAt > 0 ? `Read ${relative(readAt * 1000, now)}` : ""}</span>
         <button className="icon-btn" aria-label="Refresh" onClick={() => void usage.reload()}>
           <RefreshCw className={usage.loading ? "spin" : ""} />
         </button>

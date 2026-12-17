@@ -628,6 +628,11 @@ pub fn agents_decide(app: AppHandle, id: u64, allow: bool) -> bool {
     crate::agents::decide(&app, id, allow)
 }
 
+#[tauri::command]
+pub fn agents_hand_off(app: AppHandle, id: u64) {
+    crate::agents::hand_off(&app, id)
+}
+
 /// Turn "approve from the notch" on or off (and set how long to wait), then
 /// rewrite Claude Code's hooks to match.
 #[tauri::command]

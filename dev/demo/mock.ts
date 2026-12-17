@@ -180,7 +180,7 @@ const TIMERS: any[] = [
 // Coding agents: mutable so the demo can play a permission request.
 const AGENTS: any[] = [
   { id: "a1", tool: "claude", project: "website", cwd: "C:/code/website", state: "waiting", prompt: "Make the hero load faster", note: "Allow Bash?", started: S - 900, since: S - 8, updated: S - 8,
-    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, can_answer: true } },
+    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", full: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, until: S + 600, can_answer: true } },
   { id: "a2", tool: "claude", project: "aru", cwd: "C:/code/aru", state: "working", prompt: "Write tests for the money parser", note: null, started: S - 2400, since: S - 252, updated: S - 3, ask: null },
   { id: "a3", tool: "codex", project: "api", cwd: "C:/code/api", state: "working", prompt: null, note: null, started: S - 600, since: S - 95, updated: S - 5, ask: null },
   { id: "a4", tool: "claude", project: "notes", cwd: "C:/code/notes", state: "done", prompt: "Summarise this week's meetings", note: null, started: S - 4000, since: S - 1260, updated: S - 1260, ask: null },
@@ -196,6 +196,12 @@ const responses: Record<string, (a: any) => unknown> = {
     Object.assign(ag, { ask: null, note: null, state: a.allow ? "working" : "done", since: Math.floor(Date.now() / 1000) });
     agentsChanged();
     return true;
+  },
+  agents_hand_off: (a) => {
+    const ag = AGENTS.find((x) => x.ask?.id === a.id);
+    if (ag) ag.ask = { ...ag.ask, can_answer: false };
+    agentsChanged();
+    return null;
   },
   command_status: () => ({ hotkey: "auto", active: "Alt+Space" }),
   command_open: () => { void emit("notch:command", true); return null; },
@@ -556,14 +562,29 @@ if (fixture === "mail-offline") {
   });
 }
 if (fixture === "collision") {
-  // An agent asks for permission, then a new song starts, then the ask expires.
+  // The review's case: agent A asks, a new song starts, agent B asks, then
+  // A's wait runs out (A stays waiting, but only the terminal can answer it).
+  const alertAsk = (project: string, detail: string) =>
+    void emit("notch:alert", { kind: "agent-ask", title: `Claude asks · ${project}`, body: `Bash: ${detail}`, art: null });
+  steps.push(() => {
+    const a = AGENTS.find((x) => x.id === "a1");
+    alertAsk(a.project, a.ask.detail);
+  });
   steps.push(() => {
     responses.media_now = () => ({ title: "Second Song", artist: "Lumen Tide", album: "Coastline", app: "Spotify", playing: true, art: mediaArt, position_s: 0, duration_s: 200 });
     void emit("media:changed", responses.media_now(null));
+    void emit("notch:alert", { kind: "media", title: "Second Song", body: "Lumen Tide", art: mediaArt });
   });
   steps.push(() => {
-    const ag = AGENTS.find((a) => a.ask);
-    if (ag) Object.assign(ag, { ask: null, note: null, state: "working" });
+    const b = AGENTS.find((x) => x.id === "a2");
+    const now = Math.floor(Date.now() / 1000);
+    Object.assign(b, { state: "waiting", note: "Allow Bash?", since: now, ask: { id: 2, tool: "Bash", detail: "npm test", full: "npm test", at: now, until: now + 600, can_answer: true } });
+    agentsChanged();
+    alertAsk(b.project, "npm test");
+  });
+  steps.push(() => {
+    const a = AGENTS.find((x) => x.id === "a1");
+    a.ask = { ...a.ask, can_answer: false };
     agentsChanged();
   });
 }

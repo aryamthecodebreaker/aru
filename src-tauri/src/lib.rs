@@ -281,6 +281,7 @@ pub fn run() {
             commands::claude_connect,
             commands::agents_list,
             commands::agents_decide,
+            commands::agents_hand_off,
             commands::agents_set_approve,
             commands::claude_disconnect,
             commands::clip_history,

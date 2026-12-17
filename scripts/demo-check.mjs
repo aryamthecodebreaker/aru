@@ -146,16 +146,26 @@ await scenario("M01-mail-offline", "w=notch&fixture=mail-offline", async (page) 
   return "";
 });
 
-// P01: agent asks, a new song starts, then the ask expires.
+// P01: agent A asks, a song starts, agent B asks, A's wait runs out. The
+// pill never loses the way to a waiting request, and only B can be allowed.
 async function collision(page) {
-  await openBoard(page, "Agents");
-  const ask = page.getByRole("region", { name: /website asks/ });
-  if (!(await ask.count())) return "waiting request not shown";
-  await step(page); // new song
-  await page.waitForTimeout(300);
-  if (!(await ask.count())) return "the waiting request disappeared when the song changed";
-  await step(page); // ask expires
-  if (await page.getByRole("button", { name: /Allow once/ }).count()) return "Allow is still offered after the request expired";
+  // The peek's title is drawn on an LED canvas: read it the way a screen reader does.
+  const status = () => page.locator(".peek-face").ariaSnapshot().catch(() => "");
+  await step(page); // A asks (board closed: the notch peeks)
+  if (!/website/i.test(await status())) return "A's request isn't shown";
+  await page.clock.runFor(500);
+  await step(page); // a new song half a second later
+  if (!/website/i.test(await status())) return "the song replaced A's request";
+  await step(page); // B asks
+  await step(page); // A's wait runs out
+  await page.clock.runFor(25_000); // past every peek timeout
+  if ((await page.locator(".pill-lamp.ask").count()) !== 1) return "the pill shows no sign that agents are waiting";
+  await openBoard(page); // hovering goes straight to the requests
+  const a = page.getByRole("region", { name: /website asks/ });
+  const b = page.getByRole("region", { name: /aru asks/ });
+  if (!(await b.count())) return "B's request isn't reachable";
+  if (!(await b.getByRole("button", { name: "Allow once" }).count())) return "B can't be answered";
+  if (await a.getByRole("button", { name: "Allow once" }).count()) return "Allow is still offered on A after its wait ran out";
   return "";
 }
 const c1 = await scenario("P01-collision", "w=notch&fixture=collision", collision);

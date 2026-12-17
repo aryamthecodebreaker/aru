@@ -5,7 +5,7 @@ import { joinableCalls, nowOrNext, revalidate, type Call } from "../../lib/calls
 import { TOOLS } from "../tools";
 import { runsHere } from "../tools/types";
 import { api } from "../../lib/api";
-import { money, relative, time } from "../../lib/format";
+import { duration, money, relative, time } from "../../lib/format";
 import { dayBounds, todayMoney } from "../../lib/moneytoday";
 import { homeCurrency } from "../../lib/convert";
 import { useAsync, useEvent, useNow, useSettings } from "../../lib/hooks";
@@ -39,8 +39,11 @@ export function HomePanel({ go }: PanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const today = daySum.data ? todayMoney(daySum.data.totals, settings["convert.currency"] || homeCurrency()) : null;
-  const c5 = d.usage?.claude?.five_hour?.used_percent;
-  const x5 = d.usage?.codex?.five_hour?.used_percent;
+  // A window that reset since the last reading has no real number yet.
+  const pct = (w: { used_percent: number; reset_passed?: boolean } | null | undefined) => (w && !w.reset_passed ? w.used_percent : undefined);
+  const c5 = pct(d.usage?.claude?.five_hour);
+  const x5 = pct(d.usage?.codex?.five_hour);
+  const waiting = d.agents.filter((a) => a.state === "waiting").sort((a, b) => a.since - b.since);
 
   return (
     <div className="home">
@@ -105,15 +108,26 @@ export function HomePanel({ go }: PanelProps) {
         )}
       </button>
 
-      <button className="bay" onClick={() => go("ai")}>
-        <h2 className="bay-h">AI limits, 5 hours</h2>
-        <div className="home-limits">
-          <span>Claude</span>
-          <Led text={c5 == null ? "--" : `${Math.round(c5)}%`} dot={2.6} color={c5 == null ? "var(--ink-3)" : undefined} />
-          <span>Codex</span>
-          <Led text={x5 == null ? "--" : `${Math.round(x5)}%`} dot={2.6} color={x5 == null ? "var(--ink-3)" : undefined} />
-        </div>
-      </button>
+      {waiting.length ? (
+        // Something is waiting on you: that beats any reading in this spot.
+        <button className="bay home-ask" onClick={() => go("agents")}>
+          <h2 className="bay-h">Needs you</h2>
+          <Led text={waiting.length === 1 ? waiting[0].project.toUpperCase() : `${waiting.length} AGENTS`} dot={2.6} />
+          <p className="muted truncate">
+            {waiting.length === 1 ? `${waiting[0].tool === "claude" ? "Claude" : "Codex"} · waiting ${duration(now / 1000 - waiting[0].since)}` : waiting.map((a) => a.project).join(", ")}
+          </p>
+        </button>
+      ) : (
+        <button className="bay" onClick={() => go("ai")}>
+          <h2 className="bay-h">AI limits, 5 hours</h2>
+          <div className="home-limits">
+            <span>Claude</span>
+            <Led text={c5 == null ? "--" : `${Math.round(c5)}%`} dot={2.6} color={c5 == null ? "var(--ink-3)" : undefined} />
+            <span>Codex</span>
+            <Led text={x5 == null ? "--" : `${Math.round(x5)}%`} dot={2.6} color={x5 == null ? "var(--ink-3)" : undefined} />
+          </div>
+        </button>
+      )}
 
       <button className="bay" onClick={() => go("stats")}>
         <h2 className="bay-h">{IS_MAC ? "This Mac" : "This PC"}</h2>
