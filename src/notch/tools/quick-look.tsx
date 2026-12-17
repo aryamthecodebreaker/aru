@@ -285,7 +285,7 @@ export const tool: ToolDef = {
   name: "Quick look",
   blurb: "Preview any file without opening an app.",
   icon: Eye,
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["peek", "preview", "view file", "open pdf", "see image"],
   Comp: QuickLook,

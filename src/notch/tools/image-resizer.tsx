@@ -7,7 +7,7 @@ export const tool: ToolDef = {
   name: "Image resizer",
   blurb: "Resize and convert a batch of images at once.",
   icon: Scaling,
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   panel: "converter",
   words: ["resize image", "shrink photo", "image converter"],

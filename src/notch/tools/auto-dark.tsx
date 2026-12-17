@@ -2,7 +2,7 @@ import { Moon, Sun, SunMoon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errText } from "../../lib/api";
 import { useSettings } from "../../lib/hooks";
-import { IS_MAC } from "../../lib/platform";
+import { IS_MAC, OS_NAME } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
 import type { ToolCtx, ToolDef } from "./types";
 
@@ -30,7 +30,7 @@ function AutoDark(_: ToolCtx) {
         <div className="grow">
           <h2 className="bay-h">Switch automatically</h2>
           <p className="faint">
-            {on ? `Dark from ${dark}, light from ${light}.` : `${IS_MAC ? "macOS" : "Windows"} stays as you set it.`}
+            {on ? `Dark from ${dark}, light from ${light}.` : `${OS_NAME} stays as you set it.`}
             {st && ` It's ${st.dark ? "dark" : "light"} now.`}
           </p>
         </div>
@@ -64,7 +64,7 @@ export const tool: ToolDef = {
   name: "Auto dark mode",
   blurb: "Switch between light and dark at the times you pick.",
   icon: SunMoon,
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["light switch", "theme schedule", "night mode", "dark mode schedule"],
   Comp: AutoDark,

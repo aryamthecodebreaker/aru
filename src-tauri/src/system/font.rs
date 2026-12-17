@@ -40,6 +40,7 @@ pub enum Event {
 }
 
 /// Clean up a family name: first entry of a CSS-style list, no quotes.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn tidy_family(raw: &str) -> Option<String> {
     let first = raw.split(',').next()?.trim().trim_matches(|c| c == '"' || c == '\'').trim();
     // macOS reports hidden system families with a leading dot (".SF NS").

@@ -295,7 +295,108 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+mod imp {
+    use std::ffi::CString;
+
+    /// (idle, total) jiffies over all cores, from the first line of /proc/stat.
+    pub fn cpu_times() -> (u64, u64) {
+        std::fs::read_to_string("/proc/stat").ok().and_then(|s| super::parse_proc_stat(&s)).unwrap_or((0, 0))
+    }
+
+    /// Used = total - MemAvailable, what GNOME System Monitor and `free` show.
+    pub fn memory() -> (u64, u64) {
+        std::fs::read_to_string("/proc/meminfo").ok().map(|s| super::parse_meminfo(&s)).unwrap_or((0, 0))
+    }
+
+    /// The disk holding the home folder.
+    pub fn disk() -> (u64, u64) {
+        let path = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+        let Ok(c) = CString::new(path) else { return (0, 0) };
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+            return (0, 0);
+        }
+        let bs = st.f_frsize as u64;
+        let total = st.f_blocks as u64 * bs;
+        let avail = st.f_bavail as u64 * bs;
+        (total.saturating_sub(avail), total)
+    }
+
+    /// The first battery under /sys/class/power_supply.
+    pub fn battery() -> (Option<u8>, bool) {
+        let Ok(rd) = std::fs::read_dir("/sys/class/power_supply") else { return (None, false) };
+        for e in rd.flatten() {
+            let p = e.path();
+            let kind = std::fs::read_to_string(p.join("type")).unwrap_or_default();
+            if kind.trim() != "Battery" || std::fs::read_to_string(p.join("scope")).is_ok_and(|s| s.trim() == "Device") {
+                continue;
+            }
+            let Some(cap) = std::fs::read_to_string(p.join("capacity")).ok().and_then(|s| s.trim().parse::<u8>().ok()) else { continue };
+            let status = std::fs::read_to_string(p.join("status")).unwrap_or_default();
+            let charging = matches!(status.trim(), "Charging" | "Full");
+            return (Some(cap.min(100)), charging);
+        }
+        (None, false)
+    }
+
+    pub fn uptime() -> u64 {
+        std::fs::read_to_string("/proc/uptime")
+            .ok()
+            .and_then(|s| s.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()))
+            .map(|v| v as u64)
+            .unwrap_or(0)
+    }
+
+    /// Bytes in and out on every interface but loopback and virtual ones.
+    pub fn net_bytes() -> (u64, u64) {
+        std::fs::read_to_string("/proc/net/dev").ok().map(|s| super::parse_net_dev(&s)).unwrap_or((0, 0))
+    }
+}
+
+/// "cpu  user nice system idle iowait irq softirq steal ..." -> (idle, total).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_proc_stat(s: &str) -> Option<(u64, u64)> {
+    let line = s.lines().find(|l| l.starts_with("cpu "))?;
+    let v: Vec<u64> = line.split_whitespace().skip(1).take(8).filter_map(|x| x.parse().ok()).collect();
+    if v.len() < 4 {
+        return None;
+    }
+    let idle = v[3] + v.get(4).copied().unwrap_or(0);
+    Some((idle, v.iter().sum()))
+}
+
+/// (used, total) bytes from /proc/meminfo.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_meminfo(s: &str) -> (u64, u64) {
+    let kb = |key: &str| {
+        s.lines().find(|l| l.starts_with(key)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<u64>().ok()).map(|v| v * 1024)
+    };
+    let total = kb("MemTotal:").unwrap_or(0);
+    let avail = kb("MemAvailable:").or_else(|| Some(kb("MemFree:")? + kb("Cached:").unwrap_or(0))).unwrap_or(0);
+    (total.saturating_sub(avail), total)
+}
+
+/// (rx, tx) bytes summed over real interfaces in /proc/net/dev.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_net_dev(s: &str) -> (u64, u64) {
+    let (mut rx, mut tx) = (0u64, 0u64);
+    for line in s.lines().skip(2) {
+        let Some((name, rest)) = line.split_once(':') else { continue };
+        let name = name.trim();
+        if name == "lo" || ["docker", "veth", "br-", "virbr", "vmnet", "tun", "tap"].iter().any(|p| name.starts_with(p)) {
+            continue;
+        }
+        let f: Vec<u64> = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        if f.len() >= 9 {
+            rx += f[0];
+            tx += f[8];
+        }
+    }
+    (rx, tx)
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod imp {
     pub fn cpu_times() -> (u64, u64) {
         (0, 0)
@@ -322,6 +423,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_linux_proc_files() {
+        assert_eq!(parse_proc_stat("cpu  10 0 5 80 5 0 0 0 0 0\ncpu0 1 2 3 4\n"), Some((85, 100)));
+        assert_eq!(parse_meminfo("MemTotal:  1000 kB\nMemFree: 100 kB\nMemAvailable:  400 kB\n"), (600 * 1024, 1000 * 1024));
+        let dev = "Inter-|   Receive\n face |bytes\n    lo: 999 1 0 0 0 0 0 0 999 1 0 0 0 0 0 0\n  eth0: 100 1 0 0 0 0 0 0 50 1 0 0 0 0 0 0\n";
+        assert_eq!(parse_net_dev(dev), (100, 50));
+    }
+
+    #[test]
     fn cpu_share_from_samples() {
         assert_eq!(cpu_share((0, 0), (0, 0)), 0.0);
         // 100 ticks passed, 75 idle -> 25% busy
@@ -342,7 +451,7 @@ mod tests {
     #[test]
     fn readings_are_sane_on_this_machine() {
         let s = read();
-        if cfg!(any(windows, target_os = "macos")) {
+        if cfg!(any(windows, target_os = "macos", target_os = "linux")) {
             assert!(s.mem_total > 0 && s.mem_used <= s.mem_total);
             assert!(s.disk_total > 0);
         }

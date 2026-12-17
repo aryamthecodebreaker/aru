@@ -175,7 +175,7 @@ export const tool: ToolDef = {
   name: "Bulk rename",
   blurb: "Rename many files at once with find and replace.",
   icon: Replace,
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["power rename", "rename files", "regex", "batch rename", "number files"],
   Comp: BulkRename,

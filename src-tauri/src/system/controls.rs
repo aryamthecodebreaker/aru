@@ -66,6 +66,9 @@ pub struct Download {
 }
 
 pub fn downloads_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    return crate::system::linux::downloads_dir();
+    #[cfg(not(target_os = "linux"))]
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join("Downloads"))
 }
 
@@ -106,13 +109,16 @@ pub fn show_in_folder(path: &str) -> Result<(), String> {
     if !Path::new(path).exists() {
         return Err("That file is no longer there.".into());
     }
-    #[cfg(target_os = "macos")]
-    let child = std::process::Command::new("/usr/bin/open").arg("-R").arg(path).spawn();
-    #[cfg(not(target_os = "macos"))]
-    let child = std::process::Command::new("explorer.exe").arg(format!("/select,{path}")).spawn();
-    child
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    #[cfg(target_os = "linux")]
+    return imp::show_in_folder(path);
+    #[cfg(not(target_os = "linux"))]
+    {
+        #[cfg(target_os = "macos")]
+        let child = std::process::Command::new("/usr/bin/open").arg("-R").arg(path).spawn();
+        #[cfg(not(target_os = "macos"))]
+        let child = std::process::Command::new("explorer.exe").arg(format!("/select,{path}")).spawn();
+        child.map(|_| ()).map_err(|e| e.to_string())
+    }
 }
 
 pub use imp::{dark_mode, lock_pc, set_dark_mode};
@@ -228,17 +234,118 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+mod imp {
+    use crate::system::linux::{desktop, has, run};
+    use std::process::{Child, Command};
+    use std::sync::Mutex;
+
+    /// `systemd-inhibit` holds off idle blanking and suspend while it runs;
+    /// it is told to die with Aru so a crash can't keep the PC awake.
+    static INHIBIT: Mutex<Option<Child>> = Mutex::new(None);
+
+    pub fn set_awake(on: bool) {
+        let mut c = INHIBIT.lock().unwrap_or_else(|e| e.into_inner());
+        if on {
+            let running = c.as_mut().is_some_and(|ch| matches!(ch.try_wait(), Ok(None)));
+            if !running {
+                use std::os::unix::process::CommandExt;
+                let mut cmd = Command::new("systemd-inhibit");
+                cmd.args(["--what=idle:sleep", "--who=Aru", "--why=Keep awake is on", "--mode=block", "sleep", "infinity"]);
+                // SAFETY: prctl only sets a flag on the child before exec.
+                unsafe {
+                    cmd.pre_exec(|| {
+                        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                        Ok(())
+                    });
+                }
+                *c = cmd.spawn().ok();
+            }
+        } else if let Some(mut ch) = c.take() {
+            let _ = ch.kill();
+            let _ = ch.wait();
+        }
+    }
+
+    fn kde() -> bool {
+        desktop().contains("kde")
+    }
+
+    pub fn dark_mode() -> bool {
+        if kde() {
+            let home = std::env::var("HOME").unwrap_or_default();
+            if let Ok(t) = std::fs::read_to_string(format!("{home}/.config/kdeglobals")) {
+                if let Some(l) = t.lines().find(|l| l.starts_with("ColorScheme=")) {
+                    return l.to_lowercase().contains("dark");
+                }
+            }
+        }
+        if let Ok(v) = run("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"]) {
+            if v.contains("prefer-dark") {
+                return true;
+            }
+        }
+        run("gsettings", &["get", "org.gnome.desktop.interface", "gtk-theme"]).is_ok_and(|v| v.to_lowercase().contains("dark"))
+    }
+
+    pub fn set_dark_mode(dark: bool) -> Result<(), String> {
+        if kde() && has("plasma-apply-colorscheme") {
+            return run("plasma-apply-colorscheme", &[if dark { "BreezeDark" } else { "BreezeLight" }]).map(|_| ());
+        }
+        run("gsettings", &["set", "org.gnome.desktop.interface", "color-scheme", if dark { "prefer-dark" } else { "default" }])
+            .map(|_| ())
+            .map_err(|_| "This desktop doesn't let Aru switch dark mode. Change it in your system settings.".to_string())?;
+        // Ubuntu's Yaru and plain Adwaita also have a -dark GTK theme for older apps.
+        if let Ok(theme) = run("gsettings", &["get", "org.gnome.desktop.interface", "gtk-theme"]) {
+            let t = theme.trim().trim_matches('\'').to_string();
+            let base = t.trim_end_matches("-dark");
+            if base.starts_with("Yaru") || base == "Adwaita" {
+                let want = if dark { format!("{base}-dark") } else { base.to_string() };
+                if want != t {
+                    let _ = run("gsettings", &["set", "org.gnome.desktop.interface", "gtk-theme", &want]);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn lock_pc() -> Result<(), String> {
+        if run("loginctl", &["lock-session"]).is_ok() {
+            return Ok(());
+        }
+        run("xdg-screensaver", &["lock"]).map(|_| ()).map_err(|_| "Couldn't lock the screen.".to_string())
+    }
+
+    /// The file manager with the file selected (FileManager1, which Files,
+    /// Dolphin, Nemo and Thunar answer), else its folder.
+    pub fn show_in_folder(path: &str) -> Result<(), String> {
+        let uri = url::Url::from_file_path(path).map(|u| u.to_string()).unwrap_or_default();
+        let shown = run(
+            "gdbus",
+            &[
+                "call", "--session", "--timeout", "3", "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1",
+                "--method", "org.freedesktop.FileManager1.ShowItems", &format!("['{}']", uri.replace('\'', "%27")), "",
+            ],
+        );
+        if shown.is_ok() {
+            return Ok(());
+        }
+        let dir = std::path::Path::new(path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
+        crate::system::linux::xdg_open(&dir)
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod imp {
     pub fn set_awake(_on: bool) {}
     pub fn dark_mode() -> bool {
         false
     }
     pub fn set_dark_mode(_dark: bool) -> Result<(), String> {
-        Err("Only on Windows".into())
+        Err("Not on this system".into())
     }
     pub fn lock_pc() -> Result<(), String> {
-        Err("Only on Windows".into())
+        Err("Not on this system".into())
     }
 }
 

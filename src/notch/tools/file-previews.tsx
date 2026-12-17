@@ -172,7 +172,7 @@ export const tool: ToolDef = {
   name: "File previews",
   blurb: "See a folder as thumbnails and first lines, for more file types.",
   icon: FileSearch,
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["explorer add-ons", "preview pane", "thumbnails", "svg preview", "markdown preview", "gallery"],
   Comp: FilePreviews,

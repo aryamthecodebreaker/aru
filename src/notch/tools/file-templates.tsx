@@ -142,7 +142,7 @@ export const tool: ToolDef = {
   name: "File templates",
   blurb: "Make new files and folders from your own templates.",
   icon: FilePlus,
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["new plus", "new file", "template", "new folder", "starter project"],
   Comp: FileTemplates,

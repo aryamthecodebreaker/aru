@@ -1,4 +1,4 @@
-//! Windows Credential Manager / macOS Keychain wrapper. Secrets are only ever read by Rust;
+//! Windows Credential Manager / macOS Keychain / Linux Secret Service wrapper. Secrets are only ever read by Rust;
 //! no command returns a secret to the webview.
 
 use keyring::Entry;
@@ -7,7 +7,9 @@ const PREFIX: &str = "dev.aru.app/";
 
 #[cfg(target_os = "macos")]
 const STORE: &str = "the macOS Keychain";
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+const STORE: &str = "your keyring (GNOME Keyring or KWallet)";
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 const STORE: &str = "Windows Credential Manager";
 
 fn entry(name: &str) -> Result<Entry, String> {

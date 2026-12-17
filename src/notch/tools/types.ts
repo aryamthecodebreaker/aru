@@ -1,10 +1,10 @@
 import type { FC } from "react";
 import type { LucideIcon } from "lucide-react";
-import { IS_MAC } from "../../lib/platform";
+import { OS, type Os } from "../../lib/platform";
 import { createStore } from "../../lib/store";
 import type { PanelProps } from "../panels";
 
-export type ToolPlatform = "windows" | "mac";
+export type ToolPlatform = Os;
 
 /** What a tool gets: panel navigation plus a short message on the notch. */
 export type ToolCtx = PanelProps & { flash: (title: string, body?: string) => void };
@@ -32,10 +32,16 @@ export type ToolDef = {
   panel?: string;
 };
 
-export const runsHere = (t: ToolDef) => t.platforms.includes(IS_MAC ? "mac" : "windows");
+export const runsHere = (t: ToolDef) => t.platforms.includes(OS);
+
+const OS_LABEL: Record<Os, string> = { windows: "Windows", mac: "Mac", linux: "Linux" };
 
 export const onlyOn = (t: ToolDef): string | null =>
-  t.platforms.length === 1 ? (t.platforms[0] === "mac" ? "Mac only" : "Windows only") : null;
+  t.platforms.length === 1 ? `${OS_LABEL[t.platforms[0]]} only` : t.platforms.length === 2 ? `${t.platforms.map((p) => OS_LABEL[p]).join(" and ")} only` : null;
+
+/** Tools to list at all. Linux leaves out the ones it can't run rather than
+ *  showing a grid of greyed-out Windows and Mac tools. */
+export const listedHere = (t: ToolDef) => OS !== "linux" || runsHere(t);
 
 /** The tool the Tools panel shows (null = the grid). The command bar sets it. */
 export const openTool = createStore<string | null>(null);

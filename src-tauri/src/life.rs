@@ -16,10 +16,16 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 /// Same folder Tauri uses for app data (identifier `dev.aru.app`):
-/// %APPDATA% on Windows, ~/Library/Application Support on macOS.
+/// %APPDATA% on Windows, ~/Library/Application Support on macOS,
+/// ~/.local/share (XDG_DATA_HOME) on Linux.
 fn log_path() -> Option<PathBuf> {
     let base = if cfg!(target_os = "macos") {
         std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"))
+    } else if cfg!(target_os = "linux") {
+        std::env::var_os("XDG_DATA_HOME")
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
     } else {
         std::env::var_os("APPDATA").map(PathBuf::from)
     }?;

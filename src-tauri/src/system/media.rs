@@ -24,7 +24,7 @@ impl NowPlaying {
     }
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub fn app_label(aumid: &str) -> String {
     let a = aumid.to_lowercase();
     for (needle, name) in [
@@ -197,22 +197,154 @@ mod imp {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+/// Linux: every MPRIS player on the session bus (Spotify, browsers, VLC,
+/// Rhythmbox...), read and driven with `gdbus`, which ships with GLib.
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::*;
+    use crate::system::linux::run;
+
+    const PREFIX: &str = "org.mpris.MediaPlayer2.";
+
+    fn call(dest: &str, method: &str, args: &[&str]) -> Result<String, String> {
+        let mut a = vec!["call", "--session", "--timeout", "2", "--dest", dest, "--object-path", "/org/mpris/MediaPlayer2", "--method", method];
+        a.extend_from_slice(args);
+        run("gdbus", &a)
+    }
+
+    fn players() -> Vec<String> {
+        let Ok(out) = run(
+            "gdbus",
+            &["call", "--session", "--timeout", "2", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.ListNames"],
+        ) else {
+            return vec![];
+        };
+        out.split('\'').filter(|n| n.starts_with(PREFIX)).map(str::to_string).collect()
+    }
+
+    fn prop(dest: &str, name: &str) -> Option<String> {
+        call(dest, "org.freedesktop.DBus.Properties.Get", &["org.mpris.MediaPlayer2.Player", name]).ok()
+    }
+
+    fn read(dest: &str, with_art: bool) -> Option<NowPlaying> {
+        let status = prop(dest, "PlaybackStatus")?;
+        if status.contains("Stopped") {
+            return None;
+        }
+        let meta = prop(dest, "Metadata")?;
+        let mut np = parse_mpris(&meta)?;
+        np.playing = status.contains("Playing");
+        np.app = app_label(dest.trim_start_matches(PREFIX).split('.').next().unwrap_or(""));
+        np.position_s = prop(dest, "Position").and_then(|p| super::gvariant_int(&p)).map(|us| us as f64 / 1e6);
+        if !with_art {
+            np.art = None;
+        } else if let Some(path) = np.art.as_deref().filter(|a| a.starts_with("file://")).and_then(|a| url::Url::parse(a).ok()?.to_file_path().ok()) {
+            use base64::Engine;
+            np.art = std::fs::read(&path)
+                .ok()
+                .filter(|b| b.len() < 4_000_000)
+                .map(|b| format!("data:image/{};base64,{}", if b.starts_with(&[0x89, b'P']) { "png" } else { "jpeg" }, base64::engine::general_purpose::STANDARD.encode(b)));
+        } else if !np.art.as_deref().is_some_and(|a| a.starts_with("https://")) {
+            np.art = None;
+        }
+        Some(np)
+    }
+
+    pub fn now_playing(with_art: bool) -> Option<NowPlaying> {
+        let mut paused = None;
+        for p in players() {
+            let Some(np) = read(&p, with_art) else { continue };
+            if np.playing {
+                return Some(np);
+            }
+            paused.get_or_insert(np);
+        }
+        paused
+    }
+
+    pub fn control(action: &str) -> Result<(), String> {
+        let method = match action {
+            "toggle" => "org.mpris.MediaPlayer2.Player.PlayPause",
+            "next" => "org.mpris.MediaPlayer2.Player.Next",
+            "prev" => "org.mpris.MediaPlayer2.Player.Previous",
+            _ => return Err("unknown media action".into()),
+        };
+        let list = players();
+        // The one playing, else the first paused one.
+        let target = list
+            .iter()
+            .find(|p| prop(p, "PlaybackStatus").is_some_and(|s| s.contains("Playing")))
+            .or_else(|| list.iter().find(|p| prop(p, "PlaybackStatus").is_some_and(|s| s.contains("Paused"))))
+            .ok_or("Nothing is playing.")?;
+        call(target, method, &[]).map(|_| ())
+    }
+}
+
+/// The first integer in a gdbus reply: "(<int64 1234>,)" -> 1234.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn gvariant_int(s: &str) -> Option<i64> {
+    let re = regex::Regex::new(r"<(?:u?int(?:64|32) )?(-?\d+)>").ok()?;
+    re.captures(s)?.get(1)?.as_str().parse().ok()
+}
+
+/// One string (or the first of a string list) for `key` in gdbus's dump of
+/// an MPRIS Metadata dictionary.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn gvariant_str(meta: &str, key: &str) -> Option<String> {
+    let re = regex::Regex::new(&format!(r#"'{}': <\[?(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")"#, regex::escape(key))).ok()?;
+    let c = re.captures(meta)?;
+    let raw = c.get(1).or_else(|| c.get(2))?.as_str();
+    Some(raw.replace("\\'", "'").replace("\\\"", "\"").replace("\\\\", "\\"))
+}
+
+/// Track details from an MPRIS Metadata reply.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_mpris(meta: &str) -> Option<NowPlaying> {
+    let title = gvariant_str(meta, "xesam:title").filter(|t| !t.is_empty())?;
+    let length = regex::Regex::new(r"'mpris:length': <(?:u?int(?:64|32) )?(\d+)>")
+        .ok()
+        .and_then(|re| re.captures(meta)?.get(1)?.as_str().parse::<f64>().ok());
+    Some(NowPlaying {
+        title,
+        artist: gvariant_str(meta, "xesam:artist").unwrap_or_default(),
+        album: gvariant_str(meta, "xesam:album").unwrap_or_default(),
+        app: String::new(),
+        playing: false,
+        art: gvariant_str(meta, "mpris:artUrl").filter(|a| !a.is_empty()),
+        position_s: None,
+        duration_s: length.map(|us| us / 1e6).filter(|d| *d > 0.0),
+    })
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub use imp::{control, now_playing};
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn now_playing(_with_art: bool) -> Option<NowPlaying> {
     None
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn control(_action: &str) -> Result<(), String> {
-    Err("media controls need Windows or macOS".into())
+    Err("media controls aren't available on this system".into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_mpris_metadata() {
+        let m = r#"(<{'mpris:trackid': <objectpath '/com/spotify/track/1'>, 'mpris:length': <uint64 215000000>, 'mpris:artUrl': <'https://i.scdn.co/image/ab'>, 'xesam:album': <'Album'>, 'xesam:artist': <['Daft Punk', 'Other']>, 'xesam:title': <"It's Me">}>,)"#;
+        let np = parse_mpris(m).unwrap();
+        assert_eq!(np.title, "It's Me");
+        assert_eq!(np.artist, "Daft Punk");
+        assert_eq!(np.album, "Album");
+        assert_eq!(np.duration_s, Some(215.0));
+        assert_eq!(np.art.as_deref(), Some("https://i.scdn.co/image/ab"));
+        assert_eq!(gvariant_int("(<int64 1500000>,)"), Some(1_500_000));
+        assert!(parse_mpris("(<@a{sv} {}>,)").is_none());
+    }
 
     #[test]
     fn mac_tracks() {

@@ -7,7 +7,7 @@ export const tool: ToolDef = {
   name: "Keep awake",
   blurb: "Stop the computer sleeping for a while, or until you say.",
   icon: Coffee,
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   panel: "controls",
   words: ["awake", "caffeine", "no sleep"],
