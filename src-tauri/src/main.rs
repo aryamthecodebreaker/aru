@@ -49,6 +49,17 @@ fn main() {
 /// (NVIDIA) and inside AppImages. Both can be overridden from outside.
 #[cfg(target_os = "linux")]
 fn linux_env() {
+    // Several threads talk to the X server (the notch's hover loop, the
+    // global shortcut, the clipboard). Xlib needs to be told before anything
+    // opens a display, or it aborts with "XInitThreads has not been called".
+    #[link(name = "X11")]
+    extern "C" {
+        fn XInitThreads() -> i32;
+    }
+    // SAFETY: called first thing in main, before any thread or display exists.
+    unsafe {
+        XInitThreads();
+    }
     let set = |k: &str, v: &str| {
         if std::env::var_os(k).is_none() {
             std::env::set_var(k, v);
