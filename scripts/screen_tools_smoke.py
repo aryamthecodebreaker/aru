@@ -178,6 +178,12 @@ def stop(p):
 
 # First run creates the database; then switch the opt-in tools on.
 aru = start()
+# A cold first start on a busy runner can take longer than 12 s.
+for _ in range(60):
+    if os.path.exists(os.path.join(DATA, "aru.db")):
+        break
+    time.sleep(1)
+time.sleep(2)
 stop(aru)
 db = sqlite3.connect(os.path.join(DATA, "aru.db"))
 for k in ["tool.drag-windows.on", "tool.accent-picker.on", "tool.mouse-helpers.find", "tool.mouse-helpers.wrap"]:
