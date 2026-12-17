@@ -1,4 +1,4 @@
-# Drives the screen and mouse tools on a real Windows desktop: shortcuts,
+# Drives the screen and mouse tools on real Windows and Mac desktops: shortcuts,
 # the overlay, Alt-drag, accent keys, window crop, pointer jump and wrap.
 # See scripts/screen_tools_smoke.py.
 name: Screen tools smoke test
@@ -11,6 +11,7 @@ on:
       - scripts/screen_tools_smoke.py
       - src-tauri/src/tools/screen_kit/**
       - src/overlay/**
+      - scripts/screen_tools_smoke_mac.py
 
 permissions:
   contents: read
@@ -48,3 +49,34 @@ jobs:
         with:
           name: screen-tools-shots
           path: ${{ runner.temp }}/shots
+
+  mac:
+    name: Screen tools on macOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build aru (debug, bundled interface)
+        run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - name: Drive the tools
+        run: python3 scripts/screen_tools_smoke_mac.py src-tauri/target/debug/aru shots
+      - name: Print screenshots (base64 JPEG)
+        if: always()
+        run: |
+          for f in shots/*.png; do
+            [ -f "$f" ] || continue
+            sips -s format jpeg -s formatOptions 55 --resampleWidth 1280 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "=====BEGIN $(basename "${f%.png}")"
+            base64 -i "${f%.png}.jpg" | fold -w 1000
+            echo "=====END"
+          done
