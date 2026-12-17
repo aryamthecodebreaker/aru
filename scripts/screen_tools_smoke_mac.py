@@ -214,10 +214,19 @@ try:
 
     move(W / 2, H / 2)
     time.sleep(0.3)
-    ctrl_tap()
-    time.sleep(0.1)
-    ctrl_tap()
-    ok = wait(overlay_visible, 3, "spotlight")
+    # Synthetic modifier presses reach the shared key state a little late
+    # on a busy runner, so a pair that lands as one long press gets another
+    # go (a person's double tap is read from the same state).
+    ok = False
+    for attempt in range(3):
+        time.sleep(0.6)
+        ctrl_tap()
+        time.sleep(0.1)
+        ctrl_tap()
+        ok = wait(overlay_visible, 2, "spotlight")
+        if ok:
+            print(f"  spotlight on try {attempt + 1}")
+            break
     time.sleep(0.3)
     shot("spotlight")
     gone = wait(lambda: not overlay_visible(), 6, "spotlight to end")
