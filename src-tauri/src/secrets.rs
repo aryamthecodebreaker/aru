@@ -19,7 +19,16 @@ fn entry(name: &str) -> Result<Entry, String> {
 }
 
 pub fn read(name: &str) -> Option<String> {
-    entry(name).ok()?.get_password().ok().filter(|s| !s.is_empty())
+    try_read(name).ok().flatten()
+}
+
+/// Preserve keychain errors for callers that distinguish missing credentials.
+pub fn try_read(name: &str) -> Result<Option<String>, String> {
+    match entry(name)?.get_password() {
+        Ok(value) => Ok(Some(value).filter(|s| !s.is_empty())),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(_) => Err(format!("could not read from {STORE}")),
+    }
 }
 
 pub fn write(name: &str, secret: &str) -> Result<(), String> {
