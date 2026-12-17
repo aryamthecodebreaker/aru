@@ -126,7 +126,7 @@ jobs:
             import -window root -quality 70 /tmp/$1.jpg
             echo "=====BEGIN $1"; base64 -w0 /tmp/$1.jpg; echo; echo "=====END $1"
           }
-          RUST_BACKTRACE=1 /tmp/Aru.AppImage > /tmp/aru-out.log 2>&1 &
+          ( RUST_BACKTRACE=1 /tmp/Aru.AppImage; echo "Aru exited with code $?" ) > /tmp/aru-out.log 2>&1 &
           # The AppImage unpacks itself first (no FUSE on runners): give it time.
           for i in $(seq 1 60); do xdotool search --name "Aru notch" >/dev/null 2>&1 && break; sleep 2; done
           if ! xdotool search --name "Aru notch"; then
@@ -141,6 +141,7 @@ jobs:
             ps aux | grep -i aru | grep -v grep || echo "(no Aru process)"
             echo "--- output"; cat /tmp/aru-out.log || true
             echo "--- aru.log"; cat ~/.local/share/dev.aru.app/aru.log 2>/dev/null || true
+            sudo dmesg 2>/dev/null | tail -8 || true
             shot 0-gone; exit 1
           fi
           xwininfo -id $W | tee /tmp/notch.txt
