@@ -37,7 +37,6 @@ cg.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, P, ctyp
 cg.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
 cg.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
 cg.CGEventSetFlags.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
-cg.CGEventSetType.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
 cg.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
 cg.CGWarpMouseCursorPosition.argtypes = [P]
 
@@ -90,11 +89,11 @@ def shortcut(letter):
 
 
 def ctrl_tap():
-    # Control down then up, as flags-changed events.
-    for flags in (CTRL, 0):
-        ev = cg.CGEventCreateKeyboardEvent(None, 59, flags != 0)
-        cg.CGEventSetFlags(ev, flags)
-        cg.CGEventSetType(ev, 12)  # kCGEventFlagsChanged
+    # Control down then up: a keyboard event for a modifier key arrives as
+    # a flags-changed event.
+    for down in (True, False):
+        ev = cg.CGEventCreateKeyboardEvent(None, 59, down)
+        cg.CGEventSetFlags(ev, CTRL if down else 0)
         post(ev)
         time.sleep(0.06)
 
