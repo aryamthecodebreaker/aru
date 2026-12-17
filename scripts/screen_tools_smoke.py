@@ -78,10 +78,12 @@ def mouse(flags):
 
 
 def move(x, y):
-    user32.SetCursorPos(int(x), int(y))
-    # A real (injected) move event too, so hooks see it.
-    mouse(0x0001)
-    time.sleep(0.02)
+    # An absolute move event (like a real mouse), so low-level hooks see it;
+    # SetCursorPos alone never reaches them.
+    i = INPUT(type=0)
+    i.u.mi = MOUSEINPUT(int(x * 65535 / (W - 1)), int(y * 65535 / (H - 1)), 0, 0x0001 | 0x8000, 0, 0)
+    _send(i)
+    time.sleep(0.03)
 
 
 def click(x, y):
