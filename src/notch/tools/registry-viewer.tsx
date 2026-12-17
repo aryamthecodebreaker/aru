@@ -1,0 +1,183 @@
+import { AlertTriangle, ExternalLink, FileCode, FolderOpen, Import, KeyRound } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Notice, Seg, Spinner } from "../../ui/controls";
+import { baseName, errText, ft, pickFiles } from "./files/shared";
+import type { ToolCtx, ToolDef } from "./types";
+
+// Owner: thread "Build file tools". Native side: src-tauri/src/tools/registry_viewer.rs.
+
+type Value = { name: string; kind: string; data: string; delete: boolean; current: string | null; same: boolean | null };
+type Key = { path: string; delete: boolean; values: Value[]; exists: boolean | null };
+type Parsed = { version: string; keys: Key[]; problems: { line: number; message: string }[]; needs_admin: boolean };
+type Opened = { path: string; text: string; parsed: Parsed };
+
+function status(k: Key, v?: Value): { label: string; cls: string } {
+  if (v) {
+    if (v.delete) return v.current == null && k.exists !== null ? { label: "Already gone", cls: "same" } : { label: "Removes", cls: "del" };
+    if (v.same) return { label: "Same", cls: "same" };
+    if (v.current != null) return { label: "Changes", cls: "chg" };
+    return { label: "Adds", cls: "add" };
+  }
+  if (k.delete) return { label: k.exists === false ? "Already gone" : "Removes key", cls: k.exists === false ? "same" : "del" };
+  if (k.exists === false) return { label: "New key", cls: "add" };
+  return { label: "", cls: "" };
+}
+
+function RegistryViewer({ flash }: ToolCtx) {
+  const [file, setFile] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [parsed, setParsed] = useState<Parsed | null>(null);
+  const [view, setView] = useState<"preview" | "text">("preview");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [onlyChanges, setOnlyChanges] = useState(false);
+
+  // Re-read the text a moment after editing stops.
+  useEffect(() => {
+    if (!text.trim()) return setParsed(null);
+    const t = window.setTimeout(() => void ft<Parsed>("registry-viewer", "parse", { text }).then(setParsed).catch((e) => setErr(errText(e))), 250);
+    return () => window.clearTimeout(t);
+  }, [text]);
+
+  const open = async () => {
+    const [p] = await pickFiles({ multiple: false, filters: [{ name: "Registry files", extensions: ["reg"] }] });
+    if (!p) return;
+    try {
+      const o = await ft<Opened>("registry-viewer", "open", { path: p });
+      setFile(o.path);
+      setText(o.text);
+      setParsed(o.parsed);
+      setErr(null);
+      setView("preview");
+    } catch (e) {
+      setErr(errText(e));
+    }
+  };
+  const importNow = async () => {
+    setConfirm(false);
+    setBusy(true);
+    setErr(null);
+    try {
+      await ft("registry-viewer", "import", { text });
+      flash("Added to the registry", parsed ? `${parsed.keys.length} keys` : undefined);
+      setParsed(await ft<Parsed>("registry-viewer", "parse", { text }));
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const jump = (key: string) => ft("registry-viewer", "jump", { key }).catch((e) => setErr(errText(e)));
+
+  const values = parsed?.keys.reduce((n, k) => n + k.values.length, 0) ?? 0;
+  const changes = parsed?.keys.reduce((n, k) => n + (status(k).cls && status(k).cls !== "same" ? 1 : 0) + k.values.filter((v) => !["same", ""].includes(status(k, v).cls)).length, 0) ?? 0;
+
+  return (
+    <div className="ft reg">
+      <div className="row wrap">
+        <button className="btn sm" onClick={() => void open()}>
+          <FolderOpen /> Open .reg file
+        </button>
+        <strong className="truncate grow" title={file ?? ""}>
+          {file ? baseName(file) : text ? "Pasted text" : ""}
+        </strong>
+        <Seg label="View" value={view} onChange={setView} options={[{ value: "preview", label: "Preview" }, { value: "text", label: "Text" }]} />
+      </div>
+      {err && <Notice>{err}</Notice>}
+      {parsed && parsed.problems.length > 0 && (
+        <Notice>
+          <AlertTriangle width={13} /> {parsed.problems.slice(0, 3).map((p) => `Line ${p.line}: ${p.message}`).join(" · ")}
+          {parsed.problems.length > 3 ? ` · and ${parsed.problems.length - 3} more` : ""}
+        </Notice>
+      )}
+      {view === "text" || !text ? (
+        <textarea
+          className="field reg-text ft-scroll"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          spellCheck={false}
+          placeholder={"Open a .reg file, or paste one here:\n\nWindows Registry Editor Version 5.00\n\n[HKEY_CURRENT_USER\\Software\\Example]\n\"Setting\"=dword:00000001"}
+          aria-label=".reg file text"
+        />
+      ) : !parsed ? (
+        <Spinner />
+      ) : (
+        <div className="ft-scroll reg-keys">
+          <label className="row ft-toggle faint">
+            <input type="checkbox" checked={onlyChanges} onChange={(e) => setOnlyChanges(e.target.checked)} /> Only what would change
+          </label>
+          {parsed.keys.map((k, i) => {
+            const ks = status(k);
+            const vals = k.values.filter((v) => !onlyChanges || !["same"].includes(status(k, v).cls));
+            if (onlyChanges && !vals.length && (!ks.cls || ks.cls === "same")) return null;
+            return (
+              <div key={i} className="reg-key">
+                <div className="row">
+                  <KeyRound width={14} className="faint" />
+                  <span className="truncate grow reg-path" title={k.path}>
+                    {k.path}
+                  </span>
+                  {ks.label && <span className={`reg-chip ${ks.cls}`}>{ks.label}</span>}
+                  <button className="icon-btn" aria-label="Open in Registry Editor" title="Open in Registry Editor" onClick={() => void jump(k.path)}>
+                    <ExternalLink />
+                  </button>
+                </div>
+                {vals.length > 0 && (
+                  <table className="reg-vals">
+                    <tbody>
+                      {vals.map((v, j) => {
+                        const s = status(k, v);
+                        return (
+                          <tr key={j}>
+                            <td className="reg-name">{v.name || "(Default)"}</td>
+                            <td className="faint">{v.delete ? "" : v.kind}</td>
+                            <td className="reg-data">
+                              <span className="pre">{v.delete ? "—" : v.data}</span>
+                              {s.cls === "chg" && <div className="faint pre">now: {v.current}</div>}
+                            </td>
+                            <td>{s.label && <span className={`reg-chip ${s.cls}`}>{s.label}</span>}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            );
+          })}
+          {parsed.keys.length === 0 && <p className="muted">No keys in this file.</p>}
+        </div>
+      )}
+      <div className="row">
+        <span className="faint grow">{parsed ? `${parsed.keys.length} keys · ${values} values · ${changes} changes${parsed.needs_admin ? " · needs administrator" : ""}` : "Nothing is changed until you press Import."}</span>
+        {confirm ? (
+          <>
+            <span className="amber">Change the registry?</span>
+            <button className="btn sm danger" onClick={() => void importNow()}>
+              Yes, import
+            </button>
+            <button className="btn sm ghost" onClick={() => setConfirm(false)}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button className="btn sm primary" onClick={() => setConfirm(true)} disabled={busy || !parsed || parsed.problems.length > 0 || parsed.keys.length === 0}>
+            {busy ? <Spinner size={14} /> : <Import />} Import
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export const tool: ToolDef = {
+  id: "registry-viewer",
+  name: "Registry file viewer",
+  blurb: "Look inside .reg files before you run them.",
+  icon: FileCode,
+  platforms: ["windows"],
+  status: "ready",
+  words: ["registry preview", "reg file", "regedit", "registry editor"],
+  Comp: RegistryViewer,
+};

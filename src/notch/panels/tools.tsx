@@ -2,6 +2,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   ClipboardPaste,
+  ClipboardType,
   Copy,
   FilePlus,
   FileText,
@@ -26,6 +27,8 @@ import { useAsync, useEvent, useJsonSetting, useNow, useSettings } from "../../l
 import { createStore } from "../../lib/store";
 import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
 import type { PanelProps } from "./index";
+import { pasteSource } from "../tools/paste-as";
+import { openTool } from "../tools/types";
 import { FILE_MANAGER, IS_MAC } from "../../lib/platform";
 import { ChromePicker, INCOGNITO, ProfileMark, openInChrome, targetName, useChromeProfiles } from "../chrome";
 
@@ -36,7 +39,7 @@ const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 // ---------------------------------------------------------------- clipboard
 
-export function ClipboardPanel() {
+export function ClipboardPanel({ go }: PanelProps) {
   const list = useAsync(() => api.clipHistory(), []);
   useEvent("clipboard:changed", () => void list.reload());
   const { s, set } = useSettings();
@@ -100,6 +103,18 @@ export function ClipboardPanel() {
                     <Wand2 />
                   </button>
                 )}
+                <button
+                  className="icon-btn"
+                  aria-label="Paste as…"
+                  title="Paste as plain text, JSON, another case…"
+                  onClick={() => {
+                    pasteSource.set(c.text);
+                    openTool.set("paste-as");
+                    go("tools");
+                  }}
+                >
+                  <ClipboardType />
+                </button>
                 <button className="icon-btn" aria-label={c.pinned ? "Unpin" : "Pin"} title={c.pinned ? "Unpin" : "Pin"} onClick={() => void api.clipPin(c.id, !c.pinned).then(list.reload)}>
                   {c.pinned ? <PinOff /> : <Pin />}
                 </button>
