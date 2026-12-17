@@ -77,6 +77,18 @@ async function boardPanels(page, shotPrefix) {
     await page.locator(".apps-grid .app-tile", { hasText: t }).first().click();
     await page.waitForTimeout(350);
     await page.screenshot({ path: `${OUT}/${shotPrefix}-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png` });
+    // Nothing on the board may stick out past the housing (it clips: 0.3.0
+    // lost the right 32px of every panel when the dock outgrew the board).
+    const out = await page.evaluate(() => {
+      const sh = document.querySelector(".shell")?.getBoundingClientRect();
+      if (!sh) return "";
+      const el = [...document.querySelectorAll(".board > *, .board-head > *, .board-body > *")].find((e) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && (r.right > sh.right + 1 || r.left < sh.left - 1);
+      });
+      return el ? `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}` : "";
+    });
+    if (out) return `${t}: ${out} sticks out past the board edge`;
     await page.locator("button.apps-btn").click();
   }
   return "";
@@ -98,7 +110,7 @@ async function mainSections(page, shotPrefix) {
 }
 await check("main-sections", (p) => mainSections(p, "main"), "");
 
-// ---- scenarios (see docs/testing/regression-matrix.md for the case IDs)
+// ---- scenarios (see docs/TESTING.md#regression-matrix for the case IDs)
 // `gap` marks an invariant that main doesn't meet yet, with the thread or
 // issue that owns the fix: it's reported, not failed. Remove the marker in
 // the change that fixes it.

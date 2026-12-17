@@ -20,11 +20,11 @@ Free, open source, and everything stays on your computer.</p>
 <p align="center">
   <a href="../../releases/latest"><b>Download for Windows, Mac or Linux</b></a> ·
   <a href="https://tryaru.app">tryaru.app</a> ·
-  <a href="https://tryaru.app/assets/aru-launch.mp4?v=2">Watch the launch film</a>
+  <a href="https://tryaru.app/assets/aru-launch.mp4?v=3">Watch the launch film</a>
 </p>
 
 <p align="center">
-  <a href="https://tryaru.app/assets/aru-launch.mp4?v=2"><img src="docs/media/launch-poster.jpg" width="820" alt="Aru launch film. Click to play."></a>
+  <a href="https://tryaru.app/assets/aru-launch.mp4?v=3"><img src="docs/media/launch-poster.jpg" width="820" alt="Aru launch film. Click to play."></a>
   <br><sub>Click to watch the 70-second launch film.</sub>
 </p>
 

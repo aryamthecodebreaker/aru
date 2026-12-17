@@ -222,7 +222,10 @@ html.notch #root {
 
 .board {
   display: grid;
-  grid-template-rows: 44px 1fr 44px;
+  /* One column that never grows past the face: wide content scrolls or wraps
+     inside its panel instead of pushing the whole board off the edge. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 44px minmax(0, 1fr) 44px;
   height: 100%;
   animation: face-in 260ms var(--ease);
 }
@@ -391,6 +394,7 @@ button.ver:not(.ready):hover:not(:disabled) {
   align-items: center;
   justify-content: center;
   gap: 1px;
+  min-width: 0;
   padding: 0 8px;
   border-top: 1px solid var(--rule);
 }
@@ -398,6 +402,9 @@ button.ver:not(.ready):hover:not(:disabled) {
   position: relative;
   display: grid;
   place-items: center;
+  /* Shrinks a little as panels are added so the dock always fits. */
+  flex: 0 1 30px;
+  min-width: 22px;
   width: 30px;
   height: 32px;
   border: 0;
