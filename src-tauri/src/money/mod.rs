@@ -104,6 +104,28 @@ pub fn list(conn: &Connection, from: i64, to: i64) -> rusqlite::Result<Vec<Txn>>
     rows.collect()
 }
 
+/// These rows, still visible (a hidden duplicate is not news).
+pub fn by_ids(conn: &Connection, ids: &[i64]) -> rusqlite::Result<Vec<Txn>> {
+    let mut s = conn.prepare(&format!("SELECT {COLS} FROM transactions WHERE id = ?1 AND hidden = 0"))?;
+    let mut out = vec![];
+    for id in ids {
+        if let Some(t) = s.query_map([id], row_to_txn)?.next() {
+            out.push(t?);
+        }
+    }
+    Ok(out)
+}
+
+/// Which newly stored incoming rows deserve a "money received" alert: none
+/// from an account's first (year-long) sync, and none dated more than three
+/// days back. A receipt that arrives late is added quietly, not announced.
+pub fn alert_worthy(new_in: &[Txn], backfill: bool, now: i64) -> Vec<&Txn> {
+    if backfill {
+        return vec![];
+    }
+    new_in.iter().filter(|t| t.direction == "in" && !t.hidden && t.date > now - 3 * 86_400).collect()
+}
+
 pub fn recent(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<Txn>> {
     let mut s = conn.prepare(&format!("SELECT {COLS} FROM transactions WHERE hidden = 0 ORDER BY date DESC LIMIT ?1"))?;
     let rows = s.query_map([limit], row_to_txn)?;
@@ -180,31 +202,41 @@ pub struct Subscription {
     pub next_renewal: i64,
     pub charges: i64,
     pub ai: bool,
+    /// How sure Aru is: "stated" (a receipt says it recurs), "repeated"
+    /// (2+ month-apart charges) or "possible" (one month-apart pair only,
+    /// which two unrelated purchases can also make).
+    pub basis: &'static str,
+    /// Dates (secs) of the charges behind it, oldest first.
+    pub dates: Vec<i64>,
 }
 
 /// Recurring charges: receipts that say they recur, or the same merchant
-/// charged 2+ times about a month apart.
+/// charged about a month apart. Grouped per merchant, currency and account,
+/// so an INR and a USD purchase at one store never look like one plan.
 pub fn subscriptions(conn: &Connection) -> rusqlite::Result<Vec<Subscription>> {
     let mut s = conn.prepare(
-        "SELECT counterparty, amount_minor, currency, date, period, category FROM transactions
-         WHERE direction = 'out' AND hidden = 0 ORDER BY counterparty, date",
+        "SELECT counterparty, amount_minor, currency, date, period, category, account FROM transactions
+         WHERE direction = 'out' AND hidden = 0 ORDER BY counterparty, currency, account, date",
     )?;
-    let rows: Vec<(String, i64, String, i64, Option<String>, String)> = s
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
+    type Row = (String, i64, String, i64, Option<String>, String, String);
+    let rows: Vec<Row> = s
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let mut out = vec![];
     let mut i = 0;
     while i < rows.len() {
-        let name = rows[i].0.clone();
-        let group: Vec<_> = rows[i..].iter().take_while(|r| r.0 == name).cloned().collect();
+        let key = (&rows[i].0, &rows[i].2, &rows[i].6);
+        let group: Vec<_> = rows[i..].iter().take_while(|r| (&r.0, &r.2, &r.6) == key).cloned().collect();
         i += group.len();
+        let name = group[0].0.clone();
         let last = group.last().expect("non-empty group");
         let stated = group.iter().rev().find_map(|r| r.4.clone());
         let gaps: Vec<i64> = group.windows(2).map(|w| w[1].3 - w[0].3).collect();
         let monthly_gaps = gaps.iter().filter(|g| (25 * 86_400..=35 * 86_400).contains(*g)).count();
-        let period = match stated {
-            Some(p) => p,
-            None if monthly_gaps >= 1 => "month".into(),
+        let (period, basis) = match stated {
+            Some(p) => (p, "stated"),
+            None if monthly_gaps >= 2 => ("month".into(), "repeated"),
+            None if monthly_gaps == 1 => ("month".into(), "possible"),
             None => continue,
         };
         let step = if period == "year" { 365 * 86_400 } else { 30 * 86_400 };
@@ -225,6 +257,8 @@ pub fn subscriptions(conn: &Connection) -> rusqlite::Result<Vec<Subscription>> {
             next_renewal: next,
             charges: group.len() as i64,
             ai: last.5 == "AI & software",
+            basis,
+            dates: group.iter().map(|r| r.3).collect(),
         });
     }
     out.sort_by_key(|s| s.next_renewal);
@@ -240,6 +274,12 @@ pub struct SyncResult {
     pub added: usize,
     /// False when more mail is left for the next sync.
     pub complete: bool,
+    /// Money received that this sync stored for the first time.
+    #[serde(skip)]
+    pub new_in: Vec<Txn>,
+    /// The account's first sync (a year of history): nothing in it is news.
+    #[serde(skip)]
+    pub backfill: bool,
 }
 
 fn seen_ids(state: &AppState) -> Result<std::collections::HashSet<String>, String> {
@@ -339,12 +379,17 @@ pub async fn sync(state: &AppState, account: &str) -> Result<SyncResult, String>
         None => gmail_money_mail(state, account, since).await?,
     };
 
+    let backfill = since.is_none();
     let mut added = 0;
+    let mut new_ids = vec![];
     let db = state.db.lock().map_err(|_| "database busy")?;
     for m in &got.mails {
         if let Some(parsed) = parsers::parse(&Email { from: &m.from, subject: &m.subject, body: &m.body }) {
             if insert(&db, account, &m.id, m.date, &m.subject, &parsed).unwrap_or(false) {
                 added += 1;
+                if parsed.direction == parsers::Direction::In {
+                    new_ids.push(db.last_insert_rowid());
+                }
             }
         }
         let _ = db.execute("INSERT OR IGNORE INTO money_seen(msg_id) VALUES (?1)", [&m.id]);
@@ -353,7 +398,8 @@ pub async fn sync(state: &AppState, account: &str) -> Result<SyncResult, String>
     if got.complete {
         let _ = crate::db::set_setting(&db, &key, &started.to_string());
     }
-    Ok(SyncResult { account: account.to_string(), scanned: got.scanned, added, complete: got.complete })
+    let new_in = by_ids(&db, &new_ids).unwrap_or_default();
+    Ok(SyncResult { account: account.to_string(), scanned: got.scanned, added, complete: got.complete, new_in, backfill })
 }
 
 #[cfg(test)]
@@ -408,6 +454,90 @@ mod tests {
         assert!(!names.contains(&"Cursor Rules Pack"));
         let claude = subs.iter().find(|s| s.name.starts_with("ChatGPT")).unwrap();
         assert!(claude.ai);
+        assert_eq!(claude.basis, "stated");
         assert!(claude.next_renewal > d0 + 27 * 86_400 && claude.next_renewal < d0 + 32 * 86_400);
+        // One month-apart pair is only a possible repeat, not a confirmed plan.
+        assert_eq!(subs.iter().find(|s| s.name == "X").unwrap().basis, "possible");
+    }
+
+    fn priced(amount: i64, currency: &str, who: &str) -> Parsed {
+        Parsed { currency: currency.into(), ..txn(amount, Direction::Out, who, Kind::Receipt, None) }
+    }
+
+    #[test]
+    fn alerts_skip_backfill_and_late_imports() {
+        let c = conn();
+        let now = 1_790_000_000;
+        insert(&c, "a", "fresh", now - 60, "", &txn(75_000, Direction::In, "RAVI", Kind::Wallet, None)).unwrap();
+        let fresh = c.last_insert_rowid();
+        // Two deposits in the same second are both news.
+        insert(&c, "a", "twin", now - 60, "", &txn(75_000, Direction::In, "RAVI", Kind::Wallet, None)).unwrap();
+        let twin = c.last_insert_rowid();
+        insert(&c, "a", "late", now - 20 * 86_400, "", &txn(10_000, Direction::In, "OLD", Kind::Wallet, None)).unwrap();
+        let late = c.last_insert_rowid();
+        // The same receipt twice is stored once, so it can only alert once.
+        assert!(!insert(&c, "a", "fresh", now - 60, "", &txn(75_000, Direction::In, "RAVI", Kind::Wallet, None)).unwrap());
+        let rows = by_ids(&c, &[fresh, twin, late]).unwrap();
+        assert_eq!(alert_worthy(&rows, false, now).len(), 2);
+        assert!(alert_worthy(&rows, true, now).is_empty());
+    }
+
+    #[test]
+    fn two_currencies_at_one_store_are_not_a_subscription() {
+        // Review p.12 counterexample: USD then INR, 29 days apart, no stated period.
+        let c = conn();
+        let d0 = 1_790_000_000;
+        insert(&c, "a", "u1", d0, "", &priced(2_000, "USD", "Store")).unwrap();
+        insert(&c, "a", "i1", d0 + 29 * 86_400, "", &priced(150_000, "INR", "Store")).unwrap();
+        assert!(subscriptions(&c).unwrap().is_empty());
+    }
+
+    #[test]
+    fn repeated_monthly_charges_are_an_estimate_with_their_dates() {
+        let c = conn();
+        let d0 = 1_790_000_000;
+        for (k, id) in ["r1", "r2", "r3"].iter().enumerate() {
+            insert(&c, "a", id, d0 + k as i64 * 30 * 86_400, "", &priced(50_000, "INR", "Gym")).unwrap();
+        }
+        let subs = subscriptions(&c).unwrap();
+        assert_eq!(subs.len(), 1);
+        assert_eq!(subs[0].basis, "repeated");
+        assert_eq!(subs[0].dates.len(), 3);
+    }
+
+    #[test]
+    fn day_summary_counts_every_row_not_only_the_recent_ones() {
+        // Review p.11 / matrix D01: Home summed moneyRecent(20) and stopped at 20 rows.
+        for n in [20_i64, 21, 25, 101] {
+            let c = conn();
+            let d0 = 1_790_000_000;
+            for k in 0..n {
+                insert(&c, "a", &format!("e{k}"), d0 + k, "", &priced(10_000, "INR", "Shop")).unwrap();
+            }
+            let recent: i64 = recent(&c, 20).unwrap().iter().map(|t| t.amount_minor).sum();
+            assert_eq!(recent, 10_000 * n.min(20), "{n} rows");
+            let s = summary(&c, d0, d0 + 86_400).unwrap();
+            assert_eq!(s.totals[0].spent_minor, 10_000 * n, "{n} rows");
+        }
+    }
+
+    #[test]
+    fn day_summary_skips_hidden_rows_and_keeps_currencies_apart() {
+        // Matrix D02: a hidden INR purchase and a USD deposit.
+        let c = conn();
+        let d0 = 1_790_000_000;
+        insert(&c, "a", "inr", d0, "", &priced(50_000, "INR", "Shop")).unwrap();
+        let hidden = c.last_insert_rowid();
+        set_override(&c, hidden, "Shopping", "out", true).unwrap();
+        insert(&c, "a", "inr2", d0 + 1, "", &priced(20_000, "INR", "Cafe")).unwrap();
+        insert(&c, "a", "usd", d0 + 2, "", &Parsed { currency: "USD".into(), ..txn(3_000, Direction::In, "Client", Kind::Payout, None) }).unwrap();
+        let s = summary(&c, d0, d0 + 86_400).unwrap();
+        assert_eq!(
+            s.totals,
+            vec![
+                Totals { currency: "INR".into(), income_minor: 0, spent_minor: 20_000 },
+                Totals { currency: "USD".into(), income_minor: 3_000, spent_minor: 0 },
+            ]
+        );
     }
 }

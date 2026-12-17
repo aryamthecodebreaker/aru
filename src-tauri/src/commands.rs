@@ -404,6 +404,61 @@ pub async fn calendar_events(state: State<'_, AppState>, accounts: Vec<String>, 
     Ok(events_for(&state, &accounts, from, to).await)
 }
 
+/// Which calendars made it into the notch's last refresh, so "Nothing in
+/// the next 7 days" is only said when every visible calendar answered.
+#[derive(Serialize, Clone, Default, Debug, PartialEq)]
+pub struct CalStatus {
+    /// Calendars that answered this time.
+    pub checked: usize,
+    /// Calendars the user hid (absent by choice, never a problem).
+    pub hidden: usize,
+    /// Visible calendars that couldn't be read.
+    pub attention: Vec<CalProblem>,
+    /// Unix secs of the refresh this describes (0 = none yet).
+    pub refreshed_at: i64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct CalProblem {
+    pub account: String,
+    /// "sign_in" (signed out) or "error" (offline, bad link...).
+    pub reason: String,
+    pub detail: String,
+    /// The calendar's last known events are still shown (marked as such).
+    pub last_known: bool,
+}
+
+/// Merge a refresh into the cache. A calendar that failed this time keeps
+/// its last known events (so a blip offline doesn't empty the board), but
+/// only while it is still a visible account: a removed or hidden calendar,
+/// or a slow answer from one, can never put events back.
+pub fn merge_refresh(prev: &[calendar::Event], page: EventsPage, still_visible: &[String], signed_out: &[String], hidden: usize, now: i64) -> (Vec<calendar::Event>, CalStatus) {
+    let mut status = CalStatus { hidden, refreshed_at: now, ..Default::default() };
+    let mut events: Vec<calendar::Event> = page.events.into_iter().filter(|e| still_visible.contains(&e.account)).collect();
+    let failed: Vec<(String, String)> = page.errors.into_iter().map(|(a, e)| (if a == mycal::CALENDAR { mycal::ACCOUNT.to_string() } else { a }, e)).collect();
+    status.checked = still_visible.iter().filter(|a| !failed.iter().any(|(f, _)| f == *a)).count();
+    for (a, e) in failed {
+        if !still_visible.contains(&a) {
+            continue;
+        }
+        let old: Vec<_> = prev.iter().filter(|x| x.account == a && x.end > now).cloned().collect();
+        let last_known = !old.is_empty();
+        events.extend(old);
+        status.attention.push(CalProblem { account: a, reason: "error".into(), detail: e, last_known });
+    }
+    for a in signed_out {
+        status.attention.push(CalProblem { account: a.clone(), reason: "sign_in".into(), detail: String::new(), last_known: false });
+    }
+    status.attention.sort_by(|x, y| x.account.cmp(&y.account));
+    events.sort_by_key(|e| e.start);
+    (events, status)
+}
+
+#[tauri::command]
+pub fn calendar_status(state: State<AppState>) -> CalStatus {
+    state.cache.lock().map(|c| c.cal_status.clone()).unwrap_or_default()
+}
+
 /// Upcoming events from the notch's cache (refreshed in the background).
 #[tauri::command]
 pub fn calendar_upcoming(state: State<AppState>) -> Vec<calendar::Event> {
@@ -757,7 +812,39 @@ pub fn note_delete(state: State<AppState>, id: i64) -> R<()> {
 
 // ------------------------------------------------------------------- timers
 
+/// Checkpoint the timers so they survive a restart (see timers.rs).
+pub fn save_timers(state: &AppState) {
+    let Some(cp) = state.timers.lock().ok().map(|t| t.checkpoint()) else { return };
+    if let Ok(db) = state.db.lock() {
+        let _ = db::set_setting(&db, crate::timers::CHECKPOINT_KEY, &cp);
+    }
+}
+
+/// Restore checkpointed timers on start, before the timer loop runs.
+/// Returns the labels of timers that ran out while Aru was closed. A
+/// checkpoint that can't be read is dropped: Aru starts with no timers
+/// rather than failing to start.
+pub fn restore_timers(state: &AppState) -> Vec<String> {
+    let saved = state.db.lock().ok().and_then(|db| db::get_setting(&db, crate::timers::CHECKPOINT_KEY));
+    let Some(json) = saved else { return vec![] };
+    match crate::timers::Timers::restore(&json, now_ms()) {
+        Ok(r) => {
+            if let Ok(mut t) = state.timers.lock() {
+                *t = r.timers;
+            }
+            save_timers(state);
+            r.missed
+        }
+        Err(e) => {
+            crate::life::log(&format!("{e}; starting with no timers"));
+            save_timers(state);
+            vec![]
+        }
+    }
+}
+
 fn timers_changed(app: &AppHandle, state: &AppState) -> Vec<Timer> {
+    save_timers(state);
     let list = state.timers.lock().map(|t| t.list.clone()).unwrap_or_default();
     let _ = app.emit("timers:changed", &list);
     list
@@ -1196,5 +1283,84 @@ pub async fn fx_rates(state: State<'_, AppState>) -> R<Option<fx::Rates>> {
         }
         Err(e) if saved.is_none() => Err(e),
         Err(_) => Ok(saved),
+    }
+}
+
+#[cfg(test)]
+mod cal_status_tests {
+    use super::*;
+
+    fn ev(account: &str, id: &str, start: i64) -> calendar::Event {
+        calendar::Event {
+            account: account.into(),
+            calendar: String::new(),
+            color: String::new(),
+            id: id.into(),
+            title: id.into(),
+            location: String::new(),
+            description: String::new(),
+            start,
+            end: start + 1800,
+            all_day: false,
+            link: String::new(),
+            meet: String::new(),
+        }
+    }
+
+    fn page(events: Vec<calendar::Event>, errors: &[(&str, &str)]) -> EventsPage {
+        EventsPage { events, errors: errors.iter().map(|(a, e)| (a.to_string(), e.to_string())).collect() }
+    }
+
+    #[test]
+    fn local_event_plus_provider_failure() {
+        let vis = vec!["a@x.com".to_string(), mycal::ACCOUNT.to_string()];
+        let (events, st) = merge_refresh(&[], page(vec![ev(mycal::ACCOUNT, "mine", 100)], &[("a@x.com", "offline: timed out")]), &vis, &[], 0, 0);
+        assert_eq!(events.len(), 1);
+        assert_eq!(st.checked, 1);
+        assert_eq!(st.attention.len(), 1);
+        assert_eq!(st.attention[0].reason, "error");
+        assert!(!st.attention[0].last_known);
+    }
+
+    #[test]
+    fn failed_calendar_keeps_last_known_events() {
+        let vis = vec!["a@x.com".to_string()];
+        let prev = vec![ev("a@x.com", "standup", 500), ev("a@x.com", "over", -5000)];
+        let (events, st) = merge_refresh(&prev, page(vec![], &[("a@x.com", "offline")]), &vis, &[], 0, 0);
+        assert_eq!(events.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec!["standup"]);
+        assert!(st.attention[0].last_known);
+    }
+
+    #[test]
+    fn all_succeeded_no_events_is_clear() {
+        let vis = vec!["a@x.com".to_string(), mycal::ACCOUNT.to_string()];
+        let (events, st) = merge_refresh(&[], page(vec![], &[]), &vis, &[], 1, 0);
+        assert!(events.is_empty());
+        assert!(st.attention.is_empty());
+        assert_eq!((st.checked, st.hidden), (2, 1));
+    }
+
+    #[test]
+    fn removed_account_cannot_repopulate() {
+        // The fetch began with b@ visible; b@ was removed before it answered.
+        let still = vec!["a@x.com".to_string()];
+        let prev = vec![ev("b@x.com", "old", 500)];
+        let (events, st) = merge_refresh(&prev, page(vec![ev("b@x.com", "late", 900)], &[("b@x.com", "slow")]), &still, &[], 0, 0);
+        assert!(events.is_empty());
+        assert!(st.attention.is_empty());
+    }
+
+    #[test]
+    fn signed_out_calendar_needs_attention() {
+        let (_, st) = merge_refresh(&[], page(vec![], &[]), &[mycal::ACCOUNT.to_string()], &["c@x.com".to_string()], 0, 0);
+        assert_eq!(st.attention[0].reason, "sign_in");
+    }
+
+    #[test]
+    fn my_events_error_maps_to_its_account() {
+        let vis = vec![mycal::ACCOUNT.to_string()];
+        let (_, st) = merge_refresh(&[], page(vec![], &[(mycal::CALENDAR, "database busy")]), &vis, &[], 0, 0);
+        assert_eq!(st.attention[0].account, mycal::ACCOUNT);
+        assert_eq!(st.checked, 0);
     }
 }

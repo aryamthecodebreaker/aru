@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { CalEvent, Stats } from "../lib/api";
-import { admitAlert, agentsText, dwell, rotation, TICKER_KEYS, tickerItems, type TickerInput } from "./ticker";
+import type { CalEvent, Stats, Timer } from "../lib/api";
+import { admitAlert, agentsText, dwell, rotation, TICKER_KEYS, tickerItems, timerText, type TickerInput } from "./ticker";
 
 const now = new Date(2026, 11, 3, 14, 5).getTime();
 const stats: Stats = {
@@ -29,11 +29,44 @@ const ev = (title: string, inMin: number, allDay = false): CalEvent => ({
   link: "",
   meet: "",
 });
+const timer = (id: number, label: string, kind: Timer["kind"], ends_at: number | null): Timer => ({
+  id,
+  label,
+  kind,
+  duration_ms: 25 * 60_000,
+  ends_at,
+  paused_left: ends_at === null ? 25 * 60_000 : null,
+  cycles: 0,
+});
 const base: TickerInput = { now, stats: null, usage: null, events: [], unread: [], weather: null, media: null, unit: "C" };
 
 describe("ticker", () => {
   it("only shows readings that have data", () => {
     expect(tickerItems([...TICKER_KEYS], base).map((i) => i.key)).toEqual(["time"]);
+  });
+
+  it("shows the running timer that ends soonest", () => {
+    const timers = [
+      timer(1, "Focus", "focus", now + 32 * 60_000),
+      timer(2, "Tea", "timer", now + 2 * 60_000 + 41_000),
+      timer(3, "Break", "break", null),
+    ];
+    expect(tickerItems(["timer"], { ...base, timers }).map((i) => i.text)).toEqual(["TEA 2:41 +1"]);
+  });
+
+  it("keeps a timer short enough to sit still on the pill", () => {
+    expect(timerText([timer(1, "Focus", "focus", now + 12 * 60_000 + 4000)], now)).toBe("FOCUS 12:04");
+    expect(timerText([timer(1, "Deep work", "focus", now + 60_000)], now)).toBe("FOCUS 1:00");
+    // A long, non-Latin name is cut by characters, and stays within 15.
+    const long = timerText([timer(1, "ちゃのみじかんですよ", "timer", now + 9 * 60_000)], now)!;
+    expect(long).toBe("ちゃのみじか 9:00");
+    expect(Array.from(long).length).toBeLessThanOrEqual(15);
+    expect(timerText([timer(1, "Laundry downstairs", "timer", now + 61 * 60_000), timer(2, "x", "timer", now + 62 * 60_000)], now)!.length).toBeLessThanOrEqual(15);
+  });
+
+  it("leaves paused and finished timers off the pill", () => {
+    expect(timerText([timer(1, "Tea", "timer", null)], now)).toBeNull();
+    expect(timerText([timer(1, "Tea", "timer", now - 1)], now)).toBeNull();
   });
 
   it("formats each reading", () => {
@@ -61,7 +94,8 @@ describe("ticker", () => {
     expect(t.claude).toBe("CLAUDE 42%");
     expect(t.codex).toBeUndefined();
     expect(t.meeting).toBe("Standup IN 1H 12M");
-    expect(t.mail).toBe("4 UNREAD");
+    // Counted only where the check worked, and says how many were checked.
+    expect(t.mail).toBe("4 UNREAD · 2 OF 3");
     expect(t.battery).toBe("BAT 84% ↑");
     expect(t.music).toBe("♪ Hotel California");
   });

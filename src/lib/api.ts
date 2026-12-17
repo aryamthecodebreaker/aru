@@ -70,6 +70,9 @@ export type MyEvent = {
 };
 /** The calendar name for the user's own events, in `calendar.hidden` and `CalEvent.account`. */
 export const MY_EVENTS = "local";
+/** Which calendars made it into the notch's last refresh. */
+export type CalProblem = { account: string; reason: "sign_in" | "error"; detail: string; last_known: boolean };
+export type CalStatus = { checked: number; hidden: number; attention: CalProblem[]; refreshed_at: number };
 export type EventsPage = { events: CalEvent[]; errors: Record<string, string> };
 
 export type Txn = {
@@ -99,6 +102,11 @@ export type Subscription = {
   next_renewal: number; // secs
   charges: number;
   ai: boolean;
+  /** stated: a receipt says it recurs. repeated: 2+ month-apart charges.
+   *  possible: one month-apart pair, which may be two separate purchases. */
+  basis: "stated" | "repeated" | "possible";
+  /** Charge dates behind it (secs), oldest first. */
+  dates: number[];
 };
 export type SyncResult = { account: string; scanned: number; added: number; complete: boolean };
 
@@ -284,6 +292,7 @@ export const api = {
 
   calendarEvents: (accounts: string[], from: number, to: number) => call<EventsPage>("calendar_events", { accounts, from, to }),
   calendarUpcoming: () => call<CalEvent[]>("calendar_upcoming"),
+  calendarStatus: () => call<CalStatus>("calendar_status"),
   myEventGet: (id: number) => call<MyEvent | null>("my_event_get", { id }),
   myEventSave: (event: MyEvent) => call<number>("my_event_save", { event }),
   myEventDelete: (id: number) => call<void>("my_event_delete", { id }),
@@ -342,6 +351,8 @@ export const api = {
   notchDragStart: () => call<void>("notch_drag_start"),
   notchOpen: () => call<void>("notch_open"),
   commandOpen: () => call<void>("command_open"),
+  /** One action of a Tools panel tool (src-tauri/src/tools/<tool>.rs). */
+  tool: <T = unknown>(tool: string, action: string, args?: unknown) => call<T>("tool_call", { tool, action, args: args ?? null }),
   commandClose: (refocus: boolean) => call<void>("command_close", { refocus }),
   commandStatus: () => call<CommandStatus>("command_status"),
   launcherApps: () => call<LauncherApp[]>("launcher_apps"),

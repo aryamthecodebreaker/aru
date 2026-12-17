@@ -35,6 +35,7 @@ import { useHang } from "./hang";
 import { createStore } from "../lib/store";
 import { PANELS, panelById } from "./panels";
 import { droppedFiles } from "./panels/tools";
+import { statsPace } from "./pace";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
 
@@ -119,6 +120,12 @@ function Notch() {
   const [fullscreen, setFullscreen] = useState(false);
   useEvent<boolean>("notch:fullscreen", setFullscreen);
   const away = fullscreen && mode === "pill";
+  // Read machine stats only as often as something on show needs them.
+  const { setStatsPace } = useNotch();
+  const [tickerKeys] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
+  const hasMessage = s["message.on"] === "1" && !!s["message.text"];
+  const statsMs = statsPace({ open: mode === "open", away, message: hasMessage, ticker: tickerKeys });
+  useEffect(() => setStatsPace(statsMs), [statsMs]); // eslint-disable-line react-hooks/exhaustive-deps
   // Beside Numa the board grows from the pill's outer end, so the faces
   // hang from that end too (opening, and folding back into the pill), not
   // from the middle, or they'd slide across while the housing moves.
@@ -398,15 +405,20 @@ function Pill() {
   const waiting = d.agents.some((a) => a.state === "waiting");
   // Someone waiting on you is never hidden by turning the agents reading off.
   const shown = waiting && !enabled.includes("agents") ? [...enabled, "agents" as const] : enabled;
-  const items = rotation(tickerItems(shown, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, weather: d.weather, media: d.media, unit, agents: d.agents }), waiting);
+  const items = rotation(tickerItems(shown, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, mail: d.mail, weather: d.weather, media: d.media, unit, agents: d.agents, timers: d.timers }), waiting);
   const [i, setI] = useState(0);
   const current = items.length ? items[i % items.length] : null;
 
+  // Each reading gets one turn, timed when it comes up. Keyed by the turn
+  // (not the text), so a reading that changes every second, like a timer
+  // counting down, can't keep restarting the wait and stall the rotation.
+  const hasItems = items.length > 0;
   useEffect(() => {
     if (!current) return;
     const id = window.setTimeout(() => setI((n) => n + 1), dwell(current.text, 15) * 1000);
     return () => window.clearTimeout(id);
-  }, [i, current?.key, current && current.text.length > 15 ? current.text : null]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [i, current?.key, hasItems]);
 
   const message = s["message.on"] === "1" && s["message.text"] ? s["message.text"] : null;
   const playing = d.media?.playing;

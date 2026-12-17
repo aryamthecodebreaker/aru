@@ -21,6 +21,7 @@ mod startup;
 mod updater;
 mod system;
 mod timers;
+pub mod tools;
 mod usage;
 mod vault;
 
@@ -39,6 +40,7 @@ use tauri::{
 pub struct Cache {
     pub weather: Option<system::weather::Weather>,
     pub events: Vec<google::calendar::Event>,
+    pub cal_status: commands::CalStatus,
 }
 
 pub struct AppState {
@@ -220,6 +222,7 @@ pub fn run() {
             notch::start_hover_loop(app.handle().clone());
             launcher::start_hotkey(app.handle());
             bg::start(app.handle());
+            tools::start(app.handle());
             agents::start(app.handle());
             commands::refresh_claude_hooks(app.handle());
             updater::start(app.handle());
@@ -263,6 +266,7 @@ pub fn run() {
             commands::mail_unread,
             commands::calendar_events,
             commands::calendar_upcoming,
+            commands::calendar_status,
             commands::my_event_get,
             commands::my_event_save,
             commands::gcal_event_create,
@@ -338,6 +342,7 @@ pub fn run() {
             commands::audio_set_app,
             commands::audio_set_app_mute,
             commands::awake_set,
+            tools::tool_call,
             commands::awake_get,
             commands::dark_mode_get,
             commands::dark_mode_set,

@@ -1,11 +1,18 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Music, Video } from "lucide-react";
-import { meetingUrl } from "../../lib/links";
+import { Music, Video, Wrench } from "lucide-react";
+import { useEffect, useState } from "react";
+import { joinableCalls, nowOrNext, revalidate, type Call } from "../../lib/calls";
+import { TOOLS } from "../tools";
+import { runsHere } from "../tools/types";
 import { api } from "../../lib/api";
 import { duration, money, relative, time } from "../../lib/format";
-import { useAsync, useEvent, useNow } from "../../lib/hooks";
+import { dayBounds, todayMoney } from "../../lib/moneytoday";
+import { homeCurrency } from "../../lib/convert";
+import { useAsync, useEvent, useNow, useSettings } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
+import { mailCopy } from "../../lib/mailsummary";
+import { needsAttention } from "./google";
 import type { PanelProps } from "./index";
 import { IS_MAC } from "../../lib/platform";
 
@@ -13,21 +20,25 @@ import { IS_MAC } from "../../lib/platform";
 export function HomePanel({ go }: PanelProps) {
   const d = useNotch();
   const now = useNow(30_000);
-  // Timed events first: an all-day event would otherwise sit at the top all day.
-  const live = d.events.filter((e) => e.end * 1000 > now).sort((a, b) => a.start - b.start);
-  const next = live.find((e) => !e.all_day) ?? live[0];
+  // What's on (context) and what you can join are separate answers: a focus
+  // block can be on while a call starts in four minutes.
+  const next = nowOrNext(d.events, now);
   const ongoing = next && !next.all_day && next.start * 1000 <= now;
-  // One tap into the call once it's close: on now, or within 15 minutes.
-  const join = next && !next.all_day && next.start * 1000 - now <= 15 * 60_000 ? meetingUrl(next) : "";
-  const unread = d.unread.reduce((n, u) => n + (u.error ? 0 : u.primary), 0);
-  const recent = useAsync(() => api.moneyRecent(20), []);
-  useEvent("money:changed", () => void recent.reload());
-  const startToday = new Date(now).setHours(0, 0, 0, 0) / 1000;
-  const today = (recent.data ?? []).filter((t) => t.date >= startToday && !t.hidden);
-  // Rupees unless today only has another currency.
-  const cur = today.some((t) => t.currency === "INR") || !today.length ? "INR" : today[0].currency;
-  const inToday = today.filter((t) => t.direction === "in" && t.currency === cur).reduce((n, t) => n + t.amount_minor, 0);
-  const outToday = today.filter((t) => t.direction === "out" && t.currency === cur).reduce((n, t) => n + t.amount_minor, 0);
+  const calls = joinableCalls(d.events, now);
+  const mail = mailCopy(d.mail, time);
+  // The whole local day from the database, refreshed when money changes,
+  // when the date rolls over and when the notch comes back into focus.
+  const { s: settings } = useSettings();
+  const [from, to] = dayBounds(now);
+  const daySum = useAsync(() => api.moneySummary(from, to), [from]);
+  useEvent("money:changed", () => void daySum.reload());
+  useEffect(() => {
+    const again = () => void daySum.reload();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const today = daySum.data ? todayMoney(daySum.data.totals, settings["convert.currency"] || homeCurrency()) : null;
   // A window that reset since the last reading has no real number yet.
   const pct = (w: { used_percent: number; reset_passed?: boolean } | null | undefined) => (w && !w.reset_passed ? w.used_percent : undefined);
   const c5 = pct(d.usage?.claude?.five_hour);
@@ -64,40 +75,36 @@ export function HomePanel({ go }: PanelProps) {
               </p>
             </>
           ) : (
-            <p className="muted">{d.accounts.length ? "Nothing in the next 7 days." : "Nothing coming up. Add events in Calendar, or connect your email."}</p>
+            <p className="muted">{d.accounts.length ? (d.calStatus?.attention.length ? "Nothing on the calendars that loaded." : "No meetings in the next 7 days.") : "Nothing coming up. Add events in Calendar, or connect your email."}</p>
           )}
+          {!!d.calStatus?.attention.length && <p className="faint">{needsAttention(d.calStatus.attention.length)}: open to fix</p>}
         </button>
-        {join && (
-          <button className="btn sm primary home-join" title={join} onClick={() => void openUrl(join)}>
-            <Video /> Join
-          </button>
-        )}
+        <JoinCalls calls={calls} />
       </div>
 
       <button className="bay" onClick={() => go("mail")}>
         <h2 className="bay-h">Mail</h2>
-        {d.accounts.length ? (
-          <>
-            {/* The number alone fits the tile; "211 UNREAD" crawled cut off. */}
-            <Led text={unread ? String(unread) : "ALL READ"} dot={3} label={unread ? `${unread} unread` : "All read"} />
-            <p className="muted">
-              {unread ? "unread " : ""}across {d.accounts.length === 1 ? "1 account" : `${d.accounts.length} accounts`}
-            </p>
-          </>
-        ) : (
-          <p className="muted">No email added yet.</p>
-        )}
+        {/* A zero only says "read" once the checks behind it succeeded. */}
+        {mail.led != null && <Led text={mail.led} dot={3} label={mail.label} />}
+        <p className="muted">{mail.line}</p>
       </button>
 
       <button className="bay" onClick={() => go("money")}>
         <h2 className="bay-h">Today's money</h2>
-        {d.accounts.length ? (
+        {!d.accounts.length ? (
+          <p className="muted">Add your email in Settings to read receipts.</p>
+        ) : daySum.error ? (
+          <p className="muted">Today's total is unavailable.</p>
+        ) : today ? (
           <>
-            <Led text={`${money(inToday, cur, { sign: inToday > 0 })} IN`} dot={2.6} />
-            <p className="muted">{money(outToday, cur)} spent</p>
+            <Led text={`${money(today.income, today.currency, { sign: today.income > 0 })} IN`} dot={2.6} />
+            <p className="muted">
+              {money(today.spent, today.currency)} spent
+              {today.others ? ` · +${today.others} other ${today.others === 1 ? "currency" : "currencies"}` : ""}
+            </p>
           </>
         ) : (
-          <p className="muted">Add your email in Settings to read receipts.</p>
+          <p className="muted">Adding up today…</p>
         )}
       </button>
 
@@ -131,6 +138,76 @@ export function HomePanel({ go }: PanelProps) {
           <Led text={d.stats ? `${Math.round((d.stats.mem_used / d.stats.mem_total) * 100)}%` : "--"} dot={2.6} color={d.stats ? undefined : "var(--ink-3)"} />
         </div>
       </button>
+      <button className="bay home-tools" onClick={() => go("tools")}>
+        <h2 className="bay-h">Tools</h2>
+        <div className="home-tools-icons" aria-hidden>
+          {TOOLS.filter((t) => t.status === "ready" && runsHere(t))
+            .slice(0, 6)
+            .map((t) => (
+              <t.icon key={t.id} />
+            ))}
+        </div>
+        <p className="muted">
+          <Wrench width={12} height={12} /> {TOOLS.filter((t) => t.status === "ready" && runsHere(t)).length} of {TOOLS.length} ready
+        </p>
+      </button>
     </div>
+  );
+}
+
+/** One tap into a call that's on now or starts within 15 minutes. The
+ *  button names the call, so it never reads as belonging to the event shown
+ *  above it. Two or more calls open a chooser instead of a guess. */
+function JoinCalls({ calls }: { calls: Call[] }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    if (!note) return;
+    const id = window.setTimeout(() => setNote(""), 6000);
+    return () => window.clearTimeout(id);
+  }, [note]);
+  useEffect(() => {
+    if (calls.length < 2) setOpen(false);
+  }, [calls.length]);
+
+  // The event may have moved, ended or lost its link since it was shown.
+  const launch = async (c: Call) => {
+    setOpen(false);
+    const fresh = await api.calendarUpcoming().catch(() => null);
+    const r = fresh ? revalidate(c, fresh, Date.now()) : { call: c };
+    if ("gone" in r) setNote(`${r.gone} The Join button went away.`);
+    else void openUrl(r.call.url);
+  };
+
+  if (note) return <p className="home-join home-join-note" role="status">{note}</p>;
+  if (!calls.length) return null;
+  if (calls.length === 1) {
+    const c = calls[0];
+    return (
+      <button className="btn sm primary home-join" title={c.url} aria-label={`Join ${c.title}`} onClick={() => void launch(c)}>
+        <Video /> <span className="truncate">Join {c.title}</span>
+      </button>
+    );
+  }
+  return (
+    <>
+      <button className="btn sm primary home-join" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Video /> Join a call ({calls.length})
+      </button>
+      {open && (
+        <ul className="home-join-pick" role="menu" aria-label="Pick a call to join">
+          {calls.map((c) => (
+            <li key={c.key}>
+              <button role="menuitem" title={c.url} onClick={() => void launch(c)}>
+                <span className="truncate">{c.title}</span>
+                <span className="faint truncate">
+                  {time(c.start)} · {c.source}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

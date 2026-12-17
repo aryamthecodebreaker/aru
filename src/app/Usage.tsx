@@ -1,7 +1,8 @@
 import { RefreshCw } from "lucide-react";
 import { AiUsage } from "../notch/panels/ai";
 import { api } from "../lib/api";
-import { money, relative } from "../lib/format";
+import { subEvidence, subKey, subLine } from "../lib/subs";
+import { money } from "../lib/format";
 import { useAsync, useNow, usePoll } from "../lib/hooks";
 
 export function UsageView() {
@@ -9,8 +10,9 @@ export function UsageView() {
   const subs = useAsync(() => api.subs(), []);
   const now = useNow(60_000);
   const ai = (subs.data ?? []).filter((x) => x.ai);
-  // Rough monthly cost: yearly plans divided by 12.
-  const monthly = ai.reduce((n, x) => n + (x.currency === "INR" ? (x.period === "year" ? x.amount_minor / 12 : x.amount_minor) : 0), 0);
+  // Rough monthly cost: yearly plans divided by 12. A possible repeat (one
+  // month-apart pair) is not counted as a plan.
+  const monthly = ai.reduce((n, x) => n + (x.currency === "INR" && x.basis !== "possible" ? (x.period === "year" ? x.amount_minor / 12 : x.amount_minor) : 0), 0);
 
   return (
     <div className="usage">
@@ -32,12 +34,10 @@ export function UsageView() {
         {subs.data && ai.length === 0 && <p className="muted">No AI subscriptions found in your receipts yet.</p>}
         <ul className="list subs">
           {ai.map((x) => (
-            <li key={x.name}>
+            <li key={subKey(x)} title={subEvidence(x)}>
               <div className="grow">
                 <div className="truncate">{x.name}</div>
-                <div className="faint">
-                  {x.period === "year" ? "Yearly" : "Monthly"} · {x.charges} {x.charges === 1 ? "charge" : "charges"} · renews {relative(x.next_renewal * 1000, now)}
-                </div>
+                <div className="faint">{subLine(x, now)}</div>
               </div>
               <span className="num">{money(x.amount_minor, x.currency)}</span>
             </li>

@@ -35,7 +35,7 @@ export function App() {
   const [section, arg = ""] = splitRoute(route);
   const unread = usePoll(() => api.mailUnread(), 120_000);
   useEvent<Unread[]>("mail:unread", (u) => unread.set(u));
-  const total = (unread.data ?? []).reduce((n, u) => n + u.primary, 0);
+  const total = (unread.data ?? []).reduce((n, u) => n + (u.error ? 0 : u.primary), 0);
 
   // First run: the tour opens once, until it's finished or skipped. Read
   // straight from Rust so it never flashes open before settings load.

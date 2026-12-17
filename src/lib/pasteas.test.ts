@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { pasteAs } from "./pasteas";
+
+describe("paste as", () => {
+  it("cleans text", () => {
+    expect(pasteAs("plain", "  hi ​ there  \nnext\t \n")).toBe("hi  there\nnext");
+    expect(pasteAs("oneline", "a\n\n b\tc ")).toBe("a b c");
+    expect(pasteAs("quotes", "“Hi” it’s — ok…")).toBe('"Hi" it\'s - ok...');
+  });
+  it("changes case", () => {
+    expect(pasteAs("title", "the QUICK brown-fox")).toBe("The Quick Brown-Fox");
+    expect(pasteAs("sentence", "HELLO there. how ARE you? fine")).toBe("Hello there. How are you? Fine");
+    expect(pasteAs("camel", "Hello big World")).toBe("helloBigWorld");
+    expect(pasteAs("snake", "helloBigWorld 2")).toBe("hello_big_world_2");
+    expect(pasteAs("kebab", "Hello, big World!")).toBe("hello-big-world");
+  });
+  it("works on lines", () => {
+    expect(pasteAs("sort", "b\na10\na2")).toBe("a2\na10\nb");
+    expect(pasteAs("dedupe", "a\r\nb\na")).toBe("a\nb");
+    expect(pasteAs("noblank", "a\n\n  \nb")).toBe("a\nb");
+    expect(pasteAs("list", "• one\n\ntwo")).toBe("- one\n- two");
+  });
+  it("handles code formats", () => {
+    expect(pasteAs("json", '{"a":[1,2]}')).toBe('{\n  "a": [\n    1,\n    2\n  ]\n}');
+    expect(pasteAs("jsonmin", '{ "a" : 1 }')).toBe('{"a":1}');
+    expect(() => pasteAs("json", "{nope")).toThrow(/valid JSON/);
+    expect(pasteAs("urlenc", "a b&c")).toBe("a%20b%26c");
+    expect(pasteAs("urldec", "a+b%26c")).toBe("a b&c");
+    expect(pasteAs("b64", "héllo")).toBe("aMOpbGxv");
+    expect(pasteAs("b64dec", "aMOpbGxv")).toBe("héllo");
+    expect(() => pasteAs("b64dec", "!!!")).toThrow(/Base64/);
+  });
+});
