@@ -275,7 +275,11 @@ jobs:
       # and now and then fails on a network blip: say why, and try once more
       # (the second go reuses the compiled app, so it only repacks).
       - name: Build the AppImage and .deb
-        run: npx tauri build --bundles appimage,deb --verbose || { echo "::warning::bundling failed, trying once more"; sleep 20; npx tauri build --bundles appimage,deb --verbose; }
+        # The workflow-wide SIGN (SignPath, Windows) would make linuxdeploy's
+        # AppImage plugin try to GPG-sign the AppImage and fail: hide it here.
+        run: |
+          unset SIGN
+          npx tauri build --bundles appimage,deb --verbose || { echo "::warning::bundling failed, trying once more"; sleep 20; npx tauri build --bundles appimage,deb --verbose; }
 
       # The AppImage replaces itself when it updates; a .deb update is
       # installed with dpkg after the user okays it (pkexec).
