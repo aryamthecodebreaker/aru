@@ -127,8 +127,14 @@ jobs:
             echo "=====BEGIN $1"; base64 -w0 /tmp/$1.jpg; echo; echo "=====END $1"
           }
           /tmp/Aru.AppImage > /tmp/aru-out.log 2>&1 &
-          sleep 15
-          xdotool search --name "Aru notch" || { echo "::error::no notch window"; cat /tmp/aru-out.log; exit 1; }
+          # The AppImage unpacks itself first (no FUSE on runners): give it time.
+          for i in $(seq 1 60); do xdotool search --name "Aru notch" >/dev/null 2>&1 && break; sleep 2; done
+          if ! xdotool search --name "Aru notch"; then
+            echo "::error::no notch window"
+            xwininfo -root -tree | head -40; ps aux | grep -i aru | head; cat /tmp/aru-out.log; cat ~/.local/share/dev.aru.app/aru.log 2>/dev/null
+            shot 0-no-notch; exit 1
+          fi
+          sleep 5
           W=$(xdotool search --name "Aru notch" | head -1)
           xwininfo -id $W | tee /tmp/notch.txt
           xprop -id $W _NET_WM_WINDOW_TYPE _NET_WM_STATE
@@ -179,12 +185,16 @@ jobs:
           export WAYLAND_DISPLAY=wayland-ci
           export DISPLAY=$(ls /tmp/.X11-unix | grep -v X99 | sed 's/X/:/' | head -1)
           echo "XWayland display: $DISPLAY"
-          [ -n "$DISPLAY" ] || { echo "::warning::weston started no XWayland"; cat /tmp/weston.log; exit 0; }
+          # Weston starts XWayland on the first X11 client; skip (with a warning)
+          # where this Weston build has no working XWayland.
+          if [ -z "$DISPLAY" ] || ! timeout 20 xdpyinfo >/dev/null 2>&1; then
+            echo "::warning::this runner's Weston has no working XWayland; Wayland start not checked"; cat /tmp/weston.log; exit 0
+          fi
           if [ -f /tmp/dbus.env ]; then . /tmp/dbus.env; fi
           export APPIMAGE_EXTRACT_AND_RUN=1 XDG_CURRENT_DESKTOP=GNOME
           rm -rf ~/.local/share/dev.aru.app
           /tmp/Aru.AppImage --background > /tmp/aru-wl.log 2>&1 &
-          sleep 15
+          for i in $(seq 1 60); do xdotool search --name "Aru notch" >/dev/null 2>&1 && break; sleep 2; done
           W=$(xdotool search --name "Aru notch" | head -1)
           [ -n "$W" ] || { echo "::error::no notch window on Wayland"; cat /tmp/aru-wl.log; exit 1; }
           xwininfo -id $W | grep -E "Absolute|Width|Height|Map State"
