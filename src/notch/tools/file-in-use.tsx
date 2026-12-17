@@ -1,7 +1,7 @@
 import { FileLock, FolderOpen, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
-import { FILE_MANAGER, IS_MAC } from "../../lib/platform";
+import { FILE_MANAGER, IS_LINUX, IS_MAC } from "../../lib/platform";
 import { Notice, Spinner } from "../../ui/controls";
 import { baseName, errText, ft, PathPicker } from "./files/shared";
 import type { ToolCtx, ToolDef } from "./types";
@@ -75,7 +75,7 @@ function FileInUse({ flash }: ToolCtx) {
           <p>Nothing has {paths.length === 1 ? "it" : "them"} open.</p>
           <p className="faint">
             Checked {rep.checked} {rep.checked === 1 ? "file" : "files"}
-            {rep.truncated ? " (the first 5,000)" : ""}.{IS_MAC ? "" : " If Windows still refuses, try again in a few seconds."}
+            {rep.truncated ? " (the first 5,000)" : ""}.{IS_MAC || IS_LINUX ? "" : " If Windows still refuses, try again in a few seconds."}
           </p>
         </div>
       ) : (
@@ -133,7 +133,7 @@ export const tool: ToolDef = {
   name: "What's using this file",
   blurb: "See which apps hold a file open, and close them.",
   icon: FileLock,
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["file locksmith", "locked file", "in use", "can't delete", "open in another program"],
   Comp: FileInUse,

@@ -142,7 +142,7 @@ pub fn start(app: &AppHandle) {
             // A running timer waits too: it would survive the restart, but a
             // focus block finishing during an install is easy to miss.
             let timing = a.state::<crate::AppState>().timers.lock().is_ok_and(|t| t.running());
-            if ready && !timing && crate::system::screentime::idle_secs() >= APPLY_WHEN_IDLE_SECS && !crate::system::media::now_playing(false).is_some_and(|m| m.playing) {
+            if ready && !timing && installs_quietly() && crate::system::screentime::idle_secs() >= APPLY_WHEN_IDLE_SECS && !crate::system::media::now_playing(false).is_some_and(|m| m.playing) {
                 log("PC idle; installing the downloaded update");
                 if let Err(e) = install(&a) {
                     log(&format!("update could not be installed: {e}"));
@@ -150,6 +150,21 @@ pub fn start(app: &AppHandle) {
             }
         })
         .expect("spawn update thread");
+}
+
+/// Whether a downloaded update may install by itself while the computer is
+/// idle. A Linux .deb install asks for the admin password (pkexec), so it
+/// waits for the user to click "Update" on the notch instead of greeting
+/// them with a password prompt when they come back.
+fn installs_quietly() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        !matches!(tauri::utils::platform::bundle_type(), Some(tauri::utils::config::BundleType::Deb))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
 }
 
 /// "Check for updates" on the notch: look now instead of waiting for the

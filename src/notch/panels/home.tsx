@@ -3,7 +3,7 @@ import { Music, Video, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { joinableCalls, nowOrNext, revalidate, type Call } from "../../lib/calls";
 import { TOOLS } from "../tools";
-import { runsHere } from "../tools/types";
+import { listedHere, runsHere } from "../tools/types";
 import { api } from "../../lib/api";
 import { duration, money, relative, time } from "../../lib/format";
 import { dayBounds, todayMoney } from "../../lib/moneytoday";
@@ -14,7 +14,7 @@ import { useNotch } from "../data";
 import { mailCopy } from "../../lib/mailsummary";
 import { needsAttention } from "./google";
 import type { PanelProps } from "./index";
-import { IS_MAC } from "../../lib/platform";
+import { IS_LINUX, IS_MAC } from "../../lib/platform";
 
 /** Glance at everything live, then jump in. */
 export function HomePanel({ go }: PanelProps) {
@@ -136,7 +136,7 @@ export function HomePanel({ go }: PanelProps) {
       )}
 
       <button className="bay" onClick={() => go("stats")}>
-        <h2 className="bay-h">{IS_MAC ? "This Mac" : "This PC"}</h2>
+        <h2 className="bay-h">{IS_MAC ? "This Mac" : IS_LINUX ? "This computer" : "This PC"}</h2>
         <div className="home-limits">
           <span>CPU</span>
           <Led text={d.stats ? `${Math.round(d.stats.cpu)}%` : "--"} dot={2.6} color={d.stats ? undefined : "var(--ink-3)"} />
@@ -154,7 +154,7 @@ export function HomePanel({ go }: PanelProps) {
             ))}
         </div>
         <p className="muted">
-          <Wrench width={12} height={12} /> {TOOLS.filter((t) => t.status === "ready" && runsHere(t)).length} of {TOOLS.length} ready
+          <Wrench width={12} height={12} /> {TOOLS.filter((t) => t.status === "ready" && runsHere(t)).length} of {TOOLS.filter(listedHere).length} ready
         </p>
       </button>
     </div>

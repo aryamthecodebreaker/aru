@@ -124,6 +124,7 @@ pub fn screens() -> Vec<Rect> {
     imp::screens()
 }
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn hotkey_action(app: &AppHandle, id: u32) {
     let res = match id {
         1..=9 => snap(id as usize - 1).map(|_| ()),

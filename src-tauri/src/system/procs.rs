@@ -98,6 +98,25 @@ pub fn is_critical(name: &str) -> bool {
         "launchd",
         "windowserver",
         "loginwindow",
+        // Linux: init, the display server and the desktop shell.
+        "systemd",
+        "init",
+        "xorg",
+        "xwayland",
+        "gnome-shell",
+        "plasmashell",
+        "kwin_wayland",
+        "kwin_x11",
+        "gdm",
+        "gdm-x-session",
+        "gdm-wayland-session",
+        "sddm",
+        "lightdm",
+        "dbus-daemon",
+        "dbus-broker",
+        "pipewire",
+        "wireplumber",
+        "pulseaudio",
         "logd",
         "svchost.exe",
         "sihost.exe",
@@ -458,7 +477,23 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::*;
+
+    pub fn windowed_pids() -> HashSet<u32> {
+        crate::system::linux::windowed_pids()
+    }
+    pub fn display_name(_exe: &str) -> Option<String> {
+        None
+    }
+    /// The desktop shell restarts itself (or can't be restarted from here).
+    pub fn restart_explorer() {
+        let _ = Path::new("/");
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod imp {
     use super::*;
 

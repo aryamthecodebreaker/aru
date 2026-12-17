@@ -97,6 +97,21 @@ pub fn installed_location(exe: &str) -> bool {
     !cfg!(target_os = "macos") || !(exe.starts_with("/Volumes/") || exe.contains("/AppTranslocation/"))
 }
 
+/// Linux: the autostart plugin writes ~/.config/autostart/Aru.desktop but
+/// doesn't make the folder, which a fresh account may not have yet.
+fn ensure_autostart_dir() {
+    #[cfg(target_os = "linux")]
+    {
+        let cfg = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|d| !d.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
+        if let Some(c) = cfg {
+            let _ = std::fs::create_dir_all(c.join("autostart"));
+        }
+    }
+}
+
 /// Whether Aru runs as the Microsoft Store (MSIX) package.
 pub fn packaged() -> bool {
     imp::packaged()
@@ -121,6 +136,7 @@ pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
     if packaged() {
         return imp::store_task_set(on);
     }
+    ensure_autostart_dir();
     let l = app.autolaunch();
     if on {
         if exe_path().is_some_and(|e| !installed_location(&e)) {
@@ -165,6 +181,7 @@ pub fn repair(app: &AppHandle, switched_off_in_aru: bool) {
     }
     let current = imp::run_value();
     if !run_value_ok(current.as_deref(), &exe) {
+        ensure_autostart_dir();
         match app.autolaunch().enable() {
             Ok(()) => log(&format!("startup entry repaired (was {current:?})")),
             Err(e) => log(&format!("startup entry could not be repaired: {e}")),

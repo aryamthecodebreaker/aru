@@ -31,7 +31,7 @@ import { Meter, Notice, Seg, Spinner, Switch } from "../../ui/controls";
 import { CollectControl } from "../../ui/collect";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
-import { FILE_MANAGER, IS_MAC } from "../../lib/platform";
+import { FILE_MANAGER, IS_LINUX, IS_MAC, OS_NAME } from "../../lib/platform";
 
 // -------------------------------------------------------------------- stats
 
@@ -307,7 +307,7 @@ function ProcessesView() {
                 disabled={picked.critical || busy}
                 title={
                   picked.critical
-                    ? `${picked.name} is part of ${IS_MAC ? "macOS" : "Windows"} or Aru, so it can't be ended here.`
+                    ? `${picked.name} is part of ${OS_NAME} or Aru, so it can't be ended here.`
                     : "End task (Delete)"
                 }
                 onClick={() => endTask(picked)}
@@ -408,7 +408,7 @@ function PerformanceView() {
         </p>
       </div>
       <div className="stat">
-        <h2 className="bay-h">{IS_MAC ? "Disk" : "Disk C:"}</h2>
+        <h2 className="bay-h">{IS_MAC || IS_LINUX ? "Disk" : "Disk C:"}</h2>
         <Led text={`${Math.round(disk)}%`} dot={5} />
         <Meter value={disk} label="Disk used" hot={92} />
         <p className="faint">{bytes(s.disk_total - s.disk_used)} free</p>
@@ -449,7 +449,7 @@ function StartupView() {
       className="btn ghost sm"
       onClick={() => api.startupAppsSettings().catch((e) => setErr(errText(e)))}
     >
-      {IS_MAC ? "Open Login Items" : "Open in Settings"}
+      {IS_MAC ? "Open Login Items" : IS_LINUX ? "Open autostart settings" : "Open in Settings"}
     </button>
   );
   if (IS_MAC)
@@ -694,7 +694,7 @@ export function ControlsPanel() {
         <div className="grow">
           <h2 className="bay-h">Dark mode</h2>
           <p className="faint">
-            {IS_MAC ? "macOS appearance" : "Windows and app theme"}
+            {IS_MAC ? "macOS appearance" : IS_LINUX ? "Desktop and app theme" : "Windows and app theme"}
           </p>
         </div>
         {dark.data != null && (
@@ -711,9 +711,9 @@ export function ControlsPanel() {
       <div className="ctl-row">
         <Lock />
         <div className="grow">
-          <h2 className="bay-h">{IS_MAC ? "Lock Mac" : "Lock PC"}</h2>
+          <h2 className="bay-h">{IS_MAC ? "Lock Mac" : IS_LINUX ? "Lock screen" : "Lock PC"}</h2>
           <p className="faint">
-            {IS_MAC ? "Same as Control-Command-Q" : "Same as Windows + L"}
+            {IS_MAC ? "Same as Control-Command-Q" : IS_LINUX ? "Same as Super + L" : "Same as Windows + L"}
           </p>
         </div>
         <button

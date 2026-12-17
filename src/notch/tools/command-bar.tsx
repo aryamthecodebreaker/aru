@@ -8,7 +8,7 @@ export const tool: ToolDef = {
   name: "Command bar",
   blurb: "Run commands, maths, conversions and more from one box.",
   icon: Command,
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   run: () => api.commandOpen(),
   words: ["command palette", "search"],

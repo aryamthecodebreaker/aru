@@ -1,0 +1,215 @@
+# Builds the Linux packages (AppImage and .deb) and checks them the way a
+# person would: the .deb installs, the native readings work (--diagnose),
+# the AppImage starts on an X11 desktop with a compositor, the notch sits at
+# the top of the screen and lets clicks through, hovering opens the board,
+# the command bar opens from its shortcut and takes typing, clipboard
+# history and the keyring work, and nothing panics. It also starts Aru on a
+# Wayland compositor (through XWayland, as on GNOME and KDE). Screenshots
+# are printed into the log as base64 JPEGs between =====BEGIN and =====END.
+name: Linux smoke test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - .github/workflows/linux-smoke.yml
+  pull_request:
+    paths:
+      - .github/workflows/linux-smoke.yml
+      - src-tauri/src/system/**
+      - src-tauri/src/notch.rs
+      - src-tauri/src/launcher.rs
+      - src-tauri/src/lib.rs
+      - src-tauri/src/main.rs
+      - src-tauri/tauri.conf.json
+      - src-tauri/tauri.linux.conf.json
+      - src-tauri/Cargo.toml
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Launch Aru on Linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build and desktop packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev \
+            xvfb openbox xcompmgr xdotool x11-utils imagemagick xclip dbus-x11 gnome-keyring pulseaudio pulseaudio-utils weston xwayland file sqlite3
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm packages
+        run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build the AppImage and .deb
+        run: npx tauri build --bundles appimage,deb
+
+      - name: Install the .deb and look at both packages
+        run: |
+          b=src-tauri/target/release/bundle
+          ls -l $b/appimage $b/deb
+          deb=$(ls $b/deb/*.deb | head -1)
+          dpkg-deb --info "$deb"
+          sudo apt-get install -y "./$deb"
+          which aru
+          ls /usr/share/applications | grep -i aru
+          file $b/appimage/*.AppImage
+          cp $b/appimage/*.AppImage /tmp/Aru.AppImage
+          chmod +x /tmp/Aru.AppImage
+
+      - name: Start a desktop session (X11, compositor, keyring, sound)
+        run: |
+          cat > /tmp/session.sh <<'EOF'
+          export DISPLAY=:99
+          export XDG_CURRENT_DESKTOP=GNOME
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          if [ -f /tmp/dbus.env ]; then . /tmp/dbus.env; fi
+          EOF
+          . /tmp/session.sh
+          Xvfb :99 -screen 0 1440x900x24 >/tmp/xvfb.log 2>&1 &
+          sleep 2
+          dbus-launch --sh-syntax > /tmp/dbus.env
+          . /tmp/dbus.env
+          openbox >/tmp/openbox.log 2>&1 &
+          xcompmgr >/tmp/xcompmgr.log 2>&1 &
+          echo -n "ci-keyring" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+          pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink sink_name=ci && pactl set-default-sink ci || echo "::warning::no sound server"
+          mkdir -p ~/Downloads
+          sleep 1
+
+      - name: Native readings (aru --diagnose)
+        run: |
+          . /tmp/session.sh
+          printf 'aru-diagnose-clip' | xclip -selection clipboard -loops 10 &
+          sleep 0.5
+          aru --diagnose --check-clipboard aru-diagnose-clip | tee diag.json
+          python3 - <<'EOF'
+          import json
+          d = json.load(open("diag.json"))
+          s = d["stats"]
+          problems = []
+          if d["os"] != "linux": problems.append("os")
+          if not (s["mem_total"] > 0 and 0 < s["mem_used"] <= s["mem_total"]): problems.append("memory")
+          if not (s["disk_total"] > 0 and s["disk_used"] > 0): problems.append("disk")
+          if s["uptime_secs"] <= 0: problems.append("uptime")
+          if d["apps"]["count"] < 1: problems.append("apps list")
+          if d["clipboard"].get("matches_marker") is not True: problems.append("clipboard read")
+          if "aru-diagnose-clip" in open("diag.json").read(): problems.append("clipboard text leaked into the report")
+          if not d["mixer"]["ok"]: problems.append("volume (pactl): %s" % d["mixer"])
+          if d["secret_store"] != "ok": problems.append("keyring: %s" % d["secret_store"])
+          if not d["downloads_dir"]: problems.append("downloads folder")
+          for p in problems: print("::error::--diagnose: %s" % p)
+          raise SystemExit(1 if problems else 0)
+          EOF
+
+      - name: Launch the AppImage, hover the notch, open the command bar
+        if: success() || failure()
+        run: |
+          . /tmp/session.sh
+          shot() {
+            import -window root -quality 70 /tmp/$1.jpg
+            echo "=====BEGIN $1"; base64 -w0 /tmp/$1.jpg; echo; echo "=====END $1"
+          }
+          ( RUST_BACKTRACE=1 /tmp/Aru.AppImage; echo "Aru exited with code $?" ) > /tmp/aru-out.log 2>&1 &
+          # The AppImage unpacks itself first (no FUSE on runners): give it time.
+          for i in $(seq 1 60); do xdotool search --name "Aru notch" >/dev/null 2>&1 && break; sleep 2; done
+          if ! xdotool search --name "Aru notch"; then
+            echo "::error::no notch window"
+            xwininfo -root -tree | head -40; ps aux | grep -i aru | head; cat /tmp/aru-out.log; cat ~/.local/share/dev.aru.app/aru.log 2>/dev/null
+            shot 0-no-notch; exit 1
+          fi
+          sleep 5
+          W=$(xdotool search --name "Aru notch" | head -1)
+          if [ -z "$W" ]; then
+            echo "::error::the notch window went away after it opened"
+            ps aux | grep -i aru | grep -v grep || echo "(no Aru process)"
+            echo "--- output"; cat /tmp/aru-out.log || true
+            echo "--- aru.log"; cat ~/.local/share/dev.aru.app/aru.log 2>/dev/null || true
+            sudo dmesg 2>/dev/null | tail -8 || true
+            shot 0-gone; exit 1
+          fi
+          xwininfo -id $W | tee /tmp/notch.txt
+          xprop -id $W _NET_WM_WINDOW_TYPE _NET_WM_STATE
+          x=$(awk '/Absolute upper-left X/ {print $4}' /tmp/notch.txt)
+          y=$(awk '/Absolute upper-left Y/ {print $4}' /tmp/notch.txt)
+          w=$(awk '/Width:/ {print $2}' /tmp/notch.txt)
+          [ "$y" = "0" ] || echo "::error::notch is not at the top edge (y=$y)"
+          # Pill centre: 25% across the screen by default.
+          cx=$(( x + w / 2 ))
+          echo "pill centre x=$cx (screen 1440, want 360)"
+          [ $cx -gt 340 ] && [ $cx -lt 380 ] || echo "::error::notch pill is not where it belongs (centre $cx)"
+          shot 1-started
+          # Close the first-run tour in the main window if it's up.
+          xdotool key Escape || true
+          # Hover the pill: the board opens.
+          xdotool mousemove 700 700; sleep 0.5
+          xdotool mousemove $cx 10; sleep 2
+          shot 2-hover
+          # Move away: the board closes and clicks reach windows underneath.
+          xdotool mousemove 700 800; sleep 1.5
+          shot 3-closed
+          # Command bar: the shortcut, then type a sum.
+          # Press the shortcut Aru says it got (Alt+Space falls back to
+          # Ctrl+Alt+Space when the window manager owns it).
+          key=$(grep -o "command bar shortcut: .*" ~/.local/share/dev.aru.app/aru.log | tail -1 | cut -d' ' -f4 | tr 'A-Z' 'a-z' | sed 's/win/super/')
+          echo "command bar shortcut: ${key:-none}"
+          [ -n "$key" ] || echo "::error::Aru registered no command bar shortcut"
+          xdotool key "${key:-alt+space}"; sleep 1.5
+          xdotool type --delay 80 "12+7"; sleep 1.5
+          shot 4-command-bar
+          xdotool key Escape Escape; sleep 1
+          # Clipboard history picks up a copy.
+          printf 'aru-history-check' | xclip -selection clipboard -loops 2 &
+          sleep 3
+          sqlite3 ~/.local/share/dev.aru.app/aru.db "select count(*) from clipboard where text='aru-history-check'" 2>/dev/null || true
+          # --command-bar from a second launch toggles the bar (what GNOME's shortcut runs).
+          /tmp/Aru.AppImage --command-bar; sleep 2
+          shot 5-command-bar-from-cli
+          /tmp/Aru.AppImage --command-bar; sleep 1
+          pgrep -f Aru.AppImage >/dev/null || pgrep -x aru >/dev/null || { echo "::error::Aru exited"; cat /tmp/aru-out.log; exit 1; }
+          cat ~/.local/share/dev.aru.app/aru.log
+          if grep -qi "panic" ~/.local/share/dev.aru.app/aru.log /tmp/aru-out.log; then echo "::error::Aru panicked"; exit 1; fi
+          pkill -f Aru.AppImage || true
+          pkill -x aru || true
+
+      - name: Start on Wayland (XWayland)
+        if: success() || failure()
+        run: |
+          export XDG_RUNTIME_DIR=/tmp/xdg-runtime; mkdir -p $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
+          weston --backend=headless-backend.so --xwayland --socket=wayland-ci --width=1440 --height=900 >/tmp/weston.log 2>&1 &
+          sleep 4
+          export WAYLAND_DISPLAY=wayland-ci
+          export DISPLAY=$(ls /tmp/.X11-unix | grep -v X99 | sed 's/X/:/' | head -1)
+          echo "XWayland display: $DISPLAY"
+          # Weston starts XWayland on the first X11 client; skip (with a warning)
+          # where this Weston build has no working XWayland.
+          if [ -z "$DISPLAY" ] || ! timeout 20 xdpyinfo >/dev/null 2>&1; then
+            echo "::warning::this runner's Weston has no working XWayland; Wayland start not checked"; cat /tmp/weston.log; exit 0
+          fi
+          if [ -f /tmp/dbus.env ]; then . /tmp/dbus.env; fi
+          export APPIMAGE_EXTRACT_AND_RUN=1 XDG_CURRENT_DESKTOP=GNOME
+          rm -rf ~/.local/share/dev.aru.app
+          /tmp/Aru.AppImage --background > /tmp/aru-wl.log 2>&1 &
+          for i in $(seq 1 60); do xdotool search --name "Aru notch" >/dev/null 2>&1 && break; sleep 2; done
+          W=$(xdotool search --name "Aru notch" | head -1)
+          [ -n "$W" ] || { echo "::error::no notch window on Wayland"; cat /tmp/aru-wl.log; exit 1; }
+          xwininfo -id $W | grep -E "Absolute|Width|Height|Map State"
+          pgrep -x aru >/dev/null || pgrep -f Aru.AppImage >/dev/null || { echo "::error::Aru exited on Wayland"; cat /tmp/aru-wl.log; exit 1; }
+          grep -i "panic" /tmp/aru-wl.log ~/.local/share/dev.aru.app/aru.log && { echo "::error::panic on Wayland"; exit 1; } || true
+          echo "Aru runs on Wayland through XWayland."

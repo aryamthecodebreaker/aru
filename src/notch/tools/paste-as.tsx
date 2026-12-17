@@ -68,7 +68,7 @@ export const tool: ToolDef = {
   name: "Paste as",
   blurb: "Copy text as plain text, tidy JSON, another case, sorted lines and more.",
   icon: ClipboardType,
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["plain text", "advanced paste", "json", "uppercase", "lowercase", "title case", "base64", "url encode", "sort lines"],
   Comp: PasteAs,

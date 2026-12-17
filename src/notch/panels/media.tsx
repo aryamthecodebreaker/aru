@@ -27,7 +27,7 @@ import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
 import { fadeOutIn, setVolume, soundState, SOUNDS, toggleSound, type SoundId } from "../sounds";
-import { IS_MAC } from "../../lib/platform";
+import { IS_LINUX, IS_MAC } from "../../lib/platform";
 
 // ------------------------------------------------------------------ now playing
 
@@ -51,7 +51,9 @@ export function MediaPanel() {
         <p>
           {IS_MAC
             ? "Play something in Spotify or Apple Music. The first time, macOS asks whether Aru may see what's playing: allow it."
-            : "Start a song or video in Spotify, a browser or any media app. Aru follows whatever Windows shows in its media controls."}
+            : IS_LINUX
+              ? "Start a song or video in Spotify, a browser or any media app. Aru follows every player that shows in your desktop's media controls (MPRIS)."
+              : "Start a song or video in Spotify, a browser or any media app. Aru follows whatever Windows shows in its media controls."}
         </p>
       </div>
     );

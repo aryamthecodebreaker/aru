@@ -311,10 +311,18 @@ mod tests {
         // PowerShell opens the file without sharing and waits.
         let f = std::env::temp_dir().join(format!("aru-locked-{}.txt", std::process::id()));
         std::fs::write(&f, "x").unwrap();
-        let script = format!("$s=[IO.File]::Open('{}','Open','ReadWrite','None'); Start-Sleep 15", f.display());
+        let script = format!("$s=[IO.File]::Open('{}','Open','ReadWrite','None'); Start-Sleep 25", f.display());
         let mut child = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &script]).spawn().unwrap();
-        std::thread::sleep(std::time::Duration::from_secs(4));
-        let r = find(&[f.to_string_lossy().into_owned()]).unwrap();
+        // PowerShell can take a while to start on a busy machine: look again
+        // until it holds the file (up to 12 s).
+        let mut r = find(&[f.to_string_lossy().into_owned()]).unwrap();
+        for _ in 0..24 {
+            if r.holders.iter().any(|h| h.pid == child.id()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            r = find(&[f.to_string_lossy().into_owned()]).unwrap();
+        }
         let _ = child.kill();
         let _ = child.wait();
         assert!(r.holders.iter().any(|h| h.pid == child.id()), "{:?}", r.holders);

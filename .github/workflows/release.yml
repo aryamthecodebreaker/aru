@@ -1,4 +1,4 @@
-# Builds Aru for Windows and publishes it as a GitHub Release.
+# Builds Aru for Windows, Mac and Linux and publishes it as one GitHub Release.
 # Push a tag like v0.3.0 (matching the version in tauri.conf.json), or run
 # it by hand from the Actions tab. Download counts show on each release.
 #
@@ -244,14 +244,67 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  linux:
+    name: Linux AppImage and .deb
+    # The oldest supported Ubuntu LTS, so the packages run on it and anything newer.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev file
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm packages
+        run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build the AppImage and .deb
+        run: npx tauri build --bundles appimage,deb
+
+      # The AppImage replaces itself when it updates; a .deb update is
+      # installed with dpkg after the user okays it (pkexec).
+      - name: Sign the updates
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then echo "TAURI_SIGNING_PRIVATE_KEY is not set: existing installs would not get this update." >&2; exit 1; fi
+          b=src-tauri/target/release/bundle
+          mkdir -p out
+          cp "$(ls $b/appimage/*.AppImage | head -1)" out/
+          cp "$(ls $b/deb/*.deb | head -1)" out/
+          for f in out/*.AppImage out/*.deb; do npx tauri signer sign "$f"; done
+          ls -l out
+
+      - name: Keep the Linux files
+        uses: actions/upload-artifact@v7
+        with:
+          name: aru-linux
+          path: out/*
+          if-no-files-found: error
+
   # ------------------------------------------------------- GitHub Release
   # One release per version holding every platform's files, plus the
-  # latest.json that installed copies of Aru check for updates. A Mac build
-  # failure doesn't hold back the Windows release (Macs then just keep their
-  # current version until the next one).
+  # latest.json that installed copies of Aru check for updates. A Mac or
+  # Linux build failure doesn't hold back the Windows release (those copies
+  # then just keep their current version until the next one).
   publish:
     name: Publish the release
-    needs: [windows, macos]
+    needs: [windows, macos, linux]
     if: always() && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -279,8 +332,19 @@ jobs:
               '. + {"darwin-aarch64": {signature: $sig, url: $url}, "darwin-x86_64": {signature: $sig, url: $url}}' <<<"$platforms")
             echo "mac=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::No Mac build: this release is Windows only."
+            echo "::warning::No Mac build: this release has no Mac files."
             echo "mac=false" >> "$GITHUB_OUTPUT"
+          fi
+          appimage=$(cd files && ls *.AppImage 2>/dev/null | head -1 || true)
+          deb=$(cd files && ls *.deb 2>/dev/null | head -1 || true)
+          if [ -n "$appimage" ] && [ -f "files/$appimage.sig" ] && [ -n "$deb" ] && [ -f "files/$deb.sig" ]; then
+            platforms=$(jq --arg asig "$(cat "files/$appimage.sig")" --arg aurl "$base/$appimage" \
+              --arg dsig "$(cat "files/$deb.sig")" --arg durl "$base/$deb" \
+              '. + {"linux-x86_64": {signature: $asig, url: $aurl}, "linux-x86_64-appimage": {signature: $asig, url: $aurl}, "linux-x86_64-deb": {signature: $dsig, url: $durl}}' <<<"$platforms")
+            echo "linux=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No Linux build: this release has no Linux files."
+            echo "linux=false" >> "$GITHUB_OUTPUT"
           fi
           jq -n --arg v "$v" --arg notes "See https://github.com/${{ github.repository }}/releases/tag/v$v" \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$platforms" \
@@ -300,6 +364,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MAC: ${{ steps.files.outputs.mac }}
+          LINUX: ${{ steps.files.outputs.linux }}
         run: |
           set -euo pipefail
           tag="v${{ steps.files.outputs.version }}"
@@ -310,6 +375,7 @@ jobs:
           (cd files && zip -q "${setup%.exe}.zip" "$setup")
           sumfiles=("$setup" "${setup%.exe}.zip")
           if [ "$MAC" = "true" ]; then sumfiles+=($(cd files && ls *.dmg) Aru_universal.app.tar.gz); fi
+          if [ "$LINUX" = "true" ]; then sumfiles+=($(cd files && ls *.AppImage *.deb)); fi
           (cd files && sha256sum "${sumfiles[@]}" > SHA256SUMS.txt && cat SHA256SUMS.txt)
           {
             # What's new: docs/releases/v<version>.md, written with the version
@@ -330,6 +396,10 @@ jobs:
               echo
               echo "**Mac** (macOS 11 or later, Apple silicon and Intel): download the \`_universal.dmg\`, open it and drag Aru to Applications. Aru isn't notarised by Apple, so the first time you open it macOS says it can't check it: open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. ([More help]($repo#mac))"
             fi
+            if [ "$LINUX" = "true" ]; then
+              echo
+              echo "**Linux** (64-bit; Ubuntu 22.04 or newer, Fedora, Arch and others with GNOME, KDE or another desktop): Ubuntu and Debian can install the \`_amd64.deb\`; anywhere else, download the \`.AppImage\`, make it executable and run it. On Wayland, Aru runs through XWayland. ([More help]($repo#linux))"
+            fi
             echo
             echo "Download blocked by your browser? Get **${setup%.exe}.zip** instead, or see [tryaru.app/#install-help](https://tryaru.app/#install-help)."
             echo
@@ -341,6 +411,7 @@ jobs:
           } > notes.md
           files=(files/*_x64-setup.exe files/*_x64-setup.exe.sig files/latest.json "files/${setup%.exe}.zip" files/SHA256SUMS.txt)
           if [ "$MAC" = "true" ]; then files+=(files/*.dmg files/Aru_universal.app.tar.gz files/Aru_universal.app.tar.gz.sig); fi
+          if [ "$LINUX" = "true" ]; then files+=(files/*.AppImage files/*.AppImage.sig files/*.deb files/*.deb.sig); fi
           if gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$tag" "${files[@]}" --clobber --repo "${{ github.repository }}"
           else

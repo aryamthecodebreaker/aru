@@ -53,7 +53,7 @@ import { TOOLS } from "./tools";
 import { openTool, runsHere } from "./tools/types";
 import { pinFront } from "./tools/pin-on-top";
 import { grabText } from "./tools/text-grab";
-import { IS_MAC, THIS_COMPUTER } from "../lib/platform";
+import { IS_LINUX, IS_MAC, THIS_COMPUTER } from "../lib/platform";
 
 export type CommandItem = {
   id: string;
@@ -441,7 +441,7 @@ export function CommandBar(props: {
           void grabText((title, body = "") => props.flash(title, body));
         },
       },
-      ...(IS_MAC
+      ...(IS_MAC || IS_LINUX
         ? []
         : [
             {
@@ -457,7 +457,7 @@ export function CommandBar(props: {
               },
             },
           ]),
-      { id: "act:lock", title: IS_MAC ? "Lock Mac" : "Lock PC", words: ["lock screen", "lock pc", "lock mac"], icon: Lock, run: () => quiet(api.lockPc(), "") },
+      { id: "act:lock", title: IS_MAC ? "Lock Mac" : IS_LINUX ? "Lock screen" : "Lock PC", words: ["lock screen", "lock pc", "lock mac", "lock computer"], icon: Lock, run: () => quiet(api.lockPc(), "") },
       { id: "act:awake1h", title: "Keep awake for 1 hour", words: ["caffeine", "no sleep", "awake"], icon: Zap, run: () => quiet(api.awakeSet(60), "Keeping awake", "For 1 hour") },
       { id: "act:awakeoff", title: `Let ${THIS_COMPUTER} sleep again`, words: ["awake off", "sleep"], icon: Zap, run: () => quiet(api.awakeSet(0), "Keep awake off") },
       { id: "act:dark", title: "Dark mode", words: ["theme", "night"], icon: Moon, run: () => quiet(api.darkModeSet(true), "Dark mode on") },
@@ -663,5 +663,5 @@ const MAC_KEYS: Record<string, string> = { ctrl: "Control", alt: "Option", win: 
 export const prettyHotkey = (h: string) =>
   h
     .split("+")
-    .map((p) => (IS_MAC && MAC_KEYS[p]) || (p === "win" ? "Win" : p.charAt(0).toUpperCase() + p.slice(1)))
+    .map((p) => (IS_MAC && MAC_KEYS[p]) || (p === "win" ? (IS_LINUX ? "Super" : "Win") : p.charAt(0).toUpperCase() + p.slice(1)))
     .join("+");

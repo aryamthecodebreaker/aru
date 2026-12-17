@@ -38,8 +38,10 @@ import { ControlsPanel, DownloadsPanel, ScreenTimePanel, StatsPanel, WeatherPane
 import { TimersPanel } from "./timers";
 import { ClipboardPanel, ColorPanel, ConverterPanel, EmojiPanel, FontPanel, LinksPanel, ShelfPanel } from "./tools";
 import { MessagePanel, NotesPanel, ScratchpadPanel, SnippetsPanel } from "./write";
-import { IS_MAC } from "../../lib/platform";
+import { IS_LINUX, IS_MAC } from "../../lib/platform";
 import { ToolsPanel } from "../tools/panel";
+import { TOOLS } from "../tools";
+import { listedHere } from "../tools/types";
 import { addDays } from "../../lib/format";
 
 export type PanelProps = { go: (id: string) => void; pickColor: () => void; pickFont: () => void };
@@ -53,6 +55,8 @@ export type PanelDef = {
   guide?: (now: number) => string;
   /** Hidden on macOS, where it can't work (snippets need a Windows keyboard hook). */
   windowsOnly?: boolean;
+  /** Needs a native reader Linux doesn't have yet: left out there. */
+  notOnLinux?: boolean;
 };
 
 const short = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
@@ -73,13 +77,13 @@ const ALL_PANELS: PanelDef[] = [
   { id: "converter", title: "Image converter", icon: ImageUp, Comp: ConverterPanel },
   { id: "timers", title: "Timers", icon: Timer, Comp: TimersPanel },
   { id: "stats", title: "System", icon: Cpu, Comp: StatsPanel, guide: () => "Live" },
-  { id: "tools", title: "Tools", icon: Wrench, Comp: ToolsPanel, guide: () => "31 power tools" },
+  { id: "tools", title: "Tools", icon: Wrench, Comp: ToolsPanel, guide: () => `${TOOLS.filter(listedHere).length} power tools` },
   { id: "screentime", title: "Screen time", icon: Hourglass, Comp: ScreenTimePanel },
   { id: "weather", title: "Weather", icon: CloudSun, Comp: WeatherPanel },
   { id: "links", title: "Links", icon: Link, Comp: LinksPanel },
   { id: "emoji", title: "Emoji", icon: Smile, Comp: EmojiPanel, guide: () => "Click to copy" },
-  { id: "color", title: "Colour picker", icon: Pipette, Comp: ColorPanel },
-  { id: "font", title: "Font finder", icon: Type, Comp: FontPanel, guide: () => "Point at any text" },
+  { id: "color", title: "Colour picker", icon: Pipette, Comp: ColorPanel, notOnLinux: true },
+  { id: "font", title: "Font finder", icon: Type, Comp: FontPanel, guide: () => "Point at any text", notOnLinux: true },
   { id: "message", title: "LED message", icon: MessageSquareText, Comp: MessagePanel },
   { id: "sounds", title: "Sounds", icon: Headphones, Comp: SoundsPanel, guide: () => "Synthesised" },
   { id: "scratch", title: "Scratchpad", icon: PenLine, Comp: ScratchpadPanel, guide: () => "Saved as you type" },
@@ -87,6 +91,6 @@ const ALL_PANELS: PanelDef[] = [
   { id: "snippets", title: "Snippets", icon: TextCursorInput, Comp: SnippetsPanel, guide: () => "Type a shortcut anywhere", windowsOnly: true },
 ];
 
-export const PANELS: PanelDef[] = ALL_PANELS.filter((p) => !(IS_MAC && p.windowsOnly));
+export const PANELS: PanelDef[] = ALL_PANELS.filter((p) => !(p.windowsOnly && (IS_MAC || IS_LINUX)) && !(p.notOnLinux && IS_LINUX));
 
 export const panelById = (id: string | undefined) => PANELS.find((p) => p.id === id);

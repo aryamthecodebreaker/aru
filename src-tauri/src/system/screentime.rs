@@ -139,12 +139,22 @@ pub fn idle_secs() -> u64 {
     crate::system::macos::idle_secs()
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+pub fn foreground_app() -> Option<String> {
+    crate::system::linux::frontmost()
+}
+
+#[cfg(target_os = "linux")]
+pub fn idle_secs() -> u64 {
+    crate::system::linux::idle_secs()
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn foreground_app() -> Option<String> {
     None
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn idle_secs() -> u64 {
     0
 }

@@ -178,6 +178,20 @@ def stop(p):
 
 # First run creates the database; then switch the opt-in tools on.
 aru = start()
+# A cold first start on a busy runner can take longer than 12 s.
+for _ in range(60):
+    if os.path.exists(os.path.join(DATA, "aru.db")):
+        break
+    time.sleep(1)
+else:
+    print(f"::error::Aru made no database in 60 s (exit code {aru.poll()})")
+    log = os.path.join(DATA, "aru.log")
+    print("data folder exists:", os.path.isdir(DATA), "| APPDATA:", os.environ.get("APPDATA"))
+    if os.path.exists(log):
+        print(open(log, encoding="utf-8", errors="replace").read()[-4000:])
+    subprocess.run(["tasklist", "/FI", "IMAGENAME eq aru.exe"])
+    subprocess.run([ARU, "--diagnose"], timeout=60)
+time.sleep(2)
 stop(aru)
 db = sqlite3.connect(os.path.join(DATA, "aru.db"))
 for k in ["tool.drag-windows.on", "tool.accent-picker.on", "tool.mouse-helpers.find", "tool.mouse-helpers.wrap"]:

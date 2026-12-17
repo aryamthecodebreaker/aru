@@ -197,32 +197,164 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+/// Linux: PulseAudio or PipeWire (through its pulse server) via `pactl`,
+/// with `wpctl` (PipeWire's own tool) for the main volume when pactl is missing.
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::*;
+    use crate::system::linux::{has, run};
+
+    fn pactl(args: &[&str]) -> Result<String, String> {
+        run("pactl", args)
+    }
+
+    pub fn mixer() -> Result<Mixer, String> {
+        if !has("pactl") {
+            let out = run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]).map_err(|_| "No sound server found (pactl or wpctl).".to_string())?;
+            let (volume, muted) = parse_wpctl(&out).ok_or("unreadable volume")?;
+            let mic = run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).ok().and_then(|o| parse_wpctl(&o)).map(|v| v.1);
+            return Ok(Mixer { volume, muted, mic_muted: mic, apps: vec![] });
+        }
+        let volume = parse_percent(&pactl(&["get-sink-volume", "@DEFAULT_SINK@"])?).ok_or("unreadable volume")?;
+        let muted = parse_yes(&pactl(&["get-sink-mute", "@DEFAULT_SINK@"])?);
+        let mic_muted = pactl(&["get-source-mute", "@DEFAULT_SOURCE@"]).ok().map(|o| parse_yes(&o));
+        let apps = pactl(&["-f", "json", "list", "sink-inputs"]).ok().map(|j| parse_sink_inputs(&j)).unwrap_or_default();
+        Ok(Mixer { volume, muted, mic_muted, apps: apps.into_iter().map(|(_, a)| a).collect() })
+    }
+    pub fn set_master(v: f32) -> Result<(), String> {
+        let pct = (v.clamp(0.0, 1.0) * 100.0).round() as u32;
+        if has("pactl") {
+            pactl(&["set-sink-mute", "@DEFAULT_SINK@", "0"])?;
+            pactl(&["set-sink-volume", "@DEFAULT_SINK@", &format!("{pct}%")]).map(|_| ())
+        } else {
+            run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "0"])?;
+            run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{pct}%")]).map(|_| ())
+        }
+    }
+    pub fn set_master_mute(on: bool) -> Result<(), String> {
+        let v = if on { "1" } else { "0" };
+        if has("pactl") {
+            pactl(&["set-sink-mute", "@DEFAULT_SINK@", v]).map(|_| ())
+        } else {
+            run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", v]).map(|_| ())
+        }
+    }
+    pub fn set_mic_mute(on: bool) -> Result<(), String> {
+        let v = if on { "1" } else { "0" };
+        if has("pactl") {
+            pactl(&["set-source-mute", "@DEFAULT_SOURCE@", v]).map(|_| ())
+        } else {
+            run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SOURCE@", v]).map(|_| ())
+        }
+    }
+    fn inputs_of(pid: u32) -> Result<Vec<u32>, String> {
+        let j = pactl(&["-f", "json", "list", "sink-inputs"])?;
+        let ids: Vec<u32> = parse_sink_inputs(&j).into_iter().filter(|(_, a)| a.pid == pid).map(|(i, _)| i).collect();
+        if ids.is_empty() {
+            Err("That app isn't playing sound any more.".into())
+        } else {
+            Ok(ids)
+        }
+    }
+    pub fn set_app_volume(pid: u32, v: f32) -> Result<(), String> {
+        let pct = format!("{}%", (v.clamp(0.0, 1.0) * 100.0).round() as u32);
+        for i in inputs_of(pid)? {
+            pactl(&["set-sink-input-volume", &i.to_string(), &pct])?;
+        }
+        Ok(())
+    }
+    pub fn set_app_mute(pid: u32, on: bool) -> Result<(), String> {
+        for i in inputs_of(pid)? {
+            pactl(&["set-sink-input-mute", &i.to_string(), if on { "1" } else { "0" }])?;
+        }
+        Ok(())
+    }
+}
+
+/// "Volume: front-left: 26214 /  40% / -23.88 dB,   front-right: ..." -> 0.40
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_percent(s: &str) -> Option<f32> {
+    let pcts: Vec<f32> = s.split('/').filter_map(|p| p.trim().strip_suffix('%')?.trim().parse::<f32>().ok()).collect();
+    (!pcts.is_empty()).then(|| (pcts.iter().sum::<f32>() / pcts.len() as f32 / 100.0).clamp(0.0, 1.5))
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_yes(s: &str) -> bool {
+    s.split(':').nth(1).is_some_and(|v| v.trim().eq_ignore_ascii_case("yes"))
+}
+
+/// "Volume: 0.40 [MUTED]" -> (0.40, true)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_wpctl(s: &str) -> Option<(f32, bool)> {
+    let v = s.split_whitespace().nth(1)?.parse::<f32>().ok()?;
+    Some((v, s.contains("[MUTED]")))
+}
+
+/// `pactl -f json list sink-inputs` -> (sink input index, app).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_sink_inputs(json: &str) -> Vec<(u32, AppVolume)> {
+    let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(json) else { return vec![] };
+    items
+        .iter()
+        .filter_map(|it| {
+            let idx = it.get("index")?.as_u64()? as u32;
+            let props = it.get("properties")?;
+            let pid = props.get("application.process.id").and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))?.parse().ok()?;
+            let name = props.get("application.name").and_then(|v| v.as_str()).unwrap_or("App").to_string();
+            let vols: Vec<f32> = it
+                .get("volume")
+                .and_then(|v| v.as_object())
+                .map(|o| o.values().filter_map(|c| c.get("value_percent")?.as_str()?.trim_end_matches('%').trim().parse::<f32>().ok()).collect())
+                .unwrap_or_default();
+            let volume = if vols.is_empty() { 1.0 } else { vols.iter().sum::<f32>() / vols.len() as f32 / 100.0 };
+            let muted = it.get("mute").and_then(|v| v.as_bool()).unwrap_or(false);
+            let active = !it.get("corked").and_then(|v| v.as_bool()).unwrap_or(false);
+            Some((idx, AppVolume { pid, name, volume, muted, active }))
+        })
+        .collect()
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod imp {
     use super::*;
     pub fn mixer() -> Result<Mixer, String> {
-        Err("Only on Windows".into())
+        Err("Not on this system".into())
     }
     pub fn set_master(_v: f32) -> Result<(), String> {
-        Err("Only on Windows".into())
+        Err("Not on this system".into())
     }
     pub fn set_master_mute(_on: bool) -> Result<(), String> {
-        Err("Only on Windows".into())
+        Err("Not on this system".into())
     }
     pub fn set_mic_mute(_on: bool) -> Result<(), String> {
-        Err("Only on Windows".into())
+        Err("Not on this system".into())
     }
     pub fn set_app_volume(_pid: u32, _v: f32) -> Result<(), String> {
-        Err("Only on Windows".into())
+        Err("Not on this system".into())
     }
     pub fn set_app_mute(_pid: u32, _on: bool) -> Result<(), String> {
-        Err("Only on Windows".into())
+        Err("Not on this system".into())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_pactl_and_wpctl() {
+        assert_eq!(parse_percent("Volume: front-left: 26214 /  40% / -23.88 dB,   front-right: 26214 /  40% / -23.88 dB\n"), Some(0.4));
+        assert!(parse_yes("Mute: yes\n"));
+        assert!(!parse_yes("Mute: no\n"));
+        assert_eq!(parse_wpctl("Volume: 0.40 [MUTED]\n"), Some((0.4, true)));
+        let j = r#"[{"index":42,"corked":false,"mute":false,"volume":{"front-left":{"value":32768,"value_percent":"50%"},"front-right":{"value":32768,"value_percent":"50%"}},"properties":{"application.name":"Firefox","application.process.id":"1234"}}]"#;
+        let a = parse_sink_inputs(j);
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].0, 42);
+        assert_eq!(a[0].1.pid, 1234);
+        assert_eq!(a[0].1.name, "Firefox");
+        assert!((a[0].1.volume - 0.5).abs() < 1e-6);
+    }
 
     #[test]
     fn mac_volume_settings() {

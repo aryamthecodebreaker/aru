@@ -1,6 +1,6 @@
 [package]
 name = "aru"
-version = "0.3.2"
+version = "0.3.3"
 description = "Aru: a hover notch plus mail, calendar, money and AI usage in one place."
 authors = ["Aru contributors"]
 edition = "2021"
@@ -26,8 +26,9 @@ serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 # keyring v3 ships no platform backend by default; opt into Credential
-# Manager on Windows and the login Keychain on macOS.
-keyring = { version = "3", features = ["windows-native", "apple-native"] }
+# Manager on Windows, the login Keychain on macOS and the Secret Service
+# (GNOME Keyring / KWallet) on Linux.
+keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 base64 = "0.22"
 rand = "0.8"
 sha2 = "0.10"
@@ -101,6 +102,15 @@ objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSEnum
 objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSWorkspace", "NSRunningApplication", "NSWindow", "NSResponder", "NSScreen", "NSApplication", "NSGraphics", "NSColor", "NSColorSampler", "NSColorSpace", "NSImage", "NSBitmapImageRep", "NSImageRep", "block2"] }
 block2 = "0.6"
 global-hotkey = "0.7"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+# The notch window's input shape (clicks pass through outside the pill).
+gtk = "0.18"
+# Active window, idle time and clipboard formats on X11 (and XWayland).
+x11rb = { version = "0.13", features = ["screensaver"] }
+global-hotkey = "0.7"
+arboard = { version = "3", default-features = false }
 
 # Dev builds: no debug info for dependencies (it was ~5 GB of target/), and
 # only line tables for Aru itself, enough for panic locations in aru.log.

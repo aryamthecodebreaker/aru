@@ -114,7 +114,12 @@ fn primary_button_down() -> bool {
     crate::system::macos::left_button_down()
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+fn primary_button_down() -> bool {
+    crate::system::linux::left_button_down()
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn primary_button_down() -> bool {
     false
 }
@@ -176,7 +181,30 @@ fn keep_out_of_alt_tab(w: &WebviewWindow) {
     });
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+/// On Linux: above other windows, on every workspace, out of the taskbar,
+/// Alt+Tab and the workspace switcher, and able to take the keyboard for
+/// the command bar. GTK wants this on the main thread.
+#[cfg(target_os = "linux")]
+fn keep_out_of_alt_tab(w: &WebviewWindow) {
+    let w2 = w.clone();
+    let _ = w.run_on_main_thread(move || {
+        use gtk::prelude::{GtkWindowExt, WidgetExt};
+        let Ok(gw) = w2.gtk_window() else { return };
+        gw.set_keep_above(true);
+        gw.set_skip_taskbar_hint(true);
+        gw.set_skip_pager_hint(true);
+        gw.set_accept_focus(true);
+        gw.stick();
+        // A dock: window managers leave docks where they're put (the window
+        // is wider than the pill and hangs past the screen edges), keep them
+        // above other windows and out of Alt+Tab. Must be set before it maps.
+        if !gw.is_visible() {
+            gw.set_type_hint(gtk::gdk::WindowTypeHint::Dock);
+        }
+    });
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn keep_out_of_alt_tab(_w: &WebviewWindow) {}
 
 /// Bring the notch to the front of the always-on-top band. Numa's notch is
@@ -206,8 +234,50 @@ fn raise(w: &WebviewWindow) {
     });
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+fn raise(w: &WebviewWindow) {
+    let w2 = w.clone();
+    let _ = w.run_on_main_thread(move || {
+        use gtk::prelude::WidgetExt;
+        if let Some(gdk) = w2.gtk_window().ok().and_then(|g| g.window()) {
+            gdk.raise();
+        }
+    });
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn raise(_w: &WebviewWindow) {}
+
+/// Let clicks fall through to the windows below. On Linux the pill itself
+/// keeps taking the pointer: on Wayland desktops Aru only learns where the
+/// pointer is while it's over one of Aru's own windows (XWayland), so a
+/// fully click-through pill could never be hovered.
+fn pass_through(app: &AppHandle, w: &WebviewWindow) {
+    // (tao's own version on Linux panics if the window isn't on screen yet.)
+    #[cfg(not(target_os = "linux"))]
+    let _ = w.set_ignore_cursor_events(true);
+    #[cfg(target_os = "linux")]
+    {
+        let rect = *app.state::<NotchState>().hit.lock().unwrap_or_else(|e| e.into_inner());
+        let k = w.scale_factor().unwrap_or(1.0) * zoom_of(app);
+        let w2 = w.clone();
+        let _ = w.run_on_main_thread(move || {
+            use gtk::prelude::WidgetExt;
+            let Some(gdk) = w2.gtk_window().ok().and_then(|g| g.window()) else { return };
+            // GDK works in its own (unscaled) units: undo the device scale.
+            let s = (w2.scale_factor().unwrap_or(1.0)).max(1.0);
+            let r = gtk::cairo::RectangleInt::new(
+                (rect.x * k / s).floor() as i32,
+                (rect.y * k / s).floor() as i32,
+                (rect.w * k / s).ceil() as i32,
+                (rect.h * k / s).ceil() as i32,
+            );
+            gdk.input_shape_combine_region(&gtk::cairo::Region::create_rectangle(&r), 0, 0);
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+}
 
 /// A screen as (x, y, width, height) in physical pixels.
 pub type Screen = (i32, i32, i32, i32);
@@ -397,7 +467,14 @@ pub fn place(app: &AppHandle) -> Result<(), String> {
     // WIN_W x WIN_H CSS px and only the window grows or shrinks.
     let _ = w.set_size(tauri::LogicalSize::new(WIN_W * zoom, WIN_H * zoom));
     let _ = w.set_zoom(zoom);
-    let size = w.outer_size().map_err(|e| e.to_string())?;
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut size = w.outer_size().map_err(|e| e.to_string())?;
+    // GTK reports the old size until the resize above lands (and nothing
+    // before the window is first shown): use the size just asked for.
+    #[cfg(target_os = "linux")]
+    {
+        size.width = (WIN_W * zoom * w.scale_factor().unwrap_or(1.0)).round() as u32;
+    }
     let pos = mon.position();
     let pill = (PILL_W * zoom * w.scale_factor().unwrap_or(1.0)) as i32;
     let mon_w = mon.size().width as i32;
@@ -410,10 +487,13 @@ pub fn place(app: &AppHandle) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
         let _ = w.set_always_on_top(true);
     }
-    let _ = w.set_ignore_cursor_events(true);
+    pass_through(app, &w);
     keep_out_of_alt_tab(&w);
     w.show().map_err(|e| e.to_string())?;
     keep_out_of_alt_tab(&w);
+    // Linux shapes the clickable area once the window is on screen.
+    #[cfg(target_os = "linux")]
+    pass_through(app, &w);
     Ok(())
 }
 
@@ -524,17 +604,34 @@ fn give_focus_back(pid: isize) {
     crate::system::macos::activate_pid(pid as i32);
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+// On Linux the handle is the X11 window that had the keyboard; Aru's own
+// windows read as 0, so they never count as "the previous app".
+#[cfg(target_os = "linux")]
 fn handle_of(_w: &WebviewWindow) -> isize {
     0
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+fn foreground() -> isize {
+    crate::system::linux::active_window_not_ours() as isize
+}
+
+#[cfg(target_os = "linux")]
+fn give_focus_back(win: isize) {
+    crate::system::linux::activate_window(win as u32);
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+fn handle_of(_w: &WebviewWindow) -> isize {
+    0
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn foreground() -> isize {
     0
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn give_focus_back(_h: isize) {}
 
 /// The global shortcut: open the command bar, or close it if it's open.
@@ -580,7 +677,7 @@ pub fn command_close(app: &AppHandle, refocus: bool) {
     st.open.store(false, Ordering::SeqCst);
     st.reset.store(true, Ordering::SeqCst);
     if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.set_ignore_cursor_events(true);
+        pass_through(app, &w);
     }
     let _ = app.emit_to(LABEL, "notch:command", false);
     let _ = app.emit_to(LABEL, "notch:hover", false);
@@ -640,6 +737,8 @@ pub fn start_hover_loop(app: AppHandle) {
         // The page's memory is trimmed while nobody is near the notch.
         let mut last_active = Instant::now();
         let mut trimmed = false;
+        #[cfg(target_os = "linux")]
+        let mut last_pass: Option<Rect> = None;
         loop {
             // A panic in one tick is logged and the loop carries on.
             crate::life::guarded(|| {
@@ -705,6 +804,12 @@ pub fn start_hover_loop(app: AppHandle) {
                 let lx = (cur.x - pos.x as f64) / scale / z;
                 let ly = (cur.y - pos.y as f64) / scale / z;
                 let rect = *st.hit.lock().unwrap_or_else(|e| e.into_inner());
+                // Linux: the pill's clickable area follows its size (alerts widen it).
+                #[cfg(target_os = "linux")]
+                if !inside && last_pass != Some(rect) {
+                    last_pass = Some(rect);
+                    pass_through(&app, &w);
+                }
                 let now_in = rect.contains(lx, ly, if inside { 6.0 } else { 0.0 });
                 // 120 px around the visible area counts as near: from there
                 // the pointer can't reach it within one slow tick.
@@ -732,7 +837,7 @@ pub fn start_hover_loop(app: AppHandle) {
                         hold = false;
                         entered = None;
                         left_at = None;
-                        let _ = w.set_ignore_cursor_events(true);
+                        pass_through(&app, &w);
                         keep_out_of_alt_tab(&w);
                         if st.open.swap(false, Ordering::SeqCst) {
                             let _ = app.emit_to(LABEL, "notch:hover", false);
