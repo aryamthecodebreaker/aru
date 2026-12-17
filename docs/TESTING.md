@@ -119,3 +119,30 @@ To measure a change, on the same machine and plugged in:
 Run five matched trials and an idle pass on battery. Record OS build,
 hardware, power mode and display count, and report the median with the raw
 values. Keep timings local; Aru has no telemetry.
+
+## Memory
+
+Aru sits beside everything else all day, so it has to stay light. What keeps
+it that way:
+
+- The main window is made when it is first opened, not at start, and let go
+  a minute after it is closed (`show_main_at` / `hide_main` in
+  `src-tauri/src/lib.rs`). Starting at login costs only the notch.
+- On Windows the notch page is asked to use less memory (WebView2's low
+  memory target) after 30 s with nobody near it, and goes back to normal as
+  the pointer comes within reach, before the board opens
+  (`webview_memory_low` in `src-tauri/src/notch.rs`).
+
+Checks:
+
+- `.github/workflows/memory.yml` builds Aru on Windows and measures it the
+  way Task Manager does (Aru plus its WebView2 processes, private working
+  set) idle at login, with the main window open, and after closing it
+  (`scripts/mem-check.ps1`). It fails a change that goes over
+  `scripts/memory-budget.json`, and measures the latest release beside it
+  for comparison. If a change needs a higher budget, say why in the PR.
+- `P01-board-memory` and `P01-main-memory` in `scripts/demo-check.mjs` open
+  and close the board through every panel, and switch every main section,
+  many times over: after garbage collection the JS heap, DOM nodes and
+  listeners must come back to where they were, and each window's settled
+  heap must stay under its budget.

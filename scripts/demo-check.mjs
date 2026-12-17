@@ -235,6 +235,77 @@ await scenario("F01-fresh-timer", "w=notch&fresh", async (page) => {
   return n === 1 ? "" : `expected one visible timer, saw ${n}`;
 });
 
+// P01: memory. Open the board, visit every panel, close it, many times
+// over; after garbage collection the page must settle back, not keep
+// growing (docs/TESTING.md, "Memory"). Also holds the settled JS heap of
+// each window to a budget, so a heavy dependency or cache shows up here.
+const HEAP_BUDGET_MB = { notch: 24, main: 28 };
+async function heap(page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("HeapProfiler.collectGarbage");
+  await cdp.send("HeapProfiler.collectGarbage");
+  await cdp.send("Performance.enable");
+  const { metrics } = await cdp.send("Performance.getMetrics");
+  const m = Object.fromEntries(metrics.map((x) => [x.name, x.value]));
+  await cdp.detach();
+  return { mb: m.JSHeapUsedSize / 1048576, nodes: m.Nodes, listeners: m.JSEventListeners };
+}
+const fmt = (h) => `${h.mb.toFixed(1)} MB heap, ${h.nodes} nodes, ${h.listeners} listeners`;
+await scenario("P01-board-memory", "w=notch", async (page) => {
+  const titles = await (async () => {
+    await page.evaluate(() => window.__aruEmit("notch:hover", true));
+    await page.waitForTimeout(400);
+    await page.locator("button.apps-btn").click();
+    const t = await page.locator(".apps-grid .app-tile span").allInnerTexts();
+    await page.evaluate(() => window.__aruEmit("notch:hover", false));
+    return t;
+  })();
+  const cycle = async () => {
+    for (const t of titles) {
+      await page.evaluate(() => window.__aruEmit("notch:hover", true));
+      await page.waitForTimeout(60);
+      await page.locator("button.apps-btn").click();
+      await page.locator(".apps-grid .app-tile", { hasText: t }).first().click();
+      await page.waitForTimeout(80);
+      await page.evaluate(() => window.__aruEmit("notch:hover", false));
+      await page.waitForTimeout(60);
+    }
+  };
+  await cycle();
+  await cycle();
+  await page.waitForTimeout(1500);
+  const warm = await heap(page);
+  for (let i = 0; i < 4; i++) await cycle();
+  await page.waitForTimeout(1500);
+  const after = await heap(page);
+  console.log(`      notch warm: ${fmt(warm)}; after ${4 * titles.length} more open/close: ${fmt(after)}`);
+  if (warm.mb > HEAP_BUDGET_MB.notch) return `notch heap ${warm.mb.toFixed(1)} MB is over its ${HEAP_BUDGET_MB.notch} MB budget`;
+  if (after.mb - warm.mb > 2) return `heap grew ${(after.mb - warm.mb).toFixed(1)} MB over repeated open/close`;
+  if (after.nodes > warm.nodes * 1.15 + 50) return `DOM nodes grew from ${warm.nodes} to ${after.nodes}`;
+  if (after.listeners > warm.listeners * 1.15 + 20) return `listeners grew from ${warm.listeners} to ${after.listeners}`;
+  return "";
+});
+await scenario("P01-main-memory", "", async (page) => {
+  const names = await page.locator("nav.rail .rail-btn .grow").allInnerTexts();
+  const cycle = async () => {
+    for (const n of names) {
+      await page.locator("nav.rail .rail-btn", { hasText: n }).first().click();
+      await page.waitForTimeout(120);
+    }
+  };
+  await cycle();
+  await page.waitForTimeout(1500);
+  const warm = await heap(page);
+  for (let i = 0; i < 5; i++) await cycle();
+  await page.waitForTimeout(1500);
+  const after = await heap(page);
+  console.log(`      main warm: ${fmt(warm)}; after 5 more passes: ${fmt(after)}`);
+  if (warm.mb > HEAP_BUDGET_MB.main) return `main heap ${warm.mb.toFixed(1)} MB is over its ${HEAP_BUDGET_MB.main} MB budget`;
+  if (after.mb - warm.mb > 2) return `heap grew ${(after.mb - warm.mb).toFixed(1)} MB over repeated section switches`;
+  if (after.nodes > warm.nodes * 1.15 + 50) return `DOM nodes grew from ${warm.nodes} to ${after.nodes}`;
+  return "";
+});
+
 await browser.close();
 writeFileSync(`${OUT}/results.json`, JSON.stringify({ clock: CLOCK.toISOString(), results }, null, 2));
 const failed = results.filter((r) => r.ok === false);

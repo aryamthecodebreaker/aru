@@ -123,6 +123,7 @@ dependencies = [
  "url",
  "walkdir",
  "webpki-roots",
+ "webview2-com",
  "windows",
 ]
 

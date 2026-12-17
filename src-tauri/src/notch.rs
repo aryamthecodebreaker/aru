@@ -594,6 +594,35 @@ pub fn command_close(app: &AppHandle, refocus: bool) {
 /// on the visible area for `DWELL` with no button held, false when it leaves
 /// (debounced, so moving from the pill into the opening board doesn't
 /// flicker). While a drag is on, it moves the window with the cursor instead.
+/// How long the notch must sit untouched before its page is asked to use
+/// less memory.
+const TRIM_AFTER: Duration = Duration::from_secs(30);
+
+/// Ask WebView2 to keep the notch page small ("low" memory target: it trims
+/// caches and lets idle memory be paged out) while the pill is just sitting
+/// there, and back to normal when the pointer heads for it. Windows only;
+/// WKWebView and WebKitGTK have no equivalent switch.
+#[cfg(windows)]
+pub fn webview_memory_low(w: &WebviewWindow, low: bool) {
+    let _ = w.with_webview(move |wv| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows::core::Interface;
+        // SAFETY: plain COM calls on the live controller, on the UI thread
+        // (with_webview runs the closure there).
+        unsafe {
+            let Ok(core) = wv.controller().CoreWebView2() else { return };
+            let Ok(core19) = core.cast::<ICoreWebView2_19>() else { return };
+            let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+            let _ = core19.SetMemoryUsageTargetLevel(level);
+        }
+    });
+}
+
+#[cfg(not(windows))]
+pub fn webview_memory_low(_w: &WebviewWindow, _low: bool) {}
+
 pub fn start_hover_loop(app: AppHandle) {
     std::thread::spawn(move || {
         let st = app.state::<NotchState>();
@@ -608,6 +637,9 @@ pub fn start_hover_loop(app: AppHandle) {
         // Screen checks (monitor changes, full-screen apps) run about once a second.
         let mut last_check = Instant::now();
         let mut fullscreen = false;
+        // The page's memory is trimmed while nobody is near the notch.
+        let mut last_active = Instant::now();
+        let mut trimmed = false;
         loop {
             // A panic in one tick is logged and the loop carries on.
             crate::life::guarded(|| {
@@ -626,6 +658,19 @@ pub fn start_hover_loop(app: AppHandle) {
                 if drag.is_none() && last_check.elapsed() >= Duration::from_millis(1000) {
                     last_check = Instant::now();
                     check_screen(&app, &w, inside, &mut fullscreen);
+                }
+                // Back to normal as soon as the pointer comes near (before the
+                // board opens); trimmed after a quiet spell with it closed.
+                let active = inside || !far || st.open.load(Ordering::SeqCst) || st.command.load(Ordering::SeqCst) || drag.is_some();
+                if active {
+                    last_active = Instant::now();
+                    if trimmed {
+                        trimmed = false;
+                        webview_memory_low(&w, false);
+                    }
+                } else if !trimmed && last_active.elapsed() >= TRIM_AFTER {
+                    trimmed = true;
+                    webview_memory_low(&w, true);
                 }
                 let (Ok(cur), Ok(pos), Ok(scale)) = (app.cursor_position(), w.outer_position(), w.scale_factor()) else {
                     return;

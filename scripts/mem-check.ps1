@@ -40,7 +40,7 @@ function Tree([int]$root) {
   return $all | Where-Object { $ids -contains $_.ProcessId }
 }
 
-function Measure([string]$phase) {
+function Get-Mem([string]$phase) {
   $aru = Get-Process -Name Aru -ErrorAction Stop | Sort-Object StartTime | Select-Object -First 1
   $procs = Tree $aru.Id
   # Private working set = Task Manager's "Memory" column.
@@ -68,16 +68,16 @@ $results = @()
 
 Start-Process -FilePath $Exe -ArgumentList "--background"
 Start-Sleep $Settle
-$results += Measure "idle"
+$results += Get-Mem "idle"
 
 Start-Process -FilePath $Exe
 Start-Sleep 20
-$results += Measure "main"
+$results += Get-Mem "main"
 
-$h = [W]::FindWindow($null, "Aru")
+$h = [W]::FindWindow([NullString]::Value, "Aru")
 if ($h -ne [IntPtr]::Zero) { [void][W]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) } else { Write-Host "main window not found" }
 Start-Sleep $AfterClose
-$results += Measure "closed"
+$results += Get-Mem "closed"
 
 Get-Process -Name Aru -ErrorAction SilentlyContinue | Stop-Process -Force
 Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*EBWebView*" } | Stop-Process -Force -ErrorAction SilentlyContinue
