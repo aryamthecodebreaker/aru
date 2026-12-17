@@ -932,10 +932,7 @@ pub fn notch_set_hit(state: State<NotchState>, rect: Rect) {
 
 #[tauri::command]
 pub fn open_main(app: AppHandle, view: Option<String>) -> R<()> {
-    crate::show_main(&app);
-    if let Some(v) = view {
-        let _ = app.emit_to("main", "navigate", v);
-    }
+    crate::show_main_at(&app, view.as_deref());
     Ok(())
 }
 

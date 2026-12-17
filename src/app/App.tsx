@@ -26,12 +26,17 @@ const NAV: { id: string; label: string; icon: LucideIcon }[] = [
 /** Routes are plain strings so the notch can deep-link: "inbox:all",
  *  "inbox:you@gmail.com", "calendar", "money", "settings". */
 export function App() {
-  const [route, setRoute] = useState("inbox:all");
+  // The window is made on demand, so the notch's deep link arrives as
+  // `?view=` when it opens and as a "navigate" event once it exists.
+  const [route, setRoute] = useState(() => routeFor(new URLSearchParams(location.search).get("view")));
   useEvent<string>("navigate", (v) => {
     // "setup" isn't a page: it opens the email setup guide over the current one.
     if (v === "setup") return setupOpen.set(true);
-    setRoute(v === "inbox" ? "inbox:all" : v);
+    setRoute(routeFor(v));
   });
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get("view") === "setup") setupOpen.set(true);
+  }, []);
   const [section, arg = ""] = splitRoute(route);
   const unread = usePoll(() => api.mailUnread(), 120_000);
   useEvent<Unread[]>("mail:unread", (u) => unread.set(u));
@@ -94,6 +99,10 @@ export function App() {
 function splitRoute(r: string): [string, string?] {
   const i = r.indexOf(":");
   return i < 0 ? [r] : [r.slice(0, i), r.slice(i + 1)];
+}
+
+function routeFor(v: string | null): string {
+  return !v || v === "inbox" || v === "setup" ? "inbox:all" : v;
 }
 
 function TitleBar() {

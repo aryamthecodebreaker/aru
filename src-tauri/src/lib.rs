@@ -27,13 +27,14 @@ mod vault;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use rusqlite::Connection;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, WindowEvent,
+    Emitter, Manager, WindowEvent,
 };
 
 #[derive(Default)]
@@ -55,16 +56,71 @@ pub struct AppState {
 }
 
 pub fn show_main(app: &tauri::AppHandle) {
+    show_main_at(app, None);
+}
+
+/// The main window is made when it is first opened, not at start, and let
+/// go a minute after it is closed (see `hide_main`): Aru spends most of the
+/// day as just the notch, and a hidden window still holds a whole page in
+/// memory. `view` is where to open it ("calendar", "inbox:you@x.com", ...).
+pub fn show_main_at(app: &tauri::AppHandle, view: Option<&str>) {
     // On a Mac, Aru lives in the menu bar; it gets a Dock icon (and Cmd-Tab
     // entry) only while its window is open.
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        fit_on_screen(&w);
-        let _ = w.show();
-        let _ = w.set_focus();
+    MAIN_GEN.fetch_add(1, Ordering::SeqCst);
+    let w = match app.get_webview_window(MAIN) {
+        Some(w) => {
+            if let Some(v) = view {
+                let _ = app.emit_to(MAIN, "navigate", v);
+            }
+            w
+        }
+        None => match build_main(app, view) {
+            Some(w) => w,
+            None => return,
+        },
+    };
+    let _ = w.unminimize();
+    fit_on_screen(&w);
+    let _ = w.show();
+    let _ = w.set_focus();
+}
+
+const MAIN: &str = "main";
+/// Bumped on every show and hide, so a pending release only fires if the
+/// window has stayed hidden since.
+static MAIN_GEN: AtomicU64 = AtomicU64::new(0);
+/// How long a closed main window is kept, so closing and reopening it
+/// straight away stays instant.
+const MAIN_KEEP: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn build_main(app: &tauri::AppHandle, view: Option<&str>) -> Option<tauri::WebviewWindow> {
+    // Same window as tauri.conf.json (and tauri.macos.conf.json) describe;
+    // it is marked `"create": false` there so it isn't made at start.
+    let mut cfg = app.config().app.windows.iter().find(|w| w.label == MAIN)?.clone();
+    if let Some(v) = view {
+        cfg.url = tauri::WebviewUrl::App(format!("index.html?view={}", url_encode(v)).into());
     }
+    let built = tauri::WebviewWindowBuilder::from_config(app, &cfg)
+        .map(|b| b.background_color(tauri::window::Color(11, 11, 12, 255)))
+        .and_then(|b| b.build());
+    match built {
+        Ok(w) => Some(w),
+        Err(e) => {
+            life::log(&format!("main window: {e}"));
+            None
+        }
+    }
+}
+
+fn url_encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 /// Shrink and centre the main window when it doesn't fit the screen it is
@@ -91,8 +147,21 @@ fn fit_on_screen(w: &tauri::WebviewWindow) {
 /// Hide the main window; Aru and its notch keep running. On a Mac the Dock
 /// icon goes too.
 pub fn hide_main(app: &tauri::AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
+    if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.hide();
+        let gen = MAIN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(MAIN_KEEP);
+            if MAIN_GEN.load(Ordering::SeqCst) != gen {
+                return; // opened again since
+            }
+            if let Some(w) = app.get_webview_window(MAIN) {
+                if !w.is_visible().unwrap_or(true) {
+                    let _ = w.destroy();
+                }
+            }
+        });
     }
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -239,7 +308,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             // Closing the main window hides it; Aru keeps running in the tray.
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
+                if window.label() == MAIN {
                     api.prevent_close();
                     hide_main(window.app_handle());
                 }

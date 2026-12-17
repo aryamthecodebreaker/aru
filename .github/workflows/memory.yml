@@ -1,0 +1,56 @@
+# How much memory Aru uses on a real Windows PC, as Task Manager counts it
+# (Aru.exe plus its WebView2 processes): idle with only the pill, with the
+# main window open, and after the main window is closed. This build is held
+# to scripts/memory-budget.json; the latest release is measured beside it so
+# a change can be compared. See docs/TESTING.md, "Memory".
+name: Memory
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: memory-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Memory on Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build this version
+        run: npx tauri build --no-bundle
+
+      - name: Latest release (for comparison)
+        shell: powershell
+        continue-on-error: true
+        run: |
+          powershell -c "irm https://tryaru.app/install.ps1|iex"
+          Start-Sleep 8
+          $exe = (Get-Process -Name Aru | Select-Object -First 1).Path
+          & scripts/mem-check.ps1 -Exe $exe -Label "latest release"
+
+      - name: This version, against the budget
+        shell: powershell
+        run: scripts/mem-check.ps1 -Exe src-tauri/target/release/aru.exe -Label "this build" -Budget scripts/memory-budget.json
