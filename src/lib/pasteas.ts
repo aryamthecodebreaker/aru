@@ -30,9 +30,19 @@ export const PASTE_AS: PasteAs[] = [
   { id: "jsonmin", label: "Minified JSON", group: "Code", run: (s) => JSON.stringify(parseJson(s)) },
   { id: "urlenc", label: "URL-encoded", group: "Code", run: (s) => encodeURIComponent(s) },
   { id: "urldec", label: "URL-decoded", group: "Code", run: (s) => tryOr(() => decodeURIComponent(s.replace(/\+/g, " ")), "That isn't URL-encoded text.") },
-  { id: "b64", label: "Base64", group: "Code", run: (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))) },
+  { id: "b64", label: "Base64", group: "Code", run: encodeBase64 },
   { id: "b64dec", label: "From Base64", group: "Code", run: (s) => tryOr(() => new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(s.trim().replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))), "That isn't Base64 text.") },
 ];
+
+function encodeBase64(s: string): string {
+  const bytes = new TextEncoder().encode(s);
+  const CHUNK_SIZE = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK_SIZE));
+  }
+  return btoa(binary);
+}
 
 function tryOr(f: () => string, why: string): string {
   try {
