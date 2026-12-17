@@ -11,6 +11,12 @@ describe("calc", () => {
     expect(calc("10/4")).toBe(2.5);
     expect(calc("= 7 - 10")).toBe(-3);
   });
+  it("distinguishes percentages before multiplication or division from modulo", () => {
+    expect(calc("20% * 50")).toBe(10);
+    expect(calc("20% / 4")).toBe(0.05);
+    expect(calc("10 % 3")).toBe(1);
+    expect(calc("100 - 20%")).toBe(80);
+  });
   it("reads friendly input", () => {
     expect(calc("12,500 * 2")).toBe(25000);
     expect(calc("3 x 4")).toBe(12);

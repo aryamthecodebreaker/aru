@@ -95,8 +95,11 @@ export function calc(src: string): number | null {
     pct = false;
     while (isOp("*") || isOp("/") || isOp("%")) {
       const op = toks[p++].v;
-      // "20%" at the end of a term, or before + or -, means per cent.
-      if (op === "%" && (p >= toks.length || isOp("+") || isOp("-") || isOp(")"))) {
+      // A trailing % or one followed by an arithmetic operator is a percentage.
+      if (
+        op === "%" &&
+        (p >= toks.length || isOp("+") || isOp("-") || isOp("*") || isOp("/") || isOp(")"))
+      ) {
         v = v / 100;
         pct = true;
         continue;
