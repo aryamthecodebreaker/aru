@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["appimage", "deb"],
+    "category": "Productivity",
+    "shortDescription": "A hover notch for mail, calendar, money and AI usage",
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "recommends": ["gnome-keyring | kwalletmanager", "pulseaudio-utils | pipewire-pulse", "lsof"]
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
+  }
+}

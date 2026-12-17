@@ -3,7 +3,7 @@
 <h1 align="center">Aru</h1>
 
 <p align="center"><b>Your whole day in a notch.</b><br>
-A hover notch and a quiet main window for Windows and Mac: mail, calendar, money, AI limits and music, all in one place.<br>
+A hover notch and a quiet main window for Windows, Mac and Linux: mail, calendar, money, AI limits and music, all in one place.<br>
 Free, open source, and everything stays on your computer.</p>
 
 <p align="center">
@@ -12,12 +12,13 @@ Free, open source, and everything stays on your computer.</p>
   <a href="https://github.com/aryamthecodebreaker/aru/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/aryamthecodebreaker/aru?style=flat&color=ffb23f&labelColor=141416"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-ececee?labelColor=141416">
   <img alt="macOS 11 and later" src="https://img.shields.io/badge/macOS-11%2B-ececee?labelColor=141416">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-AppImage%20%7C%20.deb-ececee?labelColor=141416">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-ececee?labelColor=141416"></a>
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-ececee?labelColor=141416">
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><b>Download for Windows or Mac</b></a> ·
+  <a href="../../releases/latest"><b>Download for Windows, Mac or Linux</b></a> ·
   <a href="https://tryaru.app">tryaru.app</a> ·
   <a href="https://tryaru.app/assets/aru-launch.mp4?v=2">Watch the launch film</a>
 </p>
@@ -82,7 +83,7 @@ Everything stays on your computer. Passwords and tokens live in Windows Credenti
 The quickest way, with no security warnings, is one line. It downloads the latest release from GitHub, checks its SHA-256, installs Aru for your user only (no admin) and opens it. Read the scripts first if you like: [install.sh](https://tryaru.app/install.sh), [install.ps1](https://tryaru.app/install.ps1).
 
 ```sh
-# Mac (Terminal)
+# Mac or Linux (Terminal)
 curl -fsSL https://tryaru.app/install.sh | bash
 ```
 
@@ -110,11 +111,28 @@ You only do this once; updates install by themselves. Closing the window, Cmd+Q 
 
 What's different on a Mac: Now playing follows Spotify and Apple Music (macOS doesn't share other apps' media), the Volume panel has no per-app list (macOS has one volume for all apps), the colour picker uses macOS's own magnifier, Lock sleeps the display, and Snippets aren't available yet. Passwords live in the login Keychain.
 
+### Linux
+
+Aru runs on 64-bit Linux with GNOME, KDE Plasma, Xfce, Cinnamon and other desktops that have a compositor (all the usual ones do), on X11 or Wayland. The one-line install above puts the AppImage in `~/.local/bin` and adds Aru to your app menu. Or download from [Releases](../../releases/latest):
+
+- **Ubuntu, Debian, Mint, Pop!_OS:** `Aru_<version>_amd64.deb`, then `sudo apt install ./Aru_<version>_amd64.deb`.
+- **Anything else (Fedora, Arch, openSUSE...):** `Aru_<version>_amd64.AppImage`, then `chmod +x Aru_*.AppImage` and run it. Some distributions need `libfuse2` (or `fuse2`) for AppImages.
+
+Updates install by themselves: the AppImage replaces itself while you're away; the .deb asks for your password when you click **Update** on the notch.
+
+What's different on Linux:
+
+- **Wayland:** Aru runs through XWayland (on by default in GNOME and KDE), because Wayland doesn't let apps place their own windows or follow the pointer. On GNOME, Aru adds its command bar shortcut to Settings → Keyboard → Custom Shortcuts so it works in every app. Elsewhere you can bind any key to `aru --command-bar` (or the AppImage's path with `--command-bar`).
+- **Now playing** follows every player that shows in your desktop's media controls (Spotify, Firefox, Chrome, VLC, Rhythmbox...). **Volume** works with PipeWire or PulseAudio and has a per-app list.
+- **Passwords** live in your keyring (GNOME Keyring or KWallet), unlocked when you log in.
+- **Startup apps** lists and switches your XDG autostart entries. **Screen time** reads the window in front (X11 apps only on Wayland, where GNOME also reports idle time).
+- **Not on Linux yet:** the colour picker, font finder, Snippets and 20 of the 31 tools (the ones that hook into Windows or macOS). They're left out of the Tools panel rather than shown greyed out.
+
 Code signing: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) (applied for, see [Code signing policy](#code-signing-policy)).
 
 ## Connect your email (about a minute)
 
-Aru needs no account of its own, no API keys and no server. Gmail connects with **Sign in with Google** through a free Google key you make yourself (Aru walks you through it), and other mail over IMAP with an **app password**. Calendars come from their private iCal link. Events you add in Aru stay on your computer unless you pick a Google account under **Save to**, which saves that event to that Google Calendar. Everything else stays on your computer: passwords and links sit in Windows Credential Manager or the macOS Keychain, and data in a local SQLite file.
+Aru needs no account of its own, no API keys and no server. Gmail connects with **Sign in with Google** through a free Google key you make yourself (Aru walks you through it), and other mail over IMAP with an **app password**. Calendars come from their private iCal link. Events you add in Aru stay on your computer unless you pick a Google account under **Save to**, which saves that event to that Google Calendar. Everything else stays on your computer: passwords and links sit in Windows Credential Manager, the macOS Keychain or your Linux keyring, and data in a local SQLite file.
 
 The last stop of the first-run tour does this for you, or find it later in Settings → Email accounts.
 
@@ -132,7 +150,7 @@ npm install
 npm run tauri dev
 ```
 
-Requirements: Node 20+, Rust stable, and on Windows the Visual Studio Build Tools (Desktop C++) (WebView2 is already on Windows 11), or on a Mac the Xcode Command Line Tools (`xcode-select --install`).
+Requirements: Node 20+, Rust stable, and on Windows the Visual Studio Build Tools (Desktop C++) (WebView2 is already on Windows 11), on a Mac the Xcode Command Line Tools (`xcode-select --install`), or on Linux (Ubuntu/Debian names) `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev`.
 
 Checks:
 
@@ -140,7 +158,7 @@ Checks:
 npx tsc -b; npx vitest run; cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-Build an installer: `npm run tauri build` (NSIS on Windows). On a Mac: `npm run tauri build -- --target universal-apple-darwin --bundles app,dmg` (needs `rustup target add aarch64-apple-darwin x86_64-apple-darwin`).
+Build an installer: `npm run tauri build` (NSIS on Windows). On a Mac: `npm run tauri build -- --target universal-apple-darwin --bundles app,dmg` (needs `rustup target add aarch64-apple-darwin x86_64-apple-darwin`). On Linux: `npm run tauri build -- --bundles appimage,deb`.
 
 **No Windows PC or Rust?** `npm run demo` runs the real interface in your browser against made-up data (`dev/demo/mock.ts`). Open `/dev/demo/?w=notch` for the notch. It's the fastest way to work on panels and styles. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
