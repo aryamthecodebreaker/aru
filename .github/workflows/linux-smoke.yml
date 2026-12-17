@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev \
-            xvfb openbox xcompmgr xdotool x11-utils imagemagick xclip dbus-x11 gnome-keyring pulseaudio pulseaudio-utils weston file sqlite3
+            xvfb openbox xcompmgr xdotool x11-utils imagemagick xclip dbus-x11 gnome-keyring pulseaudio pulseaudio-utils weston xwayland file sqlite3
 
       - uses: actions/setup-node@v7
         with:
@@ -165,8 +165,12 @@ jobs:
           xdotool mousemove 700 800; sleep 1.5
           shot 3-closed
           # Command bar: the shortcut, then type a sum.
-          xdotool key ctrl+alt+space; sleep 1.5
-          xdotool key alt+space; sleep 1.5
+          # Press the shortcut Aru says it got (Alt+Space falls back to
+          # Ctrl+Alt+Space when the window manager owns it).
+          key=$(grep -o "command bar shortcut: .*" ~/.local/share/dev.aru.app/aru.log | tail -1 | cut -d' ' -f4 | tr 'A-Z' 'a-z' | sed 's/win/super/')
+          echo "command bar shortcut: ${key:-none}"
+          [ -n "$key" ] || echo "::error::Aru registered no command bar shortcut"
+          xdotool key "${key:-alt+space}"; sleep 1.5
           xdotool type --delay 80 "12+7"; sleep 1.5
           shot 4-command-bar
           xdotool key Escape Escape; sleep 1

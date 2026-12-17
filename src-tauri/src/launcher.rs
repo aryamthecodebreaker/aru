@@ -420,8 +420,12 @@ mod imp {
                 break;
             }
         }
-        if got.is_none() && !tries.is_empty() {
-            crate::life::log(&format!("command bar shortcut ({}) is taken by another app", tries.join(", ")));
+        match &got {
+            Some(g) => crate::life::log(&format!("command bar shortcut: {g}")),
+            None if !tries.is_empty() => {
+                crate::life::log(&format!("command bar shortcut ({}) is taken by another app", tries.join(", ")))
+            }
+            None => {}
         }
         // GNOME on Wayland only passes keys to an X11 app while it has the
         // focus, so the shortcut also goes in GNOME's own custom shortcuts.
