@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { friendlyGoogleSignInError, friendlySyncError, needsSignIn } from "./syncerror";
 
 describe("friendlySyncError", () => {
+  it("suggests reconnecting an unreadable calendar without Google sign-in", () => {
+    expect(needsSignIn("CALENDAR_LINK_UNAVAILABLE")).toBe(false);
+    expect(friendlySyncError("CALENDAR_LINK_UNAVAILABLE")).toContain("reconnect the calendar");
+  });
+
   it("never shows the raw sign-in marker", () => {
     expect(needsSignIn("SIGN_IN_AGAIN")).toBe(true);
     expect(friendlySyncError("SIGN_IN_AGAIN")).not.toContain("SIGN_IN_AGAIN");

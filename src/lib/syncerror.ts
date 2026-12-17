@@ -11,6 +11,8 @@ export function needsSignIn(error: string | null | undefined): boolean {
  * request for url (...)"); neither belongs on screen.
  */
 export function friendlySyncError(error: string): string {
+  if (error === "CALENDAR_LINK_UNAVAILABLE")
+    return "Could not read the calendar link. Unlock your credential store or reconnect the calendar in Settings.";
   if (needsSignIn(error)) return "Google signed Aru out of this account. Sign in again to keep it syncing.";
   if (/^offline:/i.test(error.trim())) return "Can't reach the internet right now. Aru tries again by itself.";
   return error;

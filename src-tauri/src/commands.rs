@@ -174,7 +174,7 @@ pub fn list_accounts(state: &AppState) -> R<Vec<Account>> {
     drop(db);
     for a in &mut out {
         if a.kind == "imap" {
-            a.has_calendar = mail::ical_url(&a.email).is_some();
+            a.has_calendar = mail::ical_url(&a.email).ok().flatten().is_some();
         }
     }
     Ok(out)
