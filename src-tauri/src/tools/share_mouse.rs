@@ -585,19 +585,19 @@ fn take_clipboard(text: &str) {
     clip_write(text);
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn clip_read() -> Option<String> {
     crate::system::clipboard::native::read_text()
 }
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn clip_write(text: &str) {
     let _ = crate::system::clipboard::native::write_text(text);
 }
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn clip_read() -> Option<String> {
     None
 }
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn clip_write(_text: &str) {}
 
 pub fn call(app: &AppHandle, action: &str, _args: Value) -> Result<Value, String> {

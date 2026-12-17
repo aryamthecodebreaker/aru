@@ -36,5 +36,26 @@ fn main() {
         aru_lib::tools::text_grab::cli(args.get(2).map(String::as_str).unwrap_or(""));
         return;
     }
+    #[cfg(target_os = "linux")]
+    linux_env();
     aru_lib::run()
+}
+
+/// Linux: the notch is a borderless, always-on-top window pinned to the top
+/// of the screen and it follows the pointer. Wayland lets no app place its
+/// own windows or read the pointer, so on Wayland desktops Aru runs as an
+/// X11 app through XWayland (on by default in GNOME and KDE). Also skip
+/// WebKitGTK's DMA-BUF renderer, which shows blank windows on some GPUs
+/// (NVIDIA) and inside AppImages. Both can be overridden from outside.
+#[cfg(target_os = "linux")]
+fn linux_env() {
+    let set = |k: &str, v: &str| {
+        if std::env::var_os(k).is_none() {
+            std::env::set_var(k, v);
+        }
+    };
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("DISPLAY").is_some() {
+        set("GDK_BACKEND", "x11");
+    }
+    set("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
 }

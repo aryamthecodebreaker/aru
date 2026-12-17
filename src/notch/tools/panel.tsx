@@ -4,7 +4,7 @@ import { fuzzyAny } from "../../lib/fuzzy";
 import { Notice, Seg } from "../../ui/controls";
 import type { PanelProps } from "../panels";
 import { TOOLS, toolById } from "./index";
-import { onlyOn, openTool, runsHere, type ToolCtx, type ToolDef } from "./types";
+import { listedHere, onlyOn, openTool, runsHere, type ToolCtx, type ToolDef } from "./types";
 
 /** Every tool in one grid. A tool opens its own screen here, runs, or jumps to its panel. */
 export function ToolsPanel(props: PanelProps) {
@@ -42,7 +42,8 @@ export function ToolsPanel(props: PanelProps) {
     else if (t.run) void Promise.resolve(t.run(ctx)).catch((e) => setMsg({ title: String(e), err: true }));
   };
   const text = q.trim();
-  const list = TOOLS.filter((t) => (show === "all" || (t.status === "ready" && runsHere(t))) && (!text || fuzzyAny(text, [t.name, t.blurb, ...(t.words ?? [])]) != null));
+  const shown = TOOLS.filter(listedHere);
+  const list = shown.filter((t) => (show === "all" || (t.status === "ready" && runsHere(t))) && (!text || fuzzyAny(text, [t.name, t.blurb, ...(t.words ?? [])]) != null));
   const ready = TOOLS.filter((t) => t.status === "ready" && runsHere(t)).length;
 
   return (
@@ -52,7 +53,7 @@ export function ToolsPanel(props: PanelProps) {
           <Search width={15} />
           <input className="field" placeholder="Find a tool" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a tool" />
         </div>
-        <Seg label="Show" value={show} onChange={setShow} options={[{ value: "all", label: `All ${TOOLS.length}` }, { value: "ready", label: `Ready ${ready}` }]} />
+        <Seg label="Show" value={show} onChange={setShow} options={[{ value: "all", label: `All ${shown.length}` }, { value: "ready", label: `Ready ${ready}` }]} />
       </div>
       {msg && <Notice info={!msg.err}>{msg.body ? `${msg.title}. ${msg.body}` : msg.title}</Notice>}
       <div className="tools-grid">

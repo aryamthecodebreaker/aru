@@ -106,12 +106,12 @@ fn read() -> Raw {
     let _ = stats::read();
     std::thread::sleep(std::time::Duration::from_millis(1000));
     let s = stats::read();
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     let clipboard = Some((
         Some(crate::system::clipboard::native::sequence() as u64),
         crate::system::clipboard::native::read_text(),
     ));
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     let clipboard = None;
     let apps = crate::launcher::apps();
     Raw {

@@ -132,7 +132,7 @@ pub fn google_client_find() -> bool {
 }
 
 /// A Google key JSON copied to the clipboard instead of downloaded.
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn copied_google_client() -> Option<oauth::Client> {
     let t = crate::system::clipboard::native::read_text()?;
     if !t.contains(".apps.googleusercontent.com") {
@@ -141,7 +141,7 @@ fn copied_google_client() -> Option<oauth::Client> {
     oauth::parse_client_input(&t, "").ok()
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn copied_google_client() -> Option<oauth::Client> {
     None
 }
@@ -232,12 +232,12 @@ pub async fn account_set_calendar(app: AppHandle, state: State<'_, AppState>, em
 /// screen can fill it in as soon as it's copied. Nothing else is returned.
 #[tauri::command]
 pub fn clipboard_app_password() -> Option<String> {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
         let t = crate::system::clipboard::native::read_text()?;
         mail::imap::looks_like_app_password(&t).then(|| t.trim().to_string())
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         None
     }
@@ -247,12 +247,12 @@ pub fn clipboard_app_password() -> Option<String> {
 /// `ical::looks_like_calendar_link`), for the same fill-in-on-copy trick.
 #[tauri::command]
 pub fn clipboard_calendar_link() -> Option<String> {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
         let t = crate::system::clipboard::native::read_text()?;
         mail::ical::looks_like_calendar_link(&t).then(|| t.trim().to_string())
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         None
     }
@@ -591,6 +591,12 @@ pub async fn usage_snapshot(state: State<'_, AppState>) -> R<usage::UsageSnapsho
 }
 
 fn exe_path() -> R<String> {
+    // An AppImage runs from a temporary mount that changes every launch;
+    // hooks must call the AppImage file itself.
+    #[cfg(target_os = "linux")]
+    if let Some(p) = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()) {
+        return Ok(p.to_string_lossy().into_owned());
+    }
     Ok(std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned())
 }
 
@@ -663,9 +669,9 @@ pub fn clip_history(state: State<AppState>) -> R<Vec<clipboard::Clip>> {
 
 #[tauri::command]
 pub fn clip_copy(text: String) -> R<()> {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     return clipboard::native::write_text(&text);
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = text;
         Err("clipboard needs Windows".into())

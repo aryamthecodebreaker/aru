@@ -8,7 +8,7 @@ export const tool: ToolDef = {
   name: "App launcher",
   blurb: "Open any app from the keyboard.",
   icon: Rocket,
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   run: () => api.commandOpen(),
   words: ["run", "launcher", "open app"],

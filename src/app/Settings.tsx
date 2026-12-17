@@ -14,7 +14,7 @@ import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
-import { IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
+import { IS_LINUX, IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
 
 const ALERTS: { kind: string; label: string; hint: string }[] = [
   { kind: "media", label: "New track", hint: "The pill grows for a few seconds when the song changes" },
@@ -216,8 +216,8 @@ export function SettingsView() {
               Show the tour again
             </button>
           </Row>
-          <Row label={IS_MAC ? "Open at login" : "Start with Windows"} hint={IS_MAC ? "The notch is there after you log in. Move Aru to Applications first." : "The notch is there after you sign in"}>
-            {autostart.data == null ? <Spinner /> : <Switch on={autostart.data} onChange={(v) => void api.autostartSet(v).then(() => autostart.set(v))} label={IS_MAC ? "Open at login" : "Start with Windows"} />}
+          <Row label={IS_MAC || IS_LINUX ? "Open at login" : "Start with Windows"} hint={IS_MAC ? "The notch is there after you log in. Move Aru to Applications first." : IS_LINUX ? "The notch is there after you log in" : "The notch is there after you sign in"}>
+            {autostart.data == null ? <Spinner /> : <Switch on={autostart.data} onChange={(v) => void api.autostartSet(v).then(() => autostart.set(v))} label={IS_MAC || IS_LINUX ? "Open at login" : "Start with Windows"} />}
           </Row>
           <Row label="Quit" hint="Closes the notch and stops background checks.">
             <button className="btn danger" onClick={() => void api.quit()}>
@@ -247,7 +247,7 @@ function CommandSection() {
             : active
               ? `Press ${prettyHotkey(active)} anywhere${hotkey === "auto" && active !== "alt+space" ? ` (${prettyHotkey("alt+space")} belongs to another app here)` : ""}`
               : active === null
-                ? `Another app already uses that shortcut (${IS_MAC ? "ChatGPT and Raycast" : "ChatGPT and PowerToys Run"} take ${prettyHotkey("alt+space")}). Pick another.`
+                ? `Another app already uses that shortcut (${IS_MAC ? "ChatGPT and Raycast" : IS_LINUX ? "the window menu and launchers like Ulauncher" : "ChatGPT and PowerToys Run"} take ${prettyHotkey("alt+space")}). Pick another.`
                 : " "
         }
       >

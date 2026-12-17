@@ -116,9 +116,9 @@ pub fn open(id: &str) -> Result<(), String> {
     if !known {
         return Err("That app isn't installed any more.".into());
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     return imp::open_app(id);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     std::process::Command::new("explorer.exe")
         .arg(format!("shell:AppsFolder\\{id}"))
         .spawn()
@@ -166,9 +166,9 @@ pub fn reload_hotkey() {
     imp::poke(HOTKEY_THREAD.load(Ordering::SeqCst));
 }
 
-/// macOS: global shortcuts all arrive on one channel, read by the command
-/// bar's loop; other features register here to get theirs.
-#[cfg(target_os = "macos")]
+/// macOS and Linux: global shortcuts all arrive on one channel, read by the
+/// command bar's loop; other features register here to get theirs.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use imp::add_hotkey_handler;
 
 #[cfg(windows)]
@@ -353,55 +353,19 @@ mod imp {
 /// with `open`, icons from Finder), and the shortcut is a Carbon hot key
 /// through the global-hotkey crate, which needs no Accessibility permission.
 /// Option+Space is the default, as on Windows Alt+Space.
-#[cfg(target_os = "macos")]
+/// macOS and Linux share the shortcut code (the global-hotkey crate: Carbon
+/// on a Mac, X11 key grabs on Linux); the app lists differ.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod imp {
     use super::*;
     use global_hotkey::hotkey::{Code, HotKey, Modifiers};
     use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-    use std::path::{Path, PathBuf};
     use std::sync::OnceLock;
 
-    fn app_dirs() -> Vec<PathBuf> {
-        let mut dirs: Vec<PathBuf> =
-            ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities"].iter().map(PathBuf::from).collect();
-        if let Some(h) = std::env::var_os("HOME") {
-            dirs.push(PathBuf::from(h).join("Applications"));
-        }
-        dirs
-    }
-
-    /// `.app` bundles in `dir`, and one folder deeper (e.g. "Microsoft Office").
-    fn bundles_in(dir: &Path, depth: u8, out: &mut Vec<App>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
-        for e in rd.flatten() {
-            let p = e.path();
-            let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') {
-                continue;
-            }
-            if let Some(stem) = name.strip_suffix(".app") {
-                out.push(App { name: stem.to_string(), id: p.to_string_lossy().to_string() });
-            } else if depth > 0 && p.is_dir() {
-                bundles_in(&p, depth - 1, out);
-            }
-        }
-    }
-
-    pub fn list_apps() -> Vec<App> {
-        let mut out = Vec::new();
-        for d in app_dirs() {
-            bundles_in(&d, 1, &mut out);
-        }
-        out
-    }
-
-    pub fn icon_png(id: &str, px: i32) -> Option<Vec<u8>> {
-        crate::system::macos::icon_png(id, px.max(16) as u32)
-    }
-
-    pub fn open_app(id: &str) -> Result<(), String> {
-        std::process::Command::new("/usr/bin/open").arg(id).spawn().map(|_| ()).map_err(|e| e.to_string())
-    }
+    #[cfg(target_os = "macos")]
+    pub use super::mac_apps::{icon_png, list_apps, open_app};
+    #[cfg(target_os = "linux")]
+    pub use super::linux_apps::{icon_png, list_apps, open_app};
 
     struct Registered {
         manager: GlobalHotKeyManager,
@@ -459,6 +423,13 @@ mod imp {
         if got.is_none() && !tries.is_empty() {
             crate::life::log(&format!("command bar shortcut ({}) is taken by another app", tries.join(", ")));
         }
+        // GNOME on Wayland only passes keys to an X11 app while it has the
+        // focus, so the shortcut also goes in GNOME's own custom shortcuts.
+        #[cfg(target_os = "linux")]
+        {
+            let want = got.clone().or_else(|| tries.first().map(|t| t.to_string()));
+            std::thread::spawn(move || super::linux_apps::sync_gnome_shortcut(want.as_deref()));
+        }
         *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = got;
     }
 
@@ -500,7 +471,128 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "macos")]
+mod mac_apps {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    fn app_dirs() -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> =
+            ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities"].iter().map(PathBuf::from).collect();
+        if let Some(h) = std::env::var_os("HOME") {
+            dirs.push(PathBuf::from(h).join("Applications"));
+        }
+        dirs
+    }
+
+    /// `.app` bundles in `dir`, and one folder deeper (e.g. "Microsoft Office").
+    fn bundles_in(dir: &Path, depth: u8, out: &mut Vec<App>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            if let Some(stem) = name.strip_suffix(".app") {
+                out.push(App { name: stem.to_string(), id: p.to_string_lossy().to_string() });
+            } else if depth > 0 && p.is_dir() {
+                bundles_in(&p, depth - 1, out);
+            }
+        }
+    }
+
+    pub fn list_apps() -> Vec<App> {
+        let mut out = Vec::new();
+        for d in app_dirs() {
+            bundles_in(&d, 1, &mut out);
+        }
+        out
+    }
+
+    pub fn icon_png(id: &str, px: i32) -> Option<Vec<u8>> {
+        crate::system::macos::icon_png(id, px.max(16) as u32)
+    }
+
+    pub fn open_app(id: &str) -> Result<(), String> {
+        std::process::Command::new("/usr/bin/open").arg(id).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+
+}
+
+/// Linux: apps from the desktop entries every menu reads, opened the way the
+/// menu opens them. The id is the .desktop file's path.
+#[cfg(target_os = "linux")]
+mod linux_apps {
+    use super::*;
+    use crate::system::linux;
+
+    pub fn list_apps() -> Vec<App> {
+        linux::desktop_entries().into_iter().map(|e| App { name: e.name, id: e.path.to_string_lossy().to_string() }).collect()
+    }
+
+    pub fn icon_png(id: &str, _px: i32) -> Option<Vec<u8>> {
+        let text = std::fs::read_to_string(id).ok()?;
+        let (_, icon, _) = linux::parse_desktop(&text, None)?;
+        linux::icon_png(&icon?)
+    }
+
+    pub fn open_app(id: &str) -> Result<(), String> {
+        linux::launch_desktop(std::path::Path::new(id))
+    }
+
+    const KEYS: &str = "org.gnome.settings-daemon.plugins.media-keys";
+    const PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/aru-command-bar/";
+
+    /// "ctrl+alt+space" -> "<Control><Alt>space"
+    pub fn gnome_accel(k: &str) -> Option<String> {
+        let h = parse_hotkey(k)?;
+        let mut s = String::new();
+        if h.ctrl {
+            s.push_str("<Control>");
+        }
+        if h.alt {
+            s.push_str("<Alt>");
+        }
+        if h.shift {
+            s.push_str("<Shift>");
+        }
+        if h.win {
+            s.push_str("<Super>");
+        }
+        Some(s + "space")
+    }
+
+    /// Add, update or remove Aru's entry in GNOME's custom shortcuts (which
+    /// runs `aru --command-bar`; the running Aru opens the bar). Only on
+    /// GNOME under Wayland; elsewhere the X11 shortcut works by itself.
+    pub fn sync_gnome_shortcut(hotkey: Option<&str>) {
+        if !linux::wayland_session() || !linux::desktop().contains("gnome") || !linux::has("gsettings") {
+            return;
+        }
+        let Ok(list) = linux::run("gsettings", &["get", KEYS, "custom-keybindings"]) else { return };
+        let mut paths: Vec<String> = list.split('\'').filter(|p| p.starts_with('/')).map(str::to_string).collect();
+        let had = paths.iter().any(|p| p == PATH);
+        let schema = format!("{KEYS}.custom-keybinding:{PATH}");
+        match hotkey.and_then(gnome_accel) {
+            Some(accel) => {
+                let exe = std::env::var("APPIMAGE").ok().or_else(|| std::env::current_exe().ok().map(|p| p.to_string_lossy().to_string())).unwrap_or_else(|| "aru".into());
+                let _ = linux::run("gsettings", &["set", &schema, "name", "Aru command bar"]);
+                let _ = linux::run("gsettings", &["set", &schema, "command", &format!("'{exe}' --command-bar")]);
+                let _ = linux::run("gsettings", &["set", &schema, "binding", &accel]);
+                if !had {
+                    paths.push(PATH.to_string());
+                }
+            }
+            None if had => paths.retain(|p| p != PATH),
+            None => return,
+        }
+        let value = format!("[{}]", paths.iter().map(|p| format!("'{p}'")).collect::<Vec<_>>().join(", "));
+        let _ = linux::run("gsettings", &["set", KEYS, "custom-keybindings", &value]);
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod imp {
     use super::*;
     pub fn list_apps() -> Vec<App> {
@@ -516,6 +608,13 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn gnome_accelerators() {
+        assert_eq!(linux_apps::gnome_accel("ctrl+alt+space").as_deref(), Some("<Control><Alt>space"));
+        assert_eq!(linux_apps::gnome_accel("off"), None);
+    }
 
     #[test]
     fn hotkeys_need_a_modifier_and_space() {

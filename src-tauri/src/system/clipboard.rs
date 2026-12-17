@@ -273,11 +273,54 @@ pub mod mac {
     }
 }
 
-/// This platform's clipboard (Windows or macOS).
+/// Linux (X11, and Wayland through XWayland's clipboard bridge). There's
+/// no change counter, so `sequence` is a hash of what's on the clipboard.
+/// KeePassXC, KDE Wallet and other password managers mark copies with
+/// `x-kde-passwordManagerHint`; those stay out of history.
+#[cfg(target_os = "linux")]
+pub mod linux {
+    use std::sync::Mutex;
+
+    /// arboard serves our own copies for as long as it lives, so keep it.
+    static CLIP: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
+
+    fn with<T>(f: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>) -> Result<T, String> {
+        let mut g = CLIP.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_none() {
+            *g = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
+        }
+        f(g.as_mut().ok_or("no clipboard")?).map_err(|e| e.to_string())
+    }
+
+    pub const PRIVATE_TARGETS: &[&str] = &["x-kde-passwordManagerHint"];
+
+    pub fn sequence() -> u32 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        with(|c| c.get_text()).ok().hash(&mut h);
+        h.finish() as u32
+    }
+
+    pub fn read_text() -> Option<String> {
+        let targets = crate::system::linux::clipboard_targets().unwrap_or_default();
+        if super::is_private(targets.iter().any(|t| PRIVATE_TARGETS.contains(&t.as_str())), None) {
+            return None;
+        }
+        with(|c| c.get_text()).ok()
+    }
+
+    pub fn write_text(text: &str) -> Result<(), String> {
+        with(|c| c.set_text(text.to_string())).map_err(|_| "could not write to the clipboard".to_string())
+    }
+}
+
+/// This platform's clipboard (Windows, macOS or Linux).
 #[cfg(windows)]
 pub use win as native;
 #[cfg(target_os = "macos")]
 pub use mac as native;
+#[cfg(target_os = "linux")]
+pub use linux as native;
 
 #[cfg(test)]
 mod tests {

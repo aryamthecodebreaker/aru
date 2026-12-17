@@ -187,7 +187,7 @@ mod imp {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod imp {
     use super::*;
     use global_hotkey::hotkey::{Code, HotKey, Modifiers};
@@ -273,7 +273,7 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod imp {
     use super::*;
     pub fn start(_app: &AppHandle) {}

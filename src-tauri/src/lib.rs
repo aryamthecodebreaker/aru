@@ -186,7 +186,11 @@ pub fn run() {
         // A second launch shows the window, unless it's a background start
         // (login, or the watchdog) finding Aru already running.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if !args.iter().any(|a| a == "--background") {
+            // `aru --command-bar`: open or close the command bar (Linux
+            // desktops bind their own shortcut to this; see launcher.rs).
+            if args.iter().any(|a| a == "--command-bar") {
+                notch::command_toggle(app);
+            } else if !args.iter().any(|a| a == "--background") {
                 show_main(app);
             }
         }))
@@ -226,7 +230,7 @@ pub fn run() {
             agents::start(app.handle());
             commands::refresh_claude_hooks(app.handle());
             updater::start(app.handle());
-            let background = std::env::args().any(|a| a == "--background") || startup::launched_at_startup() || after_update;
+            let background = std::env::args().any(|a| a == "--background" || a == "--command-bar") || startup::launched_at_startup() || after_update;
             if !background {
                 show_main(app.handle());
             }

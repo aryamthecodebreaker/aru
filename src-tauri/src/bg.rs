@@ -65,10 +65,10 @@ pub fn start(app: &AppHandle) {
     // Clipboard history + clean links.
     {
         let app = app.clone();
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         let mut last_seq = clipboard::native::sequence();
         spawn_loop("aru-clipboard", Duration::from_millis(600), move || {
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             {
                 let seq = clipboard::native::sequence();
                 if seq == last_seq {
@@ -102,7 +102,7 @@ pub fn start(app: &AppHandle) {
                 }
                 let _ = app.emit("clipboard:changed", ());
             }
-            #[cfg(not(any(windows, target_os = "macos")))]
+            #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
             let _ = &app;
         });
     }

@@ -340,7 +340,117 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+/// Linux: XDG autostart, `~/.config/autostart/*.desktop` (yours) over
+/// `/etc/xdg/autostart` (everyone's). Turning one off writes your own copy
+/// with `Hidden=true`, which is what GNOME Tweaks and KDE's settings do.
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn user_dir() -> Option<PathBuf> {
+        let cfg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| crate::system::linux::home().map(|h| h.join(".config")))?;
+        Some(cfg.join("autostart"))
+    }
+
+    fn kv(text: &str, key: &str) -> Option<String> {
+        let mut main = false;
+        for l in text.lines() {
+            let l = l.trim();
+            if l.starts_with('[') {
+                main = l == "[Desktop Entry]";
+            } else if main {
+                if let Some(v) = l.strip_prefix(key).and_then(|r| r.strip_prefix('=')) {
+                    return Some(v.trim().to_string());
+                }
+            }
+        }
+        None
+    }
+
+    fn enabled(text: &str) -> bool {
+        let off = |k: &str| kv(text, k).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        !off("Hidden") && kv(text, "X-GNOME-Autostart-enabled").is_none_or(|v| !v.eq_ignore_ascii_case("false"))
+    }
+
+    pub fn list() -> Result<Vec<StartupItem>, String> {
+        let mut out: Vec<StartupItem> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let dirs = [(user_dir(), "You"), (Some(PathBuf::from("/etc/xdg/autostart")), "All users")];
+        for (dir, scope) in dirs {
+            let Some(dir) = dir else { continue };
+            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            for e in rd.flatten() {
+                let p = e.path();
+                let file = e.file_name().to_string_lossy().to_string();
+                if !file.ends_with(".desktop") || !seen.insert(file.clone()) {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&p) else { continue };
+                // Desktop-only helpers (OnlyShowIn another desktop) aren't startup apps here.
+                if let Some(only) = kv(&text, "OnlyShowIn") {
+                    let d = crate::system::linux::desktop();
+                    if !d.is_empty() && !only.to_lowercase().split(';').any(|x| x == d) {
+                        continue;
+                    }
+                }
+                if kv(&text, "NoDisplay").is_some_and(|v| v.eq_ignore_ascii_case("true")) && scope == "All users" {
+                    continue;
+                }
+                let name = kv(&text, "Name").unwrap_or_else(|| file.trim_end_matches(".desktop").to_string());
+                let command = kv(&text, "Exec").unwrap_or_default();
+                out.push(StartupItem {
+                    id: file.clone(),
+                    exe: command.split_whitespace().next().map(str::to_string),
+                    name,
+                    command,
+                    scope: scope.to_string(),
+                    enabled: enabled(&text),
+                    // Your own copy overrides a system entry, so every one can change.
+                    can_change: true,
+                });
+            }
+        }
+        out.sort_by_key(|i| i.name.to_lowercase());
+        Ok(out)
+    }
+
+    pub fn set(id: &str, on: bool) -> Result<(), String> {
+        if id.contains('/') || !id.ends_with(".desktop") {
+            return Err("unknown startup app".into());
+        }
+        let dir = user_dir().ok_or("no home folder")?;
+        let mine = dir.join(id);
+        let text = std::fs::read_to_string(&mine).or_else(|_| std::fs::read_to_string(PathBuf::from("/etc/xdg/autostart").join(id))).map_err(|_| "That startup app is gone.".to_string())?;
+        let mut lines: Vec<String> = text
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("Hidden=") && !l.trim_start().starts_with("X-GNOME-Autostart-enabled="))
+            .map(str::to_string)
+            .collect();
+        let at = lines.iter().position(|l| l.trim() == "[Desktop Entry]").map(|i| i + 1).unwrap_or(0);
+        lines.insert(at, format!("Hidden={}", !on));
+        lines.insert(at + 1, format!("X-GNOME-Autostart-enabled={on}"));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        std::fs::write(&mine, lines.join("\n") + "\n").map_err(|e| e.to_string())
+    }
+
+    /// GNOME Tweaks or KDE's Autostart page when installed, else the folder.
+    pub fn open_settings() -> Result<(), String> {
+        use crate::system::linux::has;
+        let try_spawn = |c: &str, a: &[&str]| std::process::Command::new(c).args(a).spawn().is_ok();
+        if has("gnome-tweaks") && try_spawn("gnome-tweaks", &[]) {
+            return Ok(());
+        }
+        if has("systemsettings") && try_spawn("systemsettings", &["kcm_autostart"]) {
+            return Ok(());
+        }
+        let dir = user_dir().ok_or("no home folder")?;
+        let _ = std::fs::create_dir_all(&dir);
+        crate::system::linux::xdg_open(&dir.to_string_lossy())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod imp {
     use super::*;
 

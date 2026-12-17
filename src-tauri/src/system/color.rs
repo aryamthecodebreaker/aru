@@ -21,6 +21,7 @@ pub fn from_colorref(c: u32, x: i32, y: i32) -> Picked {
     Picked { hex: format!("#{r:02X}{g:02X}{b:02X}"), r, g, b, x, y }
 }
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub enum Event {
     #[cfg_attr(not(windows), allow(dead_code))]
     Hover(Picked),
