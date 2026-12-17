@@ -26,5 +26,10 @@ fn main() {
         aru_lib::diagnose::font_at(n(2), n(3));
         return;
     }
+    // `aru --ocr <image>`: the text Text grab reads in an image.
+    if args.get(1).map(String::as_str) == Some("--ocr") {
+        aru_lib::tools::text_grab::cli(args.get(2).map(String::as_str).unwrap_or(""));
+        return;
+    }
     aru_lib::run()
 }

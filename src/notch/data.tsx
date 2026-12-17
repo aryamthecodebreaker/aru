@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, type Account, type Agent, type CalEvent, type NowPlaying, type Stats, type Timer, type Unread, type UsageSnapshot, type Weather } from "../lib/api";
+import { api, type Account, type Agent, type CalEvent, type CalStatus, type NowPlaying, type Stats, type Timer, type Unread, type UsageSnapshot, type Weather } from "../lib/api";
 import { useEvent } from "../lib/hooks";
 import { summarizeUnread, type MailSummary } from "../lib/mailsummary";
+import { PACE_OPEN } from "./pace";
 
 export type NotchData = {
   stats: Stats | null;
@@ -16,6 +17,8 @@ export type NotchData = {
   /** Goes up after each mail check, so lists can refresh even when the total doesn't move. */
   mailGen: number;
   events: CalEvent[];
+  /** Which calendars answered the last refresh (null until the first). */
+  calStatus: CalStatus | null;
   weather: Weather | null;
   timers: Timer[];
   accounts: Account[];
@@ -23,6 +26,8 @@ export type NotchData = {
   agents: Agent[];
   refreshUsage: () => void;
   refreshWeather: (force?: boolean) => void;
+  /** How often to read machine stats, in ms (see pace.ts). */
+  setStatsPace: (ms: number) => void;
 };
 
 const CHECKING: MailSummary = { state: "checking", total: 0, checked: 0, expected: 0, failing: [], lastGood: null };
@@ -67,11 +72,13 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
     api.mailUnread().then((u) => applyUnread(u, n)).catch(() => {});
   };
   const [events, setEvents] = useState<CalEvent[]>([]);
+  const [calStatus, setCalStatus] = useState<CalStatus | null>(null);
   const [weather, setWeather] = useState<Weather | null>(null);
   const [timers, setTimers] = useState<Timer[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const first = useRef(true);
+  const [pace, setStatsPace] = useState(PACE_OPEN);
 
   const refreshUsage = () => void api.usage().then(setUsage).catch(() => {});
   const refreshWeather = (force = false) => void api.weather(force).then(setWeather).catch(() => {});
@@ -83,8 +90,13 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
         setAccountsLoaded(true);
       })
       .catch(() => {});
-  const loadEvents = () => void api.calendarUpcoming().then(setEvents).catch(() => {});
+  const loadEvents = () => {
+    api.calendarUpcoming().then(setEvents).catch(() => {});
+    api.calendarStatus().then((s) => setCalStatus(s.refreshed_at ? s : null)).catch(() => {});
+  };
 
+  // Machine stats, at a pace set by what's on show. A change of pace
+  // reads straight away, so opening the board never shows an old sample.
   useEffect(() => {
     const tickStats = () =>
       api
@@ -100,6 +112,11 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
         })
         .catch(() => {});
     tickStats();
+    const id = window.setInterval(tickStats, pace);
+    return () => window.clearInterval(id);
+  }, [pace]);
+
+  useEffect(() => {
     refreshUsage();
     refreshWeather();
     loadAccounts();
@@ -109,7 +126,6 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
     api.timers().then(setTimers).catch(() => {});
     api.agents().then(setAgents).catch(() => {});
     const ids = [
-      window.setInterval(tickStats, 2000),
       window.setInterval(refreshUsage, 60_000),
       window.setInterval(() => refreshWeather(), 30 * 60_000),
       window.setInterval(loadEvents, 5 * 60_000),
@@ -140,7 +156,7 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
   const mail = accountsLoaded ? summarizeUnread(accounts, unread, lastGood) : CHECKING;
 
   return (
-    <Ctx.Provider value={{ stats, net, usage, media, unread: unread ?? [], mail, mailGen, events, weather, timers, accounts, agents, refreshUsage, refreshWeather }}>
+    <Ctx.Provider value={{ stats, net, usage, media, unread: unread ?? [], mail, mailGen, events, calStatus, weather, timers, accounts, agents, refreshUsage, refreshWeather, setStatsPace }}>
       {children}
     </Ctx.Provider>
   );

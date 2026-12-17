@@ -23,6 +23,10 @@ on:
         description: Publish the GitHub Release (untick for a test build)
         type: boolean
         default: true
+      mac_runner:
+        description: Mac runner (try macos-15-intel when Apple-silicon runners are short)
+        type: string
+        default: macos-latest
 
 permissions:
   contents: write
@@ -188,7 +192,9 @@ jobs:
 
   macos:
     name: Mac disk image
-    runs-on: macos-latest
+    # GitHub sometimes runs out of Apple-silicon runners; a by-hand run can
+    # build the same universal app on an Intel one instead.
+    runs-on: ${{ inputs.mac_runner || 'macos-latest' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7

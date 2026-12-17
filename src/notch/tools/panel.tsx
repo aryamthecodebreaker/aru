@@ -1,0 +1,76 @@
+import { ArrowLeft, Search } from "lucide-react";
+import { useState } from "react";
+import { fuzzyAny } from "../../lib/fuzzy";
+import { Notice, Seg } from "../../ui/controls";
+import type { PanelProps } from "../panels";
+import { TOOLS, toolById } from "./index";
+import { onlyOn, openTool, runsHere, type ToolCtx, type ToolDef } from "./types";
+
+/** Every tool in one grid. A tool opens its own screen here, runs, or jumps to its panel. */
+export function ToolsPanel(props: PanelProps) {
+  const open = toolById(openTool.use() ?? undefined);
+  const [q, setQ] = useState("");
+  const [show, setShow] = useState<"all" | "ready">("all");
+  const [msg, setMsg] = useState<{ title: string; body?: string; err?: boolean } | null>(null);
+  const ctx: ToolCtx = { ...props, flash: (title, body) => setMsg({ title, body }) };
+
+  if (open?.Comp && open.status === "ready") {
+    const Comp = open.Comp;
+    return (
+      <div className="tool-screen">
+        <div className="row tool-screen-head">
+          <button className="btn ghost sm" onClick={() => openTool.set(null)}>
+            <ArrowLeft /> All tools
+          </button>
+          <open.icon aria-hidden />
+          <h2 className="bay-h grow">{open.name}</h2>
+          {onlyOn(open) && <span className="tool-chip">{onlyOn(open)}</span>}
+        </div>
+        {msg && <Notice info={!msg.err}>{msg.body ? `${msg.title}. ${msg.body}` : msg.title}</Notice>}
+        <div className="tool-screen-body">
+          <Comp {...ctx} />
+        </div>
+      </div>
+    );
+  }
+
+  const start = (t: ToolDef) => {
+    setMsg(null);
+    if (t.status !== "ready" || !runsHere(t)) return;
+    if (t.Comp) openTool.set(t.id);
+    else if (t.panel) props.go(t.panel);
+    else if (t.run) void Promise.resolve(t.run(ctx)).catch((e) => setMsg({ title: String(e), err: true }));
+  };
+  const text = q.trim();
+  const list = TOOLS.filter((t) => (show === "all" || (t.status === "ready" && runsHere(t))) && (!text || fuzzyAny(text, [t.name, t.blurb, ...(t.words ?? [])]) != null));
+  const ready = TOOLS.filter((t) => t.status === "ready" && runsHere(t)).length;
+
+  return (
+    <div className="tools">
+      <div className="row">
+        <div className="search grow">
+          <Search width={15} />
+          <input className="field" placeholder="Find a tool" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a tool" />
+        </div>
+        <Seg label="Show" value={show} onChange={setShow} options={[{ value: "all", label: `All ${TOOLS.length}` }, { value: "ready", label: `Ready ${ready}` }]} />
+      </div>
+      {msg && <Notice info={!msg.err}>{msg.body ? `${msg.title}. ${msg.body}` : msg.title}</Notice>}
+      <div className="tools-grid">
+        {list.map((t) => {
+          const here = runsHere(t);
+          const off = t.status !== "ready" || !here;
+          const tag = t.status !== "ready" ? "Coming soon" : !here ? onlyOn(t) : null;
+          return (
+            <button key={t.id} className={`tool-tile ${off ? "off" : ""}`} onClick={() => start(t)} disabled={off} title={t.blurb}>
+              <t.icon aria-hidden />
+              <span className="tool-name">{t.name}</span>
+              <span className="tool-blurb faint">{t.blurb}</span>
+              {tag && <span className="tool-chip">{tag}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {list.length === 0 && <p className="muted">No tool matches “{text}”.</p>}
+    </div>
+  );
+}

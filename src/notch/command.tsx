@@ -17,6 +17,8 @@ import {
   Mic,
   Moon,
   Pause,
+  Pin,
+  ScanText,
   Pipette,
   Type,
   RefreshCw,
@@ -39,14 +41,18 @@ import { api, errText, type ChromeProfile, type Clip, type LauncherApp, type Not
 import { INCOGNITO, openInChrome } from "./chrome";
 import { calc, formatCalc } from "../lib/calc";
 import { convert, homeCurrency, parseConvert, zoneAnswer, type Rates } from "../lib/convert";
-import { meetingUrl } from "../lib/links";
-import { relative } from "../lib/format";
+import { joinableCalls, revalidate, type Call } from "../lib/calls";
+import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
 import { emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
-import { useJsonSetting, useSettings } from "../lib/hooks";
+import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useNotch } from "./data";
 import { NO_PICK, reconcile, selectedIndex, step, type Pick } from "./cmdselect";
 import { PANELS } from "./panels";
+import { TOOLS } from "./tools";
+import { openTool, runsHere } from "./tools/types";
+import { pinFront } from "./tools/pin-on-top";
+import { grabText } from "./tools/text-grab";
 import { IS_MAC, THIS_COMPUTER } from "../lib/platform";
 
 export type CommandItem = {
@@ -81,6 +87,7 @@ const PANEL_WORDS: Record<string, string[]> = {
   message: ["led", "status", "away"],
   scratch: ["text", "jot"],
   timers: ["pomodoro", "focus", "stopwatch", "water"],
+  tools: ["power tools", "powertoys", "utilities"],
 };
 
 const ENGINES: Record<string, { label: string; url: string }> = {
@@ -138,6 +145,8 @@ export function CommandBar(props: {
   const [notice, setNotice] = useState("");
   // The row whose action is running; remembered for ranking only if it worked.
   const pending = useRef<string | null>(null);
+  // A call can come into range while the bar is open: re-list every 30 s.
+  const tick = useNow(30_000);
   const [err, setErr] = useState<string | null>(null);
   const [apps, setApps] = useState<LauncherApp[]>([]);
   const [chrome, setChrome] = useState<ChromeProfile[] | null>(null);
@@ -180,6 +189,14 @@ export function CommandBar(props: {
     // A failed launch must not keep promoting an unusable target.
     pending.current = null;
     setErr(errText(e));
+  };
+  // Opened only after checking the call against fresh events: it may have
+  // moved, ended or changed link since the bar listed it.
+  const joinCall = async (call: Call) => {
+    const fresh = await api.calendarUpcoming().catch(() => null);
+    const r = fresh ? revalidate(call, fresh, Date.now()) : { call };
+    if ("gone" in r) fail(r.gone);
+    else await openUrl(r.call.url).then(() => done(), fail);
   };
   const remember = (id: string) => {
     const now = Date.now();
@@ -277,6 +294,12 @@ export function CommandBar(props: {
       const s = text ? fuzzyAny(text, c.words) : null;
       if (s != null) push({ id: c.id, title: c.title, sub: c.sub, kind: "Chrome", icon: c.icon, score: s + 55, run: c.run });
     }
+    // Tools from the Tools panel (the command bar itself is one; skip it here).
+    for (const t of TOOLS) {
+      if (t.status !== "ready" || !runsHere(t) || t.id === "command-bar" || t.id === "app-launcher") continue;
+      const s = text ? fuzzyAny(text, [t.name, ...(t.words ?? [])]) : null;
+      if (s != null) push({ id: `tool:${t.id}`, title: t.name, sub: t.blurb, kind: "Tool", icon: t.icon, score: s + 45, run: () => runTool(t.id) });
+    }
     for (const p of PANELS) {
       const s = text ? fuzzyAny(text, [p.title, ...(PANEL_WORDS[p.id] ?? [])]) : null;
       // Typing a panel's exact name opens Aru's panel, not an app of the
@@ -311,22 +334,26 @@ export function CommandBar(props: {
       push({ id: "web", title: `Search ${e.label} for “${query}”`, kind: "Web", icon: Search, score: -1000, run: () => void openUrl(e.url + encodeURIComponent(query)).then(() => done()) });
     }
 
-    // The next call you can join: on now, or starting within 15 minutes.
-    const call = events
-      .filter((e) => !e.all_day && e.end * 1000 > now && e.start * 1000 - now <= 15 * 60_000)
-      .sort((a, b) => a.start - b.start)
-      .map((e) => ({ e, url: meetingUrl(e) }))
-      .find((x) => x.url);
-    if (call) {
-      const when = call.e.start * 1000 <= now ? "on now" : relative(call.e.start * 1000, now);
-      // Which call, not just "a call": two meetings must never share an id.
-      const join = { id: `join:${call.e.account}/${call.e.calendar}/${call.e.id}/${call.e.start}`, title: `Join ${call.e.title}`, sub: when, kind: "Meeting", icon: Video, run: () => void openUrl(call.url).then(() => done()) };
-      if (!text) push({ ...join, score: 4000 });
+    // Calls you can join: on now, or starting within 15 minutes. The same
+    // selector as Home, so both offer the same calls. Two at once are each
+    // listed with their time and account rather than picking one.
+    joinableCalls(events, now).slice(0, 3).forEach((call, n) => {
+      const when = call.start <= now ? "on now" : relative(call.start, now);
+      const join = {
+        // Which occurrence, never a position: two calls must not share an id.
+        id: `join:${call.key}`,
+        title: `Join ${call.title}`,
+        sub: `${when} · ${time(call.start)} · ${call.source}`,
+        kind: "Meeting",
+        icon: Video,
+        run: () => void joinCall(call),
+      };
+      if (!text) push({ ...join, score: 4000 - n });
       else {
-        const sc = fuzzyAny(text, ["join", "join meeting", "meeting", "call", call.e.title]);
-        if (sc != null) push({ ...join, score: sc + 500 });
+        const sc = fuzzyAny(text, ["join", "join meeting", "meeting", "call", call.title]);
+        if (sc != null) push({ ...join, score: sc + 500 - n });
       }
-    }
+    });
 
     if (!text) {
       // An agent waiting on you comes first.
@@ -351,7 +378,23 @@ export function CommandBar(props: {
     }
     return out.sort((a, b) => b.score - a.score).slice(0, 40);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, rates, ratesErr, s]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, rates, ratesErr, s, tick]);
+
+  /** Open a tool: its screen in the Tools panel, its panel, or run it after the bar closes. */
+  function runTool(id: string) {
+    const t = TOOLS.find((x) => x.id === id);
+    if (!t) return;
+    if (t.Comp) {
+      openTool.set(t.id);
+      props.onPanel("tools");
+    } else if (t.panel) props.onPanel(t.panel);
+    else if (t.run) {
+      done();
+      const flash = (title: string, body = "") => props.flash(title, body);
+      void Promise.resolve(t.run({ go: props.onPanel, pickColor: props.onPickColor, pickFont: props.onPickFont, flash })).catch((e) => flash(t.name, errText(e)));
+    }
+  }
 
   function launch(a: LauncherApp) {
     api
@@ -384,6 +427,32 @@ export function CommandBar(props: {
     const go = (view: string) => () => void api.openMain(view).then(() => done());
     const quiet = (p: Promise<unknown>, title: string, body = "") => void p.then(() => done(title, body)).catch((e) => fail(e));
     return [
+      {
+        id: "act:grabtext",
+        title: "Grab text from the screen",
+        words: ["ocr", "grab text", "text grab", "copy text from screen", "screenshot text"],
+        icon: ScanText,
+        run: () => {
+          done();
+          void grabText((title, body = "") => props.flash(title, body));
+        },
+      },
+      ...(IS_MAC
+        ? []
+        : [
+            {
+              id: "act:pin",
+              title: "Pin the window in front on top",
+              words: ["pin", "always on top", "pin on top", "unpin", "float"],
+              icon: Pin,
+              run: () => {
+                done();
+                void pinFront()
+                  .then((w) => props.flash(w.pinned ? "Pinned on top" : "Unpinned", w.title))
+                  .catch((e) => props.flash("Couldn't pin", errText(e)));
+              },
+            },
+          ]),
       { id: "act:lock", title: IS_MAC ? "Lock Mac" : "Lock PC", words: ["lock screen", "lock pc", "lock mac"], icon: Lock, run: () => quiet(api.lockPc(), "") },
       { id: "act:awake1h", title: "Keep awake for 1 hour", words: ["caffeine", "no sleep", "awake"], icon: Zap, run: () => quiet(api.awakeSet(60), "Keeping awake", "For 1 hour") },
       { id: "act:awakeoff", title: `Let ${THIS_COMPUTER} sleep again`, words: ["awake off", "sleep"], icon: Zap, run: () => quiet(api.awakeSet(0), "Keep awake off") },

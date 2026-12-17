@@ -64,9 +64,12 @@ function tokenize(src: string): Tok[] | null {
 export function calc(src: string): number | null {
   const text = src.trim().replace(/^=/, "");
   if (!text || text.length > 200) return null;
-  // "15% of 80" -> (15)/100*(80)
-  const of = /^(.+?)\s*%\s*of\s+(.+)$/i.exec(text);
-  if (of) return calc(`(${of[1]})/100*(${of[2]})`);
+  // "15% of 80" -> 15/100*80, binding only the number (or bracket) before
+  // it, so "50% of 80 + 20" is 60, not 50% of 100.
+  if (/%\s*of\s/i.test(text)) {
+    const rewritten = text.replace(/(\([^()]*\)|\d+(?:\.\d+)?)\s*%\s*of\s+/gi, "$1/100*");
+    return rewritten === text ? null : calc(rewritten);
+  }
   const toks = tokenize(text);
   if (!toks || toks.length < 2) return null;
   if (!toks.some((t) => t.t === "op" || t.t === "name")) return null;
@@ -74,24 +77,31 @@ export function calc(src: string): number | null {
   const peek = () => toks[p];
   const isOp = (v: string) => peek()?.t === "op" && peek()!.v === v;
 
+  // Whether the last term parsed was a bare "N%".
+  let pct = false;
   const expr = (): number => {
     let v = term();
     while (isOp("+") || isOp("-")) {
       const op = toks[p++].v;
       const r = term();
-      v = op === "+" ? v + r : v - r;
+      // "100 - 20%" is 80, like any calculator: a per cent of what's before.
+      const d = pct ? v * r : r;
+      v = op === "+" ? v + d : v - d;
     }
     return v;
   };
   const term = (): number => {
     let v = unary();
+    pct = false;
     while (isOp("*") || isOp("/") || isOp("%")) {
       const op = toks[p++].v;
       // "20%" at the end of a term, or before + or -, means per cent.
       if (op === "%" && (p >= toks.length || isOp("+") || isOp("-") || isOp(")"))) {
         v = v / 100;
+        pct = true;
         continue;
       }
+      pct = false;
       const r = unary();
       v = op === "*" ? v * r : op === "/" ? v / r : v % r;
     }

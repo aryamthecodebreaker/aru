@@ -64,3 +64,4 @@ test-results/
 
 # Impeccable detector cache
 .impeccable/hook.cache.json
+demo-check/

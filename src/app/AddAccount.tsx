@@ -37,7 +37,8 @@ export function gcalSettingsFor(email: string): string {
   const e = email.trim();
   let id = "";
   try {
-    id = btoa(unescape(encodeURIComponent(e))).replace(/=+$/, "");
+    // base64url: a "/" or "+" from plain base64 would break the path.
+    id = btoa(unescape(encodeURIComponent(e))).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
   } catch {
     return GCAL_SETTINGS;
   }
@@ -95,13 +96,16 @@ export function AddAccount({
   const [way, setWay] = useState<"google" | "password">("google");
   const google = gmail && way === "google";
   // Pick the app password up from the clipboard as soon as it's copied.
+  // Keep watching after a picked-up password was refused, so copying the
+  // right one next replaces it and connects.
+  const watching = !google && !busy && (!password || (picked && !!err));
   useEffect(() => {
-    if (password || google) return;
+    if (!watching) return;
     const t = window.setInterval(() => {
       void api
         .clipboardAppPassword()
         .then((pw) => {
-          if (pw) {
+          if (pw && pw !== password) {
             setPassword(pw);
             setPicked(true);
           }
@@ -109,7 +113,7 @@ export function AddAccount({
         .catch(() => undefined);
     }, 1000);
     return () => window.clearInterval(t);
-  }, [password, google]);
+  }, [watching, password]);
 
   const [opened, setOpened] = useState<string | null>(null);
   useEffect(() => setOpened(null), [typed]);
@@ -358,10 +362,23 @@ export function CalendarStep({
     }
   };
 
-  // Watch the clipboard for the link, and save it as soon as it shows up.
+  // Watch the clipboard for the link, and save it as soon as it's copied.
+  // A link already there when this step opens (say, another account's) is
+  // ignored: only a fresh copy counts. Pasting it by hand still works.
+  const primed = useRef(false);
+  useEffect(() => {
+    void api
+      .clipboardCalendarLink()
+      .then((link) => {
+        if (link) tried.current = link;
+      })
+      .catch(() => undefined)
+      .finally(() => (primed.current = true));
+  }, []);
   useEffect(() => {
     if (url) return;
     const t = window.setInterval(() => {
+      if (!primed.current) return;
       void api
         .clipboardCalendarLink()
         .then((link) => {
@@ -460,7 +477,18 @@ export function CalendarLink({ email, has, onDone }: { email: string; has: boole
       .mailGuess(email)
       .then((g) => live && setGmail(g.gmail))
       .catch(() => undefined);
+    // As on the setup screen: a link already on the clipboard when this
+    // opens may belong to another account, so only a fresh copy is saved.
+    let primed = false;
+    void api
+      .clipboardCalendarLink()
+      .then((link) => {
+        if (link) tried.current = link;
+      })
+      .catch(() => undefined)
+      .finally(() => (primed = true));
     const t = window.setInterval(() => {
+      if (!primed) return;
       void api
         .clipboardCalendarLink()
         .then((link) => {
