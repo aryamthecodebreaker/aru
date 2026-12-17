@@ -79,7 +79,7 @@ jobs:
           export DISPLAY=:99
           export XDG_CURRENT_DESKTOP=GNOME
           export APPIMAGE_EXTRACT_AND_RUN=1
-          [ -f /tmp/dbus.env ] && . /tmp/dbus.env
+          if [ -f /tmp/dbus.env ]; then . /tmp/dbus.env; fi
           EOF
           . /tmp/session.sh
           Xvfb :99 -screen 0 1440x900x24 >/tmp/xvfb.log 2>&1 &
@@ -180,7 +180,7 @@ jobs:
           export DISPLAY=$(ls /tmp/.X11-unix | grep -v X99 | sed 's/X/:/' | head -1)
           echo "XWayland display: $DISPLAY"
           [ -n "$DISPLAY" ] || { echo "::warning::weston started no XWayland"; cat /tmp/weston.log; exit 0; }
-          . /tmp/dbus.env
+          if [ -f /tmp/dbus.env ]; then . /tmp/dbus.env; fi
           export APPIMAGE_EXTRACT_AND_RUN=1 XDG_CURRENT_DESKTOP=GNOME
           rm -rf ~/.local/share/dev.aru.app
           /tmp/Aru.AppImage --background > /tmp/aru-wl.log 2>&1 &
