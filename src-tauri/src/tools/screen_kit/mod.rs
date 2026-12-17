@@ -241,6 +241,9 @@ fn overlay(app: &AppHandle, i: usize, m: &Mon) -> Option<WebviewWindow> {
         .skip_taskbar(true)
         .resizable(false)
         .focused(false)
+        // On a Mac the first click on a window of a background app only
+        // brings it forward; the jump map and crop picker need that click.
+        .accept_first_mouse(true)
         .visible(false)
         .build()
         .map_err(|e| crate::life::log(&format!("screen tools: overlay failed: {e}")))
