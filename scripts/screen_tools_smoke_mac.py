@@ -38,49 +38,73 @@ cg.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
 cg.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
 cg.CGEventSetFlags.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
 cg.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+cg.CGEventSourceCreate.restype = ctypes.c_void_p
+cg.CGEventSourceCreate.argtypes = [ctypes.c_int32]
 cg.CGWarpMouseCursorPosition.argtypes = [P]
 
 W = cg.CGDisplayPixelsWide(cg.CGMainDisplayID())
 H = cg.CGDisplayPixelsHigh(cg.CGMainDisplayID())
 print(f"screen {W}x{H} points")
 
+# Events come from a HID-state source so that modifier presses change the
+# real modifier state (what Aru reads), and every event carries explicit
+# flags, so a click never turns into a Control-click.
+SRC = cg.CGEventSourceCreate(1)
 CTRL, ALT = 0x40000, 0x80000
+CTRL_KEY, ALT_KEY = 59, 58
 KEY = {"L": 37, "Z": 6, "X": 7, "H": 4, "J": 38}
 
 
-def post(ev):
+def post(ev, flags=0):
+    cg.CGEventSetFlags(ev, flags)
     cg.CGEventPost(0, ev)
 
 
+def mouse(kind, x, y):
+    post(cg.CGEventCreateMouseEvent(SRC, kind, P(x, y), 0))
+
+
 def move(x, y):
-    post(cg.CGEventCreateMouseEvent(None, 5, P(x, y), 0))
+    mouse(5, x, y)
     time.sleep(0.05)
 
 
 def click(x, y):
     move(x, y)
-    post(cg.CGEventCreateMouseEvent(None, 1, P(x, y), 0))
+    mouse(1, x, y)
     time.sleep(0.05)
-    post(cg.CGEventCreateMouseEvent(None, 2, P(x, y), 0))
+    mouse(2, x, y)
     time.sleep(0.05)
 
 
 def drag(x0, y0, x1, y1, steps=10):
     move(x0, y0)
-    post(cg.CGEventCreateMouseEvent(None, 1, P(x0, y0), 0))
+    mouse(1, x0, y0)
     for s in range(1, steps + 1):
-        x, y = x0 + (x1 - x0) * s / steps, y0 + (y1 - y0) * s / steps
-        post(cg.CGEventCreateMouseEvent(None, 6, P(x, y), 0))
+        mouse(6, x0 + (x1 - x0) * s / steps, y0 + (y1 - y0) * s / steps)
         time.sleep(0.03)
-    post(cg.CGEventCreateMouseEvent(None, 2, P(x1, y1), 0))
+    mouse(2, x1, y1)
+
+
+def press(code, down, flags):
+    post(cg.CGEventCreateKeyboardEvent(SRC, code, down), flags)
+    time.sleep(0.04)
 
 
 def key(code, flags=0):
-    for down in (True, False):
-        ev = cg.CGEventCreateKeyboardEvent(None, code, down)
-        cg.CGEventSetFlags(ev, flags)
-        post(ev)
-        time.sleep(0.05)
+    # Hold the real modifier keys around the key, then let them go.
+    mods = [(CTRL_KEY, CTRL), (ALT_KEY, ALT)]
+    held = 0
+    for mk, mf in mods:
+        if flags & mf:
+            held |= mf
+            press(mk, True, held)
+    press(code, True, flags)
+    press(code, False, flags)
+    for mk, mf in reversed(mods):
+        if flags & mf:
+            held &= ~mf
+            press(mk, False, held)
 
 
 def shortcut(letter):
@@ -89,13 +113,9 @@ def shortcut(letter):
 
 
 def ctrl_tap():
-    # Control down then up: a keyboard event for a modifier key arrives as
-    # a flags-changed event.
-    for down in (True, False):
-        ev = cg.CGEventCreateKeyboardEvent(None, 59, down)
-        cg.CGEventSetFlags(ev, CTRL if down else 0)
-        post(ev)
-        time.sleep(0.06)
+    press(CTRL_KEY, True, CTRL)
+    time.sleep(0.04)
+    press(CTRL_KEY, False, 0)
 
 
 def cursor():
