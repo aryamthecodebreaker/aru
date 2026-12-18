@@ -694,6 +694,8 @@ pub fn command_close(app: &AppHandle, refocus: bool) {
 /// How long the notch must sit untouched before its page is asked to use
 /// less memory.
 const TRIM_AFTER: Duration = Duration::from_secs(30);
+/// Trimmed again this often while the notch stays idle.
+const RETRIM_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// Ask WebView2 to keep the notch page small ("low" memory target: it trims
 /// caches and lets idle memory be paged out) while the pill is just sitting
@@ -720,6 +722,62 @@ pub fn webview_memory_low(w: &WebviewWindow, low: bool) {
 #[cfg(not(windows))]
 pub fn webview_memory_low(_w: &WebviewWindow, _low: bool) {}
 
+/// While the notch sits idle, hand the memory nobody is touching back to
+/// Windows: Aru's own working set and its WebView2 processes' (browser, GPU,
+/// renderer, utilities). Nothing is freed or lost; pages come back the
+/// moment they're used. On a real GPU the WebView2 GPU process alone holds
+/// 15-20 MB that only the open board needs.
+#[cfg(windows)]
+pub fn trim_idle_memory(w: &WebviewWindow) {
+    let _ = w.with_webview(|wv| {
+        // SAFETY: plain COM getters on the live controller, on the UI thread.
+        let browser = unsafe {
+            wv.controller().CoreWebView2().ok().and_then(|c| {
+                let mut pid = 0u32;
+                c.BrowserProcessId(&mut pid).ok().map(|_| pid)
+            })
+        };
+        if let Some(pid) = browser.filter(|p| *p != 0) {
+            std::thread::spawn(move || crate::life::guarded(|| trim_tree(pid)));
+        }
+    });
+}
+
+#[cfg(not(windows))]
+pub fn trim_idle_memory(_w: &WebviewWindow) {}
+
+#[cfg(windows)]
+fn trim_tree(browser: u32) {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, SetProcessWorkingSetSize, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA};
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    // Aru, the WebView2 browser process and everything under it.
+    let mut pids = vec![std::process::id(), browser];
+    let mut i = 1;
+    while i < pids.len() {
+        let parent = pids[i];
+        for (pid, p) in sys.processes() {
+            let pid = pid.as_u32();
+            if p.parent().map(|x| x.as_u32()) == Some(parent) && !pids.contains(&pid) {
+                pids.push(pid);
+            }
+        }
+        i += 1;
+    }
+    for pid in pids {
+        // SAFETY: a handle we open and close here; (-1, -1) asks Windows to
+        // trim the working set as far as it can.
+        unsafe {
+            if let Ok(h) = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                let _ = SetProcessWorkingSetSize(h, usize::MAX, usize::MAX);
+                let _ = CloseHandle(h);
+            }
+        }
+    }
+}
+
 pub fn start_hover_loop(app: AppHandle) {
     std::thread::spawn(move || {
         let st = app.state::<NotchState>();
@@ -737,6 +795,7 @@ pub fn start_hover_loop(app: AppHandle) {
         // The page's memory is trimmed while nobody is near the notch.
         let mut last_active = Instant::now();
         let mut trimmed = false;
+        let mut last_trim = Instant::now();
         #[cfg(target_os = "linux")]
         let mut last_pass: Option<Rect> = None;
         loop {
@@ -769,7 +828,13 @@ pub fn start_hover_loop(app: AppHandle) {
                     }
                 } else if !trimmed && last_active.elapsed() >= TRIM_AFTER {
                     trimmed = true;
+                    last_trim = Instant::now();
                     webview_memory_low(&w, true);
+                    trim_idle_memory(&w);
+                } else if trimmed && last_trim.elapsed() >= RETRIM_EVERY {
+                    // The pill's ticker slowly pages memory back in.
+                    last_trim = Instant::now();
+                    trim_idle_memory(&w);
                 }
                 let (Ok(cur), Ok(pos), Ok(scale)) = (app.cursor_position(), w.outer_position(), w.scale_factor()) else {
                     return;
