@@ -1,0 +1,72 @@
+# Long-run stability on Windows. Two checks:
+#  - pollers: `aru --soak` calls each reader Aru polls all day thousands of
+#    times and reports what each one leaves behind (memory, handles, GDI).
+#  - app: the real app runs for 30 minutes as at login, sampled every minute;
+#    a steady climb fails the job.
+# Background: Aru 0.2.12 took the laptop down after ~24 h on 14-15 Dec 2026
+# (commit memory exhausted). See docs/TESTING.md, "Long-run soak".
+name: Soak
+
+on:
+  pull_request:
+    paths: ["src-tauri/**", "src/**", "scripts/soak-*", ".github/workflows/soak.yml"]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "30 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long the app soak runs
+        default: "30"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Soak on Windows
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build
+        run: npx tauri build --no-bundle
+
+      - name: Pollers (aru --soak)
+        shell: powershell
+        run: |
+          $p = Start-Process -FilePath src-tauri/target/release/aru.exe -ArgumentList "--soak","6000" -Wait -PassThru -RedirectStandardOutput soak.json -NoNewWindow
+          Get-Content soak.json -Raw | Write-Host
+          $r = Get-Content soak.json -Raw | ConvertFrom-Json
+          $md = "### Pollers (``aru --soak``)`n`n| Reader | Calls | Grew (KB) | Handles | GDI | USER | Per day at real pace (MB) | Handles per day |`n|---|---|---|---|---|---|---|---|`n"
+          $bad = @()
+          foreach ($s in $r.steps) {
+            $md += "| $($s.name) | $($s.rounds) | $([math]::Round($s.grew_bytes/1KB,1)) | $($s.grew_handles) | $($s.grew_gdi) | $($s.grew_user) | $([math]::Round($s.per_day_bytes/1MB,1)) | $($s.handles_per_day) |`n"
+            if ($s.per_day_bytes -gt 64MB) { $bad += "$($s.name) would grow $([math]::Round($s.per_day_bytes/1MB)) MB a day" }
+            if ($s.handles_per_day -gt 500 -or $s.grew_gdi -gt 5 -or $s.grew_user -gt 5) { $bad += "$($s.name) leaks handles or GDI/USER objects" }
+          }
+          Add-Content $env:GITHUB_STEP_SUMMARY $md
+          if ($bad.Count) { throw "Leaking pollers: $($bad -join '; ')" }
+
+      - name: App (30 minutes)
+        shell: powershell
+        run: scripts/soak-app.ps1 -Exe src-tauri/target/release/aru.exe -Minutes ${{ github.event.inputs.minutes || '30' }}
