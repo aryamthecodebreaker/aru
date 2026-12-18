@@ -2,7 +2,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowDownLeft, ArrowUpRight, Video } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, MY_EVENTS, type CalEvent, type CalStatus } from "../../lib/api";
-import { addDays, dayMonth, money, moneyShort, relative, startOfDay, time } from "../../lib/format";
+import { addDays, dayMonth, money, moneyShort, relative, startOfDay, time, weekdayLong } from "../../lib/format";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
 import { CopyLink, Linked } from "../../ui/links";
@@ -186,7 +186,7 @@ export function CalendarPanel() {
       {groupByDay(upcoming).map(([day, list]) => (
         <section key={day} className="calp-day">
           <h2 className="calp-date">
-            {day === today ? "Today" : day === addDays(today, 1) ? "Tomorrow" : new Date(day).toLocaleDateString("en-GB", { weekday: "long" })}
+            {day === today ? "Today" : day === addDays(today, 1) ? "Tomorrow" : weekdayLong(day)}
             <span className="faint"> {dayMonth(day, now)}</span>
           </h2>
           <ul className="list">

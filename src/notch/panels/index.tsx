@@ -44,7 +44,7 @@ import { IS_LINUX, IS_MAC } from "../../lib/platform";
 import { ToolsPanel } from "../tools/panel";
 import { TOOLS } from "../tools";
 import { listedHere } from "../tools/types";
-import { addDays } from "../../lib/format";
+import { addDays, dayShort, monthYear } from "../../lib/format";
 
 export type PanelProps = { go: (id: string) => void; pickColor: () => void; pickFont: () => void };
 
@@ -61,7 +61,7 @@ export type PanelDef = {
   notOnLinux?: boolean;
 };
 
-const short = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const short = (ms: number) => dayShort(ms);
 
 const ALL_PANELS: PanelDef[] = [
   { id: "home", title: "Home", icon: House, Comp: HomePanel },
@@ -72,7 +72,7 @@ const ALL_PANELS: PanelDef[] = [
   { id: "volume", title: "Volume", icon: Volume2, Comp: VolumePanel },
   { id: "mail", title: "Mail", icon: Mail, Comp: MailPanel, guide: () => "Primary inbox" },
   { id: "calendar", title: "Calendar", icon: CalendarDays, Comp: CalendarPanel, guide: (n) => `${short(n)} – ${short(addDays(n, 6))}` },
-  { id: "money", title: "Money", icon: IndianRupee, Comp: MoneyPanel, guide: (n) => new Date(n).toLocaleDateString("en-GB", { month: "long", year: "numeric" }) },
+  { id: "money", title: "Money", icon: IndianRupee, Comp: MoneyPanel, guide: (n) => monthYear(n) },
   { id: "ai", title: "AI usage", icon: Gauge, Comp: AiPanel, guide: () => "Claude · Codex · Antigravity" },
   { id: "clipboard", title: "Clipboard", icon: ClipboardList, Comp: ClipboardPanel, guide: () => "Last 200 copies" },
   { id: "downloads", title: "Downloads", icon: Download, Comp: DownloadsPanel },
