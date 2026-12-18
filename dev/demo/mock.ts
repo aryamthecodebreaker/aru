@@ -599,6 +599,19 @@ if (fixture === "mail-offline") {
     void emit("mail:unread", responses.mail_unread(null));
   });
 }
+if (fixture === "undelivered") {
+  // P02: Allow is clicked but Claude never takes the answer (it stopped
+  // waiting, or the request came from the Claude app). The notch must not
+  // say it was sent. "aru" asks from the Claude app: no Allow at all.
+  responses.agents_decide = (a: any) => {
+    const ag = AGENTS.find((x) => x.ask?.id === a.id);
+    if (ag) ag.ask = { ...ag.ask, can_answer: false, why: "Claude didn't get this answer. Answer it where Claude is asking." };
+    agentsChanged();
+    return false;
+  };
+  const b = AGENTS.find((x) => x.id === "a2");
+  Object.assign(b, { state: "waiting", note: "Allow Read?", ask: { id: 2, tool: "Read", detail: "C:/code/aru/notes.md", full: "C:/code/aru/notes.md", at: S, until: S + 600, can_answer: false, why: "This request came from the Claude app, which Aru can't answer. Answer it in the Claude app." } });
+}
 if (fixture === "collision") {
   // The review's case: agent A asks, a new song starts, agent B asks, then
   // A's wait runs out (A stays waiting, but only the terminal can answer it).
