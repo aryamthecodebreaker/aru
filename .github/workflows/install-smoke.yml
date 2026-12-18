@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       script_url:
-        description: install.ps1 to test (default: the live one on tryaru.app)
+        description: "install.ps1 to test (default: the live one on tryaru.app)"
         required: false
         default: https://tryaru.app/install.ps1
   workflow_run:
