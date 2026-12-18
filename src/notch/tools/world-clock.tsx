@@ -107,6 +107,7 @@ function WorldClock({ flash }: ToolCtx) {
   const at = pinned ?? now;
   const timeRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const justFocused = useRef(false);
 
   const ahead = pinned == null ? 0 : Math.round((pinned - now) / 60_000);
   const slider = Math.max(-720, Math.min(720, ahead));
@@ -173,7 +174,18 @@ function WorldClock({ flash }: ToolCtx) {
             ref={timeRef}
             className={`wc-time num ${bad ? "bad" : ""}`}
             value={draft ?? timeIn(from.zone, at)}
-            onFocus={(e) => (setDraft(timeIn(from.zone, at)), requestAnimationFrame(() => e.target.select()))}
+            onFocus={(e) => {
+              // Select it all so typing replaces it.
+              setDraft(timeIn(from.zone, at));
+              e.target.select();
+              justFocused.current = true;
+            }}
+            // The mouseup of the click that focused it would put the caret
+            // in and drop the selection: keep it selected.
+            onMouseUp={(e) => {
+              if (justFocused.current) e.preventDefault();
+              justFocused.current = false;
+            }}
             onChange={(e) => (setDraft(e.target.value), setBad(false))}
             onBlur={commitTime}
             onKeyDown={(e) => {

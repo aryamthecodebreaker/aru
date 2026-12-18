@@ -282,6 +282,7 @@ await scenario("C01-world-clock", "w=notch", async (page) => {
   if (!(await page.locator(".wc-card", { hasText: "Nepal" }).count())) return "typing a country should add its clock";
   const time = page.locator(".wc-time");
   await time.click();
+  await page.waitForTimeout(100);
   await page.keyboard.type("9:00 pm");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(200);
