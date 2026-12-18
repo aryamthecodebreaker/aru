@@ -26,19 +26,28 @@ jobs:
           }
           gh release download --repo ${{ github.repository }} --pattern '*_x64-setup.exe' --dir $env:RUNNER_TEMP --clobber
           $file = Get-ChildItem $env:RUNNER_TEMP -Filter '*_x64-setup.exe' | Select-Object -First 1 -ExpandProperty FullName
-          for ($i = 1; $i -le 3; $i++) {
-            Start-Sleep 75
-            Show "round $i before kill"
-            Get-Process -Name 'Aru' -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, StartTime
-            Get-Process -Name 'Aru' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-            Show "round $i just after kill"
-            $t = Get-Date
-            $p = Start-Process -FilePath $file -ArgumentList '/S' -Wait -PassThru
-            Write-Host ("round $i installer exit code {0} after {1:n1}s" -f $p.ExitCode, ((Get-Date) - $t).TotalSeconds)
-            Show "round $i after installer"
-            Start-Sleep 5
-            Show "round $i 5s later"
-            $log = Join-Path $env:APPDATA 'dev.aru.app\aru.log'
-            if (Test-Path $log) { Get-Content $log -Tail 8 }
-            if (-not (Get-Process -Name Aru -ErrorAction SilentlyContinue)) { Start-Process (Join-Path $env:LOCALAPPDATA 'Aru\aru.exe') }
+          $exe = Join-Path $env:LOCALAPPDATA 'Aru\aru.exe'
+          function Ensure-Running {
+            if (-not (Get-Process -Name Aru -ErrorAction SilentlyContinue)) { Start-Process $exe }
+            Start-Sleep 70
           }
+          function Install($label) {
+            $t = Get-Date
+            $p = Start-Process -FilePath $file -ArgumentList '/S' -NoNewWindow -Wait -PassThru
+            Write-Host ("[$label] installer exit code {0} after {1:n1}s" -f $p.ExitCode, ((Get-Date) - $t).TotalSeconds)
+            Show "[$label] after installer"
+          }
+          foreach ($v in 'A-no-kill','B-kill-main-only-now','C-kill-main-only-wait3','D-kill-both','A-no-kill','B-kill-main-only-now') {
+            Ensure-Running
+            Show "[$v] before"
+            $main = Get-CimInstance Win32_Process -Filter "Name='aru.exe'" | Where-Object { $_.CommandLine -notmatch '--watchdog' }
+            switch -Wildcard ($v) {
+              'B*' { $main | ForEach-Object { Stop-Process -Id $_.ProcessId -Force } }
+              'C*' { $main | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep 3; Show "[$v] 3s after killing main" }
+              'D*' { Get-Process -Name Aru | Stop-Process -Force }
+            }
+            Install $v
+            Start-Sleep 3
+            Show "[$v] 3s later"
+          }
+          Get-Content (Join-Path $env:APPDATA 'dev.aru.app\aru.log') -Tail 30
