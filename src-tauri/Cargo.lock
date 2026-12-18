@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "aru"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "ammonia",
  "arboard",
@@ -130,6 +130,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "quick-xml",
  "rand 0.8.8",
  "regex",
  "reqwest 0.12.28",

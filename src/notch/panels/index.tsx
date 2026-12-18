@@ -14,6 +14,7 @@ import {
   Link,
   Mail,
   MessageSquareText,
+  Newspaper,
   Music,
   PackageOpen,
   PenLine,
@@ -33,6 +34,7 @@ import { AgentsPanel } from "./agents";
 import { AiPanel } from "./ai";
 import { CalendarPanel, MailPanel, MoneyPanel } from "./google";
 import { HomePanel } from "./home";
+import { NewsPanel } from "./news";
 import { MediaPanel, SoundsPanel, VolumePanel } from "./media";
 import { ControlsPanel, DownloadsPanel, ScreenTimePanel, StatsPanel, WeatherPanel } from "./system";
 import { TimersPanel } from "./timers";
@@ -63,6 +65,8 @@ const short = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { weekday
 
 const ALL_PANELS: PanelDef[] = [
   { id: "home", title: "Home", icon: House, Comp: HomePanel },
+  // Next to Home on purpose: News is opt-in, and this is where it's found.
+  { id: "news", title: "News", icon: Newspaper, Comp: NewsPanel, guide: () => "Your own sources" },
   { id: "agents", title: "Agents", icon: Bot, Comp: AgentsPanel, guide: () => "Claude Code · Codex" },
   { id: "media", title: "Now playing", icon: Music, Comp: MediaPanel },
   { id: "volume", title: "Volume", icon: Volume2, Comp: VolumePanel },

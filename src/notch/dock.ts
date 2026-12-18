@@ -6,7 +6,7 @@
 export const DOCK_KEY = "dock.pins";
 
 /** A short starting row for people who want a calmer dock. */
-export const COMPACT = ["home", "agents", "calendar", "timers", "mail", "clipboard", "media"];
+export const COMPACT = ["home", "news", "agents", "calendar", "timers", "mail", "clipboard", "media"];
 
 export type DockPins = { v: 1; ids: string[] };
 

@@ -336,6 +336,13 @@ export const api = {
   weatherSearch: (q: string) => call<Place[]>("weather_search", { q }),
   weatherSetPlace: (place: Place) => call<void>("weather_set_place", { place }),
 
+  news: () => call<import("./news").NewsState>("news_state"),
+  newsSetOn: (on: boolean) => call<import("./news").NewsState>("news_set_on", { on }),
+  newsAddSource: (url: string, local: boolean) => call<import("./news").NewsState>("news_add_source", { url, local }),
+  newsRemoveSource: (url: string) => call<import("./news").NewsState>("news_remove_source", { url }),
+  newsSetLocal: (url: string, local: boolean) => call<import("./news").NewsState>("news_set_local", { url, local }),
+  newsRefresh: () => call<import("./news").NewsState>("news_refresh"),
+
   notes: () => call<Note[]>("notes_list"),
   noteSave: (id: number | null, body: string, pinned: boolean) => call<number>("note_save", { id, body, pinned }),
   noteDelete: (id: number) => call<void>("note_delete", { id }),

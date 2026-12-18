@@ -247,6 +247,27 @@ await scenario("F01-fresh-timer", "w=notch&fresh", async (page) => {
   return n === 1 ? "" : `expected one visible timer, saw ${n}`;
 });
 
+// N01: News is off on a fresh install and nothing is followed until the
+// user adds a source themselves.
+await scenario("N01-news-opt-in", "w=notch&fresh", async (page) => {
+  await openBoard(page, "News");
+  if (!(await page.getByText("News is off").count())) return "News should start off";
+  await page.getByRole("button", { name: "Turn on News" }).click();
+  await page.waitForTimeout(200);
+  if (await page.locator(".news-src").count()) return "a fresh install follows no sources";
+  await page.getByLabel("News site or feed address").fill("riverside.example.com/rss");
+  await page.getByLabel("Local news").check();
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.waitForTimeout(200);
+  const n = await page.locator(".news-src").count();
+  if (n !== 1) return `expected the one added source, saw ${n}`;
+  if ((await page.getByRole("button", { name: "Local" }).getAttribute("aria-pressed")) !== "true") return "source should be marked local";
+  await page.screenshot({ path: `${OUT}/news-sources.png` });
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.waitForTimeout(200);
+  return (await page.getByRole("heading", { name: "Local" }).count()) ? "" : "expected the Local list after Done";
+});
+
 // P01: memory. Open the board, visit every panel, close it, many times
 // over; after garbage collection the page must settle back, not keep
 // growing (docs/TESTING.md, "Memory"). Also holds the settled JS heap of

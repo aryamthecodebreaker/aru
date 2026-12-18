@@ -24,6 +24,7 @@ const ALERTS: { kind: string; label: string; hint: string }[] = [
   { kind: "money", label: "Money", hint: "When money comes in" },
   { kind: "timer", label: "Timers", hint: "When a countdown or focus block ends" },
   { kind: "hydration", label: "Water", hint: "At the interval you set in Timers" },
+  { kind: "news", label: "News", hint: "Breaking or cool stories from your own sources, if you turned News on" },
 ];
 
 export function SettingsView() {

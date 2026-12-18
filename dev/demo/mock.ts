@@ -188,7 +188,44 @@ const AGENTS: any[] = [
 const agentsChanged = () => void emit("agents:changed", AGENTS.map((a) => ({ ...a })));
 
 const mediaArt = svgArt("#ff8a3d", "#6a2cff");
+// News: made-up sources and stories (example.com addresses only).
+const NEWS = {
+  on: true,
+  sources: [
+    { url: "https://riverside.example.com/rss", title: "Riverside Gazette", local: true },
+    { url: "https://science.example.com/feed", title: "Science Weekly", local: false },
+    { url: "https://wire.example.com/atom.xml", title: "Morning Wire", local: false },
+  ],
+  stories: [
+    { id: "n1", source: "https://wire.example.com/atom.xml", title: "Breaking: Coastal rail line reopens a week early after repairs", link: "https://wire.example.com/a", published: S - 1500, kind: "breaking", seen_at: S - 1400 },
+    { id: "n2", source: "https://science.example.com/feed", title: "Telescope spots a comet that will be visible without binoculars next month", link: "https://science.example.com/b", published: S - 5400, kind: "cool", seen_at: S - 5000 },
+    { id: "n3", source: "https://science.example.com/feed", title: "Students build a robot that sorts recycling by sound", link: "https://science.example.com/c", published: S - 4 * 3600, kind: "cool", seen_at: S - 4 * 3600 },
+    { id: "n4", source: "https://riverside.example.com/rss", title: "Library extends weekend hours through the winter holidays", link: "https://riverside.example.com/d", published: S - 2 * 3600, kind: "other", seen_at: S - 2 * 3600 },
+    { id: "n5", source: "https://riverside.example.com/rss", title: "Farmers' market moves indoors to the old town hall", link: "https://riverside.example.com/e", published: S - 6 * 3600, kind: "other", seen_at: S - 6 * 3600 },
+    { id: "n6", source: "https://riverside.example.com/rss", title: "New cycle path links the river walk to the station", link: "https://riverside.example.com/f", published: S - 20 * 3600, kind: "other", seen_at: S - 20 * 3600 },
+    { id: "n7", source: "https://wire.example.com/atom.xml", title: "Markets steady ahead of holiday week", link: "https://wire.example.com/g", published: S - 3 * 3600, kind: "other", seen_at: S - 3 * 3600 },
+  ],
+  errors: {} as Record<string, string>,
+  checked_at: S - 240 as number | null,
+};
+const newsNow = () => ({ ...NEWS, sources: NEWS.sources.map((x) => ({ ...x })), stories: [...NEWS.stories] });
+
 const responses: Record<string, (a: any) => unknown> = {
+  news_state: () => newsNow(),
+  news_set_on: (a: any) => { NEWS.on = !!a.on; return newsNow(); },
+  news_add_source: (a: any) => {
+    const raw = String(a.url ?? "").trim();
+    const url = /^https?:\/\//.test(raw) ? raw : `https://${raw}`;
+    if (NEWS.sources.some((x) => x.url === url)) throw "You already follow that";
+    let title = url;
+    try { title = new URL(url).hostname.replace(/^www\./, ""); } catch { throw "That isn't a web address"; }
+    NEWS.sources.push({ url, title, local: !!a.local });
+    NEWS.on = true;
+    return newsNow();
+  },
+  news_remove_source: (a: any) => { NEWS.sources = NEWS.sources.filter((x) => x.url !== a.url); NEWS.stories = NEWS.stories.filter((x) => x.source !== a.url); return newsNow(); },
+  news_set_local: (a: any) => { for (const x of NEWS.sources) if (x.url === a.url) x.local = !!a.local; return newsNow(); },
+  news_refresh: () => { NEWS.checked_at = Math.floor(Date.now() / 1000); return newsNow(); },
   agents_list: () => AGENTS.map((a) => ({ ...a })),
   agents_decide: (a) => {
     const ag = AGENTS.find((x) => x.ask?.id === a.id);
@@ -591,6 +628,10 @@ if (fixture === "collision") {
 }
 
 if (FRESH) {
+  NEWS.on = false;
+  NEWS.sources = [];
+  NEWS.stories = [];
+  NEWS.checked_at = null;
   for (const k of Object.keys(SETTINGS)) delete SETTINGS[k];
   AGENTS.length = 0;
   ACCOUNTS.length = 0;
