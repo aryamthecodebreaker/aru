@@ -11,20 +11,20 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - name: Install latest Aru from tryaru.app and let it run past a minute
-        shell: cmd
-        run: powershell -c "irm https://tryaru.app/install.ps1|iex"
-      - name: Try the old install.ps1 steps three times
+      - name: Upgrade over a running older Aru, and a locked file
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           function Show($label) {
             Write-Host "---- $label"
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'aru.exe' -or ($_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -match 'dev\.aru\.app') } |
-              ForEach-Object { "{0,6} parent {1,6} {2} {3}" -f $_.ProcessId, $_.ParentProcessId, $_.Name, ($_.CommandLine -replace '^.*?\.exe"?\s*','' ).Substring(0, [Math]::Min(80, ($_.CommandLine -replace '^.*?\.exe"?\s*','').Length)) }
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'aru.exe' -or ($_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -match '--embedded-browser-webview') } |
+              ForEach-Object { "{0,6} parent {1,6} {2} {3}" -f $_.ProcessId, $_.ParentProcessId, $_.Name, $_.ExecutablePath }
           }
-          gh release download --repo ${{ github.repository }} --pattern '*_x64-setup.exe' --dir $env:RUNNER_TEMP --clobber
+          $d = Join-Path $env:RUNNER_TEMP 'old'; New-Item -ItemType Directory $d | Out-Null
+          gh release download v0.3.5 --repo ${{ github.repository }} --pattern '*_x64-setup.exe' --dir $d
+          $old = Get-ChildItem $d -Filter '*_x64-setup.exe' | Select-Object -First 1 -ExpandProperty FullName
+          gh release download v0.3.6 --repo ${{ github.repository }} --pattern '*_x64-setup.exe' --dir $env:RUNNER_TEMP --clobber
           $file = Get-ChildItem $env:RUNNER_TEMP -Filter '*_x64-setup.exe' | Select-Object -First 1 -ExpandProperty FullName
           $exe = Join-Path $env:LOCALAPPDATA 'Aru\aru.exe'
           function Ensure-Running {
@@ -37,17 +37,19 @@ jobs:
             Write-Host ("[$label] installer exit code {0} after {1:n1}s" -f $p.ExitCode, ((Get-Date) - $t).TotalSeconds)
             Show "[$label] after installer"
           }
-          foreach ($v in 'A-no-kill','B-kill-main-only-now','C-kill-main-only-wait3','D-kill-both','A-no-kill','B-kill-main-only-now') {
+          $p = Start-Process $old -ArgumentList '/S' -Wait -PassThru; Write-Host "0.3.5 install exit $($p.ExitCode)"
+          foreach ($v in 'old-steps-upgrade','no-kill-upgrade') {
+            Start-Process $old -ArgumentList '/S' -Wait
             Ensure-Running
+            Write-Host ("running version " + (Get-Item $exe).VersionInfo.ProductVersion)
             Show "[$v] before"
-            $main = Get-CimInstance Win32_Process -Filter "Name='aru.exe'" | Where-Object { $_.CommandLine -notmatch '--watchdog' }
-            switch -Wildcard ($v) {
-              'B*' { $main | ForEach-Object { Stop-Process -Id $_.ProcessId -Force } }
-              'C*' { $main | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep 3; Show "[$v] 3s after killing main" }
-              'D*' { Get-Process -Name Aru | Stop-Process -Force }
-            }
+            if ($v -eq 'old-steps-upgrade') { Get-Process -Name 'Aru' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
             Install $v
-            Start-Sleep 3
-            Show "[$v] 3s later"
+            Write-Host ("installed version now " + (Get-Item $exe).VersionInfo.ProductVersion)
           }
-          Get-Content (Join-Path $env:APPDATA 'dev.aru.app\aru.log') -Tail 30
+          # A file in the install folder held open by another program.
+          Get-Process -Name Aru -ErrorAction SilentlyContinue | Stop-Process -Force
+          $fs = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+          Install 'locked-exe'
+          $fs.Close()
+          Install 'unlocked-again'
