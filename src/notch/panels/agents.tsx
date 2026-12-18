@@ -78,7 +78,7 @@ function AskCard({ a }: { a: Agent }) {
     setBusy(true);
     api
       .agentsDecide(ask.id, allow)
-      .then((ok) => !ok && setErr("Too late: answer it in your terminal."))
+      .then((ok) => !ok && setErr("Claude didn't get this answer. Answer it where Claude is asking."))
       .catch((e) => setErr(errText(e)))
       .finally(() => setBusy(false));
   };
@@ -112,7 +112,7 @@ function AskCard({ a }: { a: Agent }) {
           </button>
         </div>
       ) : (
-        <p className="faint">{err ?? "Answer it in your terminal."}</p>
+        <p className="faint">{err ?? ask.why ?? "Answer it where Claude is asking."}</p>
       )}
     </section>
   );

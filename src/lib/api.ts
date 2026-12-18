@@ -222,6 +222,8 @@ export type AgentAsk = {
   /** When the notch stops waiting and the terminal asks instead. */
   until: number;
   can_answer: boolean;
+  /** Why the notch can't answer it (answer where Claude is asking). */
+  why?: string | null;
 };
 export type Agent = {
   id: string;

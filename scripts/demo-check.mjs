@@ -184,6 +184,21 @@ const c1 = await scenario("P01-collision", "w=notch&fixture=collision", collisio
 const c2 = await scenario("P01-collision-repeat", "w=notch&fixture=collision", collision);
 record("P01-deterministic", c1 === c2, c1 === c2 ? "" : "two runs rendered different accessibility trees");
 
+// P02: Allow clicked, but Claude never took the answer. The notch says so
+// instead of claiming it was sent; a Claude app request offers no Allow.
+await scenario("P02-allow-undelivered", "w=notch&fixture=undelivered", async (page) => {
+  await openBoard(page, "Agents");
+  const a = page.getByRole("region", { name: /website asks/ });
+  const b = page.getByRole("region", { name: /aru asks/ });
+  if (await b.getByRole("button", { name: "Allow once" }).count()) return "Allow offered for a Claude app request";
+  if (!(await b.getByText(/Answer it in the Claude app/).count())) return "Claude app request doesn't say where to answer";
+  await a.getByRole("button", { name: "Allow once" }).click();
+  await page.waitForTimeout(300);
+  if (await a.getByRole("button", { name: "Allow once" }).count()) return "Allow still offered after the answer didn't arrive";
+  if (!(await a.getByText(/didn't get this answer/).count())) return "notch doesn't say the answer didn't arrive";
+  return "";
+});
+
 // T00: start, pause, resume and stop a timer.
 await scenario("T00-timer-controls", "w=notch", async (page) => {
   await openBoard(page, "Timers");

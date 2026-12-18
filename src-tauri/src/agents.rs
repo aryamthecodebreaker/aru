@@ -7,6 +7,10 @@
 //! - With "Approve from the notch" on, a `PermissionRequest` hook waits for an
 //!   Allow or Deny click in the notch. No click in time = an empty answer, and
 //!   Claude Code asks in the terminal as usual.
+//!   Allow only counts as sent once the hook writes back "ack" after
+//!   printing the answer; if Claude Code hangs up first, or the request came
+//!   from a host that shows its own prompt (the Claude app, SDKs), the notch
+//!   says to answer it there instead.
 //! - Codex sessions are read from `~/.codex/sessions` (no hooks needed).
 //!
 //! Everything stays in memory on this PC. Requests need a random token that
@@ -20,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -49,8 +53,11 @@ pub struct Ask {
     pub full: String,
     /// Unix seconds when the notch stops waiting and the terminal asks.
     pub until: i64,
-    /// False once the wait ran out (answer in the terminal instead).
+    /// False once the notch can no longer answer (the wait ran out, Claude
+    /// stopped waiting, or the answer didn't arrive).
     pub can_answer: bool,
+    /// Why the notch can't answer, in plain words. None while it can.
+    pub why: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -77,7 +84,7 @@ pub struct Agent {
 struct Hub {
     claude: Mutex<HashMap<String, Agent>>,
     codex: Mutex<Vec<Agent>>,
-    waiting: Mutex<HashMap<u64, mpsc::Sender<bool>>>,
+    waiting: Mutex<HashMap<u64, mpsc::Sender<Reply>>>,
     next: AtomicU64,
 }
 
@@ -295,20 +302,40 @@ fn changed(app: &AppHandle) {
     let _ = app.emit("agents:changed", list());
 }
 
-/// The user clicked Allow or Deny. False if the request already timed out.
+/// An Allow/Deny click on its way to the waiting hook, plus where to say
+/// whether Claude Code really got it.
+type Reply = (bool, mpsc::Sender<bool>);
+
+/// What the notch says when an answer can't reach Claude.
+pub const NOT_DELIVERED: &str = "Claude didn't get this answer. Answer it where Claude is asking.";
+pub const GONE: &str = "Claude stopped waiting for Aru. Answer it where Claude is asking.";
+pub const TIMED_OUT: &str = "No answer in time. Answer it where Claude is asking.";
+pub const OTHER_APP: &str = "This request came from the Claude app, which Aru can't answer. Answer it in the Claude app.";
+
+/// Turn this request's card into "answer it there", with the reason.
+fn cannot_answer(app: &AppHandle, id: u64, why: &str) {
+    for a in lock(&hub().claude).values_mut() {
+        if let Some(ask) = a.ask.as_mut().filter(|k| k.id == id) {
+            ask.can_answer = false;
+            ask.why = Some(why.to_string());
+        }
+    }
+    changed(app);
+}
+
+/// The user clicked Allow or Deny. True only once Claude Code's hook has
+/// confirmed it received the answer; never claims a send that didn't happen.
 pub fn decide(app: &AppHandle, id: u64, allow: bool) -> bool {
     let tx = lock(&hub().waiting).remove(&id);
-    let sent = tx.is_some_and(|tx| tx.send(allow).is_ok());
-    if !sent {
-        // Too late: mark it as answer-in-terminal.
-        for a in lock(&hub().claude).values_mut() {
-            if let Some(ask) = a.ask.as_mut().filter(|k| k.id == id) {
-                ask.can_answer = false;
-            }
-        }
-        changed(app);
+    let (done_tx, done_rx) = mpsc::channel();
+    let handed = tx.is_some_and(|tx| tx.send((allow, done_tx)).is_ok());
+    // The waiting thread writes the answer and waits up to ACK_WAIT for the
+    // hook to confirm; a little longer here covers the hand-over.
+    let delivered = handed && done_rx.recv_timeout(ACK_WAIT + Duration::from_secs(2)).unwrap_or(false);
+    if !delivered {
+        cannot_answer(app, id, NOT_DELIVERED);
     }
-    sent
+    delivered
 }
 
 /// The user chose "Answer in terminal": stop waiting on the notch without
@@ -338,27 +365,64 @@ pub fn hold_secs(app: &AppHandle) -> u64 {
     setting(app, "agents.hold").and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_HOLD).clamp(10, 300)
 }
 
-/// A permission request: show it, wait for a click, answer Claude Code.
-fn permission(app: &AppHandle, ev: &Value) -> String {
-    let Some(sid) = ev.get("session_id").and_then(Value::as_str).map(str::to_string) else { return String::new() };
+/// How long the hook gets to confirm it received an answer.
+const ACK_WAIT: Duration = Duration::from_secs(4);
+
+/// Whether the hook can take an answer from Aru. Claude Code run from a
+/// terminal (entry point "cli", or older versions that don't say) reads the
+/// hook's decision. The Claude desktop app, SDK hosts and the rest show their
+/// own prompt and may ignore it, so Aru doesn't offer Allow for those.
+pub fn host_answers(entry: &str) -> bool {
+    matches!(entry.trim(), "" | "cli")
+}
+
+/// True once the hook on the other end has hung up (Claude Code gave up on
+/// it, or it was answered elsewhere and the hook was stopped).
+fn gone(stream: &TcpStream) -> bool {
+    let mut b = [0u8; 1];
+    match stream.peek(&mut b) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(e) => !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted),
+    }
+}
+
+enum End {
+    Answer(bool, mpsc::Sender<bool>),
+    HandOff,
+    TimedOut,
+    Gone,
+}
+
+/// A permission request: show it, wait for a click, answer Claude Code, and
+/// check the answer arrived. Writes the HTTP response itself.
+fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) {
+    let pass = |stream: &mut TcpStream| respond(stream, "200 OK", "");
+    let Some(sid) = ev.get("session_id").and_then(Value::as_str).map(str::to_string) else { return pass(stream) };
     if !approve_on(app) {
-        return String::new();
+        return pass(stream);
     }
     let tool = ev.get("tool_name").and_then(Value::as_str).unwrap_or("a tool").to_string();
     // Questions and plan approvals need a real answer, not a yes/no.
     if tool == "AskUserQuestion" || tool == "ExitPlanMode" {
-        return String::new();
+        return pass(stream);
     }
     let input = ev.get("tool_input").unwrap_or(&Value::Null);
     let detail = describe(&tool, input);
     // Allow is only offered for what can be read in full. Anything else is
     // answered in the terminal straight away, with no wait.
-    let Some(full) = review(&tool, input) else { return String::new() };
+    let Some(full) = review(&tool, input) else { return pass(stream) };
     let id = hub().next.fetch_add(1, Ordering::Relaxed) + 1;
-    let (tx, rx) = mpsc::channel();
-    lock(&hub().waiting).insert(id, tx);
     let at = now();
+    let answerable = host_answers(entry);
     let hold = hold_secs(app);
+    let (tx, rx) = mpsc::channel();
+    if answerable {
+        lock(&hub().waiting).insert(id, tx);
+    } else {
+        // Hand straight back: the Claude app asks in its own window.
+        pass(stream);
+    }
     let project = {
         let mut m = lock(&hub().claude);
         apply(&mut m, &serde_json::json!({ "session_id": sid, "hook_event_name": "PreToolUse", "cwd": ev.get("cwd") }), at);
@@ -366,42 +430,91 @@ fn permission(app: &AppHandle, ev: &Value) -> String {
         a.state = "waiting".into();
         a.since = at;
         a.note = Some(format!("Allow {tool}?"));
-        a.ask = Some(Ask { id, tool: tool.clone(), detail: detail.clone(), full, at, until: at + hold as i64, can_answer: true });
+        a.ask = Some(Ask {
+            id,
+            tool: tool.clone(),
+            detail: detail.clone(),
+            full,
+            at,
+            until: at + hold as i64,
+            can_answer: answerable,
+            why: (!answerable).then(|| OTHER_APP.to_string()),
+        });
         a.project.clone()
     };
     changed(app);
     alert(app, "agent-ask", format!("Claude asks · {project}"), format!("{tool}: {detail}"), None);
+    if !answerable {
+        return;
+    }
 
-    let answer = rx.recv_timeout(Duration::from_secs(hold));
+    // Wait for a click, but notice if Claude Code stops waiting first.
+    let _ = stream.set_nonblocking(true);
+    let deadline = Instant::now() + Duration::from_secs(hold);
+    let end = loop {
+        match rx.recv_timeout(Duration::from_millis(250)) {
+            Ok((allow, done)) => break End::Answer(allow, done),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break End::HandOff,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if gone(stream) {
+                    break End::Gone;
+                }
+                if Instant::now() >= deadline {
+                    break End::TimedOut;
+                }
+            }
+        }
+    };
     lock(&hub().waiting).remove(&id);
+    let _ = stream.set_nonblocking(false);
+
+    let (delivered, why) = match end {
+        End::Answer(allow, done) => {
+            respond(stream, "200 OK", &decision_json(allow));
+            let ok = acked(stream);
+            let _ = done.send(ok);
+            (ok, (!ok).then_some(NOT_DELIVERED))
+        }
+        End::Gone => (false, Some(GONE)),
+        End::TimedOut => {
+            pass(stream);
+            (false, Some(TIMED_OUT))
+        }
+        End::HandOff => {
+            pass(stream);
+            (false, None)
+        }
+    };
     {
         let mut m = lock(&hub().claude);
         if let Some(a) = m.get_mut(&sid) {
             // Only this request's card changes: a newer request from the
             // same session keeps its own.
             let mine = a.ask.as_ref().is_some_and(|k| k.id == id);
-            match answer {
-                Ok(_) if mine => {
-                    a.ask = None;
-                    a.note = None;
-                    a.state = "working".into();
-                    a.since = now();
-                }
-                Ok(_) => {}
-                Err(_) => {
-                    if let Some(k) = a.ask.as_mut().filter(|k| k.id == id) {
-                        k.can_answer = false;
-                    }
-                }
+            if delivered && mine {
+                a.ask = None;
+                a.note = None;
+                a.state = "working".into();
+                a.since = now();
+            } else if let Some(k) = a.ask.as_mut().filter(|k| k.id == id) {
+                k.can_answer = false;
+                k.why = why.map(str::to_string);
             }
         }
     }
     changed(app);
-    match answer {
-        Ok(allow) => decision_json(allow),
-        Err(_) => String::new(),
-    }
 }
+
+/// After the answer is written: did the hook confirm it passed it on?
+fn acked(stream: &mut TcpStream) -> bool {
+    let _ = stream.set_read_timeout(Some(ACK_WAIT));
+    let mut got = Vec::new();
+    let _ = (&*stream).take(16).read_to_end(&mut got);
+    got.starts_with(ACK)
+}
+
+/// What the hook writes back once it has printed Aru's answer for Claude Code.
+const ACK: &[u8] = b"ack";
 
 pub fn decision_json(allow: bool) -> String {
     let decision = if allow {
@@ -467,8 +580,8 @@ fn handle(app: &AppHandle, mut stream: TcpStream, token: &str) {
         return;
     };
     if ev.get("hook_event_name").and_then(Value::as_str) == Some("PermissionRequest") {
-        let out = permission(app, &ev);
-        respond(&mut stream, "200 OK", &out);
+        let entry = headers.get("x-aru-entry").map(String::as_str).unwrap_or("");
+        permission(app, &ev, entry, &mut stream);
         return;
     }
     // Answer first: Claude Code shouldn't wait on the notch.
@@ -569,24 +682,66 @@ pub fn run_hook() {
     let Some(dir) = data_dir_guess() else { return };
     let Ok(token) = fs::read_to_string(token_file(&dir)) else { return };
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], PORT));
-    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) else { return };
+    let Ok(s) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) else { return };
     let _ = s.set_read_timeout(Some(Duration::from_secs(320)));
+    // Which Claude host ran this hook, so Aru only offers Allow where the
+    // answer is actually read.
+    let entry: String = std::env::var("CLAUDE_CODE_ENTRYPOINT")
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(40)
+        .collect();
     let head = format!(
-        "POST /claude HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Aru-Token: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST /claude HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Aru-Token: {}\r\nX-Aru-Entry: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         token.trim(),
+        entry,
         input.len()
     );
-    if s.write_all(head.as_bytes()).and_then(|_| s.write_all(&input)).is_err() {
+    if (&s).write_all(head.as_bytes()).and_then(|_| (&s).write_all(&input)).is_err() {
         return;
     }
-    let mut resp = Vec::new();
-    let _ = s.read_to_end(&mut resp);
-    let resp = String::from_utf8_lossy(&resp);
-    if let Some((status, body)) = resp.split_once("\r\n\r\n") {
-        if status.starts_with("HTTP/1.1 200") && body.trim_start().starts_with('{') {
-            print!("{body}");
+    let Some(body) = read_response(&mut &s) else { return };
+    if body.trim_start().starts_with('{') {
+        let mut out = std::io::stdout();
+        if write!(out, "{body}").and_then(|_| out.flush()).is_ok() {
+            // Tell Aru the answer is in Claude Code's hands now.
+            let _ = (&s).write_all(ACK);
         }
     }
+}
+
+/// Aru's reply to the hook: the body of a 200, read to its Content-Length
+/// (not to the end: Aru keeps the line open for the hook's "ack").
+pub fn read_response(stream: &mut impl Read) -> Option<String> {
+    let mut r = BufReader::new(stream);
+    let mut status = String::new();
+    r.read_line(&mut status).ok()?;
+    if !status.starts_with("HTTP/1.1 200") {
+        return None;
+    }
+    let mut len = 0usize;
+    loop {
+        let mut h = String::new();
+        if r.read_line(&mut h).ok()? == 0 {
+            return None;
+        }
+        let h = h.trim_end();
+        if h.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                len = v.trim().parse().ok()?;
+            }
+        }
+    }
+    if len > 2 * 1024 * 1024 {
+        return None;
+    }
+    let mut body = vec![0; len];
+    r.read_exact(&mut body).ok()?;
+    String::from_utf8(body).ok()
 }
 
 /// Events the notch listens to. All run in the background except the
@@ -775,6 +930,54 @@ mod tests {
         assert_eq!(o["hooks"]["Stop"].as_array().unwrap().len(), 1);
         assert!(o["hooks"].get("SessionStart").is_none());
         assert_eq!(o["model"], "x");
+    }
+
+    #[test]
+    fn only_terminal_claude_code_gets_allow() {
+        assert!(host_answers("cli"));
+        assert!(host_answers(""));
+        assert!(!host_answers("claude-desktop"));
+        assert!(!host_answers("sdk-ts"));
+        assert!(!host_answers("sdk-py"));
+    }
+
+    fn pair() -> (TcpStream, TcpStream) {
+        let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let c = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let (srv, _) = l.accept().unwrap();
+        (srv, c)
+    }
+
+    #[test]
+    fn hook_reads_answer_and_acks() {
+        let (mut srv, cli) = pair();
+        let t = std::thread::spawn(move || {
+            let body = read_response(&mut &cli).unwrap();
+            (&cli).write_all(ACK).unwrap();
+            body
+        });
+        respond(&mut srv, "200 OK", &decision_json(true));
+        assert!(acked(&mut srv), "server must see the hook's ack");
+        assert!(t.join().unwrap().contains("\"allow\""));
+    }
+
+    #[test]
+    fn no_ack_means_not_delivered() {
+        // The hook was killed (Claude Code gave up): nothing comes back.
+        let (mut srv, cli) = pair();
+        drop(cli);
+        respond(&mut srv, "200 OK", &decision_json(true));
+        assert!(!acked(&mut srv));
+    }
+
+    #[test]
+    fn notices_when_hook_hangs_up() {
+        let (srv, cli) = pair();
+        srv.set_nonblocking(true).unwrap();
+        assert!(!gone(&srv), "live hook is still waiting");
+        drop(cli);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(gone(&srv));
     }
 
     #[test]
