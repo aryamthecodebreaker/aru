@@ -2,7 +2,7 @@ import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Eye, EyeOff, Re
 import { useState } from "react";
 import { subEvidence, subKey, subLine } from "../lib/subs";
 import { api, errText, type Txn } from "../lib/api";
-import { money, relative } from "../lib/format";
+import { money, monthYear, relative } from "../lib/format";
 import { useAsync, useEvent, useNow, useSettings } from "../lib/hooks";
 import { Notice, Seg, Spinner } from "../ui/controls";
 import { Led } from "../ui/Led";
@@ -28,7 +28,7 @@ function monthRange(offset: number) {
   const d = new Date();
   const from = new Date(d.getFullYear(), d.getMonth() + offset, 1);
   const to = new Date(d.getFullYear(), d.getMonth() + offset + 1, 1);
-  return { from: from.getTime() / 1000, to: to.getTime() / 1000, label: from.toLocaleDateString("en-GB", { month: "long", year: "numeric" }) };
+  return { from: from.getTime() / 1000, to: to.getTime() / 1000, label: monthYear(from) };
 }
 
 export function MoneyView({ goSettings }: { goSettings: () => void }) {

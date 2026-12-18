@@ -25,7 +25,7 @@ import {
   type ProcGroup,
   type ProcSnapshot,
 } from "../../lib/api";
-import { bytes, duration, isoDay, relative, tempC } from "../../lib/format";
+import { bytes, dayLong, duration, isoDay, relative, tempC, weekdayNarrow, weekdayShort } from "../../lib/format";
 import { useAsync, useDebounced, useNow, useSettings } from "../../lib/hooks";
 import { Meter, Notice, Seg, Spinner, Switch } from "../../ui/controls";
 import { CollectControl } from "../../ui/collect";
@@ -570,11 +570,7 @@ export function ScreenTimePanel() {
           <h2 className="bay-h">
             {day === today
               ? "Today"
-              : new Date(day + "T00:00").toLocaleDateString("en-GB", {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "short",
-                })}
+              : dayLong(new Date(day + "T00:00"), "short")}
           </h2>
           <Led text={duration(sel).toUpperCase()} dot={5} />
           <p className="faint">
@@ -597,9 +593,7 @@ export function ScreenTimePanel() {
                 style={{ height: `${Math.max(3, (d.seconds / max) * 100)}%` }}
               />
               <span>
-                {new Date(d.day + "T00:00").toLocaleDateString("en-GB", {
-                  weekday: "narrow",
-                })}
+                {weekdayNarrow(new Date(d.day + "T00:00"))}
               </span>
             </button>
           ))}
@@ -901,9 +895,7 @@ export function WeatherPanel() {
                 <span className="wp-dow">
                   {i === 0
                     ? "Today"
-                    : new Date(d.date + "T00:00").toLocaleDateString("en-GB", {
-                        weekday: "short",
-                      })}
+                    : weekdayShort(new Date(d.date + "T00:00"))}
                 </span>
                 <DI width={16} />
                 <span className="num faint">{tempC(d.min_c, unit)}</span>
