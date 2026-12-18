@@ -30,6 +30,12 @@ fn main() {
         aru_lib::diagnose::run(marker);
         return;
     }
+    // `aru --soak [rounds] [name]`: call each all-day poller many times and
+    // report how much memory and how many handles it leaves behind.
+    if args.get(1).map(String::as_str) == Some("--soak") {
+        aru_lib::soak::run(args.get(2).and_then(|r| r.parse().ok()), args.get(3).map(String::as_str));
+        return;
+    }
     // `aru --font-at X Y`: the font the app at that screen point reports.
     if args.get(1).map(String::as_str) == Some("--font-at") {
         let n = |i: usize| args.get(i).and_then(|v| v.parse().ok()).unwrap_or(0);

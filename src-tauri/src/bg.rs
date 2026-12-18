@@ -241,6 +241,19 @@ pub fn start(app: &AppHandle) {
 
     crate::system::controls::start_awake_thread();
 
+    // An hourly health line in aru.log (memory, handles, the PC's commit),
+    // so a slow leak or a starved PC can be seen after the fact.
+    {
+        let started = Instant::now();
+        let mut first = true;
+        spawn_loop("aru-health", Duration::from_secs(3600), move || {
+            if std::mem::take(&mut first) {
+                return;
+            }
+            crate::life::log(&crate::soak::health_line(started.elapsed().as_secs() / 60));
+        });
+    }
+
     // Google: unread counts + upcoming events (2 min), meeting alerts (20 s),
     // money sync (20 min) with "money received" alerts. Each tick runs as its
     // own task, so a panic in one (a malformed email, an odd calendar) is

@@ -76,6 +76,18 @@ pub fn should_restart(exit_code: u32, lived: Duration) -> bool {
     exit_code != 0 && exit_code != ENDED_BY_SIGN_OUT && lived >= Duration::from_secs(60)
 }
 
+/// Plain words for the exit codes Aru has been seen to stop with.
+pub fn exit_meaning(code: u32) -> Option<&'static str> {
+    Some(match code {
+        0xC000_00FD => "stack overflow, usually the PC running out of memory",
+        0xC000_0005 => "access violation",
+        0xC000_0409 => "aborted (a fatal error, or out of memory)",
+        0xC000_0017 | 0xC000_012D => "the PC ran out of memory",
+        101 => "panic",
+        _ => return None,
+    })
+}
+
 /// Start the watchdog for this process. Installed builds only: a dev build's
 /// exe can't run without the dev server. Windows only: elsewhere a process
 /// can't read another's exit code, so there is nothing for it to go on.
@@ -95,7 +107,21 @@ pub fn run_watchdog(pid: u32) {
     let Some(code) = imp::wait_for_exit(pid) else { return };
     let lived = started.elapsed();
     if should_restart(code, lived) {
-        log(&format!("Aru stopped (exit code {code:#x}) after {} min; starting it again", lived.as_secs() / 60));
+        log(&format!(
+            "Aru stopped (exit code {code:#x}{}) after {} min; starting it again",
+            exit_meaning(code).map(|m| format!(", {m}")).unwrap_or_default(),
+            lived.as_secs() / 60
+        ));
+        // A PC that ran out of memory takes Aru down with everything else
+        // (14-15 Dec 2026). Starting again straight away would die the same
+        // way and then not be retried: wait, up to 15 minutes, for room.
+        if !crate::soak::pc_has_room() {
+            log("the PC is nearly out of memory; waiting for room before starting Aru again");
+            let waited = std::time::Instant::now();
+            while !crate::soak::pc_has_room() && waited.elapsed() < Duration::from_secs(15 * 60) {
+                std::thread::sleep(Duration::from_secs(15));
+            }
+        }
         if let Ok(exe) = std::env::current_exe() {
             let _ = std::process::Command::new(exe).arg("--background").spawn();
         }
@@ -150,5 +176,11 @@ mod tests {
         assert!(!should_restart(ENDED_BY_SIGN_OUT, hour));
         // Dying straight after launch: don't loop.
         assert!(!should_restart(101, Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn crash_codes_in_plain_words() {
+        assert!(exit_meaning(0xC000_00FD).unwrap().contains("memory"));
+        assert_eq!(exit_meaning(1), None);
     }
 }

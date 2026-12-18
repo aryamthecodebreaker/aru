@@ -18,6 +18,7 @@ mod mycal;
 mod news;
 mod notch;
 mod secrets;
+pub mod soak;
 mod snippets;
 mod startup;
 mod updater;
