@@ -78,6 +78,24 @@ There's no Aru account, no server and no API keys. Aru talks straight to your ma
 
 Everything stays on your computer. Passwords and tokens live in Windows Credential Manager (or the macOS Keychain), and data sits in a local SQLite file.
 
+## Keyboard shortcuts
+
+| Action | Windows | macOS |
+| --- | --- | --- |
+| Open the command bar (default, configurable) | Alt+Space | Option+Space |
+| Inbox: move to the next or previous message | J / K or ↓ / ↑ | J / K or ↓ / ↑ |
+| Inbox: archive, toggle star, mark unread or move to Trash | E, S, U, # | E, S, U, # |
+| Calendar: previous week, next week, jump to today | ←, →, T | ←, →, T |
+| Resize the notch while hovering over it | Ctrl+scroll or Alt+scroll | Pinch on the trackpad |
+| Save a note or snippet from its editor | Ctrl+Enter | Cmd+Enter |
+| Place a window in a layout zone | Ctrl+Alt+Win+1–9 | Ctrl+Option+Cmd+1–9 |
+| Move a window between zones | Ctrl+Alt+Win+← / → | Ctrl+Option+Cmd+← / → |
+| Cycle through windows of the current app | Alt + backtick | — |
+| Drop a window into a layout zone | Shift + drag | — |
+| Find shortcuts for a tool or app | Open **Shortcut cheat sheet** in the notch | Open **Shortcut cheat sheet** in the notch |
+
+Inbox and calendar keys apply while their panels are open and you're outside a text field.
+
 ## Install
 
 The quickest way, with no security warnings, is one line. It downloads the latest release from GitHub, checks its SHA-256, installs Aru for your user only (no admin) and opens it. Read the scripts first if you like: [install.sh](https://tryaru.app/install.sh), [install.ps1](https://tryaru.app/install.ps1).
