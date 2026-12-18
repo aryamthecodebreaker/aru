@@ -273,8 +273,8 @@ mod tests {
     /// thinking 4, answer 27}.
     fn real_like_step(at: u64) -> Vec<u8> {
         let ts = [int_f(1, at), int_f(2, 718_360_300)].concat();
-        let usage = [int_f(1, 1530), int_f(2, 2216), int_f(3, 31), int_f(5, 10361), int_f(6, 24), msg_f(7, b"E3gha9GW"), int_f(9, 4), int_f(10, 27)].concat();
-        [msg_f(1, &ts), int_f(3, 2), msg_f(9, &usage), msg_f(12, b"18998eef-0ce7")].concat()
+        let usage = [int_f(1, 1530), int_f(2, 2216), int_f(3, 31), int_f(5, 10361), int_f(6, 24), msg_f(7, b"msg-0001"), int_f(9, 4), int_f(10, 27)].concat();
+        [msg_f(1, &ts), int_f(3, 2), msg_f(9, &usage), msg_f(12, b"step-0001")].concat()
     }
 
     #[test]
