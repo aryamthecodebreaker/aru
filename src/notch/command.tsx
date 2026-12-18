@@ -9,6 +9,7 @@ import {
   ArrowRightLeft,
   Calculator,
   Clock,
+  Languages,
   ClipboardList,
   CornerDownLeft,
   Globe,
@@ -42,6 +43,7 @@ import { INCOGNITO, openInChrome } from "./chrome";
 import { calc, formatCalc } from "../lib/calc";
 import { convert, homeCurrency, parseConvert, zoneAnswer, type Rates } from "../lib/convert";
 import { joinableCalls, revalidate, type Call } from "../lib/calls";
+import { parseTranslate } from "../lib/translate";
 import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
 import { emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
@@ -111,7 +113,7 @@ function boost(u: Usage | undefined, id: string, now: number): number {
 }
 
 /** Examples the command bar shows one at a time, so people find what it can do. */
-const TRY = ["lock", "gmail", "5 usd in inr", "tea 5m", "15% of 80", ":fire", "note buy milk", "dark mode", "what font", "colour picker", "keep awake", "time in tokyo", "join", "yt lofi"];
+const TRY = ["lock", "gmail", "5 usd in inr", "tea 5m", "15% of 80", ":fire", "note buy milk", "dark mode", "what font", "colour picker", "keep awake", "time in tokyo", "india to usa", "translate hello to hindi", "join", "yt lofi"];
 
 /** A stable DOM id for a result, so the active option a screen reader
  * follows stays the same item when the list around it changes. */
@@ -252,6 +254,21 @@ export function CommandBar(props: {
     const zone = zoneAnswer(text, now);
     if (zone) {
       push({ id: "zone", title: zone.title, sub: zone.sub, kind: "Copy time", icon: Clock, score: 2950, run: () => copy(zone.copy, `${zone.sub} ${zone.title}`) });
+    }
+    // No translator inside Aru (no AI, no keys): this opens Google Translate
+    // in the browser with the text filled in.
+    const tr = parseTranslate(text);
+    if (tr) {
+      const short = tr.text.length > 40 ? `${tr.text.slice(0, 39)}…` : tr.text;
+      push({
+        id: "translate",
+        title: `Translate “${short}” to ${tr.to.name}`,
+        sub: `${tr.from ? `From ${tr.from.name} · ` : ""}Opens Google Translate in your browser`,
+        kind: "Web",
+        icon: Languages,
+        score: 2950,
+        run: () => void openUrl(tr.url).then(() => done(), fail),
+      });
     }
     const timer = parseTimer(text);
     if (timer) {

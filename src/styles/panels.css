@@ -3085,3 +3085,20 @@ button.bay:hover {
   margin: 0;
   font-size: 12px;
 }
+/* tool: translate */
+.tr {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tr-to select {
+  width: auto;
+  min-width: 160px;
+}
+.tr-to .btn {
+  margin-left: auto;
+}
+.tr-quick {
+  flex-wrap: wrap;
+  gap: 4px;
+}

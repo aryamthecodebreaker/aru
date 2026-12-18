@@ -299,6 +299,21 @@ await scenario("C01-world-clock", "w=notch", async (page) => {
   return (await page.locator(".wc-from-name").innerText()).includes("Japan") ? "" : "clicking a clock should convert from there";
 });
 
+// L01: Translate hands text to the browser (Aru has no translator of its
+// own): the command bar offers it and the tool opens with Indian languages first.
+await scenario("L01-translate", "w=notch", async (page) => {
+  await openBoard(page, "Tools");
+  await page.locator(".tool-tile", { hasText: "Translate" }).click();
+  await page.waitForTimeout(200);
+  const first = await page.locator("#tr-lang option").first().innerText();
+  if (first !== "Hindi") return `Indian languages should come first, saw ${first}`;
+  await page.getByLabel("Text to translate").fill("good morning");
+  await page.locator("#tr-lang").selectOption("ta");
+  await page.getByRole("button", { name: /Translate in browser/ }).click();
+  await page.screenshot({ path: `${OUT}/translate.png` });
+  return "";
+});
+
 // P01: memory. Open the board, visit every panel, close it, many times
 // over; after garbage collection the page must settle back, not keep
 // growing (docs/TESTING.md, "Memory"). Also holds the settled JS heap of
