@@ -4,6 +4,10 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.5](docs/releases/v0.3.5.md)
+
+- News shows each story once, even when a feed repeats it, and opens story links exactly as the feed gives them.
+
 ## [0.3.4](docs/releases/v0.3.4.md)
 
 - Add an opt-in News panel: you add your own RSS or Atom sources, and only breaking or notable stories pop up on the notch.
