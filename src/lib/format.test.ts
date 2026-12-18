@@ -76,9 +76,9 @@ describe("numbers and time", () => {
     expect(weekdayNarrow(ms)).toBe("T");
     expect(dayMonthShort(ms)).toBe("3 Dec");
     expect(dayMonthShort(ms, true)).toBe("3 Dec 2026");
-    expect(dayShort(ms)).toBe("Thu, 3 Dec");
-    expect(dayLong(ms)).toBe("Thursday, 3 December");
-    expect(dayLong(ms, "short")).toBe("Thursday, 3 Dec");
+    expect(dayShort(ms)).toBe("Thu 3 Dec");
+    expect(dayLong(ms)).toBe("Thursday 3 December");
+    expect(dayLong(ms, "short")).toBe("Thursday 3 Dec");
     expect(monthYear(d)).toBe("December 2026");
   });
 });
