@@ -28,7 +28,10 @@ pub fn usage() -> Usage {
     use windows::Win32::System::Threading::{GetCurrentProcess, GetGuiResources, GetProcessHandleCount, GR_GDIOBJECTS, GR_USEROBJECTS};
     unsafe {
         let p = GetCurrentProcess();
-        let mut m = PROCESS_MEMORY_COUNTERS_EX { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
+        let mut m = PROCESS_MEMORY_COUNTERS_EX {
+            cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+            ..Default::default()
+        };
         let _ = K32GetProcessMemoryInfo(p, &mut m as *mut _ as *mut PROCESS_MEMORY_COUNTERS, m.cb);
         let mut handles = 0u32;
         let _ = GetProcessHandleCount(p, &mut handles);
@@ -46,11 +49,20 @@ pub fn usage() -> Usage {
     // Linux: VmRSS-ish private memory from /proc; elsewhere nothing.
     let private_bytes = std::fs::read_to_string("/proc/self/status")
         .ok()
-        .and_then(|s| s.lines().find(|l| l.starts_with("RssAnon:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()))
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("RssAnon:"))
+                .and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+        })
         .map(|kb| kb * 1024)
         .unwrap_or(0);
     let handles = std::fs::read_dir("/proc/self/fd").map(|d| d.count() as u32).unwrap_or(0);
-    Usage { private_bytes, handles, gdi: 0, user: 0 }
+    Usage {
+        private_bytes,
+        handles,
+        gdi: 0,
+        user: 0,
+    }
 }
 
 #[derive(Serialize, Debug)]
@@ -77,20 +89,56 @@ struct Poller {
 
 fn pollers() -> Vec<Poller> {
     vec![
-        Poller { name: "media.now_playing", every_secs: 1.0, run: || drop(std::hint::black_box(media::now_playing(false))) },
-        Poller { name: "screentime.foreground_app", every_secs: 5.0, run: || drop(std::hint::black_box(screentime::foreground_app())) },
-        Poller { name: "screentime.idle_secs", every_secs: 5.0, run: || drop(std::hint::black_box(screentime::idle_secs())) },
+        Poller {
+            name: "media.now_playing",
+            every_secs: 1.0,
+            run: || {
+                let _ = std::hint::black_box(media::now_playing(false));
+            },
+        },
+        Poller {
+            name: "screentime.foreground_app",
+            every_secs: 5.0,
+            run: || {
+                let _ = std::hint::black_box(screentime::foreground_app());
+            },
+        },
+        Poller {
+            name: "screentime.idle_secs",
+            every_secs: 5.0,
+            run: || {
+                let _ = std::hint::black_box(screentime::idle_secs());
+            },
+        },
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-        Poller { name: "clipboard.sequence", every_secs: 0.6, run: || drop(std::hint::black_box(clipboard::native::sequence())) },
-        Poller { name: "stats.read", every_secs: 2.0, run: || drop(std::hint::black_box(stats::read())) },
-        Poller { name: "audio.mixer", every_secs: 4.0, run: || drop(std::hint::black_box(audio::mixer())) },
+        Poller {
+            name: "clipboard.sequence",
+            every_secs: 0.6,
+            run: || {
+                let _ = std::hint::black_box(clipboard::native::sequence());
+            },
+        },
+        Poller {
+            name: "stats.read",
+            every_secs: 2.0,
+            run: || {
+                let _ = std::hint::black_box(stats::read());
+            },
+        },
+        Poller {
+            name: "audio.mixer",
+            every_secs: 4.0,
+            run: || {
+                let _ = std::hint::black_box(audio::mixer());
+            },
+        },
         Poller {
             name: "usage.codex",
             every_secs: 3.0,
             run: || {
                 let now = chrono::Utc::now().timestamp();
-                drop(std::hint::black_box(crate::usage::codex_completions_since(now - 60, now)));
-                drop(std::hint::black_box(crate::usage::codex_live(now)));
+                let _ = std::hint::black_box(crate::usage::codex_completions_since(now - 60, now));
+                let _ = std::hint::black_box(crate::usage::codex_live(now));
             },
         },
     ]
