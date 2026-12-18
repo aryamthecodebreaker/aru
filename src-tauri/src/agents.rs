@@ -548,7 +548,7 @@ pub fn start(app: &AppHandle) {
 // -------------------------------------------------------------- the hook
 
 /// Aru's data folder without a running app (same place Tauri uses).
-fn data_dir_guess() -> Option<PathBuf> {
+pub(crate) fn data_dir_guess() -> Option<PathBuf> {
     const ID: &str = "dev.aru.app";
     if let Some(d) = std::env::var_os("APPDATA") {
         return Some(PathBuf::from(d).join(ID));

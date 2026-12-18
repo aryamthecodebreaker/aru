@@ -517,6 +517,19 @@ button.bay:hover {
 .lim-pct {
   justify-self: end;
 }
+.aip-today .agy {
+  margin-top: 16px;
+}
+.agy-row {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.usage-body .agy-row {
+  grid-template-columns: 64px 1fr;
+}
 .lim-reset {
   grid-column: 2 / -1;
   min-height: 15px;
