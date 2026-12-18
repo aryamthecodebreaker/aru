@@ -15,6 +15,11 @@ fn main() {
         aru_lib::agents::run_hook();
         return;
     }
+    // `aru.exe --aru-statusline`: Claude Code's status line on Windows (usage.rs).
+    if args.get(1).map(String::as_str) == Some("--aru-statusline") {
+        aru_lib::usage::run_statusline();
+        return;
+    }
     // `aru --diagnose`: print what each platform integration reads, as JSON.
     if args.get(1).map(String::as_str) == Some("--diagnose") {
         // `--check-clipboard <marker>`: report only whether the clipboard holds it.

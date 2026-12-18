@@ -73,7 +73,7 @@ const ALL_PANELS: PanelDef[] = [
   { id: "mail", title: "Mail", icon: Mail, Comp: MailPanel, guide: () => "Primary inbox" },
   { id: "calendar", title: "Calendar", icon: CalendarDays, Comp: CalendarPanel, guide: (n) => `${short(n)} – ${short(addDays(n, 6))}` },
   { id: "money", title: "Money", icon: IndianRupee, Comp: MoneyPanel, guide: (n) => new Date(n).toLocaleDateString("en-GB", { month: "long", year: "numeric" }) },
-  { id: "ai", title: "AI usage", icon: Gauge, Comp: AiPanel, guide: () => "Claude · Codex" },
+  { id: "ai", title: "AI usage", icon: Gauge, Comp: AiPanel, guide: () => "Claude · Codex · Antigravity" },
   { id: "clipboard", title: "Clipboard", icon: ClipboardList, Comp: ClipboardPanel, guide: () => "Last 200 copies" },
   { id: "downloads", title: "Downloads", icon: Download, Comp: DownloadsPanel },
   { id: "controls", title: "Quick controls", icon: SlidersHorizontal, Comp: ControlsPanel },

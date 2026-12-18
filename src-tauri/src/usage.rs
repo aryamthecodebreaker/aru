@@ -41,6 +41,8 @@ pub struct UsageSnapshot {
     pub codex: Option<Limits>,
     pub claude_connected: bool,
     pub claude_plan: Option<String>,
+    /// Google Antigravity activity from its own conversation files.
+    pub antigravity: Option<crate::antigravity::AntigravityUsage>,
 }
 
 fn home() -> Option<PathBuf> {
@@ -131,9 +133,27 @@ fn tail(path: &Path, max: u64) -> String {
 }
 
 pub fn codex_limits() -> Option<Limits> {
-    let dir = home()?.join(".codex").join("sessions");
+    codex_limits_in(&home()?.join(".codex").join("sessions"))
+}
+
+/// The newest Codex limit reading in a sessions folder. Codex also writes
+/// small helper sessions (the "guardian" reviewer, one per turn) that carry
+/// no limits, so a fixed "newest 6 files" can miss the one session that does.
+/// Instead walk files newest first and stop once a file is older than the
+/// best reading found: nothing in it can be newer.
+fn codex_limits_in(dir: &Path) -> Option<Limits> {
     let mut best: Option<Limits> = None;
-    for file in newest_files(&dir, "jsonl", 6) {
+    for file in newest_files(dir, "jsonl", 40) {
+        if let Some(b) = &best {
+            let mtime = fs::metadata(&file)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64);
+            if mtime.is_some_and(|m| m < b.read_at) {
+                break;
+            }
+        }
         let text = tail(&file, 4 * 1024 * 1024);
         if let Some(l) = text.lines().rev().find_map(parse_codex_line) {
             if best.as_ref().is_none_or(|b| l.read_at > b.read_at) {
@@ -285,7 +305,33 @@ fi
 pub fn claude_connected(data_dir: &Path) -> bool {
     let Some(p) = claude_settings_path() else { return false };
     let Ok(text) = fs::read_to_string(p) else { return false };
-    text.contains(&fwd(&status_script(data_dir)))
+    text.contains(&fwd(&status_script(data_dir))) || text.contains(STATUS_FLAG)
+}
+
+/// `aru --aru-statusline`: Aru's own status-line command on Windows.
+pub const STATUS_FLAG: &str = "--aru-statusline";
+
+/// The status-line command Aru puts in Claude Code's settings.
+///
+/// On Windows Claude Code runs it through a shell where plain `bash` can be
+/// WSL's launcher (System32\bash.exe) rather than Git Bash. With no Linux
+/// distro that has bash, the script never ran and Aru never got a reading
+/// (seen on a real laptop, 18 Dec). So on Windows Aru runs itself instead.
+fn status_command(data_dir: &Path, exe: &str, windows: bool) -> String {
+    if windows {
+        format!("\"{}\" {STATUS_FLAG}", fwd(Path::new(exe)))
+    } else {
+        format!("bash \"{}\"", fwd(&status_script(data_dir)))
+    }
+}
+
+/// Is this status-line command one of Aru's (either kind, any version)?
+fn is_our_status(cmd: &str, data_dir: &Path) -> bool {
+    cmd.contains(&fwd(&status_script(data_dir))) || cmd.contains(STATUS_FLAG)
+}
+
+fn status_cmd_of(v: &Value) -> Option<&str> {
+    v.get("statusLine").and_then(|sl| sl.get("command")).and_then(Value::as_str)
 }
 
 /// The user's own status line from before Aru wrapped it, exactly as it was.
@@ -300,6 +346,10 @@ pub fn connect_claude(data_dir: &Path, exe: &str, approve: Option<u64>) -> Resul
 }
 
 fn connect_claude_at(path: &Path, data_dir: &Path, exe: &str, approve: Option<u64>) -> Result<(), String> {
+    connect_claude_with(path, data_dir, exe, approve, cfg!(windows))
+}
+
+fn connect_claude_with(path: &Path, data_dir: &Path, exe: &str, approve: Option<u64>, windows: bool) -> Result<(), String> {
     // No ~/.claude at all: Claude Code was never run here. Say so plainly
     // instead of failing on the backup.
     if !path.parent().is_some_and(Path::is_dir) {
@@ -315,11 +365,15 @@ fn connect_claude_at(path: &Path, data_dir: &Path, exe: &str, approve: Option<u6
 
     let script = status_script(data_dir);
     fs::write(&script, script_body(data_dir)).map_err(|e| e.to_string())?;
-    let ours = format!("bash \"{}\"", fwd(&script));
+    let ours = status_command(data_dir, exe, windows);
     let obj = v.as_object_mut().ok_or("Claude settings.json is not an object")?;
     // Keep the user's status line whole (padding and any other fields), not
     // just its command, so disconnecting puts back exactly what was there.
-    let prev = obj.get("statusLine").filter(|sl| sl.get("command").and_then(Value::as_str) != Some(ours.as_str())).cloned();
+    // Aru's own line (an older kind included) is never saved as "theirs".
+    let prev = obj
+        .get("statusLine")
+        .filter(|sl| !sl.get("command").and_then(Value::as_str).is_some_and(|c| is_our_status(c, data_dir)))
+        .cloned();
     if let Some(prev) = prev {
         let cmd = prev.get("command").and_then(Value::as_str).unwrap_or("");
         fs::write(data_dir.join("statusline-prev.cmd"), cmd).map_err(|e| e.to_string())?;
@@ -382,8 +436,7 @@ fn disconnect_claude_at(path: &Path, data_dir: &Path) -> Result<(), String> {
     let mut v: Value = serde_json::from_str(&text).map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
     backup_settings(path, &text).map_err(|e| format!("could not back up Claude settings: {e}"))?;
     let obj = v.as_object_mut().ok_or("not an object")?;
-    let script = fwd(&status_script(data_dir));
-    let still_ours = obj.get("statusLine").and_then(|sl| sl.get("command")).and_then(Value::as_str).is_some_and(|c| c.contains(&script));
+    let still_ours = obj.get("statusLine").and_then(|sl| sl.get("command")).and_then(Value::as_str).is_some_and(|c| is_our_status(c, data_dir));
     if still_ours {
         let saved = fs::read_to_string(prev_status_file(data_dir)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(Value::is_object);
         let older = fs::read_to_string(data_dir.join("statusline-prev.cmd")).ok().filter(|c| !c.trim().is_empty());
@@ -413,17 +466,113 @@ pub fn refresh_hooks(data_dir: &Path, exe: &str, approve: Option<u64>) -> Result
     if !claude_connected(data_dir) {
         return Ok(false);
     }
-    let path = claude_settings_path().ok_or("home folder not found")?;
-    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    refresh_at(&claude_settings_path().ok_or("home folder not found")?, data_dir, exe, approve, cfg!(windows))
+}
+
+/// Also moves Aru's status line to the current kind (the old Windows
+/// `bash "...sh"` line never ran on PCs where `bash` is WSL's). A status line
+/// that isn't Aru's is left alone.
+fn refresh_at(path: &Path, data_dir: &Path, exe: &str, approve: Option<u64>, windows: bool) -> Result<bool, String> {
+    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut v: Value = serde_json::from_str(&text).map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
-    if crate::agents::hooks_current(&v, exe, approve) {
+    let want = status_command(data_dir, exe, windows);
+    let status_stale = status_cmd_of(&v).is_some_and(|c| is_our_status(c, data_dir) && c != want);
+    if crate::agents::hooks_current(&v, exe, approve) && !status_stale {
         return Ok(false);
     }
-    backup_settings(&path, &text).map_err(|e| e.to_string())?;
+    backup_settings(path, &text).map_err(|e| e.to_string())?;
+    if !windows {
+        fs::write(status_script(data_dir), script_body(data_dir)).map_err(|e| e.to_string())?;
+    }
     let obj = v.as_object_mut().ok_or("not an object")?;
+    if status_stale {
+        if let Some(sl) = obj.get_mut("statusLine").and_then(Value::as_object_mut) {
+            sl.insert("command".into(), Value::String(want));
+        }
+    }
     crate::agents::install_hooks(obj, exe, approve)?;
-    save_settings(&path, &v)?;
+    save_settings(path, &v)?;
     Ok(true)
+}
+
+/// `aru --aru-statusline`: what Claude Code runs for its status line on
+/// Windows. Saves the JSON it hands over (it carries the plan limits) for
+/// Aru, then shows the user's previous status line, or "Aru".
+pub fn run_statusline() {
+    use std::io::Write;
+    let mut input = Vec::new();
+    let _ = std::io::stdin().take(1024 * 1024).read_to_end(&mut input);
+    let Some(dir) = crate::agents::data_dir_guess() else {
+        println!("Aru");
+        return;
+    };
+    let file = claude_status_file(&dir);
+    let tmp = file.with_extension("json.tmp");
+    if fs::write(&tmp, &input).is_ok() && fs::rename(&tmp, &file).is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    let prev = fs::read_to_string(dir.join("statusline-prev.cmd")).ok().filter(|c| !c.trim().is_empty());
+    let shown = prev.and_then(|cmd| run_prev_status(&cmd, &input));
+    match shown {
+        Some(out) => {
+            let _ = std::io::stdout().write_all(&out);
+        }
+        None => println!("Aru"),
+    }
+}
+
+/// Run the user's own status line with the same input. On Windows that goes
+/// through Git Bash when it is installed (it is what such lines are written
+/// for, and plain `bash` may be WSL's), else cmd.
+fn run_prev_status(cmd: &str, input: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut c = if cfg!(windows) {
+        match git_bash() {
+            Some(bash) => {
+                let mut c = Command::new(bash);
+                c.args(["-c", cmd]);
+                c
+            }
+            None => {
+                let mut c = Command::new("cmd");
+                c.args(["/C", cmd]);
+                c
+            }
+        }
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", cmd]);
+        c
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    if let Some(mut si) = child.stdin.take() {
+        let _ = si.write_all(input);
+    }
+    let out = child.wait_with_output().ok()?;
+    (!out.stdout.is_empty()).then_some(out.stdout)
+}
+
+/// Git for Windows' bash, where Claude Code itself looks for it.
+fn git_bash() -> Option<PathBuf> {
+    let mut tries: Vec<PathBuf> = Vec::new();
+    if let Some(p) = std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH") {
+        tries.push(p.into());
+    }
+    for var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
+        if let Some(p) = std::env::var_os(var) {
+            tries.push(PathBuf::from(p).join("Git").join("bin").join("bash.exe"));
+        }
+    }
+    if let Some(p) = std::env::var_os("LOCALAPPDATA") {
+        tries.push(PathBuf::from(p).join("Programs").join("Git").join("bin").join("bash.exe"));
+    }
+    tries.into_iter().find(|p| p.is_file())
 }
 
 /// Codex sessions active in the last 20 minutes, as agents for the notch.
@@ -476,6 +625,7 @@ pub fn snapshot(data_dir: &Path) -> UsageSnapshot {
         codex: codex_limits(),
         claude_connected: claude_connected(data_dir),
         claude_plan: claude_plan(),
+        antigravity: crate::antigravity::usage(),
     }
 }
 
@@ -572,7 +722,7 @@ mod tests {
         fs::write(&path, before.to_string()).unwrap();
         connect_claude_at(&path, &data, "C:/Aru/aru.exe", Some(45)).unwrap();
         let mut v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert!(v["statusLine"]["command"].as_str().unwrap().contains("claude-statusline.sh"));
+        assert!(is_our_status(v["statusLine"]["command"].as_str().unwrap(), &data));
         // Connecting twice keeps the user's original, not Aru's own line.
         connect_claude_at(&path, &data, "C:/Aru/aru.exe", Some(45)).unwrap();
         // The user adds a hook of their own inside one of Aru's groups.
@@ -626,5 +776,54 @@ mod tests {
         let s = script_body(Path::new("C:\\data\\aru"));
         assert!(s.contains("C:/data/aru/claude-status.json"));
         assert!(s.contains("eval \"$prev\""));
+    }
+
+    #[test]
+    fn windows_status_line_moves_off_bash_and_keeps_the_users_own() {
+        let root = std::env::temp_dir().join(format!("aru-winsl-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let claude = root.join(".claude");
+        let data = root.join("data");
+        fs::create_dir_all(&claude).unwrap();
+        let path = claude.join("settings.json");
+        let theirs = serde_json::json!({ "type": "command", "command": "bash -c 'hud'" });
+        fs::write(&path, serde_json::json!({ "statusLine": theirs }).to_string()).unwrap();
+        // An older Aru connected with `bash "...sh"` (never ran where bash = WSL).
+        connect_claude_with(&path, &data, "C:/Aru/aru.exe", None, false).unwrap();
+        let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(status_cmd_of(&v).unwrap().starts_with("bash "));
+        // Start-up refresh on Windows swaps in Aru's own command.
+        assert!(refresh_at(&path, &data, "C:/Aru/aru.exe", None, true).unwrap());
+        let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(status_cmd_of(&v), Some("\"C:/Aru/aru.exe\" --aru-statusline"));
+        assert!(!refresh_at(&path, &data, "C:/Aru/aru.exe", None, true).unwrap(), "nothing left to change");
+        // Reconnecting doesn't save Aru's old line as the user's.
+        connect_claude_with(&path, &data, "C:/Aru/aru.exe", None, true).unwrap();
+        assert_eq!(fs::read_to_string(data.join("statusline-prev.cmd")).unwrap(), "bash -c 'hud'");
+        disconnect_claude_at(&path, &data).unwrap();
+        let after: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(after["statusLine"], theirs);
+        // A status line that isn't Aru's is never rewritten by the refresh.
+        fs::write(&path, serde_json::json!({ "statusLine": theirs }).to_string()).unwrap();
+        assert!(!status_cmd_of(&serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap()).is_some_and(|c| is_our_status(c, &data)));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn codex_reading_found_past_newer_helper_sessions() {
+        let root = std::env::temp_dir().join(format!("aru-codex-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let day = root.join("2026").join("12").join("18");
+        fs::create_dir_all(&day).unwrap();
+        // The real session (with limits) is written first...
+        fs::write(day.join("rollout-main.jsonl"), format!("{CODEX_LINE}\n")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        // ...then 8 newer "guardian" helper sessions with none.
+        for i in 0..8 {
+            fs::write(day.join(format!("rollout-guardian-{i}.jsonl")), "{\"type\":\"session_meta\"}\n").unwrap();
+        }
+        let l = codex_limits_in(&root).expect("reading found");
+        assert_eq!(l.read_at, 1_796_301_285);
+        let _ = fs::remove_dir_all(&root);
     }
 }

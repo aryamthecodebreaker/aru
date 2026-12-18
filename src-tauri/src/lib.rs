@@ -3,6 +3,7 @@
 
 pub mod agents;
 mod bg;
+pub mod antigravity;
 mod claude_stats;
 mod commands;
 mod db;
@@ -23,7 +24,7 @@ mod updater;
 mod system;
 mod timers;
 pub mod tools;
-mod usage;
+pub mod usage;
 mod vault;
 
 use std::collections::HashMap;

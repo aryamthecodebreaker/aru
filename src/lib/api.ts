@@ -118,7 +118,16 @@ export type UsageWindow = {
   reset_passed?: boolean;
 };
 export type Limits = { five_hour: UsageWindow | null; weekly: UsageWindow | null; read_at: number };
-export type UsageSnapshot = { claude: Limits | null; codex: Limits | null; claude_connected: boolean; claude_plan: string | null };
+/** Google Antigravity activity from its own conversation files (it keeps no quota on disk). */
+export type AgyTotals = { calls: number; input: number; output: number; conversations: number };
+export type AntigravityUsage = { today: AgyTotals; week: AgyTotals; last_used: number | null };
+export type UsageSnapshot = {
+  claude: Limits | null;
+  codex: Limits | null;
+  claude_connected: boolean;
+  claude_plan: string | null;
+  antigravity?: AntigravityUsage | null;
+};
 
 export type Counts = { messages: number; input: number; output: number; cache_read: number; tool_calls: number };
 export type DayCount = { day: string; messages: number };

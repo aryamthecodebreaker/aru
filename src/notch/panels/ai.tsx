@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, errText, type Limits, type UsageSnapshot, type UsageWindow } from "../../lib/api";
+import { api, errText, type AgyTotals, type AntigravityUsage, type Limits, type UsageSnapshot, type UsageWindow } from "../../lib/api";
 import { count, dayMonth, duration, isoDay, relative } from "../../lib/format";
 import { useAsync, useNow } from "../../lib/hooks";
 import { Meter } from "../../ui/controls";
@@ -70,12 +70,38 @@ function LimitsBlock({ title, l, now, missing }: { title: string; l: Limits | nu
   );
 }
 
+function agyLine(t: AgyTotals) {
+  if (!t.calls) return "nothing yet";
+  return `${count(t.calls)} ${t.calls === 1 ? "call" : "calls"} · ${count(t.output)} out · ${count(t.input)} read · ${count(t.conversations)} ${t.conversations === 1 ? "chat" : "chats"}`;
+}
+
+/** Antigravity keeps its quota online only, so this is activity (model
+ *  calls and tokens from its conversation files), never a guessed "% left". */
+function AntigravityBlock({ a, now }: { a: AntigravityUsage; now: number }) {
+  return (
+    <div className="lim agy" title="From Antigravity's own files on this PC. Antigravity doesn't save its quota, so Aru shows activity, not what's left.">
+      <h2 className="bay-h">
+        Antigravity
+        {a.last_used && <span className="faint lim-read"> · used {relative(a.last_used * 1000, now).replace(/^now$/, "just now")}</span>}
+      </h2>
+      <div className="agy-row">
+        <span className="lim-name">Today</span>
+        <span className="num">{agyLine(a.today)}</span>
+      </div>
+      <div className="agy-row">
+        <span className="lim-name">7 days</span>
+        <span className="num">{agyLine(a.week)}</span>
+      </div>
+    </div>
+  );
+}
+
 export function AiPanel() {
   const { usage, refreshUsage } = useNotch();
   return <AiUsage usage={usage} refreshUsage={refreshUsage} />;
 }
 
-/** Claude and Codex limits, then Claude Code activity from its own logs.
+/** Claude and Codex limits, Antigravity activity, then Claude Code activity from its own logs.
  *  Shared by the notch panel and the main window's AI usage view. */
 export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null | undefined; refreshUsage: () => unknown }) {
   const now = useNow(30_000);
@@ -97,7 +123,7 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
           now={now}
           missing={
             usage?.claude_connected ? (
-              <p className="muted">Waiting for Claude Code to report its limits. Send any message in Claude Code.</p>
+              <p className="muted">Waiting for Claude Code to report its limits. Send any message in Claude Code in a terminal.</p>
             ) : (
               <div>
                 <p className="muted">Aru reads Claude's limits through Claude Code's status line.</p>
@@ -120,6 +146,7 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
           <Fig label="Sessions" v={s ? count(s.sessions_today) : "--"} />
           <Fig label="Day streak" v={s ? String(s.streak) : "--"} />
         </div>
+        {usage?.antigravity && <AntigravityBlock a={usage.antigravity} now={now} />}
       </div>
 
       <div className="aip-heat">

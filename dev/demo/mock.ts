@@ -354,6 +354,11 @@ const responses: Record<string, (a: any) => unknown> = {
     codex: { five_hour: { used_percent: 12, resets_at: S + 3 * H, window_minutes: 300 }, weekly: { used_percent: 9, resets_at: S + 5 * 86400, window_minutes: 10080 }, read_at: S },
     claude_connected: true,
     claude_plan: "Max",
+    antigravity: {
+      today: { calls: 26, input: 1_598_000, output: 21_200, conversations: 3 },
+      week: { calls: 337, input: 41_250_000, output: 474_500, conversations: 9 },
+      last_used: S - 40 * 60,
+    },
   }),
   claude_stats: () => ({
     today: { messages: 412, input: 1_820_000, output: 96_000, cache_read: 14_200_000, tool_calls: 388 },
@@ -657,7 +662,7 @@ const FRESH_EMPTY: Record<string, unknown> = {
   money_list: [],
   money_recent: [],
   subs_list: [],
-  usage_snapshot: { claude: null, codex: null, claude_connected: false, claude_plan: null },
+  usage_snapshot: { claude: null, codex: null, claude_connected: false, claude_plan: null, antigravity: null },
   claude_stats: null,
   clip_history: [],
   notes_list: [],
