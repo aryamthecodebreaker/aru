@@ -252,8 +252,8 @@ pub fn parse_feed(xml: &str) -> Feed {
                     let in_item = parent == "item" || parent == "entry";
                     match name.as_str() {
                         "title" if in_item => it.title = clean_text(&text),
-                        "link" if in_item && it.link.is_empty() && !text.trim().is_empty() && !atom_link_rel_ok => it.link = text.trim().to_string(),
-                        "guid" | "id" if in_item => it.guid = text.trim().to_string(),
+                        "link" if in_item && it.link.is_empty() && !text.trim().is_empty() && !atom_link_rel_ok => it.link = decode_entities(text.trim()),
+                        "guid" | "id" if in_item => it.guid = decode_entities(text.trim()),
                         "pubdate" | "published" | "date" | "issued" if in_item => it.published = it.published.or(parse_date(&text)),
                         "updated" | "modified" if in_item && it.published.is_none() => it.published = parse_date(&text),
                         "description" | "summary" | "content" | "encoded" if in_item && it.summary.len() < 500 => {
@@ -391,8 +391,14 @@ pub fn classify(it: &Item) -> &'static str {
     "other"
 }
 
+/// The story's page without its #fragment: feeds (the BBC's, for one) list
+/// a story twice with different guids but the same page.
+fn link_key(link: &str) -> &str {
+    link.split('#').next().unwrap_or(link).trim_end_matches('/')
+}
+
 fn story_id(source: &str, it: &Item) -> String {
-    let key = if !it.guid.is_empty() { &it.guid } else if !it.link.is_empty() { &it.link } else { &it.title };
+    let key = if !it.link.is_empty() { link_key(&it.link) } else if !it.guid.is_empty() { &it.guid } else { &it.title };
     let h = Sha256::digest(format!("{source}\n{key}").as_bytes());
     h.iter().take(10).map(|b| format!("{b:02x}")).collect()
 }
@@ -421,6 +427,12 @@ fn is_on(conn: &Connection) -> bool {
 pub fn store(conn: &Connection, source: &str, items: &[Item], now: i64) -> Vec<Story> {
     let mut out = Vec::new();
     for it in items.iter().filter(|it| family_friendly(it)) {
+        // The same headline twice from one source (a repeated story, or a
+        // podcast whose episodes all share a title) is shown once.
+        let dup = conn.query_row("SELECT 1 FROM news_stories WHERE source = ?1 AND title = ?2 LIMIT 1", params![source, it.title.chars().take(300).collect::<String>()], |_| Ok(())).is_ok();
+        if dup {
+            continue;
+        }
         let link = if it.link.starts_with("http://") || it.link.starts_with("https://") { it.link.clone() } else { String::new() };
         let st = Story { id: story_id(source, it), source: source.into(), title: it.title.chars().take(300).collect(), link, published: it.published, kind: classify(it).into(), seen_at: now };
         let added = conn
@@ -825,6 +837,24 @@ mod tests {
         assert!(alert_pick(&new, now + 2 * 86_400).filter(|s| s.published.is_some()).is_none());
         assert_eq!(recent(&conn, 10).len(), 3);
         assert!(has_stories(&conn, "https://example.com/feed"));
+    }
+
+    #[test]
+    fn repeats_are_stored_once_and_links_are_decoded() {
+        let xml = r#"<rss><channel><title>T</title>
+<item><title>Galaxy discovery casts light on stars</title><link>https://example.com/s1?at_medium=RSS&amp;at_campaign=rss</link><guid>https://example.com/s1#0</guid></item>
+<item><title>Galaxy discovery casts light on stars</title><link>https://example.com/s1?at_medium=RSS&amp;at_campaign=rss</link><guid>https://example.com/s1#1</guid></item>
+<item><title>Same page, new headline</title><link>https://example.com/s1?at_medium=RSS&amp;at_campaign=rss#x</link></item>
+<item><title>Inside Science</title><link>https://example.com/ep1</link></item>
+<item><title>Inside Science</title><link>https://example.com/ep2</link></item>
+</channel></rss>"#;
+        let f = parse_feed(xml);
+        assert_eq!(f.items[0].link, "https://example.com/s1?at_medium=RSS&at_campaign=rss");
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        let new = store(&conn, "src", &f.items, 1);
+        let titles: Vec<&str> = new.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(titles, vec!["Galaxy discovery casts light on stars", "Inside Science"]);
     }
 
     #[test]
