@@ -1,6 +1,7 @@
-import { Droplet, Flag, Pause, Play, Plus, RotateCcw, X } from "lucide-react";
+import { Bell, BellOff, Droplet, Flag, Pause, Play, Plus, RotateCcw, X } from "lucide-react";
 import { useState } from "react";
 import { api, errText, type Timer } from "../../lib/api";
+import { CHIME_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, volumeOf, type ChimeSetting } from "../../lib/chime";
 import { clock } from "../../lib/format";
 import { useAsync, useNow, useSettings } from "../../lib/hooks";
 import { createStore } from "../../lib/store";
@@ -80,12 +81,37 @@ export function TimersPanel() {
             </button>
           </form>
         </div>
+        <ChimeButton />
       </section>
 
       <Stopwatch now={now} />
       <Hydration />
       {err && <Notice>{err}</Notice>}
     </div>
+  );
+}
+
+const CYCLE: ChimeSetting[] = [...CHIMES.map((c) => c.id), "off"];
+
+/** The sound a finished timer makes: one click tries the next one (and
+ *  plays it), round to Off. Volume and repeat are in Settings. */
+function ChimeButton() {
+  const { s, set } = useSettings();
+  const cur = chimeOf(s[CHIME_KEY]);
+  const name = cur === "off" ? "Off" : CHIMES.find((c) => c.id === cur)!.name;
+  return (
+    <button
+      className="btn ghost sm tp-chime"
+      aria-label={`Timer sound: ${name}. Click to change`}
+      title="Sound when a timer ends. Click to try the next one."
+      onClick={() => {
+        const next = CYCLE[(CYCLE.indexOf(cur) + 1) % CYCLE.length];
+        void set(CHIME_KEY, next);
+        if (next !== "off") playChime(next, volumeOf(s[CHIME_VOLUME_KEY]));
+      }}
+    >
+      {cur === "off" ? <BellOff /> : <Bell />} Sound: {name}
+    </button>
   );
 }
 

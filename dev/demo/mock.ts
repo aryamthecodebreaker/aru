@@ -597,6 +597,30 @@ if (new URLSearchParams(location.search).has("signedout")) {
 const steps: (() => void)[] = [];
 (window as any).__aruStep = () => steps.shift()?.();
 const fixture = new URLSearchParams(location.search).get("fixture");
+// A timer running out, as the Rust timer loop does it: the pill alert, then
+// "timer:done" for the sound and the flash. Pomodoro flips phase.
+const finishTimer = (t: any) => {
+  const [title, body] = t.kind === "focus" ? ["Focus done", "Take a 5 minute break"] : t.kind === "break" ? ["Break over", "Back to focus"] : ["Timer done", t.label];
+  void emit("notch:alert", { kind: "timer", title, body, art: null });
+  void emit("timer:done", { ...t });
+  if (t.kind === "timer") TIMERS.splice(TIMERS.indexOf(t), 1);
+  else {
+    const focus = t.kind === "break";
+    Object.assign(t, { kind: focus ? "focus" : "break", duration_ms: (focus ? 25 : 5) * 60000, ends_at: Date.now() + (focus ? 25 : 5) * 60000, cycles: t.cycles + (focus ? 0 : 1) });
+  }
+  timersChanged();
+};
+(window as any).__aruFinishTimer = (id: number) => {
+  const t = TIMERS.find((x) => x.id === id);
+  if (t) finishTimer(t);
+};
+// Trying the demo by hand, timers really run out. The scripted checks
+// (?strict) finish them on cue instead, so a long check isn't interrupted.
+if (!new URLSearchParams(location.search).has("strict")) {
+  window.setInterval(() => {
+    for (const t of TIMERS.filter((x) => x.ends_at != null && x.ends_at <= Date.now())) finishTimer(t);
+  }, 500);
+}
 if (fixture === "mail-offline") {
   // Two healthy accounts, then both fail to sync.
   steps.push(() => {

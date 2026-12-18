@@ -855,6 +855,9 @@ button.bay:hover {
   padding-bottom: 10px;
   border-bottom: 1px solid var(--rule);
 }
+.tp-chime {
+  justify-self: start;
+}
 .tp-custom {
   width: 52px;
   height: 26px;

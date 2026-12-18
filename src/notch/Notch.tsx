@@ -26,7 +26,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { api, errText, type Alert, type CommandStatus, type FontInfo, type Picked, type UpdateStatus } from "../lib/api";
+import { api, errText, type Alert, type CommandStatus, type FontInfo, type Picked, type Timer, type UpdateStatus } from "../lib/api";
+import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_REPEAT_KEY, CHIME_VOLUME_KEY, chimeOf, onRinging, ring, ringSeconds, stopRing, volumeOf } from "../lib/chime";
 import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { fontCss, fontDetail, fontStyle } from "../lib/font";
 import { Led, type LedEffect } from "../ui/Led";
@@ -187,6 +188,8 @@ function Notch() {
 
   useEvent<boolean>("notch:hover", (h) => {
     setHover(h);
+    // Looking at the notch answers a ringing timer.
+    if (h) stopRing();
     // The first-run tour in the main window waits for this.
     if (h) void emit("tour:notch-opened").catch(() => {});
     if (h && peek?.kind === "media") setOverride("media");
@@ -249,6 +252,24 @@ function Notch() {
     // A question from an agent stays up longer: it's waiting on you.
     peekTimer.current = window.setTimeout(() => setPeek(null), a.kind === "media" ? 4500 : a.kind === "agent-ask" ? 20_000 : 6000);
   });
+  // A timer ran out: ring (unless the sound is off) and flash the notch until
+  // you look at it, or for up to 30 s. The "Timer done" peek stays up for as
+  // long as it rings.
+  const [ringing, setRinging] = useState(false);
+  useEffect(() => onRinging(setRinging), []);
+  const settingsRef = useRef(s);
+  settingsRef.current = s;
+  useEvent<Timer>("timer:done", (t) => {
+    const cur = settingsRef.current;
+    const secs = ringSeconds(t.kind, cur[CHIME_REPEAT_KEY] !== "0");
+    ring(chimeOf(cur[CHIME_KEY]), volumeOf(cur[CHIME_VOLUME_KEY]), secs);
+    if (peekRef.current?.kind === "timer") {
+      window.clearTimeout(peekTimer.current);
+      peekTimer.current = window.setTimeout(() => setPeek(null), Math.max(6000, secs * 1000));
+    }
+  });
+  const flashing = ringing && s[CHIME_FLASH_KEY] !== "0";
+
   // Once nothing is waiting any more, drop a stale "needs you" peek.
   useEffect(() => {
     if (!anyWaiting) askUnseen.current = false;
@@ -334,7 +355,7 @@ function Notch() {
   return (
     <div
       ref={hang.ref}
-      className={`hang ${mode} ${hang.carried ? "carried" : ""} ${hang.landed ? "landed" : ""} ${away ? "away" : ""}`}
+      className={`hang ${mode} ${hang.carried ? "carried" : ""} ${hang.landed ? "landed" : ""} ${away ? "away" : ""} ${flashing ? "ringing" : ""}`}
       style={{ left: shiftOf(mode, side) }}
       aria-hidden={away || undefined}
       {...hang.handlers}
@@ -348,6 +369,7 @@ function Notch() {
       <div
         className={`shell ${mode} ${beside ? `beside beside-${side}` : ""} ${beside && edge.current ? "edge" : ""}`}
         style={{ width: sizeOf(mode, beside).w, height: sizeOf(mode, beside).h, ...faceVars(mode) }}
+        onClickCapture={ringing ? () => stopRing() : undefined}
         title={mode === "pill" ? `Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
       >
         {mode === "open" && beside && (
