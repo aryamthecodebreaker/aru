@@ -164,6 +164,59 @@ html.notch #root {
   height: 17px;
 }
 
+/* A timer ran out: the housing swings like a struck bell and its rim glows
+   amber with each chime, until you look at it. `rotate` is separate from the
+   transform hang.ts sets while you carry it. */
+.hang.ringing {
+  animation: ring-swing 2.5s var(--ease) infinite;
+}
+.hang.ringing .shell {
+  animation: ring-glow 2.5s ease-out infinite;
+}
+.hang.ringing .pill-lamp {
+  background: var(--amber);
+  box-shadow: 0 0 6px var(--amber);
+}
+@keyframes ring-swing {
+  0%,
+  40%,
+  100% {
+    rotate: 0deg;
+  }
+  6% {
+    rotate: 1.6deg;
+  }
+  14% {
+    rotate: -1.3deg;
+  }
+  22% {
+    rotate: 0.8deg;
+  }
+  30% {
+    rotate: -0.4deg;
+  }
+}
+@keyframes ring-glow {
+  0% {
+    border-color: var(--amber);
+    box-shadow: 0 0 0 2px rgba(255, 178, 63, 0.55), 0 0 22px rgba(255, 178, 63, 0.55), 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 178, 63, 0), 0 0 0 rgba(255, 178, 63, 0), 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hang.ringing {
+    animation: none;
+  }
+  .hang.ringing .shell {
+    animation: none;
+    border-color: var(--amber);
+    box-shadow: 0 0 0 2px rgba(255, 178, 63, 0.55), 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
+}
+
 /* ------------------------------------------------------------------ peek */
 
 .peek-face {

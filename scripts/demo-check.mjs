@@ -262,6 +262,51 @@ await scenario("F01-fresh-timer", "w=notch&fresh", async (page) => {
   return n === 1 ? "" : `expected one visible timer, saw ${n}`;
 });
 
+// T01: a timer running out rings (Web Audio notes really start) and the
+// notch swings and glows until you look at it. With the sound set to Off
+// from the Timers panel, it still flashes but makes no sound.
+await scenario("T01-timer-rings", "w=notch", async (page) => {
+  await page.evaluate(() => {
+    window.__notes = 0;
+    const make = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () {
+      window.__notes++;
+      return make.call(this);
+    };
+  });
+  await page.evaluate(() => window.__aruFinishTimer(2));
+  await page.waitForTimeout(400);
+  if (!(await page.locator(".hang.ringing").count())) return "the notch should flash when a timer ends";
+  if (!(await page.getByText("Tea").count())) return "the Timer done peek should name the timer";
+  const first = await page.evaluate(() => window.__notes);
+  if (first < 1) return "no sound started";
+  await page.screenshot({ path: `${OUT}/timer-ringing.png` });
+  await page.waitForTimeout(2700);
+  if ((await page.evaluate(() => window.__notes)) <= first) return "the chime should repeat while nobody looks";
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.waitForTimeout(300);
+  if (await page.locator(".hang.ringing").count()) return "looking at the notch should stop the ring";
+  const stopped = await page.evaluate(() => window.__notes);
+  await page.waitForTimeout(2700);
+  if ((await page.evaluate(() => window.__notes)) !== stopped) return "the chime kept playing after it was answered";
+  // Sound off, from the Timers panel: Bell -> Marimba -> Beeps -> Soft -> Off.
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "Timers" }).first().click();
+  await page.waitForTimeout(300);
+  for (let i = 0; i < 4; i++) await page.getByRole("button", { name: /^Timer sound:/ }).click();
+  const label = await page.getByRole("button", { name: /^Timer sound:/ }).getAttribute("aria-label");
+  if (!label?.startsWith("Timer sound: Off")) return `expected Off after four clicks, got "${label}"`;
+  await page.screenshot({ path: `${OUT}/timer-sound-off.png` });
+  await page.evaluate(() => window.__aruEmit("notch:hover", false));
+  await page.waitForTimeout(400);
+  const before = await page.evaluate(() => window.__notes);
+  await page.evaluate(() => window.__aruFinishTimer(1));
+  await page.waitForTimeout(500);
+  if (!(await page.locator(".hang.ringing").count())) return "with the sound off the notch should still flash";
+  if ((await page.evaluate(() => window.__notes)) !== before) return "with the sound off nothing should play";
+  return "";
+});
+
 // N01: News is off on a fresh install and nothing is followed until the
 // user adds a source themselves.
 await scenario("N01-news-opt-in", "w=notch&fresh", async (page) => {

@@ -15,6 +15,7 @@ import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
 import { IS_LINUX, IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
+import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_REPEAT_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, RING_MAX_S, volumeOf, type ChimeSetting } from "../lib/chime";
 
 const ALERTS: { kind: string; label: string; hint: string }[] = [
   { kind: "media", label: "New track", hint: "The pill grows for a few seconds when the song changes" },
@@ -161,6 +162,8 @@ export function SettingsView() {
           </Row>
         </Group>
 
+        <TimerSoundSection />
+
         <Group title="Water">
           <Row label="Reminders" hint="A gentle pill alert to drink water">
             <Switch on={flag("hydration.on")} onChange={toggle("hydration.on")} label="Water reminders" />
@@ -270,6 +273,55 @@ function CommandSection() {
             { value: "perplexity", label: "Perplexity" },
           ]}
         />
+      </Row>
+    </Group>
+  );
+}
+
+function TimerSoundSection() {
+  const { s, set } = useSettings();
+  const sound = chimeOf(s[CHIME_KEY]);
+  const vol = volumeOf(s[CHIME_VOLUME_KEY]);
+  const [v, setV] = useState<number | null>(null);
+  const shown = v ?? Math.round(vol * 100);
+  const play = (id: ChimeSetting, at = vol) => id !== "off" && playChime(id, at);
+  return (
+    <Group title="Timers" note="What happens when a countdown or a focus block ends. The sounds are made by Aru itself: nothing to download.">
+      <Row label="Sound" hint="Pick one to hear it">
+        <Seg<ChimeSetting>
+          label="Timer sound"
+          value={sound}
+          onChange={(id) => {
+            void set(CHIME_KEY, id);
+            play(id);
+          }}
+          options={[...CHIMES.map((c) => ({ value: c.id as ChimeSetting, label: c.name })), { value: "off", label: "Off" }]}
+        />
+      </Row>
+      {sound !== "off" && (
+        <Row label="Volume">
+          <div className="row">
+            <Range
+              label="Timer sound volume"
+              min={10}
+              max={100}
+              value={shown}
+              onChange={setV}
+              onCommit={(n) => {
+                setV(null);
+                void set(CHIME_VOLUME_KEY, String(n / 100));
+                play(sound, n / 100);
+              }}
+            />
+            <span className="num faint">{shown}%</span>
+          </div>
+        </Row>
+      )}
+      <Row label="Keep ringing" hint={`Until you look at the notch, for up to ${RING_MAX_S} seconds. Off: it rings once.`}>
+        <Switch on={s[CHIME_REPEAT_KEY] !== "0"} onChange={(on) => void set(CHIME_REPEAT_KEY, on ? "1" : "0")} label="Keep ringing until I look" />
+      </Row>
+      <Row label="Flash the notch" hint="The notch swings and glows while it rings">
+        <Switch on={s[CHIME_FLASH_KEY] !== "0"} onChange={(on) => void set(CHIME_FLASH_KEY, on ? "1" : "0")} label="Flash the notch" />
       </Row>
     </Group>
   );

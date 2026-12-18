@@ -194,6 +194,10 @@ pub fn start(app: &AppHandle) {
                         _ => ("Timer done".to_string(), t.label.clone()),
                     };
                     alert(&app, "timer", title.clone(), body.clone(), None);
+                    // The notch rings and flashes (its own sound setting,
+                    // apart from the alert switch). Only live finishes: a
+                    // timer that ran out while Aru was closed stays quiet.
+                    let _ = app.emit_to(crate::notch::LABEL, "timer:done", t);
                     if flag(&app, "alert.timer", true) {
                         let _ = app.notification().builder().title(title).body(body).show();
                     }
