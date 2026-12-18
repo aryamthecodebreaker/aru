@@ -53,6 +53,7 @@ export function TimersPanel() {
         {countdowns.map((t) => (
           <div key={t.id} className="tp-count">
             <Led text={clock(left(t, now))} dot={4} />
+            <span className="faint">{t.label}</span>
             <TimerButtons t={t} run={run} />
           </div>
         ))}
