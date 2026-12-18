@@ -2790,3 +2790,298 @@ button.bay:hover {
 .news-err {
   color: var(--danger);
 }
+/* tool: world-clock */
+.wc {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wc-from {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "place time actions" "scrub scrub scrub";
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-2);
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+}
+.wc-from-place {
+  grid-area: place;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.wc-from-place .wc-pick {
+  width: 100%;
+  max-width: 320px;
+}
+.wc-label {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.wc-from-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 6px 2px 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--ink-hi);
+  cursor: pointer;
+}
+.wc-from-btn:hover .wc-from-name {
+  text-decoration: underline;
+  text-decoration-color: var(--ink-3);
+  text-underline-offset: 3px;
+}
+.wc-from-btn > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+.wc-from-name {
+  overflow: hidden;
+  font: 600 17px/1.25 var(--font-display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wc-back {
+  margin-left: -9px;
+}
+.wc-from-time {
+  grid-area: time;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.wc-time {
+  width: 150px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--amber);
+  font: 600 30px/1.15 var(--font-display);
+  text-align: right;
+  outline: none;
+  cursor: text;
+  transition: border-color 120ms, background 120ms;
+}
+.wc-time:hover {
+  border-color: var(--rule-2);
+}
+.wc-time:focus {
+  border-color: var(--ink-3);
+  background: var(--housing);
+}
+.wc-time.bad {
+  border-color: var(--danger);
+}
+.wc-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+.wc-bad {
+  color: var(--danger);
+}
+.wc-from-actions {
+  grid-area: actions;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wc-scrub {
+  grid-area: scrub;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.wc-scrub input[type="range"] {
+  flex: 1;
+}
+.wc-scrub-note {
+  min-width: 150px;
+  font-size: 12px;
+  text-align: right;
+}
+.wc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wc-card {
+  position: relative;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--panel);
+  transition: border-color 120ms, background 120ms;
+}
+.wc-card:hover {
+  border-color: var(--rule-2);
+  background: var(--panel-2);
+}
+.wc-card.night {
+  background: var(--housing);
+}
+.wc-card.work .wc-card-top > svg {
+  color: var(--amber);
+}
+.wc-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: 8px 10px 7px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wc-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 18px;
+}
+.wc-card-top > svg {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-3);
+}
+.wc-card-mid {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.wc-name {
+  overflow: hidden;
+  font-weight: 600;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wc-city {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wc-card-time {
+  margin: 2px 0 1px;
+  color: var(--ink-hi);
+  font: 600 20px/1.15 var(--font-display);
+  white-space: nowrap;
+}
+.wc-card.night .wc-card-time {
+  color: var(--ink-2);
+}
+.wc-card-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.wc-city {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wc-diff {
+  flex: none;
+  white-space: nowrap;
+}
+.wc-day {
+  flex: none;
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--amber-wash);
+  color: var(--amber);
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.wc-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  opacity: 0;
+}
+.wc-x svg {
+  width: 13px;
+  height: 13px;
+}
+.wc-card:hover .wc-x,
+.wc-x:focus-visible {
+  opacity: 1;
+}
+.wc-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wc-bar-h {
+  flex: none;
+  margin: 0;
+}
+.wc-bar .wc-pick {
+  flex: 1;
+  max-width: 380px;
+  margin-left: auto;
+}
+.wc-pick {
+  position: relative;
+}
+.wc-hits {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-2);
+  background: var(--panel-2);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  list-style: none;
+}
+.wc-hits button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.wc-hits button.on {
+  background: var(--panel-3);
+}
+.wc-none {
+  padding: 6px 8px;
+}
+.wc-hint {
+  margin: 0;
+  font-size: 12px;
+}

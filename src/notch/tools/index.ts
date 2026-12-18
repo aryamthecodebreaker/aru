@@ -33,8 +33,10 @@ import { tool as shareMouse } from "./share-mouse";
 import { tool as commandHelper } from "./command-helper";
 import { tool as monitorControls } from "./monitor-controls";
 import { tool as windowHopper } from "./window-hopper";
+import { tool as worldClock } from "./world-clock";
 
 export const TOOLS: ToolDef[] = [
+  worldClock,
   textGrab,
   pasteAs,
   autoDark,
