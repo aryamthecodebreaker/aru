@@ -1,0 +1,44 @@
+# TEMPORARY: reproduce "installer /S exits 2 over a running Aru". Removed before merge.
+name: Repro install over running Aru
+on:
+  push:
+    branches: [claude/project-thread-a1kgcr]
+    paths: [.github/workflows/repro-install-over-running.yml]
+permissions:
+  contents: read
+jobs:
+  repro:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Install latest Aru from tryaru.app and let it run past a minute
+        shell: cmd
+        run: powershell -c "irm https://tryaru.app/install.ps1|iex"
+      - name: Try the old install.ps1 steps three times
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          function Show($label) {
+            Write-Host "---- $label"
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'aru.exe' -or ($_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -match 'dev\.aru\.app') } |
+              ForEach-Object { "{0,6} parent {1,6} {2} {3}" -f $_.ProcessId, $_.ParentProcessId, $_.Name, ($_.CommandLine -replace '^.*?\.exe"?\s*','' ).Substring(0, [Math]::Min(80, ($_.CommandLine -replace '^.*?\.exe"?\s*','').Length)) }
+          }
+          gh release download --repo ${{ github.repository }} --pattern '*_x64-setup.exe' --dir $env:RUNNER_TEMP --clobber
+          $file = Get-ChildItem $env:RUNNER_TEMP -Filter '*_x64-setup.exe' | Select-Object -First 1 -ExpandProperty FullName
+          for ($i = 1; $i -le 3; $i++) {
+            Start-Sleep 75
+            Show "round $i before kill"
+            Get-Process -Name 'Aru' -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, StartTime
+            Get-Process -Name 'Aru' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Show "round $i just after kill"
+            $t = Get-Date
+            $p = Start-Process -FilePath $file -ArgumentList '/S' -Wait -PassThru
+            Write-Host ("round $i installer exit code {0} after {1:n1}s" -f $p.ExitCode, ((Get-Date) - $t).TotalSeconds)
+            Show "round $i after installer"
+            Start-Sleep 5
+            Show "round $i 5s later"
+            $log = Join-Path $env:APPDATA 'dev.aru.app\aru.log'
+            if (Test-Path $log) { Get-Content $log -Tail 8 }
+            if (-not (Get-Process -Name Aru -ErrorAction SilentlyContinue)) { Start-Process (Join-Path $env:LOCALAPPDATA 'Aru\aru.exe') }
+          }
