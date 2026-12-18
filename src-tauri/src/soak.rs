@@ -65,6 +65,43 @@ pub fn usage() -> Usage {
     }
 }
 
+/// The whole PC's commit charge and limit, in bytes (Task Manager's
+/// "Committed" figure). None where it isn't read.
+#[cfg(windows)]
+pub fn system_commit() -> Option<(u64, u64)> {
+    use windows::Win32::System::ProcessStatus::{K32GetPerformanceInfo, PERFORMANCE_INFORMATION};
+    let mut p = PERFORMANCE_INFORMATION { cb: std::mem::size_of::<PERFORMANCE_INFORMATION>() as u32, ..Default::default() };
+    unsafe { K32GetPerformanceInfo(&mut p, p.cb) }.as_bool().then(|| {
+        let page = p.PageSize as u64;
+        (p.CommitTotal as u64 * page, p.CommitLimit as u64 * page)
+    })
+}
+
+#[cfg(not(windows))]
+pub fn system_commit() -> Option<(u64, u64)> {
+    None
+}
+
+/// One line for aru.log: this process and the PC, so a slow leak or a
+/// starved PC shows up in a log a user can send.
+pub fn health_line(uptime_min: u64) -> String {
+    let u = usage();
+    let mb = |b: u64| b / (1024 * 1024);
+    let pc = system_commit().map(|(used, limit)| format!(", PC commit {} of {} MB", mb(used), mb(limit))).unwrap_or_default();
+    format!(
+        "health after {uptime_min} min: {} MB private, {} handles, {} GDI, {} USER{pc}",
+        mb(u.private_bytes),
+        u.handles,
+        u.gdi,
+        u.user
+    )
+}
+
+/// Whether the PC has room to start Aru again: commit under 92% of the limit.
+pub fn pc_has_room() -> bool {
+    system_commit().is_none_or(|(used, limit)| limit == 0 || used * 100 < limit * 92)
+}
+
 #[derive(Serialize, Debug)]
 pub struct Step {
     pub name: &'static str,
