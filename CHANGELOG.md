@@ -4,6 +4,10 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.4](docs/releases/v0.3.4.md)
+
+- Add an opt-in News panel: you add your own RSS or Atom sources, and only breaking or notable stories pop up on the notch.
+
 ## [0.3.3](docs/releases/v0.3.3.md)
 
 - Add Linux AppImage and Debian packages and Linux updates.
@@ -14,22 +18,25 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [0.3.1](docs/releases/v0.3.1.md)
 
-- Show an unavailable state when mail or spending data cannot be checked.
+- Show "Mail unavailable" instead of "All read" when mail can't be checked, and count every purchase in today's spending.
+- Keep coding-agent requests visible and show the full command before Allow.
+- Add privacy controls to pause clipboard history and screen time, and make `aru --diagnose` safe to share.
 
 ## [0.3.0](docs/releases/v0.3.0.md)
 
-- Add local screen text capture.
+- Add the Tools panel with 31 power tools, including text grab, Paste as, screen ruler, mouse helpers, file tools, window layouts and a key remapper.
 
 ## [0.2.13](docs/releases/v0.2.13.md)
 
-- Show an upcoming call separately from the active meeting.
+- Show an upcoming call separately from the active meeting, and say so when Google signs you out.
+- Fix daylight-saving weeks and holidays shown as "Up next".
 
 ## [0.2.12](docs/releases/v0.2.12.md)
 
-- Show examples in the command bar and execute more commands directly.
+- Show example commands in an empty command bar, and run `dark mode` and `keep awake` straight away.
 
 ## [0.2.11](docs/releases/v0.2.11.md)
 
-- Add email onboarding, Google Calendar event creation and update notes.
+- Add a step-by-step email setup guide, saving events to Google Calendar, and the newest unread mail in the notch.
 
 [Older releases](https://github.com/aryamthecodebreaker/aru/releases).
