@@ -98,13 +98,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - name: Pollers
-        shell: powershell
-        continue-on-error: true
-        run: |
-          Start-Process -FilePath $env:EXE -ArgumentList "--soak","6000" -Wait -RedirectStandardOutput soak.json -NoNewWindow
-          Get-Content soak.json -Raw | Write-Host
-
+      # Only the app soak: releases before 0.3.6 have no --soak (an unknown
+      # flag starts the full app, which never exits).
       - name: App
         shell: powershell
         run: scripts/soak-app.ps1 -Exe $env:EXE -Minutes ${{ github.event.inputs.minutes || '30' }}
