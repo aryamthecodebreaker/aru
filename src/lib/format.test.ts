@@ -83,6 +83,12 @@ describe("text", () => {
   it("clipboard meta and links", () => {
     expect(textMeta("hello there  world")).toEqual({ words: 3, chars: 18 });
     expect(textMeta("")).toEqual({ words: 0, chars: 0 });
+    // Scripts without spaces segment into words, not one blob.
+    expect(textMeta("日本語テキスト")).toEqual({ words: 2, chars: 7 });
+    expect(textMeta("中文文本测试")).toEqual({ words: 3, chars: 6 });
+    expect(textMeta("สวัสดีชาวโลก").words).toBeGreaterThan(1);
+    // Emoji are characters, not words, and count once each.
+    expect(textMeta("😀😀")).toEqual({ words: 0, chars: 2 });
     expect(isUrl("https://x.com/a?b=1")).toBe(true);
     expect(isUrl("see https://x.com")).toBe(false);
   });

@@ -148,10 +148,25 @@ export function tempC(c: number, unit: "C" | "F"): string {
   return unit === "F" ? `${Math.round((c * 9) / 5 + 32)}°` : `${Math.round(c)}°`;
 }
 
-/** Words and characters for the clipboard meta line. */
+/** Words and characters for the clipboard meta line. Word segmentation
+ *  (not just whitespace) so scripts written without spaces — Chinese,
+ *  Japanese, Thai — count as more than one word. */
 export function textMeta(t: string): { words: number; chars: number } {
-  const words = t.trim() ? t.trim().split(/\s+/).length : 0;
-  return { words, chars: [...t].length };
+  const chars = [...t].length;
+  if (!t.trim()) return { words: 0, chars };
+  // Intl.Segmenter is ES2022; the tsconfig lib is ES2020, so type it narrowly.
+  type SegmenterCtor = new (locale: undefined, opts: { granularity: "word" }) => {
+    segment(input: string): Iterable<{ isWordLike?: boolean }>;
+  };
+  const Segmenter = (Intl as { Segmenter?: SegmenterCtor }).Segmenter;
+  if (typeof Segmenter === "function") {
+    let words = 0;
+    for (const part of new Segmenter(undefined, { granularity: "word" }).segment(t)) {
+      if (part.isWordLike) words++;
+    }
+    return { words, chars };
+  }
+  return { words: t.trim().split(/\s+/).length, chars };
 }
 
 export function isUrl(t: string): boolean {
