@@ -16,12 +16,14 @@ export type ChimeSetting = ChimeId | "off";
 
 export const CHIME_KEY = "timer.sound";
 export const CHIME_VOLUME_KEY = "timer.volume";
-export const CHIME_REPEAT_KEY = "timer.repeat";
+export const CHIME_SECS_KEY = "timer.ringSecs";
 export const CHIME_FLASH_KEY = "timer.flash";
 
-/** Seconds between repeats, and the most a ring may last. */
+/** Seconds between repeats, and how long a ring may last (Aryam: 3 s by
+ *  default; looking at the notch stops it sooner). */
 export const RING_EVERY_S = 2.5;
-export const RING_MAX_S = 30;
+export const RING_OPTIONS = [3, 10, 30] as const;
+export const RING_DEFAULT_S = 3;
 
 export function chimeOf(v: string | undefined): ChimeSetting {
   if (v === "off") return "off";
@@ -33,15 +35,10 @@ export function volumeOf(v: string | undefined): number {
   return v != null && v !== "" && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.8;
 }
 
-/**
- * How long a finished timer rings, in seconds. A countdown repeats until
- * you look (or RING_MAX_S); a Pomodoro phase change, which has already moved
- * on to the next phase, rings a few times and stops. With repeat off, one
- * phrase.
- */
-export function ringSeconds(kind: string, repeat: boolean): number {
-  if (!repeat) return RING_EVERY_S;
-  return kind === "timer" ? RING_MAX_S : 3 * RING_EVERY_S;
+/** How long a finished timer rings, in seconds, from the setting. */
+export function ringSecondsOf(v: string | undefined): number {
+  const n = Number(v);
+  return (RING_OPTIONS as readonly number[]).includes(n) ? n : RING_DEFAULT_S;
 }
 
 /** Gentle start: each repeat a little louder until full volume. */

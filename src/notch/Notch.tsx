@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { api, errText, type Alert, type CommandStatus, type FontInfo, type Picked, type Timer, type UpdateStatus } from "../lib/api";
-import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_REPEAT_KEY, CHIME_VOLUME_KEY, chimeOf, onRinging, ring, ringSeconds, stopRing, volumeOf } from "../lib/chime";
+import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, chimeOf, onRinging, ring, ringSecondsOf, stopRing, volumeOf } from "../lib/chime";
 import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { fontCss, fontDetail, fontStyle } from "../lib/font";
 import { Led, type LedEffect } from "../ui/Led";
@@ -253,15 +253,15 @@ function Notch() {
     peekTimer.current = window.setTimeout(() => setPeek(null), a.kind === "media" ? 4500 : a.kind === "agent-ask" ? 20_000 : 6000);
   });
   // A timer ran out: ring (unless the sound is off) and flash the notch until
-  // you look at it, or for up to 30 s. The "Timer done" peek stays up for as
+  // you look at it, or for the time set (3 s by default). The "Timer done" peek stays up for as
   // long as it rings.
   const [ringing, setRinging] = useState(false);
   useEffect(() => onRinging(setRinging), []);
   const settingsRef = useRef(s);
   settingsRef.current = s;
-  useEvent<Timer>("timer:done", (t) => {
+  useEvent<Timer>("timer:done", () => {
     const cur = settingsRef.current;
-    const secs = ringSeconds(t.kind, cur[CHIME_REPEAT_KEY] !== "0");
+    const secs = ringSecondsOf(cur[CHIME_SECS_KEY]);
     ring(chimeOf(cur[CHIME_KEY]), volumeOf(cur[CHIME_VOLUME_KEY]), secs);
     if (peekRef.current?.kind === "timer") {
       window.clearTimeout(peekTimer.current);

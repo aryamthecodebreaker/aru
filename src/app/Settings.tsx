@@ -15,7 +15,7 @@ import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
 import { IS_LINUX, IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
-import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_REPEAT_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, RING_MAX_S, volumeOf, type ChimeSetting } from "../lib/chime";
+import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, RING_OPTIONS, ringSecondsOf, volumeOf, type ChimeSetting } from "../lib/chime";
 
 const ALERTS: { kind: string; label: string; hint: string }[] = [
   { kind: "media", label: "New track", hint: "The pill grows for a few seconds when the song changes" },
@@ -317,8 +317,8 @@ function TimerSoundSection() {
           </div>
         </Row>
       )}
-      <Row label="Keep ringing" hint={`Until you look at the notch, for up to ${RING_MAX_S} seconds. Off: it rings once.`}>
-        <Switch on={s[CHIME_REPEAT_KEY] !== "0"} onChange={(on) => void set(CHIME_REPEAT_KEY, on ? "1" : "0")} label="Keep ringing until I look" />
+      <Row label="Ring for" hint="Looking at the notch stops it sooner">
+        <Seg label="Ring for" value={ringSecondsOf(s[CHIME_SECS_KEY])} onChange={(n) => void set(CHIME_SECS_KEY, String(n))} options={RING_OPTIONS.map((n) => ({ value: n as number, label: `${n} s` }))} />
       </Row>
       <Row label="Flash the notch" hint="The notch swings and glows while it rings">
         <Switch on={s[CHIME_FLASH_KEY] !== "0"} onChange={(on) => void set(CHIME_FLASH_KEY, on ? "1" : "0")} label="Flash the notch" />

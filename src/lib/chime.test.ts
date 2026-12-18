@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chimeOf, isRinging, onRinging, ring, ringSeconds, RING_EVERY_S, RING_MAX_S, repeatLevel, stopRing, volumeOf } from "./chime";
+import { chimeOf, isRinging, onRinging, ring, ringSecondsOf, RING_EVERY_S, repeatLevel, stopRing, volumeOf } from "./chime";
+
+const RING_MAX_S = 30;
 
 describe("timer sound settings", () => {
   it("defaults to the bell, keeps Off, and ignores junk", () => {
@@ -15,10 +17,11 @@ describe("timer sound settings", () => {
     expect(volumeOf("7")).toBe(1);
     expect(volumeOf("nope")).toBe(0.8);
   });
-  it("rings a countdown up to 30 s, a Pomodoro phase briefly, once with repeat off", () => {
-    expect(ringSeconds("timer", true)).toBe(RING_MAX_S);
-    expect(ringSeconds("focus", true)).toBeLessThan(10);
-    expect(ringSeconds("timer", false)).toBe(RING_EVERY_S);
+  it("rings for 3 s by default, or the 10 or 30 s you pick", () => {
+    expect(ringSecondsOf(undefined)).toBe(3);
+    expect(ringSecondsOf("10")).toBe(10);
+    expect(ringSecondsOf("30")).toBe(30);
+    expect(ringSecondsOf("9999")).toBe(3);
   });
   it("starts gentle and builds to full volume", () => {
     expect(repeatLevel(0)).toBeLessThan(1);
@@ -71,6 +74,14 @@ describe("ringing", () => {
     expect(isRinging()).toBe(false);
     expect(seen).toEqual([true, false]);
     off();
+  });
+
+  it("the 3 s default plays one phrase and stops by itself", () => {
+    ring("bell", 1, ringSecondsOf(undefined));
+    const one = played;
+    vi.advanceTimersByTime(10_000);
+    expect(played).toBe(one);
+    expect(isRinging()).toBe(false);
   });
 
   it("stops at once when you look", () => {

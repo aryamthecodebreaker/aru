@@ -4,7 +4,7 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
-- Timers ring when they end: a soft bell (or marimba, beeps, a gentle chord, or off) made by Aru itself, repeating until you look at the notch or for up to 30 seconds, while the notch swings and glows. Change the sound, volume, repeat and flash in Settings, Timers, or click Sound on the notch's Timers panel.
+- Timers ring when they end: a soft bell (or marimba, beeps, a gentle chord, or off) made by Aru itself, for 3 seconds (or 10 or 30, until you look at the notch) while the notch swings and glows. Change the sound, volume, ring length and flash in Settings, Timers, or click Sound on the notch's Timers panel.
 - AI usage: Claude Code limits now arrive on Windows PCs where `bash` is WSL's, Codex limits are no longer hidden by its helper sessions, and Google Antigravity activity (calls and tokens from its own files) is shown.
 
 ## [0.3.5](docs/releases/v0.3.5.md)
