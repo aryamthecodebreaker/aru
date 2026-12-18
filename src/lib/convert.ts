@@ -2,6 +2,8 @@
 // ("100 usd to inr", "$20", using saved ECB rates) and time zones
 // ("time in tokyo", "5pm london in ist"). Pure functions, no network.
 
+import { countryZone } from "./worldclock";
+
 export type Converted = {
   /** The answer, ready to show: "3.11 mi". */
   title: string;
@@ -344,6 +346,8 @@ export function zoneOf(s: string): string | null {
   const k = s.trim().toLowerCase().replace(/\s+time$/, "").replace(/[.,]$/, "");
   if (!k) return null;
   if (ZONES[k]) return ZONES[k];
+  const country = countryZone(k);
+  if (country) return country;
   const city = ianaCities().get(k);
   if (city) return city;
   // "Asia/Tokyo" typed in full
@@ -394,7 +398,8 @@ function placeName(zone: string, typed: string): string {
   if (zone === "local") return "here";
   const t = typed.trim();
   if (/^[a-z]{2,5}$/i.test(t) && ZONES[t.toLowerCase()] && t.length <= 4) return t.toUpperCase();
-  if (ZONES[t.toLowerCase()] || ianaCities().has(t.toLowerCase())) return t.replace(/\b\w/g, (c) => c.toUpperCase());
+  if (/^(us|usa|uk|uae|nz|hk|ksa|prc)$/i.test(t)) return t.toUpperCase();
+  if (ZONES[t.toLowerCase()] || countryZone(t) || ianaCities().has(t.toLowerCase())) return t.replace(/\b\w/g, (c) => c.toUpperCase());
   return zone.split("/").pop()!.replace(/_/g, " ");
 }
 function dayNote(ms: number, from: string, to: string): string {
@@ -437,6 +442,23 @@ export function zoneAnswer(src: string, now = Date.now()): Converted | null {
     const diff = offsetMin(z, now) - offsetMin("local", now);
     const ahead = diff === 0 ? "same as here" : `${fmtDiff(Math.abs(diff))} ${diff > 0 ? "ahead" : "behind"}`;
     return { title: `${clock(now, z)}${dayNote(now, "local", z)}`, sub: `In ${placeName(z, typed)}, ${ahead}`, copy: clock(now, z) };
+  }
+  // The time now, from one place to another: "india to usa", "now ist to pst".
+  const pair = /^(?:now\s+|time\s+)?([a-z][a-z .]*?)\s+(?:time\s+)?(?:to|in|into|vs|->|→)\s+([a-z][a-z .]*?)(?:\s+time)?$/i.exec(text);
+  if (pair) {
+    const a = zoneOf(pair[1]);
+    const b = zoneOf(pair[2]);
+    if (a && b && a !== b) {
+      const diff = offsetMin(b, now) - offsetMin(a, now);
+      const ahead = diff === 0 ? "same time" : `${fmtDiff(Math.abs(diff))} ${diff > 0 ? "ahead" : "behind"}`;
+      const aName = placeName(a, pair[1]);
+      const bName = placeName(b, pair[2]);
+      return {
+        title: `${clock(now, b)}${b === "local" ? "" : ` ${bName}`}${dayNote(now, a, b)}`,
+        sub: `${clock(now, a)} ${aName} now = (${ahead})`,
+        copy: clock(now, b),
+      };
+    }
   }
   // A time somewhere, turned into another zone (default: here).
   const m = /^(\d{1,2}(?:[:.]\d{2})?(?:\s*[ap]\.?m\.?)?|noon|midnight)\s+(?:in\s+)?([a-z][a-z/_ .]*?)?(?:\s+(?:to|in|into|=|->|→)\s+([a-z][a-z/_ .]*))?$/i.exec(text);

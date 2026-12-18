@@ -336,6 +336,53 @@ await scenario("N01-news-opt-in", "w=notch&fresh", async (page) => {
   return (await page.getByRole("heading", { name: "Local" }).count()) ? "" : "expected the Local list after Done";
 });
 
+// C01: World clock. Ten countries to start, add one by typing its name,
+// type a time to convert it, click a clock to convert from there.
+await scenario("C01-world-clock", "w=notch", async (page) => {
+  await openBoard(page, "Tools");
+  await page.locator(".tool-tile", { hasText: "World clock" }).click();
+  await page.waitForTimeout(200);
+  const start = await page.locator(".wc-card").count();
+  if (start < 9) return `expected the ten starting clocks, saw ${start}`;
+  await page.getByLabel(/^Add a country or city/).fill("nepal");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  if (!(await page.locator(".wc-card", { hasText: "Nepal" }).count())) return "typing a country should add its clock";
+  const time = page.locator(".wc-time");
+  await time.click();
+  await page.waitForTimeout(100);
+  await page.keyboard.type("9:00 pm");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  if (!/9:00/.test(await time.inputValue())) return `typed time not kept: ${await time.inputValue()}`;
+  const ny = (await page.locator(".wc-card", { hasText: "New York" }).locator(".wc-card-time").innerText()).trim();
+  const want = await page.evaluate(() => {
+    const d = new Date();
+    d.setHours(21, 0, 0, 0);
+    return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+  });
+  if (ny !== want) return `New York should read ${want}, reads ${ny}`;
+  await page.screenshot({ path: `${OUT}/world-clock.png` });
+  await page.locator(".wc-card", { hasText: "Japan" }).locator(".wc-card-main").click();
+  await page.waitForTimeout(200);
+  return (await page.locator(".wc-from-name").innerText()).includes("Japan") ? "" : "clicking a clock should convert from there";
+});
+
+// L01: Translate hands text to the browser (Aru has no translator of its
+// own): the command bar offers it and the tool opens with Indian languages first.
+await scenario("L01-translate", "w=notch", async (page) => {
+  await openBoard(page, "Tools");
+  await page.locator(".tool-tile", { hasText: "Translate" }).click();
+  await page.waitForTimeout(200);
+  const first = await page.locator("#tr-lang option").first().innerText();
+  if (first !== "Hindi") return `Indian languages should come first, saw ${first}`;
+  await page.getByLabel("Text to translate").fill("good morning");
+  await page.locator("#tr-lang").selectOption("ta");
+  await page.getByRole("button", { name: /Translate in browser/ }).click();
+  await page.screenshot({ path: `${OUT}/translate.png` });
+  return "";
+});
+
 // P01: memory. Open the board, visit every panel, close it, many times
 // over; after garbage collection the page must settle back, not keep
 // growing (docs/TESTING.md, "Memory"). Also holds the settled JS heap of
