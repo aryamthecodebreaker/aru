@@ -38,18 +38,12 @@ jobs:
             Show "[$label] after installer"
           }
           $p = Start-Process $old -ArgumentList '/S' -Wait -PassThru; Write-Host "0.3.5 install exit $($p.ExitCode)"
-          foreach ($v in 'old-steps-upgrade','no-kill-upgrade') {
-            Start-Process $old -ArgumentList '/S' -Wait
-            Ensure-Running
-            Write-Host ("running version " + (Get-Item $exe).VersionInfo.ProductVersion)
-            Show "[$v] before"
-            if ($v -eq 'old-steps-upgrade') { Get-Process -Name 'Aru' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
-            Install $v
-            Write-Host ("installed version now " + (Get-Item $exe).VersionInfo.ProductVersion)
-          }
           # A file in the install folder held open by another program.
-          Get-Process -Name Aru -ErrorAction SilentlyContinue | Stop-Process -Force
-          $fs = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+          $ErrorActionPreference = 'Continue'
+          Start-Sleep 3
+          Get-Process -Name Aru -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep 2
+          try { $fs = [IO.File]::Open($exe, 'Open', 'Read', 'Read'); Write-Host 'holding aru.exe open (read, no write sharing)' } catch { Write-Host "open failed: $_" }
           Install 'locked-exe'
           $fs.Close()
           Install 'unlocked-again'
