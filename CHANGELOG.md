@@ -4,8 +4,15 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.6](docs/releases/v0.3.6.md)
+
 - Timers ring when they end: a soft bell (or marimba, beeps, a gentle chord, or off) made by Aru itself, for 3 seconds (or 10 or 30, until you look at the notch) while the notch swings and glows. Change the sound, volume, ring length and flash in Settings, Timers, or click Sound on the notch's Timers panel.
 - AI usage: Claude Code limits now arrive on Windows PCs where `bash` is WSL's, Codex limits are no longer hidden by its helper sessions, and Google Antigravity activity (calls and tokens from its own files) is shown.
+
+- World clock tool, countries in the command bar's time answers, and Translate (opens Google Translate in your browser).
+- Allow on the notch says so if Claude didn't get the answer.
+- Lighter while idle on Windows: Aru hands unused memory back when the notch is untouched.
+- A watchdog that waits for free memory before restarting Aru, and an hourly health line in aru.log.
 
 ## [0.3.5](docs/releases/v0.3.5.md)
 
