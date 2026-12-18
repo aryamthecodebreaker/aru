@@ -264,8 +264,16 @@ await scenario("F01-fresh-timer", "w=notch&fresh", async (page) => {
 
 // T01: a timer running out rings (Web Audio notes really start) and the
 // notch swings and glows until you look at it. With the sound set to Off
-// from the Timers panel, it still flashes but makes no sound.
+// from the Timers panel, it still flashes but makes no sound. The default
+// ring is 3 s and ends by itself; this check picks 30 s to see it repeat.
 await scenario("T01-timer-rings", "w=notch", async (page) => {
+  await page.evaluate(() => window.__aruFinishTimer(2));
+  await page.waitForTimeout(400);
+  if (!(await page.locator(".hang.ringing").count())) return "the notch should flash when a timer ends";
+  await page.waitForTimeout(3200);
+  if (await page.locator(".hang.ringing").count()) return "the default ring should end by itself after 3 s";
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_set", { key: "timer.ringSecs", value: "30" }));
+  const tea = await page.evaluate(async () => (await window.__TAURI_INTERNALS__.invoke("timer_start", { label: "Tea", kind: "timer", secs: 600 })).at(-1).id);
   await page.evaluate(() => {
     window.__notes = 0;
     const make = AudioContext.prototype.createOscillator;
@@ -274,9 +282,9 @@ await scenario("T01-timer-rings", "w=notch", async (page) => {
       return make.call(this);
     };
   });
-  await page.evaluate(() => window.__aruFinishTimer(2));
+  await page.evaluate((id) => window.__aruFinishTimer(id), tea);
   await page.waitForTimeout(400);
-  if (!(await page.locator(".hang.ringing").count())) return "the notch should flash when a timer ends";
+  if (!(await page.locator(".hang.ringing").count())) return "the notch should flash again for a 30 s ring";
   if (!(await page.getByText("Tea").count())) return "the Timer done peek should name the timer";
   const first = await page.evaluate(() => window.__notes);
   if (first < 1) return "no sound started";
