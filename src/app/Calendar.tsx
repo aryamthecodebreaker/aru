@@ -2,7 +2,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { CalendarPlus, ChevronLeft, ChevronRight, ExternalLink, MapPin, Pencil, Plus, Repeat, Trash2, Video, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText, MY_EVENTS, type Account, type CalEvent, type MyEvent } from "../lib/api";
-import { addDays, mondayOf, startOfDay, time, wallHours, weekDays } from "../lib/format";
+import { addDays, dayLong, dayMonthShort, mondayOf, startOfDay, time, wallHours, weekDays, weekdayShort } from "../lib/format";
 import { useAsync, useEvent, useJsonSetting, useNow } from "../lib/hooks";
 import { calendarShortcut } from "../lib/calendar-shortcuts";
 import { meetingUrl } from "../lib/links";
@@ -115,7 +115,7 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
   );
   const today = startOfDay(now);
   const nowTop = wallHours(now, today) * HOUR_PX;
-  const label = `${new Date(week).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${new Date(addDays(week, 6)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
+  const label = `${dayMonthShort(week)} – ${dayMonthShort(addDays(week, 6), true)}`;
   const linkUnavailable = Object.values(page.data?.errors ?? {}).includes("CALENDAR_LINK_UNAVAILABLE");
   const linked = (accounts.data ?? []).some(hasCalendar);
   const loaded = accounts.data !== undefined && accounts.data !== null;
@@ -221,7 +221,7 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
           <span />
           {days.map((d, i) => (
             <div key={d} className={`wday ${d === today ? "today" : ""}`}>
-              <span className="faint">{new Date(d).toLocaleDateString("en-GB", { weekday: "short" })}</span>
+              <span className="faint">{weekdayShort(d)}</span>
               <span className="wday-n num">{new Date(d).getDate()}</span>
               <div className="allday">
                 {byDay[i].allDay.map((e) => (
@@ -617,8 +617,8 @@ function EnableCalendar({ accounts, onClose, onDone, goSettings }: { accounts: A
 function EventCard({ e, onClose, onEdit }: { e: CalEvent; onClose: () => void; onEdit?: () => void }) {
   useEscape(onClose);
   const when = e.all_day
-    ? new Date(e.start * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })
-    : `${new Date(e.start * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} · ${time(e.start * 1000)} – ${time(e.end * 1000)}`;
+    ? dayLong(e.start * 1000)
+    : `${dayLong(e.start * 1000)} · ${time(e.start * 1000)} – ${time(e.end * 1000)}`;
   const join = meetingUrl(e);
   return (
     <div className="scrim" onClick={onClose}>

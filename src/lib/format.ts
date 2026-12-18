@@ -108,11 +108,52 @@ export function startOfDay(ms: number): number {
   return d.getTime();
 }
 
+const DATE_LOCALE = "en-GB";
+
+function toDate(d: number | Date): Date {
+  return d instanceof Date ? d : new Date(d);
+}
+
+/** "Tue" */
+export function weekdayShort(d: number | Date): string {
+  return toDate(d).toLocaleDateString(DATE_LOCALE, { weekday: "short" });
+}
+
+/** "Tuesday" */
+export function weekdayLong(d: number | Date): string {
+  return toDate(d).toLocaleDateString(DATE_LOCALE, { weekday: "long" });
+}
+
+/** "T" */
+export function weekdayNarrow(d: number | Date): string {
+  return toDate(d).toLocaleDateString(DATE_LOCALE, { weekday: "narrow" });
+}
+
+/** "3 Dec", or "3 Dec 2025" when `withYear` is true. */
+export function dayMonthShort(d: number | Date, withYear = false): string {
+  return toDate(d).toLocaleDateString(DATE_LOCALE, { day: "numeric", month: "short", ...(withYear ? { year: "numeric" } : {}) });
+}
+
+/** "Tue, 3 Dec" */
+export function dayShort(d: number | Date): string {
+  return toDate(d).toLocaleDateString(DATE_LOCALE, { weekday: "short", day: "numeric", month: "short" });
+}
+
+/** "Tuesday, 3 December" (or "Tuesday, 3 Dec" when `month` is "short"). */
+export function dayLong(d: number | Date, month: "short" | "long" = "long"): string {
+  return toDate(d).toLocaleDateString(DATE_LOCALE, { weekday: "long", day: "numeric", month });
+}
+
+/** "December 2026" */
+export function monthYear(d: number | Date): string {
+  return toDate(d).toLocaleDateString(DATE_LOCALE, { month: "long", year: "numeric" });
+}
+
 /** "3 Dec", or "3 Dec 2025" when not this year. */
 export function dayMonth(ms: number, nowMs = Date.now()): string {
   const d = new Date(ms);
   const sameYear = d.getFullYear() === new Date(nowMs).getFullYear();
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
+  return dayMonthShort(d, !sameYear);
 }
 
 /** Clock time in the OS locale, e.g. "14:05" or "2:05 pm". */
@@ -123,7 +164,7 @@ export function time(ms: number): string {
 /** Mail list date: time if today, "Tue" within a week, else "3 Dec". */
 export function mailDate(ms: number, nowMs = Date.now()): string {
   if (startOfDay(ms) === startOfDay(nowMs)) return time(ms);
-  if (nowMs - ms < 6 * 86_400_000) return new Date(ms).toLocaleDateString("en-GB", { weekday: "short" });
+  if (nowMs - ms < 6 * 86_400_000) return weekdayShort(ms);
   return dayMonth(ms, nowMs);
 }
 

@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { api, errText, type Alert, type CommandStatus, type FontInfo, type Picked, type UpdateStatus } from "../lib/api";
+import { dayShort } from "../lib/format";
 import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { fontCss, fontDetail, fontStyle } from "../lib/font";
 import { Led, type LedEffect } from "../ui/Led";
@@ -517,7 +518,7 @@ function Board(props: {
   const now = useNow(15_000);
   const p = panelById(props.panel) ?? PANELS[0];
   const Icon = p.icon;
-  const guide = p.guide?.(now) ?? new Date(now).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  const guide = p.guide?.(now) ?? dayShort(now);
   const Comp = p.Comp;
   const [hotkey, setHotkey] = useState<CommandStatus | null>(null);
   useEffect(() => void api.commandStatus().then(setHotkey).catch(() => {}), []);

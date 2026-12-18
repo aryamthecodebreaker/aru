@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytes, clock, count, duration, initials, isoDay, isUrl, mailDate, money, moneyShort, relative, tempC, textMeta } from "./format";
+import { bytes, clock, count, dayLong, dayMonthShort, dayShort, duration, initials, isoDay, isUrl, mailDate, money, moneyShort, monthYear, relative, tempC, textMeta, weekdayLong, weekdayNarrow, weekdayShort } from "./format";
 
 describe("money", () => {
   it("formats rupees with Indian grouping", () => {
@@ -67,6 +67,19 @@ describe("numbers and time", () => {
   });
   it("iso day is local", () => {
     expect(isoDay(new Date(2026, 0, 9, 23, 59).getTime())).toBe("2026-01-09");
+  });
+  it("shared date formatters", () => {
+    const d = new Date(2026, 11, 3, 12, 0); // Thu, 3 Dec 2026
+    const ms = d.getTime();
+    expect(weekdayShort(ms)).toBe("Thu");
+    expect(weekdayLong(ms)).toBe("Thursday");
+    expect(weekdayNarrow(ms)).toBe("T");
+    expect(dayMonthShort(ms)).toBe("3 Dec");
+    expect(dayMonthShort(ms, true)).toBe("3 Dec 2026");
+    expect(dayShort(ms)).toBe("Thu, 3 Dec");
+    expect(dayLong(ms)).toBe("Thursday, 3 December");
+    expect(dayLong(ms, "short")).toBe("Thursday, 3 Dec");
+    expect(monthYear(d)).toBe("December 2026");
   });
 });
 
