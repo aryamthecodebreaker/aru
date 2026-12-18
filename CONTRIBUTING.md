@@ -58,6 +58,7 @@ Look for the [`good first issue`](https://github.com/aryamthecodebreaker/aru/lab
 ## Pull requests
 
 - One change per PR, with a sentence on why.
+- In a release PR, update [CHANGELOG.md](CHANGELOG.md) and link the release notes in `docs/releases/`.
 - Add a screenshot (demo mode is fine) for anything visual.
 - Add or update a test when you change parsing, the ticker, or anything pure.
 - By contributing you agree your work is released under the [MIT license](LICENSE).
