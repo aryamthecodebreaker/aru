@@ -7,6 +7,11 @@ name: Install from tryaru.app
 
 on:
   workflow_dispatch:
+    inputs:
+      script_url:
+        description: "install.ps1 to test (default: the live one on tryaru.app)"
+        required: false
+        default: https://tryaru.app/install.ps1
   workflow_run:
     workflows: [Release]
     types: [completed]
@@ -41,6 +46,64 @@ jobs:
           $tag = (gh release view --repo ${{ github.repository }} --json tagName -q .tagName).TrimStart('v')
           $p = Get-Process -Name Aru | Select-Object -First 1
           $v = (Get-Item $p.Path).VersionInfo.ProductVersion
+          Write-Host "latest $tag, installed $v"
+          if (-not $v.StartsWith($tag)) { throw "installed $v, expected $tag" }
+
+  windows-over-running:
+    # Reinstalling or upgrading over a running Aru (18 Dec 2026: the line
+    # failed with installer code 2 on a real PC). Aru's watchdog starts Aru
+    # again when it's killed, and a killed process takes a moment to let go
+    # of its files, so the script has to stop everything and wait first.
+    name: Win+R line over a running Aru
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      ARU_INSTALL_URL: ${{ inputs.script_url || 'https://tryaru.app/install.ps1' }}
+    steps:
+      - name: First install
+        shell: cmd
+        run: powershell -c "irm %ARU_INSTALL_URL%|iex"
+      - name: Aru and its watchdog are running (after a minute, so the watchdog would restart it)
+        shell: powershell
+        run: |
+          Start-Sleep 70
+          $w = Get-CimInstance Win32_Process -Filter "Name='aru.exe'" | Where-Object { $_.CommandLine -match '--watchdog' }
+          if (-not $w) { throw 'no watchdog running' }
+          $w | Select-Object ProcessId, CommandLine
+      - name: Run the line again over the running Aru
+        shell: cmd
+        run: powershell -c "irm %ARU_INSTALL_URL%|iex"
+      - name: Kill only the app (the watchdog brings it back mid-install), then run the line
+        shell: powershell
+        run: |
+          Start-Sleep 70
+          Get-CimInstance Win32_Process -Filter "Name='aru.exe'" | Where-Object { $_.CommandLine -notmatch '--watchdog' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          powershell -c "irm $env:ARU_INSTALL_URL|iex"
+          if ($LASTEXITCODE -ne 0) { throw "install line exited $LASTEXITCODE" }
+      - name: Another program holds aru.exe for a few seconds, then run the line
+        shell: powershell
+        run: |
+          Start-Sleep 5
+          $exe = Join-Path $env:LOCALAPPDATA 'Aru\aru.exe'
+          Get-Process -Name Aru -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
+          $holder = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "`$f = [IO.File]::Open('$exe', 'Open', 'Read', 'Read'); Start-Sleep 6; `$f.Close()"
+          Start-Sleep 1
+          powershell -c "irm $env:ARU_INSTALL_URL|iex"
+          if ($LASTEXITCODE -ne 0) { throw "install line exited $LASTEXITCODE" }
+          $holder.WaitForExit()
+      - name: One Aru is running, at the latest version
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Start-Sleep 8
+          $main = @(Get-CimInstance Win32_Process -Filter "Name='aru.exe'" | Where-Object { $_.CommandLine -notmatch '--watchdog' })
+          $main | Select-Object ProcessId, CommandLine
+          if ($main.Count -ne 1) { throw "expected one Aru, found $($main.Count)" }
+          $tag = (gh release view --repo ${{ github.repository }} --json tagName -q .tagName).TrimStart('v')
+          $v = (Get-Item $main[0].ExecutablePath).VersionInfo.ProductVersion
           Write-Host "latest $tag, installed $v"
           if (-not $v.StartsWith($tag)) { throw "installed $v, expected $tag" }
 
