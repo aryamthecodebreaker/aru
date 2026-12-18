@@ -33,7 +33,7 @@ jobs:
           }
           function Install($label) {
             $t = Get-Date
-            $p = Start-Process -FilePath $file -ArgumentList '/S' -NoNewWindow -Wait -PassThru
+            $p = Start-Process -FilePath $file -ArgumentList '/S' -Wait -PassThru
             Write-Host ("[$label] installer exit code {0} after {1:n1}s" -f $p.ExitCode, ((Get-Date) - $t).TotalSeconds)
             Show "[$label] after installer"
           }
@@ -44,6 +44,6 @@ jobs:
           Get-Process -Name Aru -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Start-Sleep 2
           try { $fs = [IO.File]::Open($exe, 'Open', 'Read', 'Read'); Write-Host 'holding aru.exe open (read, no write sharing)' } catch { Write-Host "open failed: $_" }
-          Install 'locked-exe'
+          Write-Host 'starting locked install'; try { Install 'locked-exe' } catch { Write-Host "install threw: $_" }
           $fs.Close()
           Install 'unlocked-again'
