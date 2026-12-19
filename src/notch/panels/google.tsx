@@ -1,7 +1,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowDownLeft, ArrowUpRight, Video } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, errText, MY_EVENTS, type CalEvent, type CalStatus } from "../../lib/api";
+import { api, errText, MY_EVENTS, type Account, type CalEvent, type CalStatus } from "../../lib/api";
 import { addDays, dayMonth, money, moneyShort, relative, startOfDay, time, weekdayLong } from "../../lib/format";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
@@ -56,28 +56,9 @@ export function MailPanel() {
           Open all inboxes
         </button>
         <ul className="list mailp-accounts">
-          {accounts.map((a) => {
-            const u = unread.find((x) => x.account === a.email);
-            return (
-              <li key={a.email}>
-                <button className="mailp-acct" onClick={() => void api.openMain(`inbox:${a.email}`)} title={a.email}>
-                  <span className="acct-dot" style={{ background: a.color }} aria-hidden />
-                  <span className="grow truncate">{a.email}</span>
-                  {a.needs_auth || needsSignIn(u?.error) ? (
-                    <span className="err" title={u?.error ? friendlySyncError(u.error) : undefined}>
-                      {missingPermission(u?.error) ? "Tick every box" : "Sign in again"}
-                    </span>
-                  ) : u?.error ? (
-                    <span className="faint" title={friendlySyncError(u.error)}>
-                      Can't sync
-                    </span>
-                  ) : (
-                    <span className="num mailp-n">{u?.primary ?? "–"}</span>
-                  )}
-                </button>
-              </li>
-            );
-          })}
+          {accounts.map((a) => (
+            <AccountRow key={a.email} account={a} error={unread.find((x) => x.account === a.email)?.error} primary={unread.find((x) => x.account === a.email)?.primary} />
+          ))}
         </ul>
       </div>
       <ul className="list mailp-msgs" aria-label="Newest unread mail">
@@ -106,6 +87,58 @@ export function MailPanel() {
         )}
       </ul>
     </div>
+  );
+}
+
+/** Signing in again fixes a Google account that can't sync (expired sign-in,
+ *  a permission left unticked), unless the problem is only the network. */
+export function rowAction(a: Pick<Account, "kind" | "needs_auth">, error: string | null | undefined): "signin" | "settings" | "inbox" {
+  if (a.needs_auth || needsSignIn(error)) return a.kind === "google" ? "signin" : "settings";
+  if (!error || /^offline:/i.test(error.trim())) return "inbox";
+  return a.kind === "google" ? "signin" : "settings";
+}
+
+/** One account on the Mail panel. A row that can't sync starts the fix when
+ *  clicked (Google sign-in, or Settings for an app password) instead of
+ *  opening an inbox that has nothing new to show. */
+function AccountRow({ account: a, error, primary }: { account: Account; error?: string | null; primary?: number }) {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
+  const [why, setWhy] = useState<string>();
+  const action = rowAction(a, error);
+  const reason = error ? friendlySyncError(error) : a.needs_auth ? "Google signed Aru out of this account." : undefined;
+  const label =
+    state === "busy" ? "Finish in your browser…"
+    : state === "done" ? "Signed in"
+    : state === "error" ? "Try again"
+    : missingPermission(error) ? "Tick every box"
+    : a.needs_auth || needsSignIn(error) ? "Sign in again"
+    : error ? (action === "signin" ? "Can't sync · Sign in again" : "Can't sync")
+    : null;
+  const onClick = () => {
+    if (action === "inbox") return void api.openMain(`inbox:${a.email}`);
+    if (action === "settings") return void api.openMain("settings");
+    if (state === "busy") return;
+    setState("busy");
+    api
+      .accountAdd(a.email)
+      .then(() => setState("done"))
+      .catch((e) => {
+        setWhy(friendlyGoogleSignInError(errText(e)));
+        setState("error");
+      });
+  };
+  return (
+    <li>
+      <button className="mailp-acct" onClick={onClick} title={state === "error" ? why : reason ? `${a.email}\n${reason}` : a.email} disabled={state === "busy"}>
+        <span className="acct-dot" style={{ background: a.color }} aria-hidden />
+        <span className="grow truncate">{a.email}</span>
+        {label ? (
+          <span className={state === "done" ? "faint" : action === "inbox" ? "faint" : "err"}>{label}</span>
+        ) : (
+          <span className="num mailp-n">{primary ?? "–"}</span>
+        )}
+      </button>
+    </li>
   );
 }
 
