@@ -172,18 +172,22 @@ mod imp {
         /// One session manager per thread, made once. Asking Windows for a
         /// new one on every reading (once a second) leaked ~2.4 KB a call
         /// whenever something was playing: ~200 MB a day (soak, 19 Dec 2026).
-        static MANAGER: std::cell::RefCell<Option<Manager>> = const { std::cell::RefCell::new(None) };
+        /// Leaked on purpose: releasing a WinRT object from a thread-local
+        /// destructor at exit (under the loader lock) can hang the process.
+        static MANAGER: std::cell::Cell<Option<&'static Manager>> = const { std::cell::Cell::new(None) };
     }
 
     fn session() -> Option<Session> {
-        MANAGER.with(|m| {
-            let mut m = m.borrow_mut();
-            if m.is_none() {
-                *m = Some(Manager::RequestAsync().ok()?.get().ok()?);
+        let mgr = match MANAGER.with(|m| m.get()) {
+            Some(m) => m,
+            None => {
+                let m: &'static Manager = Box::leak(Box::new(Manager::RequestAsync().ok()?.get().ok()?));
+                MANAGER.with(|c| c.set(Some(m)));
+                m
             }
-            // Nothing playing comes back as an error (a null session).
-            m.as_ref()?.GetCurrentSession().ok()
-        })
+        };
+        // Nothing playing comes back as an error (a null session).
+        mgr.GetCurrentSession().ok()
     }
 
     fn art(r: &IRandomAccessStreamReference) -> Option<String> {
