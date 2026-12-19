@@ -62,10 +62,12 @@ pub fn start(app: &AppHandle) {
                 before = wk::setting(&app, "notch.panel");
                 set_panel(&app, "tools");
                 let _ = app.emit("shortcut-sheet:hold", true);
+                app.state::<crate::notch::NotchState>().held.store(true, std::sync::atomic::Ordering::SeqCst);
                 crate::notch::open_now(&app);
             } else {
                 let _ = app.emit("shortcut-sheet:hold", false);
                 let st = app.state::<crate::notch::NotchState>();
+                st.held.store(false, std::sync::atomic::Ordering::SeqCst);
                 if st.open.swap(false, std::sync::atomic::Ordering::SeqCst) {
                     let _ = app.emit_to("notch", "notch:hover", false);
                 }

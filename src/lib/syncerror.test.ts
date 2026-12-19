@@ -12,6 +12,12 @@ describe("friendlySyncError", () => {
     expect(friendlySyncError("SIGN_IN_AGAIN")).not.toContain("SIGN_IN_AGAIN");
     expect(friendlySyncError("SIGN_IN_AGAIN")).toMatch(/Sign in again/);
   });
+  it("asks for every box when Google left a permission out", () => {
+    expect(needsSignIn("MISSING_PERMISSION")).toBe(true);
+    expect(friendlySyncError("MISSING_PERMISSION")).toMatch(/tick every box/);
+    expect(friendlySyncError("MISSING_PERMISSION")).not.toContain("MISSING_PERMISSION");
+    expect(friendlyGoogleSignInError("MISSING_PERMISSION")).toMatch(/tick every box/);
+  });
   it("turns raw network errors into plain words", () => {
     const s = friendlySyncError("offline: error sending request for url (https://gmail.googleapis.com/...)");
     expect(s).not.toContain("googleapis");

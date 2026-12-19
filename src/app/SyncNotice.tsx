@@ -1,7 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { api, errText } from "../lib/api";
-import { friendlySyncError, needsSignIn } from "../lib/syncerror";
+import { friendlyGoogleSignInError, friendlySyncError, needsSignIn } from "../lib/syncerror";
 import { Notice, Spinner } from "../ui/controls";
 
 /** One account's sync error, in plain words, with Sign in again when that fixes it. */
@@ -26,7 +26,7 @@ export function SyncNotice({ account, error, onSignedIn }: { account: string; er
               api
                 .accountAdd(account)
                 .then(() => onSignedIn?.())
-                .catch((e) => setErr(errText(e)))
+                .catch((e) => setErr(friendlyGoogleSignInError(errText(e))))
                 .finally(() => setBusy(false));
             }}
           >
