@@ -4,6 +4,13 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.7](docs/releases/v0.3.7.md)
+
+- The notch opens on hover only when the pointer stops on it, not when it passes over or an alert drops down under it, and it doesn't bounce open right after closing.
+- The board never stays open by itself: it folds away if it opens while the pointer is elsewhere.
+- The pill stays draggable when another always-on-top app covers it.
+- Google sign-in with a box left unticked now says so and asks you to tick every box, instead of showing "Can't sync".
+
 ## [0.3.6](docs/releases/v0.3.6.md)
 
 - Timers ring when they end: a soft bell (or marimba, beeps, a gentle chord, or off) made by Aru itself, for 3 seconds (or 10 or 30, until you look at the notch) while the notch swings and glows. Change the sound, volume, ring length and flash in Settings, Timers, or click Sound on the notch's Timers panel.

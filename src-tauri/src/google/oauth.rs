@@ -20,6 +20,21 @@ const USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 pub const SCOPES: &str = "openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events";
 const CLIENT_SECRET_NAME: &str = "google.client";
 pub const SIGN_IN_AGAIN: &str = "SIGN_IN_AGAIN";
+/// Google signed in but left out a permission Aru needs (a box left unticked
+/// on Google's consent page). The UI turns it into "tick every box".
+pub const MISSING_PERMISSION: &str = "MISSING_PERMISSION";
+/// What mail and calendar can't work without. `calendar.events` (adding
+/// events) is left out: reading still works without it and saving an event
+/// asks again.
+const REQUIRED_SCOPES: &[&str] = &["https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar.readonly"];
+
+/// The required scopes Google did not grant, from the token reply's `scope`.
+/// No `scope` field at all counts as everything granted (older behaviour).
+pub fn missing_scopes(granted: Option<&str>) -> Vec<&'static str> {
+    let Some(g) = granted else { return vec![] };
+    let have: Vec<&str> = g.split_whitespace().collect();
+    REQUIRED_SCOPES.iter().copied().filter(|s| !have.contains(s)).collect()
+}
 
 const ACCOUNT_COLORS: &[&str] = &["#7c9cff", "#ff8a65", "#4dd0a1", "#f5c451", "#c58cff", "#5ec8f2"];
 
@@ -195,6 +210,8 @@ struct TokenResponse {
     access_token: String,
     expires_in: i64,
     refresh_token: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -243,6 +260,14 @@ pub async fn add_account(
         return Err(format!("Google refused the sign-in ({}): {}", resp.status(), resp.text().await.unwrap_or_default()));
     }
     let tok: TokenResponse = resp.json().await.map_err(|e| e.to_string())?;
+    // Google's consent page lets people untick boxes. Without Gmail access
+    // the account would look signed in but never sync, so stop here and say
+    // why instead of saving a sign-in that can't work.
+    let missing = missing_scopes(tok.scope.as_deref());
+    if !missing.is_empty() {
+        crate::life::log(&format!("Google sign-in left out {} permission(s); asked to sign in again", missing.len()));
+        return Err(MISSING_PERMISSION.into());
+    }
     let refresh = tok
         .refresh_token
         .ok_or("Google did not return a refresh token. Remove Aru at myaccount.google.com/permissions and try again.")?;
@@ -378,6 +403,16 @@ mod tests {
         assert!(u.contains("access_type=offline"));
         assert!(u.contains("code_challenge=ch"));
         assert!(u.contains("login_hint=a%40b.com"));
+    }
+
+    #[test]
+    fn spots_unticked_boxes() {
+        let all = "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly";
+        assert!(missing_scopes(Some(all)).is_empty());
+        assert!(missing_scopes(None).is_empty());
+        let no_mail = "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events";
+        assert_eq!(missing_scopes(Some(no_mail)), vec!["https://www.googleapis.com/auth/gmail.modify"]);
+        assert_eq!(missing_scopes(Some("openid email")).len(), 2);
     }
 
     #[test]

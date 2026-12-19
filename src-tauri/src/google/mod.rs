@@ -58,7 +58,7 @@ fn api_error(status: u16, body: &str) -> String {
         return "This Google API is not enabled in your Cloud project. Enable the Gmail API and Google Calendar API, then try again.".into();
     }
     if status == 403 && body.contains("insufficient") {
-        return "Aru is missing a permission for this account. Sign in again and tick every box.".into();
+        return oauth::MISSING_PERMISSION.into();
     }
     if status == 429 {
         return "Google is rate-limiting requests; try again in a minute.".into();

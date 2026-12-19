@@ -199,8 +199,8 @@ mod imp {
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-        MAPVK_VK_TO_VSC, VIRTUAL_KEY,
+        GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+        MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_LWIN, VK_RWIN,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
@@ -454,6 +454,18 @@ mod imp {
             .spawn(|| loop {
                 std::thread::sleep(std::time::Duration::from_millis(40));
                 if HOOK_THREAD.load(Ordering::SeqCst) == 0 {
+                    continue;
+                }
+                // A missed key-up (Win+L, the PC sleeping, Windows dropping a
+                // slow hook) must not leave Win "held": that popped the board
+                // open by itself and kept it open. Trust the real key state.
+                // SAFETY: plain reads of the async key state.
+                let win_down = unsafe { GetAsyncKeyState(VK_LWIN.0 as i32) < 0 || GetAsyncKeyState(VK_RWIN.0 as i32) < 0 };
+                if !win_down {
+                    WIN_DOWN_AT.store(0, Ordering::SeqCst);
+                    if WIN_SHOWN.swap(false, Ordering::SeqCst) {
+                        hold_send(false);
+                    }
                     continue;
                 }
                 let at = WIN_DOWN_AT.load(Ordering::SeqCst);
