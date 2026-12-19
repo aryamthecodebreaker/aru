@@ -168,9 +168,27 @@ mod imp {
     };
     use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
 
+    thread_local! {
+        /// One session manager per thread, made once. Asking Windows for a
+        /// new one on every reading (once a second) leaked ~2.4 KB a call
+        /// whenever something was playing: ~200 MB a day (soak, 19 Dec 2026).
+        static MANAGER: std::cell::RefCell<Option<Manager>> = const { std::cell::RefCell::new(None) };
+    }
+
     fn session() -> Option<Session> {
-        let mgr = Manager::RequestAsync().ok()?.get().ok()?;
-        mgr.GetCurrentSession().ok()
+        MANAGER.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.is_none() {
+                *m = Some(Manager::RequestAsync().ok()?.get().ok()?);
+            }
+            let s = m.as_ref()?.GetCurrentSession();
+            if s.is_err() {
+                // A manager that stopped working (Windows' media service
+                // restarted): make a new one next time.
+                *m = None;
+            }
+            s.ok()
+        })
     }
 
     fn art(r: &IRandomAccessStreamReference) -> Option<String> {
