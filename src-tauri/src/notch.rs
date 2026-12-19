@@ -220,6 +220,24 @@ fn raise(w: &WebviewWindow) {
     }
 }
 
+/// Is another window on top of the notch at this screen point? Numa and
+/// other always-on-top apps raise themselves too, and a transparent window
+/// of theirs over the pill takes the press, so the pill can't be dragged or
+/// clicked although hovering (read from the cursor position) still works.
+#[cfg(windows)]
+fn covered_at(w: &WebviewWindow, x: f64, y: f64) -> bool {
+    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+    let Ok(h) = w.hwnd() else { return false };
+    let top = unsafe { GetAncestor(WindowFromPoint(POINT { x: x as i32, y: y as i32 }), GA_ROOT) };
+    !top.is_invalid() && top != HWND(h.0)
+}
+
+#[cfg(not(windows))]
+fn covered_at(_w: &WebviewWindow, _x: f64, _y: f64) -> bool {
+    false
+}
+
 #[cfg(target_os = "macos")]
 fn raise(w: &WebviewWindow) {
     let w2 = w.clone();
@@ -886,6 +904,10 @@ pub fn start_hover_loop(app: AppHandle) {
                         entered = Some(Instant::now());
                         let _ = w.set_ignore_cursor_events(false);
                         keep_out_of_alt_tab(&w);
+                        raise(&w);
+                    } else if covered_at(&w, cur.x, cur.y) {
+                        // Another always-on-top app came up over the pill
+                        // since: lift the notch again before the press lands.
                         raise(&w);
                     }
                     if primary_button_down() {

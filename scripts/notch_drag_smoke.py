@@ -181,6 +181,25 @@ if h:
     moved = (l6 + r6) // 2 - cx
     check("board-header drag after 50 s idle", abs(moved + 250) <= 60, f"moved {moved} px")
 
+# 5. Another always-on-top app (like Numa) started after Aru, with a
+#    transparent window over the top strip that keeps raising itself.
+if h:
+    here = os.path.dirname(os.path.abspath(__file__))
+    cover = subprocess.Popen([sys.executable, os.path.join(here, "topmost_cover.py")])
+    time.sleep(4)
+    l, t, r, b = rect(h)
+    cx = (l + r) // 2
+    drag_to(cx, t + 14, 250, 0.12)
+    l7, t7, r7, b7 = rect(h)
+    moved = (l7 + r7) // 2 - cx
+    check("pill drag under another always-on-top app", abs(moved - 250) <= 40, f"moved {moved} px")
+    cx = (l7 + r7) // 2
+    drag_to(cx, t7 + 20, -250, 1.2)
+    l8, t8, r8, b8 = rect(h)
+    moved = (l8 + r8) // 2 - cx
+    check("board-header drag under another always-on-top app", abs(moved + 250) <= 60, f"moved {moved} px")
+    cover.kill()
+
 log = os.path.join(DATA, "aru.log")
 if os.path.exists(log):
     print("---- aru.log (tail)")

@@ -9,6 +9,7 @@ on:
     paths:
       - .github/workflows/notch-drag-smoke.yml
       - scripts/notch_drag_smoke.py
+      - scripts/topmost_cover.py
       - src/notch/hang.ts
       - src/notch/Notch.tsx
       - src-tauri/src/notch.rs
