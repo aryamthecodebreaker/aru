@@ -164,6 +164,23 @@ time.sleep(4)
 l4, t4, r4, b4 = rect(h) if h else (0, 0, 0, 0)
 check("dropped spot survives a restart", h is not None and abs((l4 + r4) // 2 - (l3 + r3) // 2) <= 4, f"notch.x={saved}, centre {(l4 + r4) // 2} vs {(l3 + r3) // 2}")
 
+# 4. After sitting untouched long enough for the idle memory trim (30 s),
+#    which is how a real PC usually finds it.
+if h:
+    time.sleep(50)
+    l, t, r, b = rect(h)
+    cx = (l + r) // 2
+    drag_to(cx, t + 14, 250, 0.12)
+    l5, t5, r5, b5 = rect(h)
+    moved = (l5 + r5) // 2 - cx
+    check("pill drag after 50 s idle", abs(moved - 250) <= 40, f"moved {moved} px, notch.x={setting('notch.x')}")
+    time.sleep(50)
+    cx = (l5 + r5) // 2
+    drag_to(cx, t5 + 20, -250, 1.2)
+    l6, t6, r6, b6 = rect(h)
+    moved = (l6 + r6) // 2 - cx
+    check("board-header drag after 50 s idle", abs(moved + 250) <= 60, f"moved {moved} px")
+
 log = os.path.join(DATA, "aru.log")
 if os.path.exists(log):
     print("---- aru.log (tail)")
