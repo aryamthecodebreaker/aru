@@ -705,8 +705,18 @@ fn drag_end(app: &AppHandle, d: Drag, cursor_x: i32) {
     let _ = app.emit_to(LABEL, "notch:land", side);
 }
 
+/// Log why the board opened (first 200 times a run), so "it opens by
+/// itself" can be read from aru.log. Only screen coordinates, nothing else.
+fn log_open(why: &str) {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if N.fetch_add(1, Ordering::Relaxed) < 200 {
+        crate::life::log(&format!("notch: open, {why}"));
+    }
+}
+
 /// Open the board now (a click on the pill), without waiting for the dwell.
 pub fn open_now(app: &AppHandle) {
+    log_open("asked (click, file dragged on, or shortcut sheet)");
     app.state::<NotchState>().open.store(true, Ordering::SeqCst);
     let _ = app.emit_to(LABEL, "notch:hover", true);
 }
@@ -1057,6 +1067,10 @@ pub fn start_hover_loop(app: AppHandle) {
                         intent.press(now);
                     } else if !hold && !st.open.load(Ordering::SeqCst) && intent.should_open(now) {
                         st.open.store(true, Ordering::SeqCst);
+                        log_open(&format!(
+                            "hover at {:.0},{:.0} (page {lx:.0},{ly:.0}), area {:.0},{:.0} {:.0}x{:.0}, window {},{} scale {scale} zoom {z}",
+                            cur.x, cur.y, rect.x, rect.y, rect.w, rect.h, pos.x, pos.y
+                        ));
                         let _ = app.emit_to(LABEL, "notch:hover", true);
                     }
                 } else if !inside {
