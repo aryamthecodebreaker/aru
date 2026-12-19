@@ -8,6 +8,7 @@ mod claude_stats;
 mod commands;
 mod db;
 pub mod diagnose;
+pub mod hang;
 mod google;
 mod chrome;
 mod launcher;
@@ -312,6 +313,7 @@ pub fn run() {
             notch::start_hover_loop(app.handle().clone());
             launcher::start_hotkey(app.handle());
             bg::start(app.handle());
+            hang::start(app.handle().clone());
             news::start(app.handle());
             tools::start(app.handle());
             agents::start(app.handle());
