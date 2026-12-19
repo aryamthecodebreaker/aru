@@ -8,6 +8,7 @@ Notable changes are summarized here. See the linked release notes for details.
 
 - The notch opens on hover only when the pointer stops on it, not when it passes over or an alert drops down under it, and it doesn't bounce open right after closing.
 - The board never stays open by itself: it folds away if it opens while the pointer is elsewhere.
+- The pill stays draggable when another always-on-top app covers it.
 - Google sign-in with a box left unticked now says so and asks you to tick every box, instead of showing "Can't sync".
 
 ## [0.3.6](docs/releases/v0.3.6.md)
