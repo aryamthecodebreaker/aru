@@ -294,6 +294,75 @@ fn raise(w: &WebviewWindow) {
     }
 }
 
+/// Is another window on top of the notch at this screen point? Numa and
+/// other always-on-top apps raise themselves too, and a transparent window
+/// of theirs over the pill takes the press, so the pill can't be dragged or
+/// clicked although hovering (read from the cursor position) still works.
+#[cfg(windows)]
+fn covered_at(w: &WebviewWindow, x: f64, y: f64) -> bool {
+    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+    let Ok(h) = w.hwnd() else { return false };
+    let top = unsafe { GetAncestor(WindowFromPoint(POINT { x: x as i32, y: y as i32 }), GA_ROOT) };
+    !top.is_invalid() && top != HWND(h.0)
+}
+
+#[cfg(not(windows))]
+fn covered_at(_w: &WebviewWindow, _x: f64, _y: f64) -> bool {
+    false
+}
+
+/// Lift the notch the moment another app reorders the always-on-top band
+/// while the pointer is on the notch, instead of waiting for the next tick
+/// of the hover loop (a press in between would land on the other app).
+#[cfg(windows)]
+mod lift {
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetAncestor, GetCursorPos, SetWindowPos, WindowFromPoint, EVENT_OBJECT_REORDER, GA_ROOT, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    };
+
+    static NOTCH: AtomicIsize = AtomicIsize::new(0);
+    pub static INSIDE: AtomicBool = AtomicBool::new(false);
+
+    unsafe extern "system" fn on_reorder(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+        let notch = NOTCH.load(Ordering::Relaxed);
+        if notch == 0 || !INSIDE.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut p = POINT::default();
+        if GetCursorPos(&mut p).is_err() {
+            return;
+        }
+        let top = GetAncestor(WindowFromPoint(p), GA_ROOT);
+        if top.0 as isize != notch {
+            let _ = SetWindowPos(HWND(notch as _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+
+    /// Hook z-order changes from other apps (on the main thread, which has
+    /// the message loop the hook reports through).
+    pub fn install(w: &tauri::WebviewWindow) {
+        let Ok(h) = w.hwnd() else { return };
+        NOTCH.store(h.0 as isize, Ordering::Relaxed);
+        let _ = w.run_on_main_thread(|| unsafe {
+            // The hook lives as long as Aru does.
+            let _ = SetWinEventHook(
+                EVENT_OBJECT_REORDER,
+                EVENT_OBJECT_REORDER,
+                None,
+                Some(on_reorder),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            );
+        });
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn raise(w: &WebviewWindow) {
     let w2 = w.clone();
@@ -853,6 +922,10 @@ fn trim_tree(browser: u32) {
 }
 
 pub fn start_hover_loop(app: AppHandle) {
+    #[cfg(windows)]
+    if let Some(w) = app.get_webview_window(LABEL) {
+        lift::install(&w);
+    }
     std::thread::spawn(move || {
         let st = app.state::<NotchState>();
         // The pointer is over the visible area (window takes clicks).
@@ -934,6 +1007,8 @@ pub fn start_hover_loop(app: AppHandle) {
                 last_cur = Some((cur.x, cur.y));
                 if st.reset.swap(false, Ordering::SeqCst) {
                     inside = false;
+                    #[cfg(windows)]
+                    lift::INSIDE.store(false, Ordering::Relaxed);
                     intent.leave();
                     intent.closed(Instant::now());
                     left_at = None;
@@ -963,12 +1038,19 @@ pub fn start_hover_loop(app: AppHandle) {
                     left_at = None;
                     if !inside {
                         inside = true;
+                        #[cfg(windows)]
+                        lift::INSIDE.store(true, Ordering::Relaxed);
                         intent.enter(now, lx, ly, moved);
                         let _ = w.set_ignore_cursor_events(false);
                         keep_out_of_alt_tab(&w);
                         raise(&w);
                     } else {
                         intent.at(now, lx, ly);
+                        if covered_at(&w, cur.x, cur.y) {
+                            // Another always-on-top app came up over the pill
+                            // since: lift the notch again before the press lands.
+                            raise(&w);
+                        }
                     }
                     if primary_button_down() {
                         // A press (maybe the start of a drag) restarts the wait.
@@ -998,6 +1080,8 @@ pub fn start_hover_loop(app: AppHandle) {
                     let t = *left_at.get_or_insert(now);
                     if t.elapsed() >= Duration::from_millis(280) {
                         inside = false;
+                        #[cfg(windows)]
+                        lift::INSIDE.store(false, Ordering::Relaxed);
                         hold = false;
                         intent.leave();
                         left_at = None;
