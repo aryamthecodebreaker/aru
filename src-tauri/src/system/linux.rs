@@ -21,13 +21,7 @@ pub fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                format!("{cmd} not found")
-            } else {
-                e.to_string()
-            }
-        })?;
+        .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { format!("{cmd} not found") } else { e.to_string() })?;
     let start = std::time::Instant::now();
     loop {
         match child.try_wait() {
@@ -46,34 +40,23 @@ pub fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
         Ok(String::from_utf8_lossy(&out.stdout).to_string())
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() {
-            format!("{cmd} failed")
-        } else {
-            err
-        })
+        Err(if err.is_empty() { format!("{cmd} failed") } else { err })
     }
 }
 
 /// Is a command on PATH?
 pub fn has(cmd: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
 }
 
 /// A Wayland session (Aru itself still talks X11 through XWayland).
 pub fn wayland_session() -> bool {
-    std::env::var_os("WAYLAND_DISPLAY").is_some()
-        || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland")
+    std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland")
 }
 
 /// The desktop: "gnome", "kde", "xfce", ... lowercased, first entry.
 pub fn desktop() -> String {
-    std::env::var("XDG_CURRENT_DESKTOP")
-        .unwrap_or_default()
-        .split(':')
-        .next_back()
-        .unwrap_or("")
-        .to_lowercase()
+    std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().split(':').next_back().unwrap_or("").to_lowercase()
 }
 
 pub fn home() -> Option<PathBuf> {
@@ -100,22 +83,12 @@ fn with_x<T>(f: impl FnOnce(&RustConnection, Window) -> Option<T>) -> Option<T> 
 }
 
 fn atom(conn: &RustConnection, name: &str) -> Option<u32> {
-    Some(
-        conn.intern_atom(false, name.as_bytes())
-            .ok()?
-            .reply()
-            .ok()?
-            .atom,
-    )
+    Some(conn.intern_atom(false, name.as_bytes()).ok()?.reply().ok()?.atom)
 }
 
 fn prop_u32(conn: &RustConnection, win: Window, name: &str) -> Option<u32> {
     let a = atom(conn, name)?;
-    let r = conn
-        .get_property(false, win, a, AtomEnum::ANY, 0, 1)
-        .ok()?
-        .reply()
-        .ok()?;
+    let r = conn.get_property(false, win, a, AtomEnum::ANY, 0, 1).ok()?.reply().ok()?;
     let v = r.value32()?.next();
     v
 }
@@ -149,13 +122,7 @@ pub fn activate_window(win: u32) {
         use x11rb::protocol::xproto::{ClientMessageEvent, EventMask};
         let a = atom(conn, "_NET_ACTIVE_WINDOW")?;
         let ev = ClientMessageEvent::new(32, win, a, [2u32, 0, 0, 0, 0]);
-        conn.send_event(
-            false,
-            root,
-            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-            ev,
-        )
-        .ok()?;
+        conn.send_event(false, root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, ev).ok()?;
         conn.flush().ok()
     });
 }
@@ -173,15 +140,8 @@ pub fn frontmost() -> Option<String> {
 /// The program's short name, from its executable (not the 15-char comm).
 pub fn process_name(pid: u32) -> Option<String> {
     let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok();
-    let from_exe = exe
-        .as_ref()
-        .and_then(|p| p.file_name())
-        .map(|n| n.to_string_lossy().to_string());
-    let name = from_exe.or_else(|| {
-        std::fs::read_to_string(format!("/proc/{pid}/comm"))
-            .ok()
-            .map(|s| s.trim().to_string())
-    })?;
+    let from_exe = exe.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
+    let name = from_exe.or_else(|| std::fs::read_to_string(format!("/proc/{pid}/comm")).ok().map(|s| s.trim().to_string()))?;
     (!name.is_empty()).then_some(name)
 }
 
@@ -191,13 +151,7 @@ pub fn idle_secs() -> u64 {
     if !wayland_session() {
         let ms = with_x(|conn, root| {
             use x11rb::protocol::screensaver::ConnectionExt as _;
-            Some(
-                conn.screensaver_query_info(root)
-                    .ok()?
-                    .reply()
-                    .ok()?
-                    .ms_since_user_input,
-            )
+            Some(conn.screensaver_query_info(root).ok()?.reply().ok()?.ms_since_user_input)
         });
         if let Some(ms) = ms {
             return ms as u64 / 1000;
@@ -205,16 +159,7 @@ pub fn idle_secs() -> u64 {
     }
     run(
         "gdbus",
-        &[
-            "call",
-            "--session",
-            "--dest",
-            "org.gnome.Mutter.IdleMonitor",
-            "--object-path",
-            "/org/gnome/Mutter/IdleMonitor/Core",
-            "--method",
-            "org.gnome.Mutter.IdleMonitor.GetIdletime",
-        ],
+        &["call", "--session", "--dest", "org.gnome.Mutter.IdleMonitor", "--object-path", "/org/gnome/Mutter/IdleMonitor/Core", "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime"],
     )
     .ok()
     .and_then(|s| parse_gdbus_u64(&s))
@@ -224,10 +169,7 @@ pub fn idle_secs() -> u64 {
 
 /// "(uint64 1234,)" -> 1234
 pub fn parse_gdbus_u64(s: &str) -> Option<u64> {
-    s.split(|c: char| !c.is_ascii_digit())
-        .filter(|t| !t.is_empty())
-        .nth(1)
-        .and_then(|t| t.parse().ok())
+    s.split(|c: char| !c.is_ascii_digit()).filter(|t| !t.is_empty()).nth(1).and_then(|t| t.parse().ok())
 }
 
 /// Is the left mouse button held? (X11 pointer state; XWayland only knows
@@ -244,17 +186,9 @@ pub fn left_button_down() -> bool {
 pub fn windowed_pids() -> std::collections::HashSet<u32> {
     with_x(|conn, root| {
         let list = atom(conn, "_NET_CLIENT_LIST")?;
-        let r = conn
-            .get_property(false, root, list, AtomEnum::WINDOW, 0, 4096)
-            .ok()?
-            .reply()
-            .ok()?;
+        let r = conn.get_property(false, root, list, AtomEnum::WINDOW, 0, 4096).ok()?.reply().ok()?;
         let wins: Vec<u32> = r.value32()?.collect();
-        Some(
-            wins.into_iter()
-                .filter_map(|w| prop_u32(conn, w, "_NET_WM_PID"))
-                .collect(),
-        )
+        Some(wins.into_iter().filter_map(|w| prop_u32(conn, w, "_NET_WM_PID")).collect())
     })
     .unwrap_or_default()
 }
@@ -266,25 +200,11 @@ pub fn clipboard_targets() -> Option<Vec<String>> {
     let root = conn.setup().roots.get(screen)?.root;
     let win = conn.generate_id().ok()?;
     use x11rb::protocol::xproto::{CreateWindowAux, WindowClass};
-    conn.create_window(
-        0,
-        win,
-        root,
-        0,
-        0,
-        1,
-        1,
-        0,
-        WindowClass::INPUT_ONLY,
-        0,
-        &CreateWindowAux::new(),
-    )
-    .ok()?;
+    conn.create_window(0, win, root, 0, 0, 1, 1, 0, WindowClass::INPUT_ONLY, 0, &CreateWindowAux::new()).ok()?;
     let clip = atom(&conn, "CLIPBOARD")?;
     let targets = atom(&conn, "TARGETS")?;
     let dest = atom(&conn, "ARU_TARGETS")?;
-    conn.convert_selection(win, clip, targets, dest, x11rb::CURRENT_TIME)
-        .ok()?;
+    conn.convert_selection(win, clip, targets, dest, x11rb::CURRENT_TIME).ok()?;
     conn.flush().ok()?;
     let start = std::time::Instant::now();
     let got = loop {
@@ -301,21 +221,9 @@ pub fn clipboard_targets() -> Option<Vec<String>> {
     if !got {
         return None;
     }
-    let r = conn
-        .get_property(true, win, dest, AtomEnum::ATOM, 0, 1024)
-        .ok()?
-        .reply()
-        .ok()?;
+    let r = conn.get_property(true, win, dest, AtomEnum::ATOM, 0, 1024).ok()?.reply().ok()?;
     let atoms: Vec<u32> = r.value32()?.collect();
-    let names = atoms
-        .iter()
-        .filter_map(|a| {
-            Some(
-                String::from_utf8_lossy(&conn.get_atom_name(*a).ok()?.reply().ok()?.name)
-                    .to_string(),
-            )
-        })
-        .collect();
+    let names = atoms.iter().filter_map(|a| Some(String::from_utf8_lossy(&conn.get_atom_name(*a).ok()?.reply().ok()?.name).to_string())).collect();
     Some(names)
 }
 
@@ -331,10 +239,7 @@ pub struct DesktopEntry {
 
 /// The `[Desktop Entry]` group of a .desktop file, for apps meant to show
 /// in menus. `locale` like "de" picks Name[de] when present.
-pub fn parse_desktop(
-    text: &str,
-    locale: Option<&str>,
-) -> Option<(String, Option<String>, Option<String>)> {
+pub fn parse_desktop(text: &str, locale: Option<&str>) -> Option<(String, Option<String>, Option<String>)> {
     let mut in_main = false;
     let mut kv: HashMap<String, String> = HashMap::new();
     for line in text.lines() {
@@ -347,8 +252,7 @@ pub fn parse_desktop(
             continue;
         }
         if let Some((k, v)) = line.split_once('=') {
-            kv.entry(k.trim().to_string())
-                .or_insert_with(|| v.trim().to_string());
+            kv.entry(k.trim().to_string()).or_insert_with(|| v.trim().to_string());
         }
     }
     if kv.get("Type").map(String::as_str) != Some("Application") {
@@ -364,9 +268,7 @@ pub fn parse_desktop(
             return None;
         }
     }
-    let name = locale
-        .and_then(|l| kv.get(&format!("Name[{l}]")).cloned())
-        .or_else(|| kv.get("Name").cloned())?;
+    let name = locale.and_then(|l| kv.get(&format!("Name[{l}]")).cloned()).or_else(|| kv.get("Name").cloned())?;
     Some((name, kv.get("Icon").cloned(), kv.get("Exec").cloned()))
 }
 
@@ -380,10 +282,7 @@ fn data_dirs() -> Vec<PathBuf> {
             }
         }
     }
-    let sys = std::env::var("XDG_DATA_DIRS")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let sys = std::env::var("XDG_DATA_DIRS").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     v.extend(sys.split(':').map(PathBuf::from));
     if let Some(h) = home() {
         v.push(h.join(".local/share/flatpak/exports/share"));
@@ -398,39 +297,23 @@ fn data_dirs() -> Vec<PathBuf> {
 /// Apps from every applications folder; the first file with a given id wins
 /// (the user's own copy beats the system one), like menus do.
 pub fn desktop_entries() -> Vec<DesktopEntry> {
-    let locale = std::env::var("LANG")
-        .ok()
-        .and_then(|l| l.split(['_', '.']).next().map(str::to_string));
+    let locale = std::env::var("LANG").ok().and_then(|l| l.split(['_', '.']).next().map(str::to_string));
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for d in data_dirs() {
         let dir = d.join("applications");
-        for e in walkdir::WalkDir::new(&dir)
-            .max_depth(2)
-            .into_iter()
-            .flatten()
-        {
+        for e in walkdir::WalkDir::new(&dir).max_depth(2).into_iter().flatten() {
             let p = e.path();
             if p.extension().and_then(|x| x.to_str()) != Some("desktop") {
                 continue;
             }
-            let id = p
-                .strip_prefix(&dir)
-                .map(|r| r.to_string_lossy().replace('/', "-"))
-                .unwrap_or_default();
+            let id = p.strip_prefix(&dir).map(|r| r.to_string_lossy().replace('/', "-")).unwrap_or_default();
             if !seen.insert(id) {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(p) else {
-                continue;
-            };
+            let Ok(text) = std::fs::read_to_string(p) else { continue };
             if let Some((name, icon, exec)) = parse_desktop(&text, locale.as_deref()) {
-                out.push(DesktopEntry {
-                    path: p.to_path_buf(),
-                    name,
-                    icon,
-                    exec,
-                });
+                out.push(DesktopEntry { path: p.to_path_buf(), name, icon, exec });
             }
         }
     }
@@ -442,30 +325,14 @@ pub fn desktop_entries() -> Vec<DesktopEntry> {
 pub fn icon_png(icon: &str) -> Option<Vec<u8>> {
     let p = Path::new(icon);
     if p.is_absolute() {
-        return (p.extension().and_then(|x| x.to_str()) == Some("png"))
-            .then(|| std::fs::read(p).ok())
-            .flatten();
+        return (p.extension().and_then(|x| x.to_str()) == Some("png")).then(|| std::fs::read(p).ok()).flatten();
     }
-    let themes = [
-        "hicolor",
-        "Adwaita",
-        "breeze",
-        "Papirus",
-        "Yaru",
-        "elementary",
-    ];
-    let sizes = [
-        "64x64", "48x48", "96x96", "128x128", "256x256", "32x32", "512x512",
-    ];
+    let themes = ["hicolor", "Adwaita", "breeze", "Papirus", "Yaru", "elementary"];
+    let sizes = ["64x64", "48x48", "96x96", "128x128", "256x256", "32x32", "512x512"];
     for d in data_dirs() {
         for t in themes {
             for s in sizes {
-                let f = d
-                    .join("icons")
-                    .join(t)
-                    .join(s)
-                    .join("apps")
-                    .join(format!("{icon}.png"));
+                let f = d.join("icons").join(t).join(s).join("apps").join(format!("{icon}.png"));
                 if let Ok(b) = std::fs::read(&f) {
                     return Some(b);
                 }
@@ -480,54 +347,26 @@ pub fn icon_png(icon: &str) -> Option<Vec<u8>> {
 
 /// Open a .desktop file the way the app menu does.
 pub fn launch_desktop(path: &Path) -> Result<(), String> {
-    if has("gio")
-        && Command::new("gio")
-            .arg("launch")
-            .arg(path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .is_ok()
-    {
+    if has("gio") && Command::new("gio").arg("launch").arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok() {
         return Ok(());
     }
-    let id = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .ok_or("bad app")?;
-    Command::new("gtk-launch")
-        .arg(id)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    let id = path.file_stem().map(|s| s.to_string_lossy().to_string()).ok_or("bad app")?;
+    Command::new("gtk-launch").arg(id).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Open a file, folder or link with its default app.
 pub fn xdg_open(target: &str) -> Result<(), String> {
-    Command::new("xdg-open")
-        .arg(target)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    Command::new("xdg-open").arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// The XDG Downloads folder (localised names like ~/Téléchargements).
 pub fn downloads_dir() -> Option<PathBuf> {
     let h = home()?;
-    let cfg = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| h.join(".config"));
+    let cfg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| h.join(".config"));
     if let Ok(text) = std::fs::read_to_string(cfg.join("user-dirs.dirs")) {
         for line in text.lines() {
             if let Some(v) = line.strip_prefix("XDG_DOWNLOAD_DIR=") {
-                let v = v
-                    .trim()
-                    .trim_matches('"')
-                    .replace("$HOME", &h.to_string_lossy());
+                let v = v.trim().trim_matches('"').replace("$HOME", &h.to_string_lossy());
                 let p = PathBuf::from(v);
                 if p.is_dir() {
                     return Some(p);
@@ -545,26 +384,10 @@ mod tests {
     #[test]
     fn reads_desktop_entries() {
         let t = "[Desktop Entry]\nType=Application\nName=Files\nName[de]=Dateien\nIcon=org.gnome.Nautilus\nExec=nautilus --new-window %U\n\n[Desktop Action new]\nName=New Window\n";
-        assert_eq!(
-            parse_desktop(t, None),
-            Some((
-                "Files".into(),
-                Some("org.gnome.Nautilus".into()),
-                Some("nautilus --new-window %U".into())
-            ))
-        );
+        assert_eq!(parse_desktop(t, None), Some(("Files".into(), Some("org.gnome.Nautilus".into()), Some("nautilus --new-window %U".into()))));
         assert_eq!(parse_desktop(t, Some("de")).unwrap().0, "Dateien");
-        assert_eq!(
-            parse_desktop(
-                "[Desktop Entry]\nType=Application\nName=X\nNoDisplay=true\n",
-                None
-            ),
-            None
-        );
-        assert_eq!(
-            parse_desktop("[Desktop Entry]\nType=Link\nName=X\n", None),
-            None
-        );
+        assert_eq!(parse_desktop("[Desktop Entry]\nType=Application\nName=X\nNoDisplay=true\n", None), None);
+        assert_eq!(parse_desktop("[Desktop Entry]\nType=Link\nName=X\n", None), None);
     }
 
     #[test]

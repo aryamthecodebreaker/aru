@@ -46,11 +46,7 @@ struct Plan {
 }
 
 fn plan(app: &AppHandle) -> Plan {
-    let t = |k: &str, d: &str| {
-        setting(app, k)
-            .and_then(|v| minutes(&v))
-            .unwrap_or_else(|| minutes(d).unwrap_or(0))
-    };
+    let t = |k: &str, d: &str| setting(app, k).and_then(|v| minutes(&v)).unwrap_or_else(|| minutes(d).unwrap_or(0));
     Plan {
         on: setting(app, "tool.auto-dark.on").as_deref() == Some("1"),
         dark_at: t("tool.auto-dark.dark", DEFAULT_DARK),
@@ -68,9 +64,7 @@ pub fn call(app: &AppHandle, action: &str, _args: Value) -> Result<Value, String
         // What the screen shows: is it dark now, and what's next.
         "status" => {
             let p = plan(app);
-            Ok(
-                json!({ "dark": controls::dark_mode(), "wanted": dark_wanted(now_minutes(), p.dark_at, p.light_at), "on": p.on }),
-            )
+            Ok(json!({ "dark": controls::dark_mode(), "wanted": dark_wanted(now_minutes(), p.dark_at, p.light_at), "on": p.on }))
         }
         _ => Err(super::unknown("auto-dark", action)),
     }

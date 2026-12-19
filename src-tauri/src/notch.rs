@@ -32,10 +32,7 @@ impl Rect {
         if self.w <= 0.0 || self.h <= 0.0 {
             return false;
         }
-        px >= self.x - pad
-            && px <= self.x + self.w + pad
-            && py >= self.y - pad
-            && py <= self.y + self.h + pad
+        px >= self.x - pad && px <= self.x + self.w + pad && py >= self.y - pad && py <= self.y + self.h + pad
     }
 }
 
@@ -83,12 +80,7 @@ impl Default for NotchState {
     fn default() -> Self {
         // Matches the collapsed pill in the UI until it reports its real size.
         NotchState {
-            hit: Mutex::new(Rect {
-                x: 620.0,
-                y: 0.0,
-                w: 240.0,
-                h: 36.0,
-            }),
+            hit: Mutex::new(Rect { x: 620.0, y: 0.0, w: 240.0, h: 36.0 }),
             zoom: Mutex::new(1.0),
             open: AtomicBool::new(false),
             drag: Mutex::new(None),
@@ -113,11 +105,7 @@ fn primary_button_down() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
     // GetAsyncKeyState reads physical buttons; honour swapped buttons.
-    let vk = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 {
-        VK_RBUTTON
-    } else {
-        VK_LBUTTON
-    };
+    let vk = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 { VK_RBUTTON } else { VK_LBUTTON };
     unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 }
 }
 
@@ -224,20 +212,10 @@ fn keep_out_of_alt_tab(_w: &WebviewWindow) {}
 #[cfg(windows)]
 fn raise(w: &WebviewWindow) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE};
     if let Ok(h) = w.hwnd() {
         unsafe {
-            let _ = SetWindowPos(
-                HWND(h.0),
-                Some(HWND_TOPMOST),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            );
+            let _ = SetWindowPos(HWND(h.0), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
 }
@@ -280,18 +258,12 @@ fn pass_through(app: &AppHandle, w: &WebviewWindow) {
     let _ = w.set_ignore_cursor_events(true);
     #[cfg(target_os = "linux")]
     {
-        let rect = *app
-            .state::<NotchState>()
-            .hit
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let rect = *app.state::<NotchState>().hit.lock().unwrap_or_else(|e| e.into_inner());
         let k = w.scale_factor().unwrap_or(1.0) * zoom_of(app);
         let w2 = w.clone();
         let _ = w.run_on_main_thread(move || {
             use gtk::prelude::WidgetExt;
-            let Some(gdk) = w2.gtk_window().ok().and_then(|g| g.window()) else {
-                return;
-            };
+            let Some(gdk) = w2.gtk_window().ok().and_then(|g| g.window()) else { return };
             // GDK works in its own (unscaled) units: undo the device scale.
             let s = (w2.scale_factor().unwrap_or(1.0)).max(1.0);
             let r = gtk::cairo::RectangleInt::new(
@@ -325,8 +297,8 @@ pub fn covers(r: (i32, i32, i32, i32), s: Screen) -> bool {
 fn fullscreen_app(s: Screen) -> bool {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-        GetWindowThreadProcessId, IsIconic, IsZoomed, GWL_STYLE, WS_CAPTION,
+        GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsZoomed,
+        GWL_STYLE, WS_CAPTION,
     };
     let fg = unsafe { GetForegroundWindow() };
     if fg.0.is_null() {
@@ -357,8 +329,7 @@ fn fullscreen_app(s: Screen) -> bool {
     if unsafe { IsIconic(fg) }.as_bool() {
         return false;
     }
-    let captioned =
-        (unsafe { GetWindowLongW(fg, GWL_STYLE) } as u32 & WS_CAPTION.0) == WS_CAPTION.0;
+    let captioned = (unsafe { GetWindowLongW(fg, GWL_STYLE) } as u32 & WS_CAPTION.0) == WS_CAPTION.0;
     if captioned && unsafe { IsZoomed(fg) }.as_bool() {
         return false;
     }
@@ -410,10 +381,7 @@ fn default_position(position: Option<String>) -> Option<String> {
 /// screen width: the dragged spot if there is one, else the named position.
 /// Left by default so it can run beside Numa (top-centre).
 pub fn anchor(x: Option<&str>, position: Option<&str>) -> f64 {
-    if let Some(f) = x
-        .and_then(|v| v.parse::<f64>().ok())
-        .filter(|f| f.is_finite())
-    {
+    if let Some(f) = x.and_then(|v| v.parse::<f64>().ok()).filter(|f| f.is_finite()) {
         return f.clamp(0.0, 1.0);
     }
     match position {
@@ -464,26 +432,17 @@ pub fn drag_centre(cursor_x: i32, d: &Drag) -> i32 {
 
 /// The notch size from `notch.scale`: 80% to 130%, 100% if unset.
 pub fn zoom_from(v: Option<&str>) -> f64 {
-    v.and_then(|v| v.parse::<f64>().ok())
-        .filter(|z| z.is_finite())
-        .map(|z| z.clamp(0.8, 1.3))
-        .unwrap_or(1.0)
+    v.and_then(|v| v.parse::<f64>().ok()).filter(|z| z.is_finite()).map(|z| z.clamp(0.8, 1.3)).unwrap_or(1.0)
 }
 
 fn zoom_of(app: &AppHandle) -> f64 {
-    *app.state::<NotchState>()
-        .zoom
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+    *app.state::<NotchState>().zoom.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn settings_of(app: &AppHandle) -> (Option<String>, Option<String>) {
     let st = app.state::<crate::AppState>();
     let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
-    (
-        crate::db::get_setting(&db, "notch.x"),
-        crate::db::get_setting(&db, "notch.position"),
-    )
+    (crate::db::get_setting(&db, "notch.x"), crate::db::get_setting(&db, "notch.position"))
 }
 
 /// Put the notch at the top of the primary monitor and show it.
@@ -495,13 +454,8 @@ pub fn place(app: &AppHandle) -> Result<(), String> {
         let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
         zoom_from(crate::db::get_setting(&db, "notch.scale").as_deref())
     };
-    *app.state::<NotchState>()
-        .zoom
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = zoom;
-    let w = app
-        .get_webview_window(LABEL)
-        .ok_or("notch window missing")?;
+    *app.state::<NotchState>().zoom.lock().unwrap_or_else(|e| e.into_inner()) = zoom;
+    let w = app.get_webview_window(LABEL).ok_or("notch window missing")?;
     let mon = w
         .primary_monitor()
         .map_err(|e| e.to_string())?
@@ -524,19 +478,10 @@ pub fn place(app: &AppHandle) -> Result<(), String> {
     let pos = mon.position();
     let pill = (PILL_W * zoom * w.scale_factor().unwrap_or(1.0)) as i32;
     let mon_w = mon.size().width as i32;
-    *app.state::<NotchState>()
-        .placed_on
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Some(screen_key(&mon));
-    let frac = avoid_notch(
-        frac,
-        pill as f64 / 2.0 / mon_w.max(1) as f64,
-        camera_notch(),
-        NOTCH_GAP,
-    );
+    *app.state::<NotchState>().placed_on.lock().unwrap_or_else(|e| e.into_inner()) = Some(screen_key(&mon));
+    let frac = avoid_notch(frac, pill as f64 / 2.0 / mon_w.max(1) as f64, camera_notch(), NOTCH_GAP);
     let x = window_x(pos.x, mon_w, size.width as i32, pill, frac);
-    w.set_position(PhysicalPosition::new(x, pos.y))
-        .map_err(|e| e.to_string())?;
+    w.set_position(PhysicalPosition::new(x, pos.y)).map_err(|e| e.to_string())?;
     // On a Mac the window level is set in keep_out_of_alt_tab (above the
     // menu bar); "always on top" would put it back to the floating level.
     if !cfg!(target_os = "macos") {
@@ -564,13 +509,8 @@ fn screen_key(m: &tauri::Monitor) -> (Screen, i32) {
 /// Start dragging the notch: the hover loop moves the window with the cursor
 /// until the button is let go. An open board folds back into the pill.
 pub fn drag_start(app: &AppHandle) -> Result<(), String> {
-    let w = app
-        .get_webview_window(LABEL)
-        .ok_or("notch window missing")?;
-    let mon = w
-        .primary_monitor()
-        .map_err(|e| e.to_string())?
-        .ok_or("no monitor")?;
+    let w = app.get_webview_window(LABEL).ok_or("notch window missing")?;
+    let mon = w.primary_monitor().map_err(|e| e.to_string())?.ok_or("no monitor")?;
     let cur = app.cursor_position().map_err(|e| e.to_string())?;
     let pos = w.outer_position().map_err(|e| e.to_string())?;
     let win = w.outer_size().map_err(|e| e.to_string())?.width as i32;
@@ -580,11 +520,7 @@ pub fn drag_start(app: &AppHandle) -> Result<(), String> {
     // pill comes to the cursor as the board folds away.
     let off = cur.x as i32 - pos.x;
     let d = Drag {
-        grab: if (off - half).abs() <= pill / 2 {
-            off
-        } else {
-            half
-        },
+        grab: if (off - half).abs() <= pill / 2 { off } else { half },
         half,
         mon_x: mon.position().x,
         mon_w: mon.size().width as i32,
@@ -605,29 +541,15 @@ fn drag_end(app: &AppHandle, d: Drag, cursor_x: i32) {
     let c = drag_centre(cursor_x, &d);
     let raw = (c - d.mon_x) as f64 / d.mon_w.max(1) as f64;
     // Dropped on the camera notch: slide to the nearer side of it.
-    let frac = avoid_notch(
-        raw,
-        d.pill as f64 / 2.0 / d.mon_w.max(1) as f64,
-        camera_notch(),
-        NOTCH_GAP,
-    );
+    let frac = avoid_notch(raw, d.pill as f64 / 2.0 / d.mon_w.max(1) as f64, camera_notch(), NOTCH_GAP);
     let c = d.mon_x + (frac * d.mon_w as f64) as i32;
     if frac != raw {
         if let Some(w) = app.get_webview_window(LABEL) {
             let _ = w.set_position(PhysicalPosition::new(c - d.half, d.mon_y));
         }
     }
-    let scale = app
-        .get_webview_window(LABEL)
-        .and_then(|w| w.scale_factor().ok())
-        .unwrap_or(1.0);
-    let side = side_for(
-        c,
-        d.mon_x,
-        d.mon_w,
-        (BOARD_W * zoom_of(app) * scale) as i32,
-        d.pill,
-    );
+    let scale = app.get_webview_window(LABEL).and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+    let side = side_for(c, d.mon_x, d.mon_w, (BOARD_W * zoom_of(app) * scale) as i32, d.pill);
     let x = format!("{frac:.4}");
     {
         let st = app.state::<crate::AppState>();
@@ -723,9 +645,7 @@ pub fn command_toggle(app: &AppHandle) {
 
 /// Open the board as a search box and give it the keyboard.
 pub fn command_open(app: &AppHandle) {
-    let Some(w) = app.get_webview_window(LABEL) else {
-        return;
-    };
+    let Some(w) = app.get_webview_window(LABEL) else { return };
     let st = app.state::<NotchState>();
     if st.drag.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
         return;
@@ -785,24 +705,15 @@ const RETRIM_EVERY: Duration = Duration::from_secs(10 * 60);
 pub fn webview_memory_low(w: &WebviewWindow, low: bool) {
     let _ = w.with_webview(move |wv| {
         use webview2_com::Microsoft::Web::WebView2::Win32::{
-            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
         };
         use windows::core::Interface;
         // SAFETY: plain COM calls on the live controller, on the UI thread
         // (with_webview runs the closure there).
         unsafe {
-            let Ok(core) = wv.controller().CoreWebView2() else {
-                return;
-            };
-            let Ok(core19) = core.cast::<ICoreWebView2_19>() else {
-                return;
-            };
-            let level = if low {
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
-            } else {
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
-            };
+            let Ok(core) = wv.controller().CoreWebView2() else { return };
+            let Ok(core19) = core.cast::<ICoreWebView2_19>() else { return };
+            let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
             let _ = core19.SetMemoryUsageTargetLevel(level);
         }
     });
@@ -839,9 +750,7 @@ pub fn trim_idle_memory(_w: &WebviewWindow) {}
 fn trim_tree(browser: u32) {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
     use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{
-        OpenProcess, SetProcessWorkingSetSize, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
-    };
+    use windows::Win32::System::Threading::{OpenProcess, SetProcessWorkingSetSize, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA};
     let mut sys = System::new();
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     // Aru, the WebView2 browser process and everything under it.
@@ -861,11 +770,7 @@ fn trim_tree(browser: u32) {
         // SAFETY: a handle we open and close here; (-1, -1) asks Windows to
         // trim the working set as far as it can.
         unsafe {
-            if let Ok(h) = OpenProcess(
-                PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION,
-                false,
-                pid,
-            ) {
+            if let Ok(h) = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
                 let _ = SetProcessWorkingSetSize(h, usize::MAX, usize::MAX);
                 let _ = CloseHandle(h);
             }
@@ -904,9 +809,7 @@ pub fn start_hover_loop(app: AppHandle) {
                 } else {
                     30
                 }));
-                let Some(w) = app.get_webview_window(LABEL) else {
-                    return;
-                };
+                let Some(w) = app.get_webview_window(LABEL) else { return };
                 if !w.is_visible().unwrap_or(false) {
                     return;
                 }
@@ -916,11 +819,7 @@ pub fn start_hover_loop(app: AppHandle) {
                 }
                 // Back to normal as soon as the pointer comes near (before the
                 // board opens); trimmed after a quiet spell with it closed.
-                let active = inside
-                    || !far
-                    || st.open.load(Ordering::SeqCst)
-                    || st.command.load(Ordering::SeqCst)
-                    || drag.is_some();
+                let active = inside || !far || st.open.load(Ordering::SeqCst) || st.command.load(Ordering::SeqCst) || drag.is_some();
                 if active {
                     last_active = Instant::now();
                     if trimmed {
@@ -937,9 +836,7 @@ pub fn start_hover_loop(app: AppHandle) {
                     last_trim = Instant::now();
                     trim_idle_memory(&w);
                 }
-                let (Ok(cur), Ok(pos), Ok(scale)) =
-                    (app.cursor_position(), w.outer_position(), w.scale_factor())
-                else {
+                let (Ok(cur), Ok(pos), Ok(scale)) = (app.cursor_position(), w.outer_position(), w.scale_factor()) else {
                     return;
                 };
                 if let Some(d) = drag {
@@ -994,10 +891,7 @@ pub fn start_hover_loop(app: AppHandle) {
                     if primary_button_down() {
                         // A press (maybe the start of a drag) restarts the wait.
                         entered = Some(Instant::now());
-                    } else if !hold
-                        && !st.open.load(Ordering::SeqCst)
-                        && entered.is_some_and(|t| t.elapsed() >= DWELL)
-                    {
+                    } else if !hold && !st.open.load(Ordering::SeqCst) && entered.is_some_and(|t| t.elapsed() >= DWELL) {
                         st.open.store(true, Ordering::SeqCst);
                         let _ = app.emit_to(LABEL, "notch:hover", true);
                     }
@@ -1025,16 +919,12 @@ pub fn start_hover_loop(app: AppHandle) {
 /// front there.
 fn check_screen(app: &AppHandle, w: &WebviewWindow, inside: bool, fullscreen: &mut bool) {
     let st = app.state::<NotchState>();
-    let Ok(Some(mon)) = w.primary_monitor() else {
-        return;
-    };
+    let Ok(Some(mon)) = w.primary_monitor() else { return };
     let busy = inside || st.command.load(Ordering::SeqCst) || st.open.load(Ordering::SeqCst);
     let key = screen_key(&mon);
     let placed = *st.placed_on.lock().unwrap_or_else(|e| e.into_inner());
     if !busy && placed.is_some_and(|p| p != key) {
-        crate::life::log(&format!(
-            "notch: screen changed {placed:?} -> {key:?}, placing again"
-        ));
+        crate::life::log(&format!("notch: screen changed {placed:?} -> {key:?}, placing again"));
         if let Err(e) = place(app) {
             crate::life::log(&format!("notch: place failed: {e}"));
         }
@@ -1055,13 +945,7 @@ pub struct Alert {
 }
 
 /// Show a short alert in the pill (if that alert type is switched on).
-pub fn alert(
-    app: &AppHandle,
-    kind: &str,
-    title: impl Into<String>,
-    body: impl Into<String>,
-    art: Option<String>,
-) {
+pub fn alert(app: &AppHandle, kind: &str, title: impl Into<String>, body: impl Into<String>, art: Option<String>) {
     let enabled = {
         let st = app.state::<crate::AppState>();
         let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -1074,12 +958,7 @@ pub fn alert(
         let _ = app.emit_to(
             LABEL,
             "notch:alert",
-            Alert {
-                kind: kind.into(),
-                title: title.into(),
-                body: body.into(),
-                art,
-            },
+            Alert { kind: kind.into(), title: title.into(), body: body.into(), art },
         );
     }
 }
@@ -1090,12 +969,7 @@ mod tests {
 
     #[test]
     fn hit_test_with_padding() {
-        let r = Rect {
-            x: 100.0,
-            y: 0.0,
-            w: 200.0,
-            h: 30.0,
-        };
+        let r = Rect { x: 100.0, y: 0.0, w: 200.0, h: 30.0 };
         assert!(r.contains(150.0, 10.0, 0.0));
         assert!(!r.contains(99.0, 10.0, 0.0));
         assert!(r.contains(97.0, 10.0, 6.0));
@@ -1172,14 +1046,7 @@ mod tests {
 
     #[test]
     fn dragged_pill_follows_the_cursor_on_screen() {
-        let d = Drag {
-            grab: 750,
-            half: 740,
-            mon_x: 0,
-            mon_w: 1920,
-            mon_y: 0,
-            pill: 240,
-        };
+        let d = Drag { grab: 750, half: 740, mon_x: 0, mon_w: 1920, mon_y: 0, pill: 240 };
         // grabbed 10 px right of its centre
         assert_eq!(drag_centre(1000, &d), 990);
         assert_eq!(drag_centre(-500, &d), 120);

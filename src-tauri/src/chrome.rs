@@ -30,19 +30,10 @@ pub struct Profile {
 pub fn profiles() -> Option<Vec<Profile>> {
     imp::chrome_binary()?;
     let dir = imp::user_data_dir()?;
-    let mut list = std::fs::read_to_string(dir.join("Local State"))
-        .ok()
-        .map(|s| parse_local_state(&s))
-        .unwrap_or_default();
+    let mut list = std::fs::read_to_string(dir.join("Local State")).ok().map(|s| parse_local_state(&s)).unwrap_or_default();
     // A fresh install with no Local State yet still has its Default profile.
     if list.is_empty() {
-        list.push(Profile {
-            dir: "Default".into(),
-            name: "Chrome".into(),
-            email: None,
-            color: None,
-            picture: None,
-        });
+        list.push(Profile { dir: "Default".into(), name: "Chrome".into(), email: None, color: None, picture: None });
     }
     for p in &mut list {
         p.picture = picture(&dir.join(&p.dir));
@@ -59,44 +50,22 @@ fn picture(profile_dir: &Path) -> Option<String> {
     }
     let bytes = std::fs::read(path).ok()?;
     use base64::Engine;
-    Some(format!(
-        "data:image/png;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(bytes)
-    ))
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 /// Profiles out of Chrome's `Local State` JSON.
 pub fn parse_local_state(json: &str) -> Vec<Profile> {
-    let Ok(v) = serde_json::from_str::<Value>(json) else {
-        return Vec::new();
-    };
-    let Some(cache) = v.pointer("/profile/info_cache").and_then(Value::as_object) else {
-        return Vec::new();
-    };
-    let text = |p: &Value, k: &str| {
-        p.get(k)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from)
-    };
+    let Ok(v) = serde_json::from_str::<Value>(json) else { return Vec::new() };
+    let Some(cache) = v.pointer("/profile/info_cache").and_then(Value::as_object) else { return Vec::new() };
+    let text = |p: &Value, k: &str| p.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
 
     let mut out: Vec<Profile> = cache
         .iter()
         // Guest and other throwaway profiles aren't ones you'd pick.
-        .filter(|(dir, p)| {
-            !p.get("is_ephemeral")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-                && !dir.eq_ignore_ascii_case("Guest Profile")
-                && !dir.eq_ignore_ascii_case("System Profile")
-        })
+        .filter(|(dir, p)| !p.get("is_ephemeral").and_then(Value::as_bool).unwrap_or(false) && !dir.eq_ignore_ascii_case("Guest Profile") && !dir.eq_ignore_ascii_case("System Profile"))
         .map(|(dir, p)| {
             let local = text(p, "name");
-            let default_name = p
-                .get("is_using_default_name")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            let default_name = p.get("is_using_default_name").and_then(Value::as_bool).unwrap_or(false);
             // Chrome shows the Google first name for a profile still called "Person 1".
             let gaia = text(p, "gaia_given_name").or_else(|| text(p, "gaia_name"));
             let name = match (default_name, gaia, local) {
@@ -110,53 +79,22 @@ pub fn parse_local_state(json: &str) -> Vec<Profile> {
                 .or_else(|| p.get("default_avatar_fill_color"))
                 .and_then(Value::as_i64)
                 .map(|c| format!("#{:06x}", (c as u32) & 0xFF_FFFF));
-            Profile {
-                dir: dir.clone(),
-                name,
-                email: text(p, "user_name"),
-                color,
-                picture: None,
-            }
+            Profile { dir: dir.clone(), name, email: text(p, "user_name"), color, picture: None }
         })
         .collect();
 
     // Chrome's own order when it saved one, else Default first then by folder.
-    let order: Vec<String> = v
-        .pointer("/profile/profiles_order")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default();
+    let order: Vec<String> =
+        v.pointer("/profile/profiles_order").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
     let rank = |d: &str| order.iter().position(|o| o == d).unwrap_or(usize::MAX);
-    let folder_num = |d: &str| {
-        if d == "Default" {
-            0
-        } else {
-            d.trim_start_matches("Profile ")
-                .parse::<u32>()
-                .map(|n| n + 1)
-                .unwrap_or(u32::MAX)
-        }
-    };
-    out.sort_by(|a, b| {
-        rank(&a.dir)
-            .cmp(&rank(&b.dir))
-            .then(folder_num(&a.dir).cmp(&folder_num(&b.dir)))
-            .then(a.dir.cmp(&b.dir))
-    });
+    let folder_num = |d: &str| if d == "Default" { 0 } else { d.trim_start_matches("Profile ").parse::<u32>().map(|n| n + 1).unwrap_or(u32::MAX) };
+    out.sort_by(|a, b| rank(&a.dir).cmp(&rank(&b.dir)).then(folder_num(&a.dir).cmp(&folder_num(&b.dir))).then(a.dir.cmp(&b.dir)));
     out
 }
 
 /// Chrome's command-line switches for a launch. Only web addresses go on it,
 /// so a saved link can't smuggle in a switch of its own.
-pub fn launch_args(
-    profile: Option<&str>,
-    incognito: bool,
-    url: Option<&str>,
-) -> Result<Vec<String>, String> {
+pub fn launch_args(profile: Option<&str>, incognito: bool, url: Option<&str>) -> Result<Vec<String>, String> {
     let mut args = Vec::new();
     if let Some(p) = profile {
         args.push(format!("--profile-directory={p}"));
@@ -166,9 +104,7 @@ pub fn launch_args(
     }
     if let Some(u) = url.map(str::trim).filter(|u| !u.is_empty()) {
         let lower = u.to_ascii_lowercase();
-        if !(lower.starts_with("https://") || lower.starts_with("http://"))
-            || u.chars().any(char::is_whitespace)
-        {
+        if !(lower.starts_with("https://") || lower.starts_with("http://")) || u.chars().any(char::is_whitespace) {
             return Err("Chrome can only open web addresses from here.".into());
         }
         args.push(u.to_string());
@@ -197,9 +133,7 @@ pub fn open(profile: Option<&str>, incognito: bool, url: Option<&str>) -> Result
 
 #[cfg(not(windows))]
 fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
 }
 
 #[cfg(windows)]
@@ -207,21 +141,14 @@ mod imp {
     use super::*;
     use std::os::windows::process::CommandExt;
     use windows::core::HSTRING;
-    use windows::Win32::System::Registry::{
-        RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ,
-    };
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 
     fn env(k: &str) -> Option<PathBuf> {
         std::env::var_os(k).map(PathBuf::from)
     }
 
     pub fn user_data_dir() -> Option<PathBuf> {
-        Some(
-            env("LOCALAPPDATA")?
-                .join("Google")
-                .join("Chrome")
-                .join("User Data"),
-        )
+        Some(env("LOCALAPPDATA")?.join("Google").join("Chrome").join("User Data"))
     }
 
     /// The App Paths entry Chrome's installer writes (per-user or per-machine).
@@ -263,11 +190,7 @@ mod imp {
         // Detached, so Chrome doesn't belong to Aru's console or process group.
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        std::process::Command::new(bin)
-            .args(args)
-            .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
-            .spawn()
-            .map(|_| ())
+        std::process::Command::new(bin).args(args).creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP).spawn().map(|_| ())
     }
 }
 
@@ -284,22 +207,14 @@ mod imp {
         if let Some(h) = home() {
             dirs.push(h.join("Applications"));
         }
-        dirs.into_iter()
-            .map(|d| d.join("Google Chrome.app"))
-            .find(|p| p.is_dir())
+        dirs.into_iter().map(|d| d.join("Google Chrome.app")).find(|p| p.is_dir())
     }
 
     /// `open -na` hands the switches to Chrome even when it's already
     /// running (plain `open` would drop them), and Chrome passes them on to
     /// its open window, so no second Chrome stays around.
     pub fn spawn(app: &Path, args: &[String]) -> std::io::Result<()> {
-        std::process::Command::new("/usr/bin/open")
-            .arg("-na")
-            .arg(app)
-            .arg("--args")
-            .args(args)
-            .spawn()
-            .map(|_| ())
+        std::process::Command::new("/usr/bin/open").arg("-na").arg(app).arg("--args").args(args).spawn().map(|_| ())
     }
 }
 
@@ -312,21 +227,11 @@ mod imp {
     }
 
     pub fn chrome_binary() -> Option<PathBuf> {
-        [
-            "/usr/bin/google-chrome",
-            "/usr/bin/google-chrome-stable",
-            "/opt/google/chrome/chrome",
-        ]
-        .iter()
-        .map(PathBuf::from)
-        .find(|p| p.is_file())
+        ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/opt/google/chrome/chrome"].iter().map(PathBuf::from).find(|p| p.is_file())
     }
 
     pub fn spawn(bin: &Path, args: &[String]) -> std::io::Result<()> {
-        std::process::Command::new(bin)
-            .args(args)
-            .spawn()
-            .map(|_| ())
+        std::process::Command::new(bin).args(args).spawn().map(|_| ())
     }
 }
 
@@ -350,33 +255,18 @@ mod tests {
     #[test]
     fn reads_profiles_like_chromes_menu() {
         let got = parse_local_state(LOCAL_STATE);
-        let names: Vec<_> = got
-            .iter()
-            .map(|p| (p.dir.as_str(), p.name.as_str()))
-            .collect();
-        assert_eq!(
-            names,
-            [
-                ("Default", "Aryam"),
-                ("Profile 3", "Work"),
-                ("Profile 1", "Side projects")
-            ]
-        );
+        let names: Vec<_> = got.iter().map(|p| (p.dir.as_str(), p.name.as_str())).collect();
+        assert_eq!(names, [("Default", "Aryam"), ("Profile 3", "Work"), ("Profile 1", "Side projects")]);
         assert_eq!(got[0].email.as_deref(), Some("aryam@example.com"));
         assert_eq!(got[2].email, None);
         // SkColor ARGB as a signed int -> #rrggbb.
-        assert_eq!(
-            got[1].color.as_deref(),
-            Some(&format!("#{:06x}", (-16742021i64 as u32) & 0xFFFFFF)[..])
-        );
+        assert_eq!(got[1].color.as_deref(), Some(&format!("#{:06x}", (-16742021i64 as u32) & 0xFFFFFF)[..]));
         assert_eq!(got[0].color.as_deref(), Some("#d3e3fd"));
     }
 
     #[test]
     fn folder_order_without_a_saved_order() {
-        let got = parse_local_state(
-            r#"{"profile":{"info_cache":{"Profile 10":{"name":"Ten"},"Profile 2":{"name":"Two"},"Default":{"name":"Me"}}}}"#,
-        );
+        let got = parse_local_state(r#"{"profile":{"info_cache":{"Profile 10":{"name":"Ten"},"Profile 2":{"name":"Two"},"Default":{"name":"Me"}}}}"#);
         let dirs: Vec<_> = got.iter().map(|p| p.dir.as_str()).collect();
         assert_eq!(dirs, ["Default", "Profile 2", "Profile 10"]);
     }
@@ -389,22 +279,9 @@ mod tests {
 
     #[test]
     fn launch_switches() {
-        assert_eq!(
-            launch_args(Some("Profile 1"), false, None).unwrap(),
-            ["--profile-directory=Profile 1", "--new-window"]
-        );
-        assert_eq!(
-            launch_args(None, true, Some("https://x.com")).unwrap(),
-            ["--incognito", "https://x.com"]
-        );
-        assert_eq!(
-            launch_args(Some("Default"), true, Some(" https://a.b/c?d=1 ")).unwrap(),
-            [
-                "--profile-directory=Default",
-                "--incognito",
-                "https://a.b/c?d=1"
-            ]
-        );
+        assert_eq!(launch_args(Some("Profile 1"), false, None).unwrap(), ["--profile-directory=Profile 1", "--new-window"]);
+        assert_eq!(launch_args(None, true, Some("https://x.com")).unwrap(), ["--incognito", "https://x.com"]);
+        assert_eq!(launch_args(Some("Default"), true, Some(" https://a.b/c?d=1 ")).unwrap(), ["--profile-directory=Default", "--incognito", "https://a.b/c?d=1"]);
         // Only web addresses; nothing that could pass as a switch or a file.
         assert!(launch_args(None, false, Some("--disable-web-security")).is_err());
         assert!(launch_args(None, false, Some("file:///C:/x")).is_err());

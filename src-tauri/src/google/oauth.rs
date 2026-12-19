@@ -21,9 +21,7 @@ pub const SCOPES: &str = "openid email https://www.googleapis.com/auth/gmail.mod
 const CLIENT_SECRET_NAME: &str = "google.client";
 pub const SIGN_IN_AGAIN: &str = "SIGN_IN_AGAIN";
 
-const ACCOUNT_COLORS: &[&str] = &[
-    "#7c9cff", "#ff8a65", "#4dd0a1", "#f5c451", "#c58cff", "#5ec8f2",
-];
+const ACCOUNT_COLORS: &[&str] = &["#7c9cff", "#ff8a65", "#4dd0a1", "#f5c451", "#c58cff", "#5ec8f2"];
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Client {
@@ -47,17 +45,10 @@ pub fn load_client() -> Option<Client> {
 pub fn parse_client_input(id_or_json: &str, secret: &str) -> Result<Client, String> {
     let t = id_or_json.trim();
     if t.starts_with('{') {
-        let v: serde_json::Value =
-            serde_json::from_str(t).map_err(|_| "That JSON could not be read.")?;
+        let v: serde_json::Value = serde_json::from_str(t).map_err(|_| "That JSON could not be read.")?;
         let inner = v.get("installed").or_else(|| v.get("web")).unwrap_or(&v);
-        let id = inner
-            .get("client_id")
-            .and_then(|x| x.as_str())
-            .unwrap_or_default();
-        let sec = inner
-            .get("client_secret")
-            .and_then(|x| x.as_str())
-            .unwrap_or_default();
+        let id = inner.get("client_id").and_then(|x| x.as_str()).unwrap_or_default();
+        let sec = inner.get("client_secret").and_then(|x| x.as_str()).unwrap_or_default();
         return parse_client_input(id, sec);
     }
     if !t.ends_with(".apps.googleusercontent.com") {
@@ -67,20 +58,14 @@ pub fn parse_client_input(id_or_json: &str, secret: &str) -> Result<Client, Stri
     if s.len() < 10 {
         return Err("The client secret looks too short.".into());
     }
-    Ok(Client {
-        id: t.to_string(),
-        secret: s.to_string(),
-    })
+    Ok(Client { id: t.to_string(), secret: s.to_string() })
 }
 
 /// The newest Google OAuth key file ("client_secret_<id>.json") downloaded
 /// in the last two hours, from the Downloads folder.
 pub fn find_downloaded_client() -> Option<Client> {
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
-    newest_client_in(
-        &std::path::PathBuf::from(home).join("Downloads"),
-        Duration::from_secs(2 * 3600),
-    )
+    newest_client_in(&std::path::PathBuf::from(home).join("Downloads"), Duration::from_secs(2 * 3600))
 }
 
 fn newest_client_in(dir: &std::path::Path, max_age: Duration) -> Option<Client> {
@@ -95,21 +80,15 @@ fn newest_client_in(dir: &std::path::Path, max_age: Duration) -> Option<Client> 
         .filter_map(|e| {
             let m = e.metadata().ok()?;
             let t = m.modified().ok()?;
-            (m.len() < 64 * 1024 && now.duration_since(t).ok().is_none_or(|a| a <= max_age))
-                .then(|| (t, e.path()))
+            (m.len() < 64 * 1024 && now.duration_since(t).ok().is_none_or(|a| a <= max_age)).then(|| (t, e.path()))
         })
         .collect();
     files.sort_by_key(|f| std::cmp::Reverse(f.0));
-    files
-        .into_iter()
-        .find_map(|(_, p)| parse_client_input(&std::fs::read_to_string(p).ok()?, "").ok())
+    files.into_iter().find_map(|(_, p)| parse_client_input(&std::fs::read_to_string(p).ok()?, "").ok())
 }
 
 pub fn save_client(c: &Client) -> Result<(), String> {
-    secrets::write(
-        CLIENT_SECRET_NAME,
-        &serde_json::to_string(c).map_err(|e| e.to_string())?,
-    )
+    secrets::write(CLIENT_SECRET_NAME, &serde_json::to_string(c).map_err(|e| e.to_string())?)
 }
 
 fn rand_b64url(n: usize) -> String {
@@ -126,13 +105,7 @@ fn enc(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
-pub fn auth_url(
-    client_id: &str,
-    redirect: &str,
-    state: &str,
-    challenge: &str,
-    hint: Option<&str>,
-) -> String {
+pub fn auth_url(client_id: &str, redirect: &str, state: &str, challenge: &str, hint: Option<&str>) -> String {
     let mut u = format!(
         "{AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&access_type=offline&prompt=consent%20select_account&state={}&code_challenge={}&code_challenge_method=S256",
         enc(client_id),
@@ -150,10 +123,7 @@ pub fn auth_url(
 
 /// Pull `code` and `state` out of "GET /?state=..&code=.. HTTP/1.1".
 pub fn parse_redirect(request_line: &str) -> Result<(String, String), String> {
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .ok_or("bad request")?;
+    let path = request_line.split_whitespace().nth(1).ok_or("bad request")?;
     let full = url::Url::parse(&format!("http://127.0.0.1{path}")).map_err(|_| "bad redirect")?;
     let mut code = None;
     let mut state = None;
@@ -165,10 +135,7 @@ pub fn parse_redirect(request_line: &str) -> Result<(String, String), String> {
             _ => {}
         }
     }
-    Ok((
-        code.ok_or("no code in redirect")?,
-        state.ok_or("no state in redirect")?,
-    ))
+    Ok((code.ok_or("no code in redirect")?, state.ok_or("no state in redirect")?))
 }
 
 fn reply(stream: &mut std::net::TcpStream, ok: bool) {
@@ -252,13 +219,7 @@ pub async fn add_account(
     let redirect = format!("http://127.0.0.1:{port}/");
     let verifier = rand_b64url(48);
     let csrf = rand_b64url(16);
-    open(&auth_url(
-        &client.id,
-        &redirect,
-        &csrf,
-        &pkce_challenge(&verifier),
-        hint.as_deref(),
-    ))?;
+    open(&auth_url(&client.id, &redirect, &csrf, &pkce_challenge(&verifier), hint.as_deref()))?;
 
     let code = tokio::task::spawn_blocking(move || wait_for_code(listener, &csrf))
         .await
@@ -279,11 +240,7 @@ pub async fn add_account(
         .await
         .map_err(|e| format!("Could not reach Google: {e}"))?;
     if !resp.status().is_success() {
-        return Err(format!(
-            "Google refused the sign-in ({}): {}",
-            resp.status(),
-            resp.text().await.unwrap_or_default()
-        ));
+        return Err(format!("Google refused the sign-in ({}): {}", resp.status(), resp.text().await.unwrap_or_default()));
     }
     let tok: TokenResponse = resp.json().await.map_err(|e| e.to_string())?;
     let refresh = tok
@@ -303,9 +260,7 @@ pub async fn add_account(
     secrets::write(&format!("google.rt.{email}"), &refresh)?;
     {
         let db = state.db.lock().map_err(|_| "database busy")?;
-        let n: i64 = db
-            .query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))
-            .unwrap_or(0);
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0)).unwrap_or(0);
         let color = ACCOUNT_COLORS[(n as usize) % ACCOUNT_COLORS.len()];
         db.execute(
             // kind = 'google' also on conflict: a Gmail account first added with
@@ -321,10 +276,11 @@ pub async fn add_account(
             let _ = crate::db::set_setting(&db, "calendar.default", &email);
         }
     }
-    state.tokens.lock().map_err(|_| "token cache busy")?.insert(
-        email.clone(),
-        (tok.access_token, now() + tok.expires_in - 60),
-    );
+    state
+        .tokens
+        .lock()
+        .map_err(|_| "token cache busy")?
+        .insert(email.clone(), (tok.access_token, now() + tok.expires_in - 60));
     Ok(email)
 }
 
@@ -334,16 +290,9 @@ pub fn remove_account(state: &AppState, email: &str) -> Result<(), String> {
         t.remove(email);
     }
     let db = state.db.lock().map_err(|_| "database busy")?;
-    db.execute("DELETE FROM accounts WHERE email = ?1", [email])
-        .map_err(|e| e.to_string())?;
+    db.execute("DELETE FROM accounts WHERE email = ?1", [email]).map_err(|e| e.to_string())?;
     if crate::db::get_setting(&db, "calendar.default").as_deref() == Some(email) {
-        let next: Option<String> = db
-            .query_row(
-                "SELECT email FROM accounts ORDER BY added_at LIMIT 1",
-                [],
-                |r| r.get(0),
-            )
-            .ok();
+        let next: Option<String> = db.query_row("SELECT email FROM accounts ORDER BY added_at LIMIT 1", [], |r| r.get(0)).ok();
         let _ = crate::db::set_setting(&db, "calendar.default", next.as_deref().unwrap_or(""));
     }
     // Money would otherwise keep syncing (and failing on) the removed account.
@@ -355,23 +304,14 @@ pub fn remove_account(state: &AppState, email: &str) -> Result<(), String> {
 
 fn mark_needs_auth(state: &AppState, email: &str) {
     if let Ok(db) = state.db.lock() {
-        let _ = db.execute(
-            "UPDATE accounts SET needs_auth = 1 WHERE email = ?1",
-            [email],
-        );
+        let _ = db.execute("UPDATE accounts SET needs_auth = 1 WHERE email = ?1", [email]);
     }
 }
 
 /// A valid access token for `email`, refreshing when needed.
 /// Returns `SIGN_IN_AGAIN` when Google has revoked or expired the grant.
 pub async fn access_token(state: &AppState, email: &str) -> Result<String, String> {
-    if let Some((tok, exp)) = state
-        .tokens
-        .lock()
-        .map_err(|_| "token cache busy")?
-        .get(email)
-        .cloned()
-    {
+    if let Some((tok, exp)) = state.tokens.lock().map_err(|_| "token cache busy")?.get(email).cloned() {
         if exp > now() {
             return Ok(tok);
         }
@@ -409,10 +349,11 @@ pub async fn access_token(state: &AppState, email: &str) -> Result<String, Strin
     if let Some(rt) = tok.refresh_token.as_deref() {
         let _ = secrets::write(&format!("google.rt.{email}"), rt);
     }
-    state.tokens.lock().map_err(|_| "token cache busy")?.insert(
-        email.to_string(),
-        (tok.access_token.clone(), now() + tok.expires_in - 60),
-    );
+    state
+        .tokens
+        .lock()
+        .map_err(|_| "token cache busy")?
+        .insert(email.to_string(), (tok.access_token.clone(), now() + tok.expires_in - 60));
     Ok(tok.access_token)
 }
 
@@ -430,13 +371,7 @@ mod tests {
 
     #[test]
     fn auth_url_has_everything() {
-        let u = auth_url(
-            "abc.apps.googleusercontent.com",
-            "http://127.0.0.1:5000/",
-            "st",
-            "ch",
-            Some("a@b.com"),
-        );
+        let u = auth_url("abc.apps.googleusercontent.com", "http://127.0.0.1:5000/", "st", "ch", Some("a@b.com"));
         assert!(u.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A5000%2F"));
         assert!(u.contains("gmail.modify"));
         assert!(u.contains("calendar.readonly"));
@@ -450,9 +385,7 @@ mod tests {
         let (code, state) = parse_redirect("GET /?state=xyz&code=4%2F0Ab HTTP/1.1").unwrap();
         assert_eq!(code, "4/0Ab");
         assert_eq!(state, "xyz");
-        assert!(parse_redirect("GET /?error=access_denied&state=x HTTP/1.1")
-            .unwrap_err()
-            .contains("access_denied"));
+        assert!(parse_redirect("GET /?error=access_denied&state=x HTTP/1.1").unwrap_err().contains("access_denied"));
     }
 
     #[test]
@@ -462,11 +395,7 @@ mod tests {
         std::fs::write(dir.join("notes.json"), "{}").unwrap();
         assert!(newest_client_in(&dir, Duration::from_secs(60)).is_none());
         let j = r#"{"installed":{"client_id":"9-z.apps.googleusercontent.com","client_secret":"GOCSPX-zyxwvutsrq"}}"#;
-        std::fs::write(
-            dir.join("client_secret_9-z.apps.googleusercontent.com.json"),
-            j,
-        )
-        .unwrap();
+        std::fs::write(dir.join("client_secret_9-z.apps.googleusercontent.com.json"), j).unwrap();
         let c = newest_client_in(&dir, Duration::from_secs(60)).expect("found");
         assert_eq!(c.id, "9-z.apps.googleusercontent.com");
         assert_eq!(c.secret, "GOCSPX-zyxwvutsrq");
@@ -476,10 +405,7 @@ mod tests {
     #[test]
     fn client_input_accepts_json_or_fields() {
         let j = r#"{"installed":{"client_id":"1-a.apps.googleusercontent.com","client_secret":"GOCSPX-abcdefghij"}}"#;
-        assert_eq!(
-            parse_client_input(j, "").unwrap().id,
-            "1-a.apps.googleusercontent.com"
-        );
+        assert_eq!(parse_client_input(j, "").unwrap().id, "1-a.apps.googleusercontent.com");
         assert!(parse_client_input("nope", "GOCSPX-abcdefghij").is_err());
         assert!(parse_client_input("1-a.apps.googleusercontent.com", "x").is_err());
     }

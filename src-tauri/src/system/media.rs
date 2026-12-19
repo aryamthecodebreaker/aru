@@ -154,12 +154,7 @@ pub fn app_label(aumid: &str) -> String {
             return name.into();
         }
     }
-    aumid
-        .rsplit(['!', '\\'])
-        .next()
-        .unwrap_or(aumid)
-        .trim_end_matches(".exe")
-        .to_string()
+    aumid.rsplit(['!', '\\']).next().unwrap_or(aumid).trim_end_matches(".exe").to_string()
 }
 
 #[cfg(windows)]
@@ -184,23 +179,13 @@ mod imp {
         if size == 0 || size > 4_000_000 {
             return None;
         }
-        let mime = stream
-            .ContentType()
-            .map(|h| h.to_string())
-            .unwrap_or_else(|_| "image/png".into());
+        let mime = stream.ContentType().map(|h| h.to_string()).unwrap_or_else(|_| "image/png".into());
         let reader = DataReader::CreateDataReader(&stream).ok()?;
         reader.LoadAsync(size).ok()?.get().ok()?;
         let mut buf = vec![0u8; size as usize];
         reader.ReadBytes(&mut buf).ok()?;
-        let mime = if mime.is_empty() {
-            "image/png".to_string()
-        } else {
-            mime
-        };
-        Some(format!(
-            "data:{mime};base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(buf)
-        ))
+        let mime = if mime.is_empty() { "image/png".to_string() } else { mime };
+        Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(buf)))
     }
 
     /// `with_art`: decoding cover art is the slow part; only do it on track change.
@@ -221,27 +206,12 @@ mod imp {
         Some(NowPlaying {
             title,
             artist: props.Artist().map(|h| h.to_string()).unwrap_or_default(),
-            album: props
-                .AlbumTitle()
-                .map(|h| h.to_string())
-                .unwrap_or_default(),
-            app: app_label(
-                &s.SourceAppUserModelId()
-                    .map(|h| h.to_string())
-                    .unwrap_or_default(),
-            ),
+            album: props.AlbumTitle().map(|h| h.to_string()).unwrap_or_default(),
+            app: app_label(&s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default()),
             playing,
-            art: if with_art {
-                props.Thumbnail().ok().and_then(|t| art(&t))
-            } else {
-                None
-            },
+            art: if with_art { props.Thumbnail().ok().and_then(|t| art(&t)) } else { None },
             position_s: timeline.as_ref().and_then(|t| t.Position().ok()).map(secs),
-            duration_s: timeline
-                .as_ref()
-                .and_then(|t| t.EndTime().ok())
-                .map(secs)
-                .filter(|d| *d > 0.0),
+            duration_s: timeline.as_ref().and_then(|t| t.EndTime().ok()).map(secs).filter(|d| *d > 0.0),
         })
     }
 
@@ -253,9 +223,7 @@ mod imp {
             "prev" => s.TrySkipPreviousAsync(),
             _ => return Err("unknown media action".into()),
         };
-        op.map_err(|e| e.to_string())?
-            .get()
-            .map_err(|e| e.to_string())?;
+        op.map_err(|e| e.to_string())?.get().map_err(|e| e.to_string())?;
         Ok(())
     }
 }
@@ -270,17 +238,8 @@ pub fn parse_mac_track(app: &str, out: &str) -> Option<NowPlaying> {
     if title.is_empty() || title == "missing value" {
         return None;
     }
-    let text = |i: usize| {
-        f.get(i)
-            .map(|s| s.to_string())
-            .filter(|s| s != "missing value")
-            .unwrap_or_default()
-    };
-    let num = |i: usize| {
-        f.get(i)
-            .and_then(|s| s.replace(',', ".").parse::<f64>().ok())
-            .filter(|n| n.is_finite() && *n >= 0.0)
-    };
+    let text = |i: usize| f.get(i).map(|s| s.to_string()).filter(|s| s != "missing value").unwrap_or_default();
+    let num = |i: usize| f.get(i).and_then(|s| s.replace(',', ".").parse::<f64>().ok()).filter(|n| n.is_finite() && *n >= 0.0);
     Some(NowPlaying {
         title,
         artist: text(1),
@@ -310,10 +269,7 @@ mod imp {
     fn script(app: &str) -> String {
         // Spotify gives durations in ms and has artwork URLs; Music doesn't.
         let (dur, art) = if app == "Spotify" {
-            (
-                "(duration of current track) / 1000",
-                "artwork url of current track",
-            )
+            ("(duration of current track) / 1000", "artwork url of current track")
         } else {
             ("duration of current track", "\"\"")
         };
@@ -332,12 +288,7 @@ mod imp {
             if !running(id) {
                 continue;
             }
-            let Some(np) = osascript(&script(app))
-                .ok()
-                .and_then(|o| parse_mac_track(label, &o))
-            else {
-                continue;
-            };
+            let Some(np) = osascript(&script(app)).ok().and_then(|o| parse_mac_track(label, &o)) else { continue };
             if np.playing {
                 return Some(np);
             }
@@ -354,11 +305,7 @@ mod imp {
             _ => return Err("unknown media action".into()),
         };
         let np = now_playing(false).ok_or("Nothing is playing in Spotify or Music.")?;
-        let app = PLAYERS
-            .iter()
-            .find(|p| p.2 == np.app)
-            .map(|p| p.1)
-            .ok_or("Nothing is playing.")?;
+        let app = PLAYERS.iter().find(|p| p.2 == np.app).map(|p| p.1).ok_or("Nothing is playing.")?;
         osascript(&format!("tell application \"{app}\" to {verb}")).map(|_| ())
     }
 }
@@ -373,18 +320,7 @@ mod imp {
     const PREFIX: &str = "org.mpris.MediaPlayer2.";
 
     fn call(dest: &str, method: &str, args: &[&str]) -> Result<String, String> {
-        let mut a = vec![
-            "call",
-            "--session",
-            "--timeout",
-            "2",
-            "--dest",
-            dest,
-            "--object-path",
-            "/org/mpris/MediaPlayer2",
-            "--method",
-            method,
-        ];
+        let mut a = vec!["call", "--session", "--timeout", "2", "--dest", dest, "--object-path", "/org/mpris/MediaPlayer2", "--method", method];
         a.extend_from_slice(args);
         run("gdbus", &a)
     }
@@ -392,34 +328,15 @@ mod imp {
     fn players() -> Vec<String> {
         let Ok(out) = run(
             "gdbus",
-            &[
-                "call",
-                "--session",
-                "--timeout",
-                "2",
-                "--dest",
-                "org.freedesktop.DBus",
-                "--object-path",
-                "/org/freedesktop/DBus",
-                "--method",
-                "org.freedesktop.DBus.ListNames",
-            ],
+            &["call", "--session", "--timeout", "2", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.ListNames"],
         ) else {
             return vec![];
         };
-        out.split('\'')
-            .filter(|n| n.starts_with(PREFIX))
-            .map(str::to_string)
-            .collect()
+        out.split('\'').filter(|n| n.starts_with(PREFIX)).map(str::to_string).collect()
     }
 
     fn prop(dest: &str, name: &str) -> Option<String> {
-        call(
-            dest,
-            "org.freedesktop.DBus.Properties.Get",
-            &["org.mpris.MediaPlayer2.Player", name],
-        )
-        .ok()
+        call(dest, "org.freedesktop.DBus.Properties.Get", &["org.mpris.MediaPlayer2.Player", name]).ok()
     }
 
     fn read(dest: &str, with_art: bool) -> Option<NowPlaying> {
@@ -430,38 +347,16 @@ mod imp {
         let meta = prop(dest, "Metadata")?;
         let mut np = parse_mpris(&meta)?;
         np.playing = status.contains("Playing");
-        np.app = app_label(
-            dest.trim_start_matches(PREFIX)
-                .split('.')
-                .next()
-                .unwrap_or(""),
-        );
-        np.position_s = prop(dest, "Position")
-            .and_then(|p| super::gvariant_int(&p))
-            .map(|us| us as f64 / 1e6);
+        np.app = app_label(dest.trim_start_matches(PREFIX).split('.').next().unwrap_or(""));
+        np.position_s = prop(dest, "Position").and_then(|p| super::gvariant_int(&p)).map(|us| us as f64 / 1e6);
         if !with_art {
             np.art = None;
-        } else if let Some(path) = np
-            .art
-            .as_deref()
-            .filter(|a| a.starts_with("file://"))
-            .and_then(|a| url::Url::parse(a).ok()?.to_file_path().ok())
-        {
+        } else if let Some(path) = np.art.as_deref().filter(|a| a.starts_with("file://")).and_then(|a| url::Url::parse(a).ok()?.to_file_path().ok()) {
             use base64::Engine;
             np.art = std::fs::read(&path)
                 .ok()
                 .filter(|b| b.len() < 4_000_000)
-                .map(|b| {
-                    format!(
-                        "data:image/{};base64,{}",
-                        if b.starts_with(&[0x89, b'P']) {
-                            "png"
-                        } else {
-                            "jpeg"
-                        },
-                        base64::engine::general_purpose::STANDARD.encode(b)
-                    )
-                });
+                .map(|b| format!("data:image/{};base64,{}", if b.starts_with(&[0x89, b'P']) { "png" } else { "jpeg" }, base64::engine::general_purpose::STANDARD.encode(b)));
         } else if !np.art.as_deref().is_some_and(|a| a.starts_with("https://")) {
             np.art = None;
         }
@@ -471,9 +366,7 @@ mod imp {
     pub fn now_playing(with_art: bool) -> Option<NowPlaying> {
         let mut paused = None;
         for p in players() {
-            let Some(np) = read(&p, with_art) else {
-                continue;
-            };
+            let Some(np) = read(&p, with_art) else { continue };
             if np.playing {
                 return Some(np);
             }
@@ -494,10 +387,7 @@ mod imp {
         let target = list
             .iter()
             .find(|p| prop(p, "PlaybackStatus").is_some_and(|s| s.contains("Playing")))
-            .or_else(|| {
-                list.iter()
-                    .find(|p| prop(p, "PlaybackStatus").is_some_and(|s| s.contains("Paused")))
-            })
+            .or_else(|| list.iter().find(|p| prop(p, "PlaybackStatus").is_some_and(|s| s.contains("Paused"))))
             .ok_or("Nothing is playing.")?;
         call(target, method, &[]).map(|_| ())
     }
@@ -514,18 +404,10 @@ fn gvariant_int(s: &str) -> Option<i64> {
 /// an MPRIS Metadata dictionary.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn gvariant_str(meta: &str, key: &str) -> Option<String> {
-    let re = regex::Regex::new(&format!(
-        r#"'{}': <\[?(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")"#,
-        regex::escape(key)
-    ))
-    .ok()?;
+    let re = regex::Regex::new(&format!(r#"'{}': <\[?(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")"#, regex::escape(key))).ok()?;
     let c = re.captures(meta)?;
     let raw = c.get(1).or_else(|| c.get(2))?.as_str();
-    Some(
-        raw.replace("\\'", "'")
-            .replace("\\\"", "\"")
-            .replace("\\\\", "\\"),
-    )
+    Some(raw.replace("\\'", "'").replace("\\\"", "\"").replace("\\\\", "\\"))
 }
 
 /// Track details from an MPRIS Metadata reply.
@@ -581,21 +463,11 @@ mod tests {
     fn mac_tracks() {
         let out = "Song\nSinger\nRecord\nplaying\n12,5\n200.0\nhttps://i.scdn.co/image/x\n";
         let np = parse_mac_track("Spotify", out).unwrap();
-        assert_eq!(
-            (np.title.as_str(), np.artist.as_str(), np.playing),
-            ("Song", "Singer", true)
-        );
+        assert_eq!((np.title.as_str(), np.artist.as_str(), np.playing), ("Song", "Singer", true));
         assert_eq!((np.position_s, np.duration_s), (Some(12.5), Some(200.0)));
         assert_eq!(np.art.as_deref(), Some("https://i.scdn.co/image/x"));
-        let music = parse_mac_track(
-            "Apple Music",
-            "Song\nmissing value\nAlbum\npaused\n3\n180\n",
-        )
-        .unwrap();
-        assert_eq!(
-            (music.artist.as_str(), music.playing, music.art),
-            ("", false, None)
-        );
+        let music = parse_mac_track("Apple Music", "Song\nmissing value\nAlbum\npaused\n3\n180\n").unwrap();
+        assert_eq!((music.artist.as_str(), music.playing, music.art), ("", false, None));
         assert!(parse_mac_track("Spotify", "").is_none());
     }
 
@@ -684,10 +556,7 @@ mod tests {
     fn app_labels() {
         assert_eq!(app_label("Spotify.exe"), "Spotify");
         assert_eq!(app_label("Chrome"), "Chrome");
-        assert_eq!(
-            app_label("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"),
-            "Media Player"
-        );
+        assert_eq!(app_label("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"), "Media Player");
         assert_eq!(app_label("C:\\apps\\foo.exe"), "foo");
     }
 }

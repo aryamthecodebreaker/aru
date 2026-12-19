@@ -20,10 +20,7 @@ pub fn format_of(name: &str) -> Option<(ImageFormat, &'static str)> {
 /// `photo.png` -> `photo.jpg`, or `photo (1).jpg` if that exists.
 pub fn free_path(src: &Path, ext: &str) -> PathBuf {
     let dir = src.parent().unwrap_or(Path::new("."));
-    let stem = src
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "image".into());
+    let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "image".into());
     let mut p = dir.join(format!("{stem}.{ext}"));
     let mut n = 1;
     while p.exists() {
@@ -44,22 +41,17 @@ pub fn fit(img: DynamicImage, max_side: u32) -> DynamicImage {
 pub fn convert(src: &str, format: &str, quality: u8, max_side: u32) -> Result<String, String> {
     let (fmt, ext) = format_of(format).ok_or("Pick JPEG, PNG, BMP, TIFF, GIF or WebP.")?;
     let src_path = Path::new(src);
-    let img =
-        image::open(src_path).map_err(|e| format!("Can't read {}: {e}", src_path.display()))?;
+    let img = image::open(src_path).map_err(|e| format!("Can't read {}: {e}", src_path.display()))?;
     let img = fit(img, max_side);
     let out = free_path(src_path, ext);
     match fmt {
         ImageFormat::Jpeg => {
             let f = std::fs::File::create(&out).map_err(|e| e.to_string())?;
-            let mut enc =
-                JpegEncoder::new_with_quality(std::io::BufWriter::new(f), quality.clamp(1, 100));
-            enc.encode_image(&img.to_rgb8())
-                .map_err(|e| e.to_string())?;
+            let mut enc = JpegEncoder::new_with_quality(std::io::BufWriter::new(f), quality.clamp(1, 100));
+            enc.encode_image(&img.to_rgb8()).map_err(|e| e.to_string())?;
         }
         // WebP encoding in the image crate is lossless only, from RGBA8.
-        ImageFormat::WebP => DynamicImage::ImageRgba8(img.to_rgba8())
-            .save_with_format(&out, fmt)
-            .map_err(|e| e.to_string())?,
+        ImageFormat::WebP => DynamicImage::ImageRgba8(img.to_rgba8()).save_with_format(&out, fmt).map_err(|e| e.to_string())?,
         _ => img.save_with_format(&out, fmt).map_err(|e| e.to_string())?,
     }
     Ok(out.to_string_lossy().to_string())
@@ -74,9 +66,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aru-conv-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("pic.png");
-        image::RgbImage::from_pixel(400, 200, image::Rgb([255, 178, 63]))
-            .save(&src)
-            .unwrap();
+        image::RgbImage::from_pixel(400, 200, image::Rgb([255, 178, 63])).save(&src).unwrap();
         std::fs::write(dir.join("pic.jpg"), b"existing").unwrap();
         let out = convert(src.to_str().unwrap(), "jpeg", 80, 100).unwrap();
         assert!(out.ends_with("pic (1).jpg"), "{out}");

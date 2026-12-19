@@ -23,10 +23,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::{
-    AppHandle, Emitter, EventTarget, Listener, Manager, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
-};
+use tauri::{AppHandle, Emitter, EventTarget, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const OVL: &str = "tool-ovl-";
 
@@ -39,13 +36,7 @@ pub enum Mode {
     Zoom,
     Jump,
     /// Pick part of a window to crop. Rect in global units.
-    Crop {
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        title: String,
-    },
+    Crop { x: i32, y: i32, w: i32, h: i32, title: String },
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -147,10 +138,7 @@ pub fn apply(app: &AppHandle) {
     hotkeys::reload();
     #[cfg(windows)]
     {
-        win::configure_hooks(
-            on(app, "tool.drag-windows.on", false),
-            on(app, "tool.accent-picker.on", false),
-        );
+        win::configure_hooks(on(app, "tool.drag-windows.on", false), on(app, "tool.accent-picker.on", false));
         if !on(app, "tool.mouse-helpers.hide", false) {
             win::show_cursor(false);
         }
@@ -163,11 +151,7 @@ pub fn apply(app: &AppHandle) {
 
 /// Screens in global units (cached for a couple of seconds).
 pub fn monitors() -> Vec<Mon> {
-    let cached = with(|s| {
-        s.mons_at
-            .filter(|t| t.elapsed() < Duration::from_secs(3))
-            .map(|_| s.mons.clone())
-    });
+    let cached = with(|s| s.mons_at.filter(|t| t.elapsed() < Duration::from_secs(3)).map(|_| s.mons.clone()));
     if let Some(m) = cached {
         return m;
     }
@@ -180,21 +164,9 @@ pub fn monitors() -> Vec<Mon> {
             let (p, z, sf) = (m.position(), m.size(), m.scale_factor());
             if cfg!(target_os = "macos") {
                 // Points: Core Graphics works in points from the main screen's top-left.
-                Mon {
-                    x: (p.x as f64 / sf).round() as i32,
-                    y: (p.y as f64 / sf).round() as i32,
-                    w: (z.width as f64 / sf).round() as i32,
-                    h: (z.height as f64 / sf).round() as i32,
-                    unit: 1.0,
-                }
+                Mon { x: (p.x as f64 / sf).round() as i32, y: (p.y as f64 / sf).round() as i32, w: (z.width as f64 / sf).round() as i32, h: (z.height as f64 / sf).round() as i32, unit: 1.0 }
             } else {
-                Mon {
-                    x: p.x,
-                    y: p.y,
-                    w: z.width as i32,
-                    h: z.height as i32,
-                    unit: sf,
-                }
+                Mon { x: p.x, y: p.y, w: z.width as i32, h: z.height as i32, unit: sf }
             }
         })
         .collect();
@@ -221,11 +193,7 @@ fn place(w: &WebviewWindow, m: &Mon, interactive: bool) {
     // A window exactly the size of the screen that stays on top makes
     // Windows treat it as a full-screen app (the taskbar hides, alerts
     // wait); one pixel short avoids that while nothing needs clicks.
-    let h = if interactive || cfg!(target_os = "macos") {
-        m.h
-    } else {
-        m.h - 1
-    };
+    let h = if interactive || cfg!(target_os = "macos") { m.h } else { m.h - 1 };
     if cfg!(target_os = "macos") {
         let _ = w.set_position(tauri::LogicalPosition::new(m.x as f64, m.y as f64));
         let _ = w.set_size(tauri::LogicalSize::new(m.w as f64, h as f64));
@@ -264,26 +232,22 @@ fn overlay(app: &AppHandle, i: usize, m: &Mon) -> Option<WebviewWindow> {
     if let Some(w) = app.get_webview_window(&label(i)) {
         return Some(w);
     }
-    let w = WebviewWindowBuilder::new(
-        app,
-        label(i),
-        WebviewUrl::App(format!("index.html?w=overlay&m={i}").into()),
-    )
-    .title("Aru overlay")
-    .transparent(true)
-    .decorations(false)
-    .shadow(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .resizable(false)
-    .focused(false)
-    // On a Mac the first click on a window of a background app only
-    // brings it forward; the jump map and crop picker need that click.
-    .accept_first_mouse(true)
-    .visible(false)
-    .build()
-    .map_err(|e| crate::life::log(&format!("screen tools: overlay failed: {e}")))
-    .ok()?;
+    let w = WebviewWindowBuilder::new(app, label(i), WebviewUrl::App(format!("index.html?w=overlay&m={i}").into()))
+        .title("Aru overlay")
+        .transparent(true)
+        .decorations(false)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        // On a Mac the first click on a window of a background app only
+        // brings it forward; the jump map and crop picker need that click.
+        .accept_first_mouse(true)
+        .visible(false)
+        .build()
+        .map_err(|e| crate::life::log(&format!("screen tools: overlay failed: {e}")))
+        .ok()?;
     let _ = w.set_ignore_cursor_events(true);
     place(&w, m, false);
     #[cfg(target_os = "macos")]
@@ -307,9 +271,7 @@ pub fn refresh() {
             }
             continue;
         }
-        let Some(w) = overlay(app, i, m) else {
-            continue;
-        };
+        let Some(w) = overlay(app, i, m) else { continue };
         if !with(|s| s.ready.contains(&i)) {
             continue; // shown when its page says hello
         }
@@ -327,9 +289,7 @@ pub fn refresh() {
 pub fn emit_overlays<S: Serialize + Clone>(event: &str, payload: &S) {
     let Some(app) = app() else { return };
     let _ = app.emit_filter(event, payload.clone(), |t| match t {
-        EventTarget::WebviewWindow { label }
-        | EventTarget::Window { label }
-        | EventTarget::Webview { label } => label.starts_with(OVL),
+        EventTarget::WebviewWindow { label } | EventTarget::Window { label } | EventTarget::Webview { label } => label.starts_with(OVL),
         _ => false,
     });
 }
@@ -375,9 +335,7 @@ pub fn open_on_shot(mode: Mode) -> Result<Value, String> {
 /// panel) so it isn't in the screenshot.
 fn clear_notch() {
     let Some(app) = app() else { return };
-    let Some(st) = app.try_state::<crate::notch::NotchState>() else {
-        return;
-    };
+    let Some(st) = app.try_state::<crate::notch::NotchState>() else { return };
     let was_open = st.open.load(Ordering::SeqCst) || st.command.load(Ordering::SeqCst);
     if !was_open {
         return;
@@ -427,12 +385,7 @@ pub fn jump() -> Result<Value, String> {
             let h = (img.height() as u64 * w as u64 / img.width().max(1) as u64) as u32;
             image::imageops::thumbnail(&img, w, h.max(1))
         });
-        let url = thumb.and_then(|t| capture::png(&t).ok()).map(|p| {
-            format!(
-                "data:image/png;base64,{}",
-                base64::engine::general_purpose::STANDARD.encode(p)
-            )
-        });
+        let url = thumb.and_then(|t| capture::png(&t).ok()).map(|p| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(p)));
         maps.push(json!({ "x": m.x, "y": m.y, "w": m.w, "h": m.h, "img": url }));
     }
     let at = input::cursor();
@@ -447,23 +400,11 @@ pub fn jump() -> Result<Value, String> {
 /// Window crop: pick part of the front window.
 #[cfg(windows)]
 pub fn crop() -> Result<Value, String> {
-    let (hwnd, r, title) = win::foreground()
-        .ok_or("Click the window you want to crop first, then press the shortcut.")?;
+    let (hwnd, r, title) = win::foreground().ok_or("Click the window you want to crop first, then press the shortcut.")?;
     let mons = monitors();
-    let i = geom::mon_at(&mons, (r.left + r.right) / 2, (r.top + r.bottom) / 2)
-        .ok_or("No screen found")?;
+    let i = geom::mon_at(&mons, (r.left + r.right) / 2, (r.top + r.bottom) / 2).ok_or("No screen found")?;
     with(|s| s.crop_src = hwnd);
-    open_on_shot_at(
-        i,
-        mons[i],
-        Mode::Crop {
-            x: r.left,
-            y: r.top,
-            w: r.right - r.left,
-            h: r.bottom - r.top,
-            title,
-        },
-    )
+    open_on_shot_at(i, mons[i], Mode::Crop { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top, title })
 }
 
 #[cfg(not(windows))]
@@ -478,16 +419,7 @@ pub fn crop_make(x: i32, y: i32, w: i32, h: i32, title: String) -> Result<Value,
         return Err("Drag a bigger area.".into());
     }
     let src = with(|s| s.crop_src);
-    win::crop_window(
-        src,
-        RECT {
-            left: x,
-            top: y,
-            right: x + w,
-            bottom: y + h,
-        },
-        title,
-    )?;
+    win::crop_window(src, RECT { left: x, top: y, right: x + w, bottom: y + h }, title)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -535,12 +467,7 @@ pub fn fx() -> Fx {
 
 /// Actions the overlay page sends through `api.tool("mouse-helpers", …)`.
 pub fn overlay_call(action: &str, args: &Value) -> Option<Result<Value, String>> {
-    let idx = || {
-        args.get("index")
-            .and_then(Value::as_u64)
-            .map(|v| v as usize)
-            .ok_or_else(|| "no index".to_string())
-    };
+    let idx = || args.get("index").and_then(Value::as_u64).map(|v| v as usize).ok_or_else(|| "no index".to_string());
     let num = |k: &str| args.get(k).and_then(Value::as_f64).unwrap_or(0.0).round() as i32;
     Some(match action {
         "hello" => idx().map(|i| {
@@ -595,11 +522,7 @@ struct Wants {
 }
 
 fn wants(app: &AppHandle) -> Wants {
-    Wants {
-        find: on(app, "tool.mouse-helpers.find", false),
-        wrap: on(app, "tool.mouse-helpers.wrap", false),
-        hide: on(app, "tool.mouse-helpers.hide", false),
-    }
+    Wants { find: on(app, "tool.mouse-helpers.find", false), wrap: on(app, "tool.mouse-helpers.wrap", false), hide: on(app, "tool.mouse-helpers.hide", false) }
 }
 
 /// The pointer watcher: double-tap Ctrl spotlight, edge wrap, hide while
@@ -618,19 +541,14 @@ fn watch() {
         let busy = want.find || want.wrap || want.hide || fx.rings || fx.cross || fx.spot;
         if !busy {
             let g = WATCH.0.lock().unwrap_or_else(|e| e.into_inner());
-            let (mut g, _) = WATCH
-                .1
-                .wait_timeout(g, Duration::from_secs(5))
-                .unwrap_or_else(|e| e.into_inner());
+            let (mut g, _) = WATCH.1.wait_timeout(g, Duration::from_secs(5)).unwrap_or_else(|e| e.into_inner());
             *g = false;
             drop(g);
             want = wants(app);
             continue;
         }
         std::thread::sleep(Duration::from_millis(12));
-        if checked.elapsed() > Duration::from_millis(700)
-            || std::mem::take(&mut *WATCH.0.lock().unwrap_or_else(|e| e.into_inner()))
-        {
+        if checked.elapsed() > Duration::from_millis(700) || std::mem::take(&mut *WATCH.0.lock().unwrap_or_else(|e| e.into_inner())) {
             want = wants(app);
             checked = Instant::now();
         }
@@ -674,10 +592,7 @@ fn watch() {
             emit_overlays("screen-kit:cursor", &pos);
         }
         if fx.rings && b != btn {
-            emit_overlays(
-                "screen-kit:click",
-                &json!({ "x": pos.0, "y": pos.1, "left": b.0, "right": b.1 }),
-            );
+            emit_overlays("screen-kit:click", &json!({ "x": pos.0, "y": pos.1, "left": b.0, "right": b.1 }));
         }
         last = pos;
         btn = b;

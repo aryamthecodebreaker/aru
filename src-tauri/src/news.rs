@@ -132,11 +132,7 @@ fn decode_entities(s: &str) -> String {
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         let tail = &rest[i..];
-        let end = tail
-            .char_indices()
-            .take(12)
-            .find(|&(_, c)| c == ';')
-            .map(|(j, _)| j);
+        let end = tail.char_indices().take(12).find(|&(_, c)| c == ';').map(|(j, _)| j);
         let Some(end) = end else {
             out.push('&');
             rest = &tail[1..];
@@ -157,11 +153,7 @@ fn decode_entities(s: &str) -> String {
             "ldquo" => Some('“'),
             "rdquo" => Some('”'),
             "hellip" => Some('…'),
-            _ if name.starts_with("#x") || name.starts_with("#X") => {
-                u32::from_str_radix(&name[2..], 16)
-                    .ok()
-                    .and_then(char::from_u32)
-            }
+            _ if name.starts_with("#x") || name.starts_with("#X") => u32::from_str_radix(&name[2..], 16).ok().and_then(char::from_u32),
             _ if name.starts_with('#') => name[1..].parse::<u32>().ok().and_then(char::from_u32),
             _ => None,
         };
@@ -195,10 +187,7 @@ fn parse_date(s: &str) -> Option<i64> {
     if let Ok(d) = chrono::DateTime::parse_from_rfc2822(&s.replace("UTC", "+0000")) {
         return Some(d.timestamp());
     }
-    chrono::NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d")
-        .ok()
-        .and_then(|d| d.and_hms_opt(0, 0, 0))
-        .map(|d| d.and_utc().timestamp())
+    chrono::NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok().and_then(|d| d.and_hms_opt(0, 0, 0)).map(|d| d.and_utc().timestamp())
 }
 
 fn local(name: &str) -> String {
@@ -263,33 +252,17 @@ pub fn parse_feed(xml: &str) -> Feed {
                     let in_item = parent == "item" || parent == "entry";
                     match name.as_str() {
                         "title" if in_item => it.title = clean_text(&text),
-                        "link"
-                            if in_item
-                                && it.link.is_empty()
-                                && !text.trim().is_empty()
-                                && !atom_link_rel_ok =>
-                        {
-                            it.link = decode_entities(text.trim())
-                        }
+                        "link" if in_item && it.link.is_empty() && !text.trim().is_empty() && !atom_link_rel_ok => it.link = decode_entities(text.trim()),
                         "guid" | "id" if in_item => it.guid = decode_entities(text.trim()),
-                        "pubdate" | "published" | "date" | "issued" if in_item => {
-                            it.published = it.published.or(parse_date(&text))
-                        }
-                        "updated" | "modified" if in_item && it.published.is_none() => {
-                            it.published = parse_date(&text)
-                        }
-                        "description" | "summary" | "content" | "encoded"
-                            if in_item && it.summary.len() < 500 =>
-                        {
+                        "pubdate" | "published" | "date" | "issued" if in_item => it.published = it.published.or(parse_date(&text)),
+                        "updated" | "modified" if in_item && it.published.is_none() => it.published = parse_date(&text),
+                        "description" | "summary" | "content" | "encoded" if in_item && it.summary.len() < 500 => {
                             let s = clean_text(&text);
                             let room = 500 - it.summary.len();
                             it.summary.push(' ');
-                            it.summary
-                                .push_str(&s.chars().take(room).collect::<String>());
+                            it.summary.push_str(&s.chars().take(room).collect::<String>());
                         }
-                        "category" | "subject" if in_item && !text.trim().is_empty() => {
-                            it.categories.push(clean_text(&text))
-                        }
+                        "category" | "subject" if in_item && !text.trim().is_empty() => it.categories.push(clean_text(&text)),
                         "item" | "entry" => {
                             if let Some(mut done) = item.take() {
                                 if done.link.is_empty() && done.guid.starts_with("http") {
@@ -305,10 +278,7 @@ pub fn parse_feed(xml: &str) -> Feed {
                     if name == "link" {
                         atom_link_rel_ok = false;
                     }
-                } else if name == "title"
-                    && feed.title.is_empty()
-                    && (parent == "channel" || parent == "feed")
-                {
+                } else if name == "title" && feed.title.is_empty() && (parent == "channel" || parent == "feed") {
                     feed.title = clean_text(&text);
                 }
                 text.clear();
@@ -322,21 +292,14 @@ pub fn parse_feed(xml: &str) -> Feed {
 
 fn attr(e: &quick_xml::events::BytesStart, key: &str) -> Option<String> {
     // Raw value, entities decoded by our own (lenient) decoder.
-    e.attributes()
-        .flatten()
-        .find(|a| a.key.as_ref() == key)
-        .map(|a| decode_entities(&a.value))
+    e.attributes().flatten().find(|a| a.key.as_ref() == key).map(|a| decode_entities(&a.value))
 }
 
 /// An Atom <link>: take its href when it's the story's page. Returns true
 /// when it set the link (so the element's text isn't read as one).
 fn take_atom_link(e: &quick_xml::events::BytesStart, item: &mut Option<Item>) -> bool {
-    let Some(it) = item.as_mut() else {
-        return false;
-    };
-    let Some(href) = attr(e, "href") else {
-        return false;
-    };
+    let Some(it) = item.as_mut() else { return false };
+    let Some(href) = attr(e, "href") else { return false };
     let rel = attr(e, "rel").unwrap_or_else(|| "alternate".into());
     if rel == "alternate" && it.link.is_empty() {
         it.link = href.trim().to_string();
@@ -346,11 +309,7 @@ fn take_atom_link(e: &quick_xml::events::BytesStart, item: &mut Option<Item>) ->
 }
 
 fn looks_like_feed(body: &str) -> bool {
-    let head: String = body
-        .chars()
-        .take(2000)
-        .collect::<String>()
-        .to_ascii_lowercase();
+    let head: String = body.chars().take(2000).collect::<String>().to_ascii_lowercase();
     head.contains("<rss") || head.contains("<feed") || head.contains("<rdf:rdf")
 }
 
@@ -360,9 +319,7 @@ pub fn discover_feed(page_url: &str, html: &str) -> Option<String> {
     let href = regex::Regex::new(r#"(?is)\bhref\s*=\s*["']([^"']+)["']"#).ok()?;
     for m in re.find_iter(html) {
         let tag = m.as_str().to_ascii_lowercase();
-        if tag.contains("alternate")
-            && (tag.contains("application/rss+xml") || tag.contains("application/atom+xml"))
-        {
+        if tag.contains("alternate") && (tag.contains("application/rss+xml") || tag.contains("application/atom+xml")) {
             let h = href.captures(m.as_str())?.get(1)?.as_str();
             let base = url::Url::parse(page_url).ok()?;
             return base.join(&clean_text(h)).ok().map(|u| u.to_string());
@@ -374,11 +331,7 @@ pub fn discover_feed(page_url: &str, html: &str) -> Option<String> {
 // ---------------------------------------------------------- keyword rules
 
 fn words(s: &str) -> Vec<String> {
-    s.to_lowercase()
-        .split(|c: char| !(c.is_alphanumeric() || c == '+'))
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect()
+    s.to_lowercase().split(|c: char| !(c.is_alphanumeric() || c == '+')).filter(|w| !w.is_empty()).map(str::to_string).collect()
 }
 
 /// " word word " so phrases can be matched on whole words.
@@ -389,107 +342,15 @@ fn spaced(s: &str) -> String {
 /// Words that keep a story off a family-friendly notch. Whole words only,
 /// so "Essex" or "Sussex" never trip "sex".
 const UNFRIENDLY_WORDS: &[&str] = &[
-    "sex",
-    "sexual",
-    "sexually",
-    "sexy",
-    "porn",
-    "porno",
-    "pornography",
-    "pornographic",
-    "nude",
-    "nudes",
-    "nudity",
-    "naked",
-    "topless",
-    "erotic",
-    "erotica",
-    "explicit",
-    "nsfw",
-    "xxx",
-    "onlyfans",
-    "fetish",
-    "rape",
-    "raped",
-    "rapes",
-    "rapist",
-    "raping",
-    "murder",
-    "murders",
-    "murdered",
-    "murderer",
-    "murdering",
-    "homicide",
-    "stabbed",
-    "stabbing",
-    "stabbings",
-    "beheaded",
-    "beheading",
-    "decapitated",
-    "dismembered",
-    "mutilated",
-    "massacre",
-    "massacred",
-    "gore",
-    "gory",
-    "gruesome",
-    "torture",
-    "tortured",
-    "corpse",
-    "corpses",
-    "suicide",
-    "suicides",
-    "overdose",
-    "overdosed",
-    "cocaine",
-    "heroin",
-    "fentanyl",
-    "meth",
-    "molested",
-    "molestation",
-    "molester",
-    "paedophile",
-    "pedophile",
-    "paedophilia",
-    "pedophilia",
-    "incest",
-    "prostitute",
-    "prostitution",
-    "brothel",
-    "gunman",
-    "gunmen",
-    "fuck",
-    "fucking",
-    "shit",
-    "bitch",
-    "slut",
-    "whore",
+    "sex", "sexual", "sexually", "sexy", "porn", "porno", "pornography", "pornographic", "nude", "nudes", "nudity", "naked", "topless", "erotic", "erotica", "explicit", "nsfw", "xxx", "onlyfans", "fetish",
+    "rape", "raped", "rapes", "rapist", "raping", "murder", "murders", "murdered", "murderer", "murdering", "homicide", "stabbed", "stabbing", "stabbings", "beheaded", "beheading", "decapitated", "dismembered",
+    "mutilated", "massacre", "massacred", "gore", "gory", "gruesome", "torture", "tortured", "corpse", "corpses", "suicide", "suicides", "overdose", "overdosed", "cocaine", "heroin", "fentanyl", "meth",
+    "molested", "molestation", "molester", "paedophile", "pedophile", "paedophilia", "pedophilia", "incest", "prostitute", "prostitution", "brothel", "gunman", "gunmen", "fuck", "fucking", "shit", "bitch", "slut", "whore",
 ];
 
 const UNFRIENDLY_PHRASES: &[&str] = &[
-    "shot dead",
-    "mass shooting",
-    "school shooting",
-    "terror attack",
-    "suicide bomber",
-    "sexual assault",
-    "child abuse",
-    "self harm",
-    "adult content",
-    "strip club",
-    "sex tape",
-    "18+",
-    "graphic content",
-    "graphic video",
-    "graphic images",
-    "warning graphic",
-    "dead body",
-    "body found",
-    "bodies found",
-    "found dead",
-    "hacked to death",
-    "beaten to death",
-    "burned alive",
+    "shot dead", "mass shooting", "school shooting", "terror attack", "suicide bomber", "sexual assault", "child abuse", "self harm", "adult content", "strip club", "sex tape", "18+",
+    "graphic content", "graphic video", "graphic images", "warning graphic", "dead body", "body found", "bodies found", "found dead", "hacked to death", "beaten to death", "burned alive",
 ];
 
 /// "Developing", "urgent" and "flash" alone are left out: "developing
@@ -498,60 +359,14 @@ const BREAKING_WORDS: &[&str] = &["breaking"];
 const BREAKING_PHRASES: &[&str] = &["just in", "developing story", "live updates", "news alert"];
 
 const COOL_WORDS: &[&str] = &[
-    "discovery",
-    "discovered",
-    "discovers",
-    "discover",
-    "breakthrough",
-    "fossil",
-    "fossils",
-    "dinosaur",
-    "dinosaurs",
-    "telescope",
-    "nasa",
-    "isro",
-    "esa",
-    "spacex",
-    "rocket",
-    "astronaut",
-    "astronauts",
-    "mars",
-    "moon",
-    "eclipse",
-    "aurora",
-    "meteor",
-    "comet",
-    "asteroid",
-    "galaxy",
-    "supernova",
-    "invention",
-    "invented",
-    "inventor",
-    "robot",
-    "robots",
-    "scientists",
-    "quantum",
-    "rover",
-    "satellite",
-    "species",
+    "discovery", "discovered", "discovers", "discover", "breakthrough", "fossil", "fossils", "dinosaur", "dinosaurs", "telescope", "nasa", "isro", "esa", "spacex", "rocket", "astronaut", "astronauts", "mars", "moon",
+    "eclipse", "aurora", "meteor", "comet", "asteroid", "galaxy", "supernova", "invention", "invented", "inventor", "robot", "robots", "scientists", "quantum", "rover", "satellite", "species",
 ];
 
-const COOL_PHRASES: &[&str] = &[
-    "world record",
-    "record breaking",
-    "first ever",
-    "for the first time",
-    "new species",
-    "northern lights",
-    "black hole",
-];
+const COOL_PHRASES: &[&str] = &["world record", "record breaking", "first ever", "for the first time", "new species", "northern lights", "black hole"];
 
 fn has_any(text_words: &HashSet<String>, spaced_text: &str, ws: &[&str], phrases: &[&str]) -> bool {
-    ws.iter().any(|w| text_words.contains(*w))
-        || phrases.iter().any(|p| {
-            spaced_text.contains(&format!(" {} ", words(p).join(" ")))
-                || (p.contains('+') && spaced_text.contains(p))
-        })
+    ws.iter().any(|w| text_words.contains(*w)) || phrases.iter().any(|p| spaced_text.contains(&format!(" {} ", words(p).join(" "))) || (p.contains('+') && spaced_text.contains(p)))
 }
 
 /// True unless the title, summary or tags carry adult, graphic or crude
@@ -583,44 +398,25 @@ fn link_key(link: &str) -> &str {
 }
 
 fn story_id(source: &str, it: &Item) -> String {
-    let key = if !it.link.is_empty() {
-        link_key(&it.link)
-    } else if !it.guid.is_empty() {
-        &it.guid
-    } else {
-        &it.title
-    };
+    let key = if !it.link.is_empty() { link_key(&it.link) } else if !it.guid.is_empty() { &it.guid } else { &it.title };
     let h = Sha256::digest(format!("{source}\n{key}").as_bytes());
     h.iter().take(10).map(|b| format!("{b:02x}")).collect()
 }
 
 /// Which new stories may pop up: fresh, newsworthy, newest first.
 pub fn alert_pick(new: &[Story], now: i64) -> Option<&Story> {
-    let fresh = |s: &&Story| {
-        s.published
-            .is_none_or(|p| now - p <= FRESH_SECS && p <= now + 3600)
-    };
-    new.iter()
-        .filter(|s| s.kind == "breaking")
-        .find(fresh)
-        .or_else(|| new.iter().filter(|s| s.kind == "cool").find(fresh))
+    let fresh = |s: &&Story| s.published.is_none_or(|p| now - p <= FRESH_SECS && p <= now + 3600);
+    new.iter().filter(|s| s.kind == "breaking").find(fresh).or_else(|| new.iter().filter(|s| s.kind == "cool").find(fresh))
 }
 
 // --------------------------------------------------------------- storage
 
 fn get_sources(conn: &Connection) -> Vec<Source> {
-    db::get_setting(conn, SOURCES)
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    db::get_setting(conn, SOURCES).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
 fn put_sources(conn: &Connection, s: &[Source]) -> Result<(), String> {
-    db::set_setting(
-        conn,
-        SOURCES,
-        &serde_json::to_string(s).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())
+    db::set_setting(conn, SOURCES, &serde_json::to_string(s).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 fn is_on(conn: &Connection) -> bool {
@@ -633,30 +429,12 @@ pub fn store(conn: &Connection, source: &str, items: &[Item], now: i64) -> Vec<S
     for it in items.iter().filter(|it| family_friendly(it)) {
         // The same headline twice from one source (a repeated story, or a
         // podcast whose episodes all share a title) is shown once.
-        let dup = conn
-            .query_row(
-                "SELECT 1 FROM news_stories WHERE source = ?1 AND title = ?2 LIMIT 1",
-                params![source, it.title.chars().take(300).collect::<String>()],
-                |_| Ok(()),
-            )
-            .is_ok();
+        let dup = conn.query_row("SELECT 1 FROM news_stories WHERE source = ?1 AND title = ?2 LIMIT 1", params![source, it.title.chars().take(300).collect::<String>()], |_| Ok(())).is_ok();
         if dup {
             continue;
         }
-        let link = if it.link.starts_with("http://") || it.link.starts_with("https://") {
-            it.link.clone()
-        } else {
-            String::new()
-        };
-        let st = Story {
-            id: story_id(source, it),
-            source: source.into(),
-            title: it.title.chars().take(300).collect(),
-            link,
-            published: it.published,
-            kind: classify(it).into(),
-            seen_at: now,
-        };
+        let link = if it.link.starts_with("http://") || it.link.starts_with("https://") { it.link.clone() } else { String::new() };
+        let st = Story { id: story_id(source, it), source: source.into(), title: it.title.chars().take(300).collect(), link, published: it.published, kind: classify(it).into(), seen_at: now };
         let added = conn
             .execute(
                 "INSERT OR IGNORE INTO news_stories(id, source, title, link, published, kind, seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -667,38 +445,20 @@ pub fn store(conn: &Connection, source: &str, items: &[Item], now: i64) -> Vec<S
             out.push(st);
         }
     }
-    let _ = conn.execute(
-        "DELETE FROM news_stories WHERE seen_at < ?1",
-        [now - KEEP_SECS],
-    );
+    let _ = conn.execute("DELETE FROM news_stories WHERE seen_at < ?1", [now - KEEP_SECS]);
     let _ = conn.execute("DELETE FROM news_stories WHERE id NOT IN (SELECT id FROM news_stories ORDER BY seen_at DESC, published DESC LIMIT ?1)", [KEEP_ROWS]);
     out
 }
 
 pub fn recent(conn: &Connection, limit: i64) -> Vec<Story> {
     let Ok(mut q) = conn.prepare("SELECT id, source, title, link, published, kind, seen_at FROM news_stories ORDER BY COALESCE(published, seen_at) DESC LIMIT ?1") else { return vec![] };
-    q.query_map([limit], |r| {
-        Ok(Story {
-            id: r.get(0)?,
-            source: r.get(1)?,
-            title: r.get(2)?,
-            link: r.get(3)?,
-            published: r.get(4)?,
-            kind: r.get(5)?,
-            seen_at: r.get(6)?,
-        })
-    })
-    .map(|rows| rows.filter_map(Result::ok).collect())
-    .unwrap_or_default()
+    q.query_map([limit], |r| Ok(Story { id: r.get(0)?, source: r.get(1)?, title: r.get(2)?, link: r.get(3)?, published: r.get(4)?, kind: r.get(5)?, seen_at: r.get(6)? }))
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
 }
 
 fn has_stories(conn: &Connection, source: &str) -> bool {
-    conn.query_row(
-        "SELECT 1 FROM news_stories WHERE source = ?1 LIMIT 1",
-        [source],
-        |_| Ok(()),
-    )
-    .is_ok()
+    conn.query_row("SELECT 1 FROM news_stories WHERE source = ?1 LIMIT 1", [source], |_| Ok(())).is_ok()
 }
 
 // ----------------------------------------------------------------- polling
@@ -723,11 +483,7 @@ enum Got {
     NotModified,
 }
 
-async fn fetch(
-    http: &reqwest::Client,
-    url: &str,
-    cond: Option<(Option<String>, Option<String>)>,
-) -> Result<(Got, Option<String>, Option<String>), String> {
+async fn fetch(http: &reqwest::Client, url: &str, cond: Option<(Option<String>, Option<String>)>) -> Result<(Got, Option<String>, Option<String>), String> {
     let mut req = http.get(url).header("Accept", "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.5");
     if let Some((etag, lm)) = cond {
         if let Some(e) = etag {
@@ -737,59 +493,35 @@ async fn fetch(
             req = req.header("If-Modified-Since", l);
         }
     }
-    let mut resp = req.send().await.map_err(|e| {
-        if e.is_timeout() {
-            "Timed out".to_string()
-        } else {
-            "Couldn't reach it".to_string()
-        }
-    })?;
+    let mut resp = req.send().await.map_err(|e| if e.is_timeout() { "Timed out".to_string() } else { "Couldn't reach it".to_string() })?;
     if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
         return Ok((Got::NotModified, None, None));
     }
     if !resp.status().is_success() {
         return Err(format!("The site answered {}", resp.status().as_u16()));
     }
-    let h = |k: &str| {
-        resp.headers()
-            .get(k)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_string)
-    };
+    let h = |k: &str| resp.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
     let (etag, lm) = (h("etag"), h("last-modified"));
     let mut buf: Vec<u8> = Vec::new();
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|_| "The download broke off".to_string())?
-    {
+    while let Some(chunk) = resp.chunk().await.map_err(|_| "The download broke off".to_string())? {
         let room = MAX_BYTES.saturating_sub(buf.len());
         buf.extend_from_slice(&chunk[..chunk.len().min(room)]);
         if buf.len() >= MAX_BYTES {
             break;
         }
     }
-    Ok((
-        Got::Body(String::from_utf8_lossy(&buf).into_owned()),
-        etag,
-        lm,
-    ))
+    Ok((Got::Body(String::from_utf8_lossy(&buf).into_owned()), etag, lm))
 }
 
 /// Fetch a URL the user typed: a feed, or a page that names its feed.
 async fn resolve(http: &reqwest::Client, url: &str) -> Result<(String, Feed), String> {
     let (got, _, _) = fetch(http, url, None).await?;
-    let Got::Body(body) = got else {
-        return Err("No feed there".into());
-    };
+    let Got::Body(body) = got else { return Err("No feed there".into()) };
     if looks_like_feed(&body) {
         return Ok((url.to_string(), parse_feed(&body)));
     }
     let Some(feed_url) = discover_feed(url, &body) else {
-        return Err(
-            "That page has no RSS or Atom feed. Look for an RSS link on the site and paste that."
-                .into(),
-        );
+        return Err("That page has no RSS or Atom feed. Look for an RSS link on the site and paste that.".into());
     };
     let (got, _, _) = fetch(http, &feed_url, None).await?;
     match got {
@@ -800,18 +532,12 @@ async fn resolve(http: &reqwest::Client, url: &str) -> Result<(String, Feed), St
 
 fn normalise_url(raw: &str) -> Result<String, String> {
     let t = raw.trim();
-    let with_scheme = if t.contains("://") {
-        t.to_string()
-    } else {
-        format!("https://{t}")
-    };
+    let with_scheme = if t.contains("://") { t.to_string() } else { format!("https://{t}") };
     let u = url::Url::parse(&with_scheme).map_err(|_| "That isn't a web address".to_string())?;
     if u.scheme() != "https" && u.scheme() != "http" {
         return Err("Only http and https addresses work".into());
     }
-    if u.host_str()
-        .is_none_or(|h| !h.contains('.') && h != "localhost")
-    {
+    if u.host_str().is_none_or(|h| !h.contains('.') && h != "localhost") {
         return Err("That isn't a web address".into());
     }
     Ok(u.to_string())
@@ -832,10 +558,7 @@ async fn tick(app: &AppHandle) {
     for s in &sources {
         let (due, cond) = {
             let p = poll().lock().unwrap_or_else(|e| e.into_inner());
-            (
-                p.last.get(&s.url).is_none_or(|t| t.elapsed() >= EVERY),
-                p.cache.get(&s.url).cloned(),
-            )
+            (p.last.get(&s.url).is_none_or(|t| t.elapsed() >= EVERY), p.cache.get(&s.url).cloned())
         };
         if !due {
             continue;
@@ -872,8 +595,7 @@ async fn tick(app: &AppHandle) {
     if !any {
         return;
     }
-    poll().lock().unwrap_or_else(|e| e.into_inner()).checked_at =
-        Some(chrono::Utc::now().timestamp());
+    poll().lock().unwrap_or_else(|e| e.into_inner()).checked_at = Some(chrono::Utc::now().timestamp());
     let _ = app.emit("news:changed", ());
     let now = chrono::Utc::now().timestamp();
     if let Some(pick) = alert_pick(&fresh, now) {
@@ -881,16 +603,8 @@ async fn tick(app: &AppHandle) {
         if p.last_alert.is_none_or(|t| t.elapsed() >= ALERT_GAP) {
             p.last_alert = Some(Instant::now());
             drop(p);
-            let name = sources
-                .iter()
-                .find(|s| s.url == pick.source)
-                .map(|s| s.title.clone())
-                .unwrap_or_default();
-            let body = if pick.kind == "breaking" {
-                format!("Breaking · {name}")
-            } else {
-                name
-            };
+            let name = sources.iter().find(|s| s.url == pick.source).map(|s| s.title.clone()).unwrap_or_default();
+            let body = if pick.kind == "breaking" { format!("Breaking · {name}") } else { name };
             crate::notch::alert(app, "news", pick.title.clone(), body, None);
         }
     }
@@ -920,13 +634,7 @@ type R<T> = Result<T, String>;
 fn snapshot(st: &AppState) -> R<NewsState> {
     let db = st.db.lock().map_err(|_| "database busy")?;
     let p = poll().lock().unwrap_or_else(|e| e.into_inner());
-    Ok(NewsState {
-        on: is_on(&db),
-        sources: get_sources(&db),
-        stories: recent(&db, 80),
-        errors: p.errors.clone(),
-        checked_at: p.checked_at,
-    })
+    Ok(NewsState { on: is_on(&db), sources: get_sources(&db), stories: recent(&db, 80), errors: p.errors.clone(), checked_at: p.checked_at })
 }
 
 #[tauri::command]
@@ -945,12 +653,7 @@ pub fn news_set_on(app: AppHandle, state: State<AppState>, on: bool) -> R<NewsSt
 }
 
 #[tauri::command]
-pub async fn news_add_source(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    url: String,
-    local: bool,
-) -> R<NewsState> {
+pub async fn news_add_source(app: AppHandle, state: State<'_, AppState>, url: String, local: bool) -> R<NewsState> {
     let url = normalise_url(&url)?;
     {
         let db = state.db.lock().map_err(|_| "database busy")?;
@@ -966,25 +669,14 @@ pub async fn news_add_source(
     if feed.items.is_empty() && feed.title.is_empty() {
         return Err("That feed is empty or isn't RSS or Atom".into());
     }
-    let title = if feed.title.is_empty() {
-        url::Url::parse(&feed_url)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_string))
-            .unwrap_or_else(|| feed_url.clone())
-    } else {
-        feed.title.chars().take(80).collect()
-    };
+    let title = if feed.title.is_empty() { url::Url::parse(&feed_url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| feed_url.clone()) } else { feed.title.chars().take(80).collect() };
     {
         let db = state.db.lock().map_err(|_| "database busy")?;
         let mut have = get_sources(&db);
         if have.iter().any(|s| s.url == feed_url) {
             return Err("You already follow that".into());
         }
-        have.push(Source {
-            url: feed_url.clone(),
-            title,
-            local,
-        });
+        have.push(Source { url: feed_url.clone(), title, local });
         put_sources(&db, &have)?;
         // Adding a source is also saying yes to News.
         db::set_setting(&db, ON, "1").map_err(|e| e.to_string())?;
@@ -1003,10 +695,7 @@ pub async fn news_add_source(
 pub fn news_remove_source(app: AppHandle, state: State<AppState>, url: String) -> R<NewsState> {
     {
         let db = state.db.lock().map_err(|_| "database busy")?;
-        let have: Vec<Source> = get_sources(&db)
-            .into_iter()
-            .filter(|s| s.url != url)
-            .collect();
+        let have: Vec<Source> = get_sources(&db).into_iter().filter(|s| s.url != url).collect();
         put_sources(&db, &have)?;
         let _ = db.execute("DELETE FROM news_stories WHERE source = ?1", [&url]);
     }
@@ -1021,12 +710,7 @@ pub fn news_remove_source(app: AppHandle, state: State<AppState>, url: String) -
 }
 
 #[tauri::command]
-pub fn news_set_local(
-    app: AppHandle,
-    state: State<AppState>,
-    url: String,
-    local: bool,
-) -> R<NewsState> {
+pub fn news_set_local(app: AppHandle, state: State<AppState>, url: String, local: bool) -> R<NewsState> {
     {
         let db = state.db.lock().map_err(|_| "database busy")?;
         let mut have = get_sources(&db);
@@ -1042,11 +726,7 @@ pub fn news_set_local(
 /// Read every feed now (the panel's Refresh).
 #[tauri::command]
 pub async fn news_refresh(app: AppHandle, state: State<'_, AppState>) -> R<NewsState> {
-    poll()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .last
-        .clear();
+    poll().lock().unwrap_or_else(|e| e.into_inner()).last.clear();
     tick(&app).await;
     snapshot(&state)
 }
@@ -1080,14 +760,7 @@ mod tests {
         assert_eq!(f.items[0].title, "BREAKING: Bridge reopens after repairs");
         assert_eq!(f.items[0].link, "https://example.com/a");
         assert_eq!(f.items[0].guid, "a-1");
-        assert_eq!(
-            f.items[0].published,
-            Some(
-                chrono::DateTime::parse_from_rfc3339("2026-12-17T10:00:00Z")
-                    .unwrap()
-                    .timestamp()
-            )
-        );
+        assert_eq!(f.items[0].published, Some(chrono::DateTime::parse_from_rfc3339("2026-12-17T10:00:00Z").unwrap().timestamp()));
         assert_eq!(f.items[1].title, "Scientists find a new species of frog");
         assert_eq!(f.items[1].summary.trim(), "Tiny & green");
         assert!(f.items[1].published.is_some());
@@ -1103,94 +776,50 @@ mod tests {
         assert_eq!(f.items[0].categories, vec!["Space"]);
         assert_eq!(f.items[1].title, "Rock & roll fair");
         assert_eq!(f.items[1].link, "https://example.org/fair");
-        assert_eq!(
-            f.items[1].published,
-            Some(
-                chrono::DateTime::parse_from_rfc3339("2026-12-16T07:00:00Z")
-                    .unwrap()
-                    .timestamp()
-            )
-        );
+        assert_eq!(f.items[1].published, Some(chrono::DateTime::parse_from_rfc3339("2026-12-16T07:00:00Z").unwrap().timestamp()));
     }
 
     #[test]
     fn broken_feed_keeps_what_it_read() {
-        let f = parse_feed(
-            "<rss><channel><title>T</title><item><title>One</title></item><item><title>Two</ti",
-        );
+        let f = parse_feed("<rss><channel><title>T</title><item><title>One</title></item><item><title>Two</ti");
         assert_eq!(f.items.len(), 1);
         assert!(parse_feed("not xml at all").items.is_empty());
     }
 
     #[test]
     fn entities_and_tags() {
-        assert_eq!(
-            clean_text("It&#8217;s &amp;amp; <i>fine</i>&hellip;"),
-            "It’s & fine …"
-        );
+        assert_eq!(clean_text("It&#8217;s &amp;amp; <i>fine</i>&hellip;"), "It’s & fine …");
         assert_eq!(clean_text("A &unknown; B & C"), "A &unknown; B & C");
         assert_eq!(clean_text("&#x1F680; launch"), "🚀 launch");
     }
 
     fn item(title: &str) -> Item {
-        Item {
-            title: title.into(),
-            ..Default::default()
-        }
+        Item { title: title.into(), ..Default::default() }
     }
 
     #[test]
     fn family_filter() {
-        assert!(family_friendly(&item(
-            "Essex and Sussex share a new cycle path"
-        )));
+        assert!(family_friendly(&item("Essex and Sussex share a new cycle path")));
         assert!(family_friendly(&item("Bridge reopens after repairs")));
         assert!(!family_friendly(&item("Man stabbed outside bar")));
         assert!(!family_friendly(&item("Police: body found near river")));
         assert!(!family_friendly(&item("Star's sex tape leaks")));
         assert!(!family_friendly(&item("New 18+ show announced")));
-        assert!(!family_friendly(&Item {
-            title: "Council vote".into(),
-            summary: "Warning: graphic content".into(),
-            ..Default::default()
-        }));
-        assert!(!family_friendly(&Item {
-            title: "Story".into(),
-            categories: vec!["NSFW".into()],
-            ..Default::default()
-        }));
+        assert!(!family_friendly(&Item { title: "Council vote".into(), summary: "Warning: graphic content".into(), ..Default::default() }));
+        assert!(!family_friendly(&Item { title: "Story".into(), categories: vec!["NSFW".into()], ..Default::default() }));
     }
 
     #[test]
     fn breaking_and_cool() {
         assert_eq!(classify(&item("BREAKING: Bridge reopens")), "breaking");
-        assert_eq!(
-            classify(&item("Just in: schools open late tomorrow")),
-            "breaking"
-        );
-        assert_eq!(
-            classify(&item("Scientists find a new species of frog")),
-            "cool"
-        );
-        assert_eq!(
-            classify(&item("Teen sets a world record in speed cubing")),
-            "cool"
-        );
+        assert_eq!(classify(&item("Just in: schools open late tomorrow")), "breaking");
+        assert_eq!(classify(&item("Scientists find a new species of frog")), "cool");
+        assert_eq!(classify(&item("Teen sets a world record in speed cubing")), "cool");
         assert_eq!(classify(&item("Library extends weekend hours")), "other");
         assert_eq!(classify(&item("Aid for developing countries")), "other");
         // Whole words only: "Breakingham" isn't breaking, "Lemars" isn't Mars.
-        assert_eq!(
-            classify(&item("Breakingham fair returns to Lemars")),
-            "other"
-        );
-        assert_eq!(
-            classify(&Item {
-                title: "Road closures".into(),
-                categories: vec!["Breaking News".into()],
-                ..Default::default()
-            }),
-            "breaking"
-        );
+        assert_eq!(classify(&item("Breakingham fair returns to Lemars")), "other");
+        assert_eq!(classify(&Item { title: "Road closures".into(), categories: vec!["Breaking News".into()], ..Default::default() }), "breaking");
     }
 
     #[test]
@@ -1198,21 +827,14 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(SCHEMA).unwrap();
         let f = parse_feed(RSS);
-        let now = chrono::DateTime::parse_from_rfc3339("2026-12-17T11:00:00Z")
-            .unwrap()
-            .timestamp();
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-17T11:00:00Z").unwrap().timestamp();
         let new = store(&conn, "https://example.com/feed", &f.items, now);
         assert_eq!(new.len(), 3, "stabbing and graphic stories are dropped");
-        assert!(
-            store(&conn, "https://example.com/feed", &f.items, now).is_empty(),
-            "seen once only"
-        );
+        assert!(store(&conn, "https://example.com/feed", &f.items, now).is_empty(), "seen once only");
         let pick = alert_pick(&new, now).unwrap();
         assert_eq!(pick.kind, "breaking");
         // Old news doesn't pop up.
-        assert!(alert_pick(&new, now + 2 * 86_400)
-            .filter(|s| s.published.is_some())
-            .is_none());
+        assert!(alert_pick(&new, now + 2 * 86_400).filter(|s| s.published.is_some()).is_none());
         assert_eq!(recent(&conn, 10).len(), 3);
         assert!(has_stories(&conn, "https://example.com/feed"));
     }
@@ -1227,39 +849,24 @@ mod tests {
 <item><title>Inside Science</title><link>https://example.com/ep2</link></item>
 </channel></rss>"#;
         let f = parse_feed(xml);
-        assert_eq!(
-            f.items[0].link,
-            "https://example.com/s1?at_medium=RSS&at_campaign=rss"
-        );
+        assert_eq!(f.items[0].link, "https://example.com/s1?at_medium=RSS&at_campaign=rss");
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(SCHEMA).unwrap();
         let new = store(&conn, "src", &f.items, 1);
         let titles: Vec<&str> = new.iter().map(|s| s.title.as_str()).collect();
-        assert_eq!(
-            titles,
-            vec!["Galaxy discovery casts light on stars", "Inside Science"]
-        );
+        assert_eq!(titles, vec!["Galaxy discovery casts light on stars", "Inside Science"]);
     }
 
     #[test]
     fn finds_feed_on_a_page() {
         let html = r#"<html><head><link rel="stylesheet" href="/a.css"><link rel="alternate" type="application/rss+xml" title="RSS" href="/feed.xml"></head></html>"#;
-        assert_eq!(
-            discover_feed("https://news.example.com/town/", html).as_deref(),
-            Some("https://news.example.com/feed.xml")
-        );
-        assert_eq!(
-            discover_feed("https://x.example.com", "<html></html>"),
-            None
-        );
+        assert_eq!(discover_feed("https://news.example.com/town/", html).as_deref(), Some("https://news.example.com/feed.xml"));
+        assert_eq!(discover_feed("https://x.example.com", "<html></html>"), None);
     }
 
     #[test]
     fn urls() {
-        assert_eq!(
-            normalise_url("example.com/rss").unwrap(),
-            "https://example.com/rss"
-        );
+        assert_eq!(normalise_url("example.com/rss").unwrap(), "https://example.com/rss");
         assert!(normalise_url("file:///etc/passwd").is_err());
         assert!(normalise_url("javascript:alert(1)").is_err());
         assert!(normalise_url("hello").is_err());

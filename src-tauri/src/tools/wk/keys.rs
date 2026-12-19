@@ -14,126 +14,40 @@ use serde::{Deserialize, Serialize};
 
 /// (code, label, Windows VK, HID usage on page 7; 0 = none)
 pub const KEYS: &[(&str, &str, u16, u16)] = &[
-    ("KeyA", "A", 0x41, 0x04),
-    ("KeyB", "B", 0x42, 0x05),
-    ("KeyC", "C", 0x43, 0x06),
-    ("KeyD", "D", 0x44, 0x07),
-    ("KeyE", "E", 0x45, 0x08),
-    ("KeyF", "F", 0x46, 0x09),
-    ("KeyG", "G", 0x47, 0x0A),
-    ("KeyH", "H", 0x48, 0x0B),
-    ("KeyI", "I", 0x49, 0x0C),
-    ("KeyJ", "J", 0x4A, 0x0D),
-    ("KeyK", "K", 0x4B, 0x0E),
-    ("KeyL", "L", 0x4C, 0x0F),
-    ("KeyM", "M", 0x4D, 0x10),
-    ("KeyN", "N", 0x4E, 0x11),
-    ("KeyO", "O", 0x4F, 0x12),
-    ("KeyP", "P", 0x50, 0x13),
-    ("KeyQ", "Q", 0x51, 0x14),
-    ("KeyR", "R", 0x52, 0x15),
-    ("KeyS", "S", 0x53, 0x16),
-    ("KeyT", "T", 0x54, 0x17),
-    ("KeyU", "U", 0x55, 0x18),
-    ("KeyV", "V", 0x56, 0x19),
-    ("KeyW", "W", 0x57, 0x1A),
-    ("KeyX", "X", 0x58, 0x1B),
-    ("KeyY", "Y", 0x59, 0x1C),
-    ("KeyZ", "Z", 0x5A, 0x1D),
-    ("Digit1", "1", 0x31, 0x1E),
-    ("Digit2", "2", 0x32, 0x1F),
-    ("Digit3", "3", 0x33, 0x20),
-    ("Digit4", "4", 0x34, 0x21),
-    ("Digit5", "5", 0x35, 0x22),
-    ("Digit6", "6", 0x36, 0x23),
-    ("Digit7", "7", 0x37, 0x24),
-    ("Digit8", "8", 0x38, 0x25),
-    ("Digit9", "9", 0x39, 0x26),
-    ("Digit0", "0", 0x30, 0x27),
-    ("Enter", "Enter", 0x0D, 0x28),
-    ("Escape", "Esc", 0x1B, 0x29),
-    ("Backspace", "Backspace", 0x08, 0x2A),
-    ("Tab", "Tab", 0x09, 0x2B),
-    ("Space", "Space", 0x20, 0x2C),
-    ("Minus", "-", 0xBD, 0x2D),
-    ("Equal", "=", 0xBB, 0x2E),
-    ("BracketLeft", "[", 0xDB, 0x2F),
-    ("BracketRight", "]", 0xDD, 0x30),
-    ("Backslash", "\\", 0xDC, 0x31),
-    ("Semicolon", ";", 0xBA, 0x33),
-    ("Quote", "'", 0xDE, 0x34),
-    ("Backquote", "`", 0xC0, 0x35),
-    ("Comma", ",", 0xBC, 0x36),
-    ("Period", ".", 0xBE, 0x37),
-    ("Slash", "/", 0xBF, 0x38),
+    ("KeyA", "A", 0x41, 0x04), ("KeyB", "B", 0x42, 0x05), ("KeyC", "C", 0x43, 0x06), ("KeyD", "D", 0x44, 0x07),
+    ("KeyE", "E", 0x45, 0x08), ("KeyF", "F", 0x46, 0x09), ("KeyG", "G", 0x47, 0x0A), ("KeyH", "H", 0x48, 0x0B),
+    ("KeyI", "I", 0x49, 0x0C), ("KeyJ", "J", 0x4A, 0x0D), ("KeyK", "K", 0x4B, 0x0E), ("KeyL", "L", 0x4C, 0x0F),
+    ("KeyM", "M", 0x4D, 0x10), ("KeyN", "N", 0x4E, 0x11), ("KeyO", "O", 0x4F, 0x12), ("KeyP", "P", 0x50, 0x13),
+    ("KeyQ", "Q", 0x51, 0x14), ("KeyR", "R", 0x52, 0x15), ("KeyS", "S", 0x53, 0x16), ("KeyT", "T", 0x54, 0x17),
+    ("KeyU", "U", 0x55, 0x18), ("KeyV", "V", 0x56, 0x19), ("KeyW", "W", 0x57, 0x1A), ("KeyX", "X", 0x58, 0x1B),
+    ("KeyY", "Y", 0x59, 0x1C), ("KeyZ", "Z", 0x5A, 0x1D),
+    ("Digit1", "1", 0x31, 0x1E), ("Digit2", "2", 0x32, 0x1F), ("Digit3", "3", 0x33, 0x20), ("Digit4", "4", 0x34, 0x21),
+    ("Digit5", "5", 0x35, 0x22), ("Digit6", "6", 0x36, 0x23), ("Digit7", "7", 0x37, 0x24), ("Digit8", "8", 0x38, 0x25),
+    ("Digit9", "9", 0x39, 0x26), ("Digit0", "0", 0x30, 0x27),
+    ("Enter", "Enter", 0x0D, 0x28), ("Escape", "Esc", 0x1B, 0x29), ("Backspace", "Backspace", 0x08, 0x2A), ("Tab", "Tab", 0x09, 0x2B),
+    ("Space", "Space", 0x20, 0x2C), ("Minus", "-", 0xBD, 0x2D), ("Equal", "=", 0xBB, 0x2E), ("BracketLeft", "[", 0xDB, 0x2F),
+    ("BracketRight", "]", 0xDD, 0x30), ("Backslash", "\\", 0xDC, 0x31), ("Semicolon", ";", 0xBA, 0x33), ("Quote", "'", 0xDE, 0x34),
+    ("Backquote", "`", 0xC0, 0x35), ("Comma", ",", 0xBC, 0x36), ("Period", ".", 0xBE, 0x37), ("Slash", "/", 0xBF, 0x38),
     ("CapsLock", "Caps Lock", 0x14, 0x39),
-    ("F1", "F1", 0x70, 0x3A),
-    ("F2", "F2", 0x71, 0x3B),
-    ("F3", "F3", 0x72, 0x3C),
-    ("F4", "F4", 0x73, 0x3D),
-    ("F5", "F5", 0x74, 0x3E),
-    ("F6", "F6", 0x75, 0x3F),
-    ("F7", "F7", 0x76, 0x40),
-    ("F8", "F8", 0x77, 0x41),
-    ("F9", "F9", 0x78, 0x42),
-    ("F10", "F10", 0x79, 0x43),
-    ("F11", "F11", 0x7A, 0x44),
-    ("F12", "F12", 0x7B, 0x45),
-    ("F13", "F13", 0x7C, 0x68),
-    ("F14", "F14", 0x7D, 0x69),
-    ("F15", "F15", 0x7E, 0x6A),
-    ("F16", "F16", 0x7F, 0x6B),
-    ("F17", "F17", 0x80, 0x6C),
-    ("F18", "F18", 0x81, 0x6D),
-    ("F19", "F19", 0x82, 0x6E),
-    ("F20", "F20", 0x83, 0x6F),
-    ("PrintScreen", "Print Screen", 0x2C, 0x46),
-    ("ScrollLock", "Scroll Lock", 0x91, 0x47),
-    ("Pause", "Pause", 0x13, 0x48),
-    ("Insert", "Insert", 0x2D, 0x49),
-    ("Home", "Home", 0x24, 0x4A),
-    ("PageUp", "Page Up", 0x21, 0x4B),
-    ("Delete", "Delete", 0x2E, 0x4C),
-    ("End", "End", 0x23, 0x4D),
-    ("PageDown", "Page Down", 0x22, 0x4E),
-    ("ArrowRight", "Right", 0x27, 0x4F),
-    ("ArrowLeft", "Left", 0x25, 0x50),
-    ("ArrowDown", "Down", 0x28, 0x51),
-    ("ArrowUp", "Up", 0x26, 0x52),
-    ("NumLock", "Num Lock", 0x90, 0x53),
-    ("ContextMenu", "Menu", 0x5D, 0x65),
+    ("F1", "F1", 0x70, 0x3A), ("F2", "F2", 0x71, 0x3B), ("F3", "F3", 0x72, 0x3C), ("F4", "F4", 0x73, 0x3D),
+    ("F5", "F5", 0x74, 0x3E), ("F6", "F6", 0x75, 0x3F), ("F7", "F7", 0x76, 0x40), ("F8", "F8", 0x77, 0x41),
+    ("F9", "F9", 0x78, 0x42), ("F10", "F10", 0x79, 0x43), ("F11", "F11", 0x7A, 0x44), ("F12", "F12", 0x7B, 0x45),
+    ("F13", "F13", 0x7C, 0x68), ("F14", "F14", 0x7D, 0x69), ("F15", "F15", 0x7E, 0x6A), ("F16", "F16", 0x7F, 0x6B),
+    ("F17", "F17", 0x80, 0x6C), ("F18", "F18", 0x81, 0x6D), ("F19", "F19", 0x82, 0x6E), ("F20", "F20", 0x83, 0x6F),
+    ("PrintScreen", "Print Screen", 0x2C, 0x46), ("ScrollLock", "Scroll Lock", 0x91, 0x47), ("Pause", "Pause", 0x13, 0x48),
+    ("Insert", "Insert", 0x2D, 0x49), ("Home", "Home", 0x24, 0x4A), ("PageUp", "Page Up", 0x21, 0x4B), ("Delete", "Delete", 0x2E, 0x4C),
+    ("End", "End", 0x23, 0x4D), ("PageDown", "Page Down", 0x22, 0x4E), ("ArrowRight", "Right", 0x27, 0x4F), ("ArrowLeft", "Left", 0x25, 0x50),
+    ("ArrowDown", "Down", 0x28, 0x51), ("ArrowUp", "Up", 0x26, 0x52), ("NumLock", "Num Lock", 0x90, 0x53), ("ContextMenu", "Menu", 0x5D, 0x65),
     ("IntlBackslash", "\\ (ISO)", 0xE2, 0x64),
-    ("NumpadDivide", "Num /", 0x6F, 0x54),
-    ("NumpadMultiply", "Num *", 0x6A, 0x55),
-    ("NumpadSubtract", "Num -", 0x6D, 0x56),
-    ("NumpadAdd", "Num +", 0x6B, 0x57),
-    ("NumpadDecimal", "Num .", 0x6E, 0x63),
-    ("Numpad1", "Num 1", 0x61, 0x59),
-    ("Numpad2", "Num 2", 0x62, 0x5A),
-    ("Numpad3", "Num 3", 0x63, 0x5B),
-    ("Numpad4", "Num 4", 0x64, 0x5C),
-    ("Numpad5", "Num 5", 0x65, 0x5D),
-    ("Numpad6", "Num 6", 0x66, 0x5E),
-    ("Numpad7", "Num 7", 0x67, 0x5F),
-    ("Numpad8", "Num 8", 0x68, 0x60),
-    ("Numpad9", "Num 9", 0x69, 0x61),
-    ("Numpad0", "Num 0", 0x60, 0x62),
-    ("ControlLeft", "Left Ctrl", 0xA2, 0xE0),
-    ("ShiftLeft", "Left Shift", 0xA0, 0xE1),
-    ("AltLeft", "Left Alt", 0xA4, 0xE2),
-    ("MetaLeft", "Left Win", 0x5B, 0xE3),
-    ("ControlRight", "Right Ctrl", 0xA3, 0xE4),
-    ("ShiftRight", "Right Shift", 0xA1, 0xE5),
-    ("AltRight", "Right Alt", 0xA5, 0xE6),
-    ("MetaRight", "Right Win", 0x5C, 0xE7),
-    ("AudioVolumeMute", "Mute", 0xAD, 0),
-    ("AudioVolumeDown", "Volume down", 0xAE, 0),
-    ("AudioVolumeUp", "Volume up", 0xAF, 0),
-    ("MediaPlayPause", "Play/pause", 0xB3, 0),
-    ("MediaTrackNext", "Next track", 0xB0, 0),
-    ("MediaTrackPrevious", "Previous track", 0xB1, 0),
-    ("BrowserBack", "Browser back", 0xA6, 0),
-    ("BrowserForward", "Browser forward", 0xA7, 0),
+    ("NumpadDivide", "Num /", 0x6F, 0x54), ("NumpadMultiply", "Num *", 0x6A, 0x55), ("NumpadSubtract", "Num -", 0x6D, 0x56),
+    ("NumpadAdd", "Num +", 0x6B, 0x57), ("NumpadDecimal", "Num .", 0x6E, 0x63), ("Numpad1", "Num 1", 0x61, 0x59), ("Numpad2", "Num 2", 0x62, 0x5A),
+    ("Numpad3", "Num 3", 0x63, 0x5B), ("Numpad4", "Num 4", 0x64, 0x5C), ("Numpad5", "Num 5", 0x65, 0x5D), ("Numpad6", "Num 6", 0x66, 0x5E),
+    ("Numpad7", "Num 7", 0x67, 0x5F), ("Numpad8", "Num 8", 0x68, 0x60), ("Numpad9", "Num 9", 0x69, 0x61), ("Numpad0", "Num 0", 0x60, 0x62),
+    ("ControlLeft", "Left Ctrl", 0xA2, 0xE0), ("ShiftLeft", "Left Shift", 0xA0, 0xE1), ("AltLeft", "Left Alt", 0xA4, 0xE2), ("MetaLeft", "Left Win", 0x5B, 0xE3),
+    ("ControlRight", "Right Ctrl", 0xA3, 0xE4), ("ShiftRight", "Right Shift", 0xA1, 0xE5), ("AltRight", "Right Alt", 0xA5, 0xE6), ("MetaRight", "Right Win", 0x5C, 0xE7),
+    ("AudioVolumeMute", "Mute", 0xAD, 0), ("AudioVolumeDown", "Volume down", 0xAE, 0), ("AudioVolumeUp", "Volume up", 0xAF, 0),
+    ("MediaPlayPause", "Play/pause", 0xB3, 0), ("MediaTrackNext", "Next track", 0xB0, 0), ("MediaTrackPrevious", "Previous track", 0xB1, 0),
+    ("BrowserBack", "Browser back", 0xA6, 0), ("BrowserForward", "Browser forward", 0xA7, 0),
 ];
 
 /// The target that turns a key off.
@@ -144,10 +58,7 @@ pub fn vk_of(code: &str) -> Option<u16> {
 }
 
 pub fn hid_of(code: &str) -> Option<u16> {
-    KEYS.iter()
-        .find(|k| k.0 == code)
-        .map(|k| k.3)
-        .filter(|u| *u != 0)
+    KEYS.iter().find(|k| k.0 == code).map(|k| k.3).filter(|u| *u != 0)
 }
 
 /// The code for a Windows virtual key; generic Shift/Ctrl/Alt count as left.
@@ -162,17 +73,7 @@ pub fn code_of_vk(vk: u16) -> Option<&'static str> {
 }
 
 pub fn is_modifier(code: &str) -> bool {
-    matches!(
-        code,
-        "ControlLeft"
-            | "ControlRight"
-            | "ShiftLeft"
-            | "ShiftRight"
-            | "AltLeft"
-            | "AltRight"
-            | "MetaLeft"
-            | "MetaRight"
-    )
+    matches!(code, "ControlLeft" | "ControlRight" | "ShiftLeft" | "ShiftRight" | "AltLeft" | "AltRight" | "MetaLeft" | "MetaRight")
 }
 
 /// A key with the modifiers held with it. Modifiers match either side.
@@ -232,9 +133,7 @@ fn yes() -> bool {
 /// The saved rules, cleaned: known keys only, no modifier-only shortcuts,
 /// no rule that maps a key to itself, first rule wins per (key, app).
 pub fn parse_rules(json: Option<&str>) -> Vec<Rule> {
-    let raw: Vec<Rule> = json
-        .and_then(|j| serde_json::from_str(j).ok())
-        .unwrap_or_default();
+    let raw: Vec<Rule> = json.and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
     let mut out: Vec<Rule> = Vec::new();
     for mut r in raw {
         r.app = r.app.trim().to_lowercase();
@@ -257,11 +156,7 @@ pub fn find_rule<'a>(rules: &'a [Rule], code: &str, mods: u8, app: &str) -> Opti
     rules.iter().find(|r| {
         r.from.key == code
             && (r.app.is_empty() || r.app == app)
-            && if r.from.plain() {
-                true
-            } else {
-                r.from.mods() == mods
-            }
+            && if r.from.plain() { true } else { r.from.mods() == mods }
     })
 }
 
@@ -272,11 +167,7 @@ pub fn hidutil_json(rules: &[Rule]) -> String {
         .filter(|r| r.app.is_empty() && r.from.plain() && r.to.plain())
         .filter_map(|r| {
             let src = hid_of(&r.from.key)?;
-            let dst = if r.to.key == DISABLED {
-                0
-            } else {
-                hid_of(&r.to.key)?
-            };
+            let dst = if r.to.key == DISABLED { 0 } else { hid_of(&r.to.key)? };
             Some(format!(
                 "{{\"HIDKeyboardModifierMappingSrc\":{},\"HIDKeyboardModifierMappingDst\":{}}}",
                 0x7_0000_0000u64 | src as u64,
@@ -308,13 +199,12 @@ mod imp {
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
-        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY,
+        MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+        MAPVK_VK_TO_VSC, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, PostThreadMessageW,
-        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
-        MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+        CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
     /// Tags on Aru's own key presses. REMAP ones count as real key state
@@ -349,31 +239,13 @@ mod imp {
     }
 
     fn input(vk: u16, up: bool, mark: usize) -> INPUT {
-        let ext = matches!(
-            vk,
-            0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0x5C | 0x5D | 0x6F | 0x90 | 0xA3 | 0xA5 | 0x2C
-        );
-        let mut flags = if up {
-            KEYEVENTF_KEYUP
-        } else {
-            KEYBD_EVENT_FLAGS(0)
-        };
+        let ext = matches!(vk, 0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0x5C | 0x5D | 0x6F | 0x90 | 0xA3 | 0xA5 | 0x2C);
+        let mut flags = if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) };
         if ext {
             flags |= KEYEVENTF_EXTENDEDKEY;
         }
         let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
-        INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: VIRTUAL_KEY(vk),
-                    wScan: scan,
-                    dwFlags: flags,
-                    time: 0,
-                    dwExtraInfo: mark,
-                },
-            },
-        }
+        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: mark } } }
     }
 
     fn send(seq: &[INPUT]) {
@@ -428,9 +300,7 @@ mod imp {
         let fg = unsafe { GetForegroundWindow() }.0 as isize;
         if fg != st.fg {
             st.fg = fg;
-            st.fg_app = crate::tools::wk::win::exe_of_pid(crate::tools::wk::win::pid_of(fg))
-                .map(|p| crate::tools::wk::win::exe_name(&p))
-                .unwrap_or_default();
+            st.fg_app = crate::tools::wk::win::exe_of_pid(crate::tools::wk::win::pid_of(fg)).map(|p| crate::tools::wk::win::exe_name(&p)).unwrap_or_default();
         }
         st.fg_app.clone()
     }
@@ -440,14 +310,7 @@ mod imp {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
             let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
             let up = matches!(w.0 as u32, WM_KEYUP | WM_SYSKEYUP);
-            if (down || up)
-                && on_key(
-                    k.vkCode as u16,
-                    down,
-                    k.dwExtraInfo,
-                    k.flags.0 & LLKHF_INJECTED.0 != 0,
-                )
-            {
+            if (down || up) && on_key(k.vkCode as u16, down, k.dwExtraInfo, k.flags.0 & LLKHF_INJECTED.0 != 0) {
                 return LRESULT(1);
             }
         }
@@ -460,20 +323,14 @@ mod imp {
             return false;
         }
         let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(st) = guard.as_mut() else {
-            return false;
-        };
+        let Some(st) = guard.as_mut() else { return false };
         let code = code_of_vk(vk).unwrap_or("");
         let bit = mod_bit(code);
 
         // Hold-Win for the shortcut sheet: Win alone, nothing else pressed.
         if !injected || extra == MARK_REMAP {
             if bit == WIN {
-                if down
-                    && WIN_DOWN_AT.load(Ordering::SeqCst) == 0
-                    && st.mods & !WIN == 0
-                    && st.cfg.hold_ms > 0
-                {
+                if down && WIN_DOWN_AT.load(Ordering::SeqCst) == 0 && st.mods & !WIN == 0 && st.cfg.hold_ms > 0 {
                     WIN_DOWN_AT.store(now_ms(), Ordering::SeqCst);
                 } else if !down {
                     WIN_DOWN_AT.store(0, Ordering::SeqCst);
@@ -518,11 +375,7 @@ mod imp {
             return false;
         }
 
-        let app = if st.cfg.rules.iter().any(|r| !r.app.is_empty()) {
-            fg_app(st)
-        } else {
-            String::new()
-        };
+        let app = if st.cfg.rules.iter().any(|r| !r.app.is_empty()) { fg_app(st) } else { String::new() };
         let mods_without_self = st.mods & !bit;
         let Some(rule) = find_rule(&st.cfg.rules, code, mods_without_self, &app).cloned() else {
             if bit != 0 {
@@ -539,8 +392,7 @@ mod imp {
             }
             let repeat = st.held_maps.iter().any(|(v, _)| *v == vk);
             if !repeat {
-                st.held_maps
-                    .push((vk, serde_json::to_string(&rule.to).unwrap_or_default()));
+                st.held_maps.push((vk, serde_json::to_string(&rule.to).unwrap_or_default()));
             }
             press_map(&rule.to, repeat);
             return true;
@@ -571,9 +423,7 @@ mod imp {
     }
 
     fn release_map(to_json: &str) {
-        let Ok(to) = serde_json::from_str::<Combo>(to_json) else {
-            return;
-        };
+        let Ok(to) = serde_json::from_str::<Combo>(to_json) else { return };
         let Some(vk) = vk_of(&to.key) else { return };
         let mut seq = vec![input(vk, true, MARK_REMAP)];
         if to.mods() & (WIN | ALT) != 0 {
@@ -607,22 +457,10 @@ mod imp {
                     continue;
                 }
                 let at = WIN_DOWN_AT.load(Ordering::SeqCst);
-                let hold = STATE
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_ref()
-                    .map(|s| s.cfg.hold_ms)
-                    .unwrap_or(0);
-                if at != 0
-                    && hold > 0
-                    && now_ms().saturating_sub(at) >= hold
-                    && !WIN_SHOWN.swap(true, Ordering::SeqCst)
-                {
+                let hold = STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.cfg.hold_ms).unwrap_or(0);
+                if at != 0 && hold > 0 && now_ms().saturating_sub(at) >= hold && !WIN_SHOWN.swap(true, Ordering::SeqCst) {
                     // Win + another key: Start won't open when Win goes up.
-                    send(&[
-                        input(VK_DUMMY, false, MARK_SHORT),
-                        input(VK_DUMMY, true, MARK_SHORT),
-                    ]);
+                    send(&[input(VK_DUMMY, false, MARK_SHORT), input(VK_DUMMY, true, MARK_SHORT)]);
                     hold_send(true);
                 }
             })
@@ -630,22 +468,20 @@ mod imp {
     }
 
     fn start() {
-        let _ = std::thread::Builder::new()
-            .name("aru-keys".into())
-            .spawn(|| unsafe {
-                let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0) else {
-                    crate::life::log("keys: keyboard hook refused");
-                    return;
-                };
-                HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
-                let mut msg = MSG::default();
-                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                    let _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
-                let _ = UnhookWindowsHookEx(hook);
-                HOOK_THREAD.store(0, Ordering::SeqCst);
-            });
+        let _ = std::thread::Builder::new().name("aru-keys".into()).spawn(|| unsafe {
+            let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0) else {
+                crate::life::log("keys: keyboard hook refused");
+                return;
+            };
+            HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            let _ = UnhookWindowsHookEx(hook);
+            HOOK_THREAD.store(0, Ordering::SeqCst);
+        });
     }
 
     fn stop() {
@@ -664,16 +500,7 @@ mod imp {
             let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
             match g.as_mut() {
                 Some(st) => st.cfg = cfg,
-                None => {
-                    *g = Some(State {
-                        cfg,
-                        mods: 0,
-                        eaten: HashSet::new(),
-                        held_maps: Vec::new(),
-                        fg: 0,
-                        fg_app: String::new(),
-                    })
-                }
+                None => *g = Some(State { cfg, mods: 0, eaten: HashSet::new(), held_maps: Vec::new(), fg: 0, fg_app: String::new() }),
             }
         }
         let running = HOOK_THREAD.load(Ordering::SeqCst) != 0;
@@ -703,10 +530,7 @@ mod imp {
 
     pub fn configure(cfg: HookConfig) -> Result<(), String> {
         let json = hidutil_json(&cfg.rules);
-        let out = std::process::Command::new("/usr/bin/hidutil")
-            .args(["property", "--set", &json])
-            .output()
-            .map_err(|e| e.to_string())?;
+        let out = std::process::Command::new("/usr/bin/hidutil").args(["property", "--set", &json]).output().map_err(|e| e.to_string())?;
         if out.status.success() {
             Ok(())
         } else {
@@ -732,13 +556,7 @@ mod tests {
     use super::*;
 
     fn c(key: &str, ctrl: bool, shift: bool) -> Combo {
-        Combo {
-            ctrl,
-            alt: false,
-            shift,
-            win: false,
-            key: key.into(),
-        }
+        Combo { ctrl, alt: false, shift, win: false, key: key.into() }
     }
 
     #[test]
@@ -781,20 +599,11 @@ mod tests {
                 {"from":{"key":"KeyC","ctrl":true,"shift":true},"to":{"key":"KeyC","ctrl":true}},
                 {"from":{"key":"KeyC","ctrl":true,"shift":true},"to":{"key":"KeyX","ctrl":true},"app":"code.exe"}]"#,
         ));
-        assert_eq!(
-            find_rule(&rules, "CapsLock", 0, "").map(|r| r.to.key.as_str()),
-            Some("Escape")
-        );
+        assert_eq!(find_rule(&rules, "CapsLock", 0, "").map(|r| r.to.key.as_str()), Some("Escape"));
         // A plain key remap applies with any modifiers (Shift+Caps too).
         assert!(find_rule(&rules, "CapsLock", SHIFT, "").is_some());
-        assert_eq!(
-            find_rule(&rules, "KeyC", CTRL | SHIFT, "notepad.exe").map(|r| r.to.key.as_str()),
-            Some("KeyC")
-        );
-        assert_eq!(
-            find_rule(&rules, "KeyC", CTRL | SHIFT, "code.exe").map(|r| r.to.key.as_str()),
-            Some("KeyX")
-        );
+        assert_eq!(find_rule(&rules, "KeyC", CTRL | SHIFT, "notepad.exe").map(|r| r.to.key.as_str()), Some("KeyC"));
+        assert_eq!(find_rule(&rules, "KeyC", CTRL | SHIFT, "code.exe").map(|r| r.to.key.as_str()), Some("KeyX"));
         assert!(find_rule(&rules, "KeyC", CTRL, "").is_none());
         assert!(find_rule(&rules, "KeyC", 0, "").is_none());
         let _ = c("x", false, false);
@@ -810,10 +619,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&j).unwrap();
         let maps = v["UserKeyMapping"].as_array().unwrap();
         assert_eq!(maps.len(), 2, "shortcut rules aren't sent to hidutil");
-        assert!(maps
-            .iter()
-            .any(|m| m["HIDKeyboardModifierMappingSrc"] == 0x700000039u64
-                && m["HIDKeyboardModifierMappingDst"] == 0x700000029u64));
+        assert!(maps.iter().any(|m| m["HIDKeyboardModifierMappingSrc"] == 0x700000039u64 && m["HIDKeyboardModifierMappingDst"] == 0x700000029u64));
         assert_eq!(hidutil_json(&[]), r#"{"UserKeyMapping":[]}"#);
     }
 }

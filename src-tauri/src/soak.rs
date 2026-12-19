@@ -24,12 +24,8 @@ pub struct Usage {
 
 #[cfg(windows)]
 pub fn usage() -> Usage {
-    use windows::Win32::System::ProcessStatus::{
-        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
-    };
-    use windows::Win32::System::Threading::{
-        GetCurrentProcess, GetGuiResources, GetProcessHandleCount, GR_GDIOBJECTS, GR_USEROBJECTS,
-    };
+    use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetGuiResources, GetProcessHandleCount, GR_GDIOBJECTS, GR_USEROBJECTS};
     unsafe {
         let p = GetCurrentProcess();
         let mut m = PROCESS_MEMORY_COUNTERS_EX {
@@ -60,9 +56,7 @@ pub fn usage() -> Usage {
         })
         .map(|kb| kb * 1024)
         .unwrap_or(0);
-    let handles = std::fs::read_dir("/proc/self/fd")
-        .map(|d| d.count() as u32)
-        .unwrap_or(0);
+    let handles = std::fs::read_dir("/proc/self/fd").map(|d| d.count() as u32).unwrap_or(0);
     Usage {
         private_bytes,
         handles,
@@ -76,16 +70,11 @@ pub fn usage() -> Usage {
 #[cfg(windows)]
 pub fn system_commit() -> Option<(u64, u64)> {
     use windows::Win32::System::ProcessStatus::{K32GetPerformanceInfo, PERFORMANCE_INFORMATION};
-    let mut p = PERFORMANCE_INFORMATION {
-        cb: std::mem::size_of::<PERFORMANCE_INFORMATION>() as u32,
-        ..Default::default()
-    };
-    unsafe { K32GetPerformanceInfo(&mut p, p.cb) }
-        .as_bool()
-        .then(|| {
-            let page = p.PageSize as u64;
-            (p.CommitTotal as u64 * page, p.CommitLimit as u64 * page)
-        })
+    let mut p = PERFORMANCE_INFORMATION { cb: std::mem::size_of::<PERFORMANCE_INFORMATION>() as u32, ..Default::default() };
+    unsafe { K32GetPerformanceInfo(&mut p, p.cb) }.as_bool().then(|| {
+        let page = p.PageSize as u64;
+        (p.CommitTotal as u64 * page, p.CommitLimit as u64 * page)
+    })
 }
 
 #[cfg(not(windows))]
@@ -98,9 +87,7 @@ pub fn system_commit() -> Option<(u64, u64)> {
 pub fn health_line(uptime_min: u64) -> String {
     let u = usage();
     let mb = |b: u64| b / (1024 * 1024);
-    let pc = system_commit()
-        .map(|(used, limit)| format!(", PC commit {} of {} MB", mb(used), mb(limit)))
-        .unwrap_or_default();
+    let pc = system_commit().map(|(used, limit)| format!(", PC commit {} of {} MB", mb(used), mb(limit))).unwrap_or_default();
     format!(
         "health after {uptime_min} min: {} MB private, {} handles, {} GDI, {} USER{pc}",
         mb(u.private_bytes),

@@ -22,18 +22,13 @@ pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String
     match action {
         "windows" => serde_json::to_value(imp::windows()).map_err(|e| e.to_string()),
         "toggle" => {
-            let h = args
-                .get("handle")
-                .and_then(Value::as_i64)
-                .ok_or("Which window?")?;
+            let h = args.get("handle").and_then(Value::as_i64).ok_or("Which window?")?;
             to_json(imp::toggle(h as isize)?)
         }
         "toggle_front" => {
             // Give the command bar a moment to hand focus back.
             std::thread::sleep(std::time::Duration::from_millis(250));
-            to_json(imp::toggle(
-                imp::front().ok_or("Click the window you want to pin first.")?,
-            )?)
+            to_json(imp::toggle(imp::front().ok_or("Click the window you want to pin first.")?)?)
         }
         _ => Err(super::unknown("pin-on-top", action)),
     }
@@ -48,20 +43,12 @@ mod imp {
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW,
-        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
-        SetWindowPos, GWL_EXSTYLE, GW_OWNER, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
+        GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetWindowPos, GWL_EXSTYLE, GW_OWNER, HWND_NOTOPMOST,
+        HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     };
 
-    const SHELL: [&str; 6] = [
-        "Progman",
-        "WorkerW",
-        "Shell_TrayWnd",
-        "Shell_SecondaryTrayWnd",
-        "MultitaskingViewFrame",
-        "XamlExplorerHostIslandWindow",
-    ];
+    const SHELL: [&str; 6] = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "MultitaskingViewFrame", "XamlExplorerHostIslandWindow"];
 
     fn hwnd(h: isize) -> HWND {
         HWND(h as *mut _)
@@ -116,10 +103,7 @@ mod imp {
         Win {
             handle: w.0 as i64,
             title: title(w),
-            app: crate::system::screentime::process_exe(pid(w))
-                .unwrap_or_default()
-                .trim_end_matches(".exe")
-                .to_string(),
+            app: crate::system::screentime::process_exe(pid(w)).unwrap_or_default().trim_end_matches(".exe").to_string(),
             pinned: pinned(w),
         }
     }
@@ -153,26 +137,9 @@ mod imp {
         if h == 0 || !unsafe { IsWindow(Some(w)) }.as_bool() {
             return Err("That window has closed.".into());
         }
-        let after = if pinned(w) {
-            HWND_NOTOPMOST
-        } else {
-            HWND_TOPMOST
-        };
-        unsafe {
-            SetWindowPos(
-                w,
-                Some(after),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            )
-        }
-        .map_err(|_| {
-            "Windows didn't allow it. Apps running as administrator can't be pinned by Aru."
-                .to_string()
-        })?;
+        let after = if pinned(w) { HWND_NOTOPMOST } else { HWND_TOPMOST };
+        unsafe { SetWindowPos(w, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }
+            .map_err(|_| "Windows didn't allow it. Apps running as administrator can't be pinned by Aru.".to_string())?;
         Ok(describe(w))
     }
 }
@@ -180,8 +147,7 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::Win;
-    const NO: &str =
-        "Pin on top needs Windows: macOS doesn't let apps keep other apps' windows on top.";
+    const NO: &str = "Pin on top needs Windows: macOS doesn't let apps keep other apps' windows on top.";
     pub fn windows() -> Vec<Win> {
         Vec::new()
     }

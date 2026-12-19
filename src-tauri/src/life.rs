@@ -20,15 +20,12 @@ use std::time::Duration;
 /// ~/.local/share (XDG_DATA_HOME) on Linux.
 fn log_path() -> Option<PathBuf> {
     let base = if cfg!(target_os = "macos") {
-        std::env::var_os("HOME")
-            .map(|h| PathBuf::from(h).join("Library").join("Application Support"))
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"))
     } else if cfg!(target_os = "linux") {
         std::env::var_os("XDG_DATA_HOME")
             .filter(|d| !d.is_empty())
             .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share"))
-            })
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
     } else {
         std::env::var_os("APPDATA").map(PathBuf::from)
     }?;
@@ -38,19 +35,11 @@ fn log_path() -> Option<PathBuf> {
 /// Append one timestamped line to aru.log. Keeps the file under ~256 KB.
 pub fn log(msg: &str) {
     let Some(path) = log_path() else { return };
-    if std::fs::metadata(&path)
-        .map(|m| m.len() > 256 * 1024)
-        .unwrap_or(false)
-    {
+    if std::fs::metadata(&path).map(|m| m.len() > 256 * 1024).unwrap_or(false) {
         let _ = std::fs::rename(&path, path.with_extension("old.log"));
     }
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(
-            f,
-            "{} [{}] {msg}",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
-            std::process::id()
-        );
+        let _ = writeln!(f, "{} [{}] {msg}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), std::process::id());
     }
 }
 
@@ -65,10 +54,7 @@ pub fn install_panic_log() {
             .map(|s| s.to_string())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_default();
-        let at = info
-            .location()
-            .map(|l| format!("{}:{}", l.file(), l.line()))
-            .unwrap_or_default();
+        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
         log(&format!("panic in {thread} at {at}: {what}"));
         default(info);
     }));
@@ -109,14 +95,8 @@ pub fn start_watchdog() {
     if cfg!(debug_assertions) || !cfg!(windows) {
         return;
     }
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    if let Err(e) = std::process::Command::new(exe)
-        .arg("--watchdog")
-        .arg(std::process::id().to_string())
-        .spawn()
-    {
+    let Ok(exe) = std::env::current_exe() else { return };
+    if let Err(e) = std::process::Command::new(exe).arg("--watchdog").arg(std::process::id().to_string()).spawn() {
         log(&format!("watchdog did not start: {e}"));
     }
 }
@@ -124,16 +104,12 @@ pub fn start_watchdog() {
 /// The watchdog itself: `aru.exe --watchdog <pid>`. Never returns to Tauri.
 pub fn run_watchdog(pid: u32) {
     let started = std::time::Instant::now();
-    let Some(code) = imp::wait_for_exit(pid) else {
-        return;
-    };
+    let Some(code) = imp::wait_for_exit(pid) else { return };
     let lived = started.elapsed();
     if should_restart(code, lived) {
         log(&format!(
             "Aru stopped (exit code {code:#x}{}) after {} min; starting it again",
-            exit_meaning(code)
-                .map(|m| format!(", {m}"))
-                .unwrap_or_default(),
+            exit_meaning(code).map(|m| format!(", {m}")).unwrap_or_default(),
             lived.as_secs() / 60
         ));
         // A PC that ran out of memory takes Aru down with everything else
@@ -152,10 +128,7 @@ pub fn run_watchdog(pid: u32) {
     } else if code == ENDED_BY_SIGN_OUT {
         log("Aru was closed by Windows signing out or shutting down; not restarting");
     } else if code != 0 {
-        log(&format!(
-            "Aru stopped (exit code {code:#x}) {}s after starting; not restarting",
-            lived.as_secs()
-        ));
+        log(&format!("Aru stopped (exit code {code:#x}) {}s after starting; not restarting", lived.as_secs()));
     }
 }
 
@@ -163,19 +136,13 @@ pub fn run_watchdog(pid: u32) {
 mod imp {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{
-        GetExitCodeProcess, OpenProcess, WaitForSingleObject, INFINITE,
-        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+        GetExitCodeProcess, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     };
 
     /// Block until `pid` exits; its exit code, or None if it can't be watched.
     pub fn wait_for_exit(pid: u32) -> Option<u32> {
         unsafe {
-            let h = OpenProcess(
-                PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-                false,
-                pid,
-            )
-            .ok()?;
+            let h = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
             WaitForSingleObject(h, INFINITE);
             let mut code = 0u32;
             let ok = GetExitCodeProcess(h, &mut code).is_ok();

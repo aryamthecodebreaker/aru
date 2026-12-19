@@ -6,8 +6,8 @@ use serde::Serialize;
 
 const TRACKING: &[&str] = &[
     "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "mc_cid", "mc_eid", "igshid",
-    "igsh", "si", "ref_src", "ref_url", "_hsenc", "_hsmi", "mkt_tok", "yclid", "twclid", "ttclid",
-    "s_cid", "feature", "pp",
+    "igsh", "si", "ref_src", "ref_url", "_hsenc", "_hsmi", "mkt_tok", "yclid", "twclid",
+    "ttclid", "s_cid", "feature", "pp",
 ];
 
 /// Returns the cleaned URL when `text` is a single http(s) URL carrying
@@ -74,8 +74,7 @@ pub fn looks_like_setup_secret(text: &str) -> bool {
     if t.contains("GOCSPX-") || lower.contains("\"client_secret\"") {
         return true;
     }
-    crate::mail::ical::looks_like_calendar_link(t)
-        && (lower.starts_with("webcal") || lower.contains("/private"))
+    crate::mail::ical::looks_like_calendar_link(t) && (lower.starts_with("webcal") || lower.contains("/private"))
 }
 
 pub fn remember(conn: &Connection, text: &str) -> rusqlite::Result<()> {
@@ -88,10 +87,7 @@ pub fn remember(conn: &Connection, text: &str) -> rusqlite::Result<()> {
     {
         return Ok(());
     }
-    conn.execute(
-        "DELETE FROM clipboard WHERE text = ?1 AND pinned = 0",
-        [text],
-    )?;
+    conn.execute("DELETE FROM clipboard WHERE text = ?1 AND pinned = 0", [text])?;
     conn.execute(
         "INSERT INTO clipboard(text, at, pinned) VALUES (?1, ?2, 0)",
         params![text, chrono::Utc::now().timestamp()],
@@ -106,14 +102,7 @@ pub fn remember(conn: &Connection, text: &str) -> rusqlite::Result<()> {
 
 pub fn history(conn: &Connection) -> rusqlite::Result<Vec<Clip>> {
     let mut s = conn.prepare("SELECT id, text, at, pinned FROM clipboard ORDER BY pinned DESC, at DESC, id DESC LIMIT 200")?;
-    let rows = s.query_map([], |r| {
-        Ok(Clip {
-            id: r.get(0)?,
-            text: r.get(1)?,
-            at: r.get(2)?,
-            pinned: r.get::<_, i64>(3)? != 0,
-        })
-    })?;
+    let rows = s.query_map([], |r| Ok(Clip { id: r.get(0)?, text: r.get(1)?, at: r.get(2)?, pinned: r.get::<_, i64>(3)? != 0 }))?;
     rows.collect()
 }
 
@@ -129,12 +118,12 @@ pub fn is_private(exclude_marker: bool, can_include: Option<Option<u32>>) -> boo
 
 #[cfg(windows)]
 pub mod win {
-    use windows::core::w;
     use windows::Win32::Foundation::{HANDLE, HGLOBAL};
     use windows::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
-        IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+        CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
+        OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
     };
+    use windows::core::w;
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 
     const CF_UNICODETEXT: u32 = 13;
@@ -159,9 +148,8 @@ pub mod win {
 
     /// Call with the clipboard open.
     unsafe fn private_copy() -> bool {
-        let exclude = has(RegisterClipboardFormatW(w!(
-            "ExcludeClipboardContentFromMonitorProcessing"
-        ))) || has(RegisterClipboardFormatW(w!("Clipboard Viewer Ignore")));
+        let exclude = has(RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")))
+            || has(RegisterClipboardFormatW(w!("Clipboard Viewer Ignore")));
         let fmt = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
         let can_include = has(fmt).then(|| {
             let h = GetClipboardData(fmt).ok()?;
@@ -263,9 +251,7 @@ pub mod mac {
         autoreleasepool(|_| {
             let pb = NSPasteboard::generalPasteboard();
             let types = pb.types()?;
-            let private = types
-                .iter()
-                .any(|t| super::MAC_PRIVATE_TYPES.contains(&t.to_string().as_str()));
+            let private = types.iter().any(|t| super::MAC_PRIVATE_TYPES.contains(&t.to_string().as_str()));
             if super::is_private(private, None) {
                 return None;
             }
@@ -298,9 +284,7 @@ pub mod linux {
     /// arboard serves our own copies for as long as it lives, so keep it.
     static CLIP: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
 
-    fn with<T>(
-        f: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>,
-    ) -> Result<T, String> {
+    fn with<T>(f: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>) -> Result<T, String> {
         let mut g = CLIP.lock().unwrap_or_else(|e| e.into_inner());
         if g.is_none() {
             *g = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
@@ -319,30 +303,24 @@ pub mod linux {
 
     pub fn read_text() -> Option<String> {
         let targets = crate::system::linux::clipboard_targets().unwrap_or_default();
-        if super::is_private(
-            targets
-                .iter()
-                .any(|t| PRIVATE_TARGETS.contains(&t.as_str())),
-            None,
-        ) {
+        if super::is_private(targets.iter().any(|t| PRIVATE_TARGETS.contains(&t.as_str())), None) {
             return None;
         }
         with(|c| c.get_text()).ok()
     }
 
     pub fn write_text(text: &str) -> Result<(), String> {
-        with(|c| c.set_text(text.to_string()))
-            .map_err(|_| "could not write to the clipboard".to_string())
+        with(|c| c.set_text(text.to_string())).map_err(|_| "could not write to the clipboard".to_string())
     }
 }
 
-#[cfg(target_os = "linux")]
-pub use linux as native;
-#[cfg(target_os = "macos")]
-pub use mac as native;
 /// This platform's clipboard (Windows, macOS or Linux).
 #[cfg(windows)]
 pub use win as native;
+#[cfg(target_os = "macos")]
+pub use mac as native;
+#[cfg(target_os = "linux")]
+pub use linux as native;
 
 #[cfg(test)]
 mod tests {
@@ -358,10 +336,7 @@ mod tests {
             clean_url("https://www.youtube.com/watch?v=dQw4&si=TRACK&pp=ygU").as_deref(),
             Some("https://www.youtube.com/watch?v=dQw4")
         );
-        assert_eq!(
-            clean_url("https://x.com/a?utm_source=t").as_deref(),
-            Some("https://x.com/a")
-        );
+        assert_eq!(clean_url("https://x.com/a?utm_source=t").as_deref(), Some("https://x.com/a"));
     }
 
     #[test]
@@ -385,15 +360,9 @@ mod tests {
     #[test]
     fn setup_secrets_stay_out() {
         assert!(looks_like_setup_secret("GOCSPX-abcdefghijklmnop"));
-        assert!(looks_like_setup_secret(
-            r#"{"installed":{"client_id":"x","client_secret":"y"}}"#
-        ));
-        assert!(looks_like_setup_secret(
-            "https://calendar.google.com/calendar/ical/me%40gmail.com/private-abc123/basic.ics"
-        ));
-        assert!(looks_like_setup_secret(
-            "webcal://p01-caldav.icloud.com/published/2/abc"
-        ));
+        assert!(looks_like_setup_secret(r#"{"installed":{"client_id":"x","client_secret":"y"}}"#));
+        assert!(looks_like_setup_secret("https://calendar.google.com/calendar/ical/me%40gmail.com/private-abc123/basic.ics"));
+        assert!(looks_like_setup_secret("webcal://p01-caldav.icloud.com/published/2/abc"));
         assert!(!looks_like_setup_secret("https://example.com/holidays.ics"));
         assert!(!looks_like_setup_secret("hello world"));
     }

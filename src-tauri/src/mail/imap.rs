@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_imap::types::{Fetch, NameAttribute};
-use futures_util::TryStreamExt;
 use mail_parser::MimeHeaders;
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
@@ -55,11 +55,7 @@ pub fn server_for(email: &str) -> (String, u16) {
 }
 
 pub fn domain_of(email: &str) -> String {
-    email
-        .trim()
-        .rsplit_once('@')
-        .map(|(_, d)| d.trim().trim_end_matches('.').to_ascii_lowercase())
-        .unwrap_or_default()
+    email.trim().rsplit_once('@').map(|(_, d)| d.trim().trim_end_matches('.').to_ascii_lowercase()).unwrap_or_default()
 }
 
 /// The IMAP server for a mail domain Aru knows by name.
@@ -94,13 +90,8 @@ pub fn known_server(domain: &str) -> Option<(String, u16)> {
 /// signed in to the browser.
 pub fn app_password_url(host: &str, email: &str) -> Option<String> {
     Some(match host {
-        "imap.gmail.com" => format!(
-            "https://myaccount.google.com/apppasswords?authuser={}",
-            email.trim().replace('@', "%40").replace('+', "%2B")
-        ),
-        "imap.zoho.com" | "imap.zoho.in" | "imap.zoho.eu" | "imap.zoho.com.au" => {
-            "https://accounts.zoho.com/home#security/app_password".into()
-        }
+        "imap.gmail.com" => format!("https://myaccount.google.com/apppasswords?authuser={}", email.trim().replace('@', "%40").replace('+', "%2B")),
+        "imap.zoho.com" | "imap.zoho.in" | "imap.zoho.eu" | "imap.zoho.com.au" => "https://accounts.zoho.com/home#security/app_password".into(),
         "imap.mail.me.com" => "https://account.apple.com/account/manage".into(),
         "imap.mail.yahoo.com" => "https://login.yahoo.com/myaccount/security/app-password".into(),
         "imap.fastmail.com" => "https://app.fastmail.com/settings/security/apps".into(),
@@ -145,19 +136,11 @@ pub fn looks_like_app_password(text: &str) -> bool {
     let t = visible.trim();
     // Browsers copy the gaps between groups as spaces, non-breaking spaces
     // or tabs depending on the page.
-    let groups: Vec<&str> = t
-        .split(|c: char| c.is_whitespace())
-        .filter(|g| !g.is_empty())
-        .collect();
+    let groups: Vec<&str> = t.split(|c: char| c.is_whitespace()).filter(|g| !g.is_empty()).collect();
     let squashed: String = groups.concat();
-    let google_style = squashed.len() == 16
-        && squashed.chars().all(|c| c.is_ascii_lowercase())
-        && (groups.len() == 1 || groups.iter().all(|g| g.len() == 4));
+    let google_style = squashed.len() == 16 && squashed.chars().all(|c| c.is_ascii_lowercase()) && (groups.len() == 1 || groups.iter().all(|g| g.len() == 4));
     // Apple: four groups of four letters joined by dashes.
-    let dashed = t.len() == 19
-        && t.split('-').count() == 4
-        && t.split('-')
-            .all(|g| g.len() == 4 && g.chars().all(|c| c.is_ascii_alphanumeric()));
+    let dashed = t.len() == 19 && t.split('-').count() == 4 && t.split('-').all(|g| g.len() == 4 && g.chars().all(|c| c.is_ascii_alphanumeric()));
     google_style || dashed
 }
 
@@ -176,51 +159,27 @@ fn tls() -> TlsConnector {
 /// A mail bridge on this PC (Proton Bridge): the traffic never leaves the
 /// machine, and the bridge signs its own certificate.
 fn is_local(host: &str) -> bool {
-    matches!(
-        host.to_ascii_lowercase().as_str(),
-        "127.0.0.1" | "localhost" | "::1" | "[::1]"
-    )
+    matches!(host.to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]")
 }
 
 /// TLS for a local bridge: its self-signed certificate is accepted, but
 /// only ever for a loopback address (see `is_local`).
 fn tls_local() -> TlsConnector {
-    use tokio_rustls::rustls::client::danger::{
-        HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier,
-    };
-    use tokio_rustls::rustls::crypto::{
-        verify_tls12_signature, verify_tls13_signature, CryptoProvider,
-    };
+    use tokio_rustls::rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use tokio_rustls::rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
     use tokio_rustls::rustls::pki_types::{CertificateDer, UnixTime};
     use tokio_rustls::rustls::{DigitallySignedStruct, Error, SignatureScheme};
 
     #[derive(Debug)]
     struct LocalBridge(Arc<CryptoProvider>);
     impl ServerCertVerifier for LocalBridge {
-        fn verify_server_cert(
-            &self,
-            _: &CertificateDer<'_>,
-            _: &[CertificateDer<'_>],
-            _: &ServerName<'_>,
-            _: &[u8],
-            _: UnixTime,
-        ) -> Result<ServerCertVerified, Error> {
+        fn verify_server_cert(&self, _: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime) -> Result<ServerCertVerified, Error> {
             Ok(ServerCertVerified::assertion())
         }
-        fn verify_tls12_signature(
-            &self,
-            m: &[u8],
-            c: &CertificateDer<'_>,
-            d: &DigitallySignedStruct,
-        ) -> Result<HandshakeSignatureValid, Error> {
+        fn verify_tls12_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
             verify_tls12_signature(m, c, d, &self.0.signature_verification_algorithms)
         }
-        fn verify_tls13_signature(
-            &self,
-            m: &[u8],
-            c: &CertificateDer<'_>,
-            d: &DigitallySignedStruct,
-        ) -> Result<HandshakeSignatureValid, Error> {
+        fn verify_tls13_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
             verify_tls13_signature(m, c, d, &self.0.signature_verification_algorithms)
         }
         fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
@@ -254,28 +213,15 @@ async fn read_line(tcp: &mut TcpStream) -> Result<String, String> {
 /// Plain IMAP until STARTTLS (what Proton Bridge speaks on port 1143).
 async fn starttls(tcp: &mut TcpStream, host: &str) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
-    let greeting = read_line(tcp)
-        .await
-        .map_err(|e| format!("No greeting from {host}: {e}"))?;
+    let greeting = read_line(tcp).await.map_err(|e| format!("No greeting from {host}: {e}"))?;
     if !greeting.starts_with("* OK") && !greeting.starts_with("* PREAUTH") {
         return Err(format!("{host} did not greet: {}", greeting.trim()));
     }
-    tcp.write_all(b"a0 STARTTLS\r\n")
-        .await
-        .map_err(|e| e.to_string())?;
+    tcp.write_all(b"a0 STARTTLS\r\n").await.map_err(|e| e.to_string())?;
     loop {
-        let l = read_line(tcp)
-            .await
-            .map_err(|e| format!("{host} closed the connection: {e}"))?;
+        let l = read_line(tcp).await.map_err(|e| format!("{host} closed the connection: {e}"))?;
         if let Some(rest) = l.strip_prefix("a0 ") {
-            return if rest.to_ascii_uppercase().starts_with("OK") {
-                Ok(())
-            } else {
-                Err(format!(
-                    "{host} refused a secure connection: {}",
-                    rest.trim()
-                ))
-            };
+            return if rest.to_ascii_uppercase().starts_with("OK") { Ok(()) } else { Err(format!("{host} refused a secure connection: {}", rest.trim())) };
         }
     }
 }
@@ -291,11 +237,7 @@ fn server_words(raw: &str) -> String {
         .unwrap_or_else(|| raw.to_string());
     let words = words.trim().trim_end_matches(" (Failure)").trim();
     let words: String = words.chars().take(200).collect();
-    if words.is_empty() {
-        raw.chars().take(200).collect()
-    } else {
-        words
-    }
+    if words.is_empty() { raw.chars().take(200).collect() } else { words }
 }
 
 /// The provider's name, for messages.
@@ -319,11 +261,7 @@ pub fn provider_name(host: &str) -> Option<&'static str> {
 
 pub fn is_microsoft_host(host: &str) -> bool {
     let h = host.to_ascii_lowercase();
-    h.ends_with("outlook.com")
-        || h.ends_with("office365.com")
-        || h.ends_with("hotmail.com")
-        || h.ends_with("live.com")
-        || h.ends_with("outlook.office.com")
+    h.ends_with("outlook.com") || h.ends_with("office365.com") || h.ends_with("hotmail.com") || h.ends_with("live.com") || h.ends_with("outlook.office.com")
 }
 
 /// Shown before anyone wastes time making a password Microsoft won't take.
@@ -335,27 +273,14 @@ fn friendly_login_error(cfg: &Config, raw: &str) -> String {
     let host = cfg.host.to_ascii_lowercase();
     let who = provider_name(&host).unwrap_or("Your mail server");
 
-    if l.contains("basic authentication is disabled")
-        || l.contains("logindisabled")
-        || is_microsoft_host(&host)
-    {
+    if l.contains("basic authentication is disabled") || l.contains("logindisabled") || is_microsoft_host(&host) {
         return MICROSOFT_NO.into();
     }
-    if l.contains("web login required")
-        || l.contains("log in via your web browser")
-        || l.contains("please log in via")
-    {
+    if l.contains("web login required") || l.contains("log in via your web browser") || l.contains("please log in via") {
         return "Google paused this sign-in to check it was you. Open Gmail in your browser, confirm it was you if Google asks, then press Connect again.".into();
     }
-    if l.contains("too many")
-        || l.contains("[unavailable]")
-        || l.contains("try again later")
-        || l.contains("temporarily")
-        || l.contains("[inuse]")
-    {
-        return format!(
-            "{who} is busy or limiting sign-ins right now. Wait a minute and press Connect again."
-        );
+    if l.contains("too many") || l.contains("[unavailable]") || l.contains("try again later") || l.contains("temporarily") || l.contains("[inuse]") {
+        return format!("{who} is busy or limiting sign-ins right now. Wait a minute and press Connect again.");
     }
     let imap_off = l.contains("imap is disabled")
         || l.contains("imap access is disabled")
@@ -435,13 +360,9 @@ async fn open(cfg: &Config) -> Result<Session, String> {
         if upgrade {
             starttls(&mut tcp, &cfg.host).await?;
         }
-        let name = ServerName::try_from(cfg.host.trim_matches(['[', ']']).to_string())
-            .map_err(|_| "That mail server name is not valid.".to_string())?;
+        let name = ServerName::try_from(cfg.host.trim_matches(['[', ']']).to_string()).map_err(|_| "That mail server name is not valid.".to_string())?;
         let connector = if local { tls_local() } else { tls() };
-        let stream = connector
-            .connect(name, tcp)
-            .await
-            .map_err(|e| format!("Secure connection to {} failed: {e}", cfg.host))?;
+        let stream = connector.connect(name, tcp).await.map_err(|e| format!("Secure connection to {} failed: {e}", cfg.host))?;
         let mut client = async_imap::Client::new(stream);
         // After STARTTLS the server doesn't greet again.
         if !upgrade {
@@ -455,19 +376,8 @@ async fn open(cfg: &Config) -> Result<Session, String> {
             Ok(session) => return Ok(session),
             // LOGIN can't carry non-ASCII passwords on every server, and a
             // few servers reject LOGIN outright: try SASL PLAIN once.
-            Err((e, client))
-                if !cfg.password.is_ascii() || matches!(e, async_imap::error::Error::Bad(_)) =>
-            {
-                match client
-                    .authenticate(
-                        "PLAIN",
-                        Plain {
-                            user: &cfg.user,
-                            password: &cfg.password,
-                        },
-                    )
-                    .await
-                {
+            Err((e, client)) if !cfg.password.is_ascii() || matches!(e, async_imap::error::Error::Bad(_)) => {
+                match client.authenticate("PLAIN", Plain { user: &cfg.user, password: &cfg.password }).await {
                     Ok(session) => return Ok(session),
                     Err((e2, _)) => format!("{e} / {e2}"),
                 }
@@ -476,17 +386,10 @@ async fn open(cfg: &Config) -> Result<Session, String> {
         };
         // The server's own words go to aru.log (never the password), so a
         // report of a failed sign-in can be traced.
-        crate::life::log(&format!(
-            "Mail sign-in to {}:{} refused: {}",
-            cfg.host,
-            cfg.port,
-            server_words(&raw)
-        ));
+        crate::life::log(&format!("Mail sign-in to {}:{} refused: {}", cfg.host, cfg.port, server_words(&raw)));
         Err(friendly_login_error(cfg, &raw))
     };
-    tokio::time::timeout(TIMEOUT, connect)
-        .await
-        .map_err(|_| format!("{} took too long to answer.", cfg.host))?
+    tokio::time::timeout(TIMEOUT, connect).await.map_err(|_| format!("{} took too long to answer.", cfg.host))?
 }
 
 async fn close(mut s: Session) {
@@ -506,9 +409,7 @@ where
     F: for<'a> FnOnce(&'a mut Session) -> futures_util::future::BoxFuture<'a, Result<T, String>>,
 {
     let mut s = open(cfg).await?;
-    let r = tokio::time::timeout(limit, f(&mut s))
-        .await
-        .unwrap_or_else(|_| Err("The mail server took too long to answer.".into()));
+    let r = tokio::time::timeout(limit, f(&mut s)).await.unwrap_or_else(|_| Err("The mail server took too long to answer.".into()));
     close(s).await;
     r
 }
@@ -517,9 +418,7 @@ where
 pub async fn verify(cfg: &Config) -> Result<(), String> {
     with_session(cfg, |s| {
         Box::pin(async move {
-            s.select("INBOX")
-                .await
-                .map_err(|e| format!("Signed in, but the inbox could not be opened: {e}"))?;
+            s.select("INBOX").await.map_err(|e| format!("Signed in, but the inbox could not be opened: {e}"))?;
             Ok(())
         })
     })
@@ -535,9 +434,7 @@ struct Folders {
 
 async fn folders(s: &mut Session) -> Folders {
     let mut f = Folders::default();
-    let Ok(stream) = s.list(Some(""), Some("*")).await else {
-        return f;
-    };
+    let Ok(stream) = s.list(Some(""), Some("*")).await else { return f };
     let names: Vec<_> = stream.try_collect().await.unwrap_or_default();
     for n in &names {
         for a in n.attributes() {
@@ -552,25 +449,9 @@ async fn folders(s: &mut Session) -> Folders {
             }
         }
     }
-    let find = |want: &[&str]| {
-        names
-            .iter()
-            .map(|n| n.name())
-            .find(|n| want.iter().any(|w| n.eq_ignore_ascii_case(w)))
-            .map(str::to_string)
-    };
-    f.archive = f
-        .archive
-        .or_else(|| find(&["Archive", "Archives", "INBOX.Archive"]));
-    f.trash = f.trash.or_else(|| {
-        find(&[
-            "Trash",
-            "Deleted Items",
-            "Deleted Messages",
-            "Bin",
-            "INBOX.Trash",
-        ])
-    });
+    let find = |want: &[&str]| names.iter().map(|n| n.name()).find(|n| want.iter().any(|w| n.eq_ignore_ascii_case(w))).map(str::to_string);
+    f.archive = f.archive.or_else(|| find(&["Archive", "Archives", "INBOX.Archive"]));
+    f.trash = f.trash.or_else(|| find(&["Trash", "Deleted Items", "Deleted Messages", "Bin", "INBOX.Trash"]));
     f
 }
 
@@ -578,24 +459,15 @@ async fn folders(s: &mut Session) -> Folders {
 /// or the inbox everywhere else.
 async fn home_folder(cfg: &Config, s: &mut Session) -> Result<(String, Folders), String> {
     let f = folders(s).await;
-    let home = if cfg.is_gmail() {
-        f.all.clone().unwrap_or_else(|| "[Gmail]/All Mail".into())
-    } else {
-        "INBOX".into()
-    };
-    s.select(&home)
-        .await
-        .map_err(|e| format!("Could not open {home}: {e}"))?;
+    let home = if cfg.is_gmail() { f.all.clone().unwrap_or_else(|| "[Gmail]/All Mail".into()) } else { "INBOX".into() };
+    s.select(&home).await.map_err(|e| format!("Could not open {home}: {e}"))?;
     Ok((home, f))
 }
 
 /// An IMAP quoted string. Non-ASCII is dropped: servers only promise ASCII
 /// in quoted strings.
 fn quote(s: &str) -> String {
-    let clean: String = s
-        .chars()
-        .filter(|c| c.is_ascii() && !c.is_ascii_control())
-        .collect();
+    let clean: String = s.chars().filter(|c| c.is_ascii() && !c.is_ascii_control()).collect();
     format!("\"{}\"", clean.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
@@ -646,19 +518,12 @@ fn page_of(mut uids: Vec<u32>, below: Option<u32>) -> (Vec<u32>, Option<String>)
     uids.sort_unstable_by(|a, b| b.cmp(a));
     let more = uids.len() > PAGE;
     uids.truncate(PAGE);
-    let next = if more {
-        uids.last().map(|u| u.to_string())
-    } else {
-        None
-    };
+    let next = if more { uids.last().map(|u| u.to_string()) } else { None };
     (uids, next)
 }
 
 fn uid_set(uids: &[u32]) -> String {
-    uids.iter()
-        .map(u32::to_string)
-        .collect::<Vec<_>>()
-        .join(",")
+    uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
 }
 
 fn flags_of(f: &Fetch) -> (bool, bool) {
@@ -678,18 +543,12 @@ fn flags_of(f: &Fetch) -> (bool, bool) {
 fn date_ms(f: &Fetch, parsed: Option<&mail_parser::Message>) -> i64 {
     f.internal_date()
         .map(|d| d.timestamp_millis())
-        .or_else(|| {
-            parsed
-                .and_then(|m| m.date())
-                .map(|d| d.to_timestamp() * 1000)
-        })
+        .or_else(|| parsed.and_then(|m| m.date()).map(|d| d.to_timestamp() * 1000))
         .unwrap_or(0)
 }
 
 fn from_line(m: &mail_parser::Message) -> String {
-    let Some(a) = m.from().and_then(|f| f.first()) else {
-        return String::new();
-    };
+    let Some(a) = m.from().and_then(|f| f.first()) else { return String::new() };
     match (a.name(), a.address()) {
         (Some(n), Some(e)) => format!("{n} <{e}>"),
         (None, Some(e)) => e.to_string(),
@@ -738,12 +597,7 @@ fn summary(account: &str, f: &Fetch) -> Option<MessageSummary> {
 }
 
 /// One page of the folder view. `q` uses the Inbox's Gmail-style syntax.
-pub async fn list(
-    cfg: &Config,
-    account: &str,
-    q: &str,
-    page: Option<&str>,
-) -> Result<ListPage, String> {
+pub async fn list(cfg: &Config, account: &str, q: &str, page: Option<&str>) -> Result<ListPage, String> {
     let below = page.and_then(|p| p.parse::<u32>().ok());
     let keys = search_keys(cfg, q);
     let cfg2 = cfg.clone();
@@ -751,48 +605,27 @@ pub async fn list(
     with_session(cfg, move |s| {
         Box::pin(async move {
             home_folder(&cfg2, s).await?;
-            let found = s
-                .uid_search(&keys)
-                .await
-                .map_err(|e| format!("Search failed: {e}"))?;
+            let found = s.uid_search(&keys).await.map_err(|e| format!("Search failed: {e}"))?;
             let (uids, next) = page_of(found.into_iter().collect(), below);
             if uids.is_empty() {
-                return Ok(ListPage {
-                    messages: vec![],
-                    next_page_token: None,
-                });
+                return Ok(ListPage { messages: vec![], next_page_token: None });
             }
             // The first 16 KB is enough for headers and a snippet.
             let stream = s
-                .uid_fetch(
-                    uid_set(&uids),
-                    "(UID FLAGS INTERNALDATE BODY.PEEK[]<0.16384>)",
-                )
+                .uid_fetch(uid_set(&uids), "(UID FLAGS INTERNALDATE BODY.PEEK[]<0.16384>)")
                 .await
                 .map_err(|e| format!("Could not load messages: {e}"))?;
-            let fetched: Vec<Fetch> = stream
-                .try_collect()
-                .await
-                .map_err(|e| format!("Could not load messages: {e}"))?;
-            let mut messages: Vec<MessageSummary> = fetched
-                .iter()
-                .filter_map(|f| summary(&account, f))
-                .collect();
+            let fetched: Vec<Fetch> = stream.try_collect().await.map_err(|e| format!("Could not load messages: {e}"))?;
+            let mut messages: Vec<MessageSummary> = fetched.iter().filter_map(|f| summary(&account, f)).collect();
             messages.sort_by_key(|m| std::cmp::Reverse(m.date));
-            Ok(ListPage {
-                messages,
-                next_page_token: next,
-            })
+            Ok(ListPage { messages, next_page_token: next })
         })
     })
     .await
 }
 
 fn text_to_html(t: &str) -> String {
-    let esc = t
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
+    let esc = t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     format!("<pre style=\"white-space:pre-wrap;font:14px/1.5 system-ui\">{esc}</pre>")
 }
 
@@ -822,66 +655,34 @@ pub async fn get(cfg: &Config, account: &str, id: &str) -> Result<FullMessage, S
                 .uid_fetch(uid.to_string(), "(UID FLAGS INTERNALDATE BODY.PEEK[])")
                 .await
                 .map_err(|e| format!("Could not open the message: {e}"))?;
-            let fetched: Vec<Fetch> = stream
-                .try_collect()
-                .await
-                .map_err(|e| format!("Could not open the message: {e}"))?;
-            let f = fetched
-                .iter()
-                .find(|f| f.uid == Some(uid))
-                .ok_or("That message is gone. It may have been moved or deleted.")?;
+            let fetched: Vec<Fetch> = stream.try_collect().await.map_err(|e| format!("Could not open the message: {e}"))?;
+            let f = fetched.iter().find(|f| f.uid == Some(uid)).ok_or("That message is gone. It may have been moved or deleted.")?;
             let summary = summary(&account, f).ok_or("That message could not be read.")?;
             let raw = f.body().unwrap_or_default();
-            let m = mail_parser::MessageParser::default()
-                .parse(raw)
-                .ok_or("That message could not be read.")?;
+            let m = mail_parser::MessageParser::default().parse(raw).ok_or("That message could not be read.")?;
             let text = m.body_text(0).map(|t| t.into_owned()).unwrap_or_default();
             let html = match m.body_html(0) {
-                Some(h)
-                    if m.html_body_count() > 0
-                        && !m.html_body.iter().all(|i| m.text_body.contains(i)) =>
-                {
-                    sanitize(&h)
-                }
+                Some(h) if m.html_body_count() > 0 && !m.html_body.iter().all(|i| m.text_body.contains(i)) => sanitize(&h),
                 _ => text_to_html(&text),
             };
-            let attachments = m
-                .attachments()
-                .map(|a| a.attachment_name().unwrap_or("attachment").to_string())
-                .collect();
+            let attachments = m.attachments().map(|a| a.attachment_name().unwrap_or("attachment").to_string()).collect();
             if summary.unread {
                 let _ = store(s, uid, "+FLAGS.SILENT (\\Seen)").await;
             }
-            Ok(FullMessage {
-                to: addresses(m.to()),
-                cc: addresses(m.cc()),
-                summary,
-                html,
-                text,
-                attachments,
-                web_url: String::new(),
-            })
+            Ok(FullMessage { to: addresses(m.to()), cc: addresses(m.cc()), summary, html, text, attachments, web_url: String::new() })
         })
     })
     .await
 }
 
 async fn store(s: &mut Session, uid: u32, what: &str) -> Result<(), String> {
-    let stream = s
-        .uid_store(uid.to_string(), what)
-        .await
-        .map_err(|e| e.to_string())?;
+    let stream = s.uid_store(uid.to_string(), what).await.map_err(|e| e.to_string())?;
     let _: Vec<Fetch> = stream.try_collect().await.map_err(|e| e.to_string())?;
     Ok(())
 }
 
 /// The Inbox's label changes (Gmail names) done with IMAP flags and moves.
-pub async fn modify(
-    cfg: &Config,
-    id: &str,
-    add: &[String],
-    remove: &[String],
-) -> Result<(), String> {
+pub async fn modify(cfg: &Config, id: &str, add: &[String], remove: &[String]) -> Result<(), String> {
     let uid: u32 = id.parse().map_err(|_| "bad message id")?;
     let (add, remove) = (add.to_vec(), remove.to_vec());
     let cfg2 = cfg.clone();
@@ -930,42 +731,20 @@ pub async fn unread(cfg: &Config, account: &str) -> Unread {
         Box::pin(async move {
             if cfg2.is_gmail() {
                 home_folder(&cfg2, s).await?;
-                let primary = s
-                    .uid_search("X-GM-RAW \"in:inbox category:primary is:unread\"")
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .len();
-                let inbox = s
-                    .uid_search("X-GM-RAW \"in:inbox is:unread\"")
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .len();
+                let primary = s.uid_search("X-GM-RAW \"in:inbox category:primary is:unread\"").await.map_err(|e| e.to_string())?.len();
+                let inbox = s.uid_search("X-GM-RAW \"in:inbox is:unread\"").await.map_err(|e| e.to_string())?.len();
                 Ok((primary as i64, inbox as i64))
             } else {
                 s.examine("INBOX").await.map_err(|e| e.to_string())?;
-                let n = s
-                    .uid_search("UNSEEN")
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .len() as i64;
+                let n = s.uid_search("UNSEEN").await.map_err(|e| e.to_string())?.len() as i64;
                 Ok((n, n))
             }
         })
     })
     .await;
     match r {
-        Ok((primary, inbox)) => Unread {
-            account: account.to_string(),
-            primary,
-            inbox,
-            error: None,
-        },
-        Err(e) => Unread {
-            account: account.to_string(),
-            primary: 0,
-            inbox: 0,
-            error: Some(e),
-        },
+        Ok((primary, inbox)) => Unread { account: account.to_string(), primary, inbox, error: None },
+        Err(e) => Unread { account: account.to_string(), primary: 0, inbox: 0, error: Some(e) },
     }
 }
 
@@ -973,27 +752,14 @@ pub async fn unread(cfg: &Config, account: &str) -> Unread {
 /// same senders and subject words the Gmail search uses.
 pub fn money_keys(cfg: &Config, since: i64) -> String {
     use crate::money::parsers::{MONEY_SENDERS, MONEY_SUBJECTS};
-    let date = chrono::DateTime::from_timestamp(since, 0)
-        .unwrap_or_default()
-        .format("%d-%b-%Y")
-        .to_string();
+    let date = chrono::DateTime::from_timestamp(since, 0).unwrap_or_default().format("%d-%b-%Y").to_string();
     if cfg.is_gmail() {
-        return format!(
-            "X-GM-RAW {}",
-            quote(&format!(
-                "({}) after:{since}",
-                crate::money::parsers::money_query()
-            ))
-        );
+        return format!("X-GM-RAW {}", quote(&format!("({}) after:{since}", crate::money::parsers::money_query())));
     }
     let terms: Vec<String> = MONEY_SENDERS
         .iter()
         .map(|s| format!("FROM {}", quote(s)))
-        .chain(
-            MONEY_SUBJECTS
-                .iter()
-                .map(|s| format!("SUBJECT {}", quote(s))),
-        )
+        .chain(MONEY_SUBJECTS.iter().map(|s| format!("SUBJECT {}", quote(s))))
         .collect();
     // IMAP's OR takes two keys: fold the list into nested ORs.
     let mut it = terms.into_iter().rev();
@@ -1030,27 +796,13 @@ pub async fn money_mail(
     with_session_for(cfg, MONEY_TIMEOUT, move |s| {
         Box::pin(async move {
             home_folder(&cfg2, s).await?;
-            let mut uids: Vec<u32> = s
-                .uid_search(&keys)
-                .await
-                .map_err(|e| format!("Search failed: {e}"))?
-                .into_iter()
-                .collect();
+            let mut uids: Vec<u32> = s.uid_search(&keys).await.map_err(|e| format!("Search failed: {e}"))?.into_iter().collect();
             uids.sort_unstable_by(|a, b| b.cmp(a));
-            let mut ids: std::collections::HashMap<u32, String> = uids
-                .iter()
-                .map(|u| (*u, format!("imap:{account}:{u}")))
-                .collect();
+            let mut ids: std::collections::HashMap<u32, String> = uids.iter().map(|u| (*u, format!("imap:{account}:{u}"))).collect();
             if cfg2.is_gmail() {
                 for chunk in uids.chunks(500) {
-                    let stream = s
-                        .uid_fetch(uid_set(chunk), "(UID X-GM-MSGID)")
-                        .await
-                        .map_err(|e| format!("Could not load messages: {e}"))?;
-                    let fetched: Vec<Fetch> = stream
-                        .try_collect()
-                        .await
-                        .map_err(|e| format!("Could not load messages: {e}"))?;
+                    let stream = s.uid_fetch(uid_set(chunk), "(UID X-GM-MSGID)").await.map_err(|e| format!("Could not load messages: {e}"))?;
+                    let fetched: Vec<Fetch> = stream.try_collect().await.map_err(|e| format!("Could not load messages: {e}"))?;
                     for f in &fetched {
                         if let (Some(uid), Some(gid)) = (f.uid, f.gmail_msg_id()) {
                             ids.insert(uid, format!("{gid:x}"));
@@ -1070,20 +822,11 @@ pub async fn money_mail(
                     .uid_fetch(uid_set(chunk), "(UID INTERNALDATE BODY.PEEK[]<0.200000>)")
                     .await
                     .map_err(|e| format!("Could not load messages: {e}"))?;
-                let fetched: Vec<Fetch> = stream
-                    .try_collect()
-                    .await
-                    .map_err(|e| format!("Could not load messages: {e}"))?;
+                let fetched: Vec<Fetch> = stream.try_collect().await.map_err(|e| format!("Could not load messages: {e}"))?;
                 for f in &fetched {
-                    let (Some(uid), Some(raw)) = (f.uid, f.body()) else {
-                        continue;
-                    };
-                    let Some(id) = ids.get(&uid).cloned() else {
-                        continue;
-                    };
-                    let Some(m) = mail_parser::MessageParser::default().parse(raw) else {
-                        continue;
-                    };
+                    let (Some(uid), Some(raw)) = (f.uid, f.body()) else { continue };
+                    let Some(id) = ids.get(&uid).cloned() else { continue };
+                    let Some(m) = mail_parser::MessageParser::default().parse(raw) else { continue };
                     out.push(MoneyMail {
                         id,
                         from: from_line(&m),
@@ -1093,11 +836,7 @@ pub async fn money_mail(
                     });
                 }
             }
-            Ok(crate::money::Fetched {
-                scanned,
-                mails: out,
-                complete: !capped,
-            })
+            Ok(crate::money::Fetched { scanned, mails: out, complete: !capped })
         })
     })
     .await
@@ -1110,22 +849,11 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn local_bridge_starttls() {
-        let port: u16 = std::env::var("ARU_LOCAL_IMAP_PORT")
-            .unwrap()
-            .parse()
-            .unwrap();
+        let port: u16 = std::env::var("ARU_LOCAL_IMAP_PORT").unwrap().parse().unwrap();
         let password = std::env::var("ARU_LOCAL_IMAP_PASS").unwrap();
-        let cfg = Config {
-            host: "127.0.0.1".into(),
-            port,
-            user: "me@proton.me".into(),
-            password,
-        };
+        let cfg = Config { host: "127.0.0.1".into(), port, user: "me@proton.me".into(), password };
         verify(&cfg).await.unwrap();
-        let bad = Config {
-            password: "wrong".into(),
-            ..cfg
-        };
+        let bad = Config { password: "wrong".into(), ..cfg };
         assert!(verify(&bad).await.is_err());
     }
 
@@ -1144,10 +872,7 @@ mod tests {
         assert_eq!(server_for("x@me.com").0, "imap.mail.me.com");
         assert_eq!(server_for("x@company.io"), ("imap.company.io".into(), 993));
         assert_eq!(server_for("x@proton.me"), ("127.0.0.1".into(), 1143));
-        assert_eq!(
-            app_password_url("imap.gmail.com", "a@gmail.com").as_deref(),
-            Some("https://myaccount.google.com/apppasswords?authuser=a%40gmail.com")
-        );
+        assert_eq!(app_password_url("imap.gmail.com", "a@gmail.com").as_deref(), Some("https://myaccount.google.com/apppasswords?authuser=a%40gmail.com"));
         assert_eq!(app_password_url("imap.company.io", "a@company.io"), None);
         assert_eq!(server_for("x@outlook.com").0, "outlook.office365.com");
         assert_eq!(server_for("x@yahoo.co.in").0, "imap.mail.yahoo.com");
@@ -1156,45 +881,21 @@ mod tests {
 
     #[test]
     fn app_passwords() {
-        assert_eq!(
-            clean_password("imap.gmail.com", " abcd efgh ijkl mnop "),
-            "abcdefghijklmnop"
-        );
-        assert_eq!(
-            clean_password("imap.company.io", "my secret pw"),
-            "my secret pw"
-        );
+        assert_eq!(clean_password("imap.gmail.com", " abcd efgh ijkl mnop "), "abcdefghijklmnop");
+        assert_eq!(clean_password("imap.company.io", "my secret pw"), "my secret pw");
         assert!(looks_like_app_password("abcd efgh ijkl mnop"));
         assert!(looks_like_app_password("abcdefghijklmnop"));
         assert!(looks_like_app_password("abcd-efgh-ijkl-mnop"));
         assert!(!looks_like_app_password("hello world"));
-        assert!(!looks_like_app_password(
-            "https://example.com/abcdefghijklmn"
-        ));
+        assert!(!looks_like_app_password("https://example.com/abcdefghijklmn"));
         assert!(!looks_like_app_password("abcdefgh ijklmnop"));
         // Copied from a web page: non-breaking spaces, zero-width spaces.
-        assert!(looks_like_app_password(
-            "abcd\u{a0}efgh\u{a0}ijkl\u{a0}mnop"
-        ));
-        assert!(looks_like_app_password(
-            "\u{200b}abcd efgh ijkl mnop\u{200b}\n"
-        ));
-        assert_eq!(
-            clean_password("imap.gmail.com", "abcd\u{a0}efgh\u{200b} ijkl\tmnop"),
-            "abcdefghijklmnop"
-        );
-        assert_eq!(
-            clean_password("imap.mail.me.com", "\u{feff}abcd-efgh-ijkl-mnop "),
-            "abcd-efgh-ijkl-mnop"
-        );
-        assert_eq!(
-            clean_password("imap.gmail.com", "\"abcd efgh ijkl mnop\""),
-            "abcdefghijklmnop"
-        );
-        assert_eq!(
-            clean_password("imap.company.io", "\"quoted\""),
-            "\"quoted\""
-        );
+        assert!(looks_like_app_password("abcd\u{a0}efgh\u{a0}ijkl\u{a0}mnop"));
+        assert!(looks_like_app_password("\u{200b}abcd efgh ijkl mnop\u{200b}\n"));
+        assert_eq!(clean_password("imap.gmail.com", "abcd\u{a0}efgh\u{200b} ijkl\tmnop"), "abcdefghijklmnop");
+        assert_eq!(clean_password("imap.mail.me.com", "\u{feff}abcd-efgh-ijkl-mnop "), "abcd-efgh-ijkl-mnop");
+        assert_eq!(clean_password("imap.gmail.com", "\"abcd efgh ijkl mnop\""), "abcdefghijklmnop");
+        assert_eq!(clean_password("imap.company.io", "\"quoted\""), "\"quoted\"");
     }
 
     /// Aru's real sign-in path against real servers, with made-up accounts:
@@ -1205,52 +906,18 @@ mod tests {
     #[ignore]
     async fn real_servers() {
         for (host, user, pw) in [
-            (
-                "imap.gmail.com",
-                "aru.probe.test.4821@gmail.com",
-                "abcdefghijklmnop",
-            ),
-            (
-                "imap.mail.yahoo.com",
-                "aru.probe.test.4821@yahoo.com",
-                "abcdefghijklmnop",
-            ),
-            (
-                "imap.mail.me.com",
-                "aru.probe.test.4821@icloud.com",
-                "abcd-efgh-ijkl-mnop",
-            ),
-            (
-                "imap.zoho.com",
-                "aru.probe.test.4821@zohomail.com",
-                "abcdefghijklmnop",
-            ),
-            (
-                "imap.fastmail.com",
-                "aru.probe.test.4821@fastmail.com",
-                "abcdefghijklmnop",
-            ),
+            ("imap.gmail.com", "aru.probe.test.4821@gmail.com", "abcdefghijklmnop"),
+            ("imap.mail.yahoo.com", "aru.probe.test.4821@yahoo.com", "abcdefghijklmnop"),
+            ("imap.mail.me.com", "aru.probe.test.4821@icloud.com", "abcd-efgh-ijkl-mnop"),
+            ("imap.zoho.com", "aru.probe.test.4821@zohomail.com", "abcdefghijklmnop"),
+            ("imap.fastmail.com", "aru.probe.test.4821@fastmail.com", "abcdefghijklmnop"),
             ("imap.gmx.com", "aru.probe.test.4821@gmx.com", "pässwörd"),
-            (
-                "outlook.office365.com",
-                "aru.probe.test.4821@outlook.com",
-                "abcdefghijklmnop",
-            ),
+            ("outlook.office365.com", "aru.probe.test.4821@outlook.com", "abcdefghijklmnop"),
         ] {
-            let cfg = Config {
-                host: host.into(),
-                port: 993,
-                user: user.into(),
-                password: pw.into(),
-            };
-            let Err(err) = open(&cfg).await else {
-                panic!("{host}: a made-up account signed in")
-            };
+            let cfg = Config { host: host.into(), port: 993, user: user.into(), password: pw.into() };
+            let Err(err) = open(&cfg).await else { panic!("{host}: a made-up account signed in") };
             println!("{host}: {err}");
-            assert!(
-                err.contains("didn't accept") || err == MICROSOFT_NO,
-                "{host}: {err}"
-            );
+            assert!(err.contains("didn't accept") || err == MICROSOFT_NO, "{host}: {err}");
         }
     }
 
@@ -1258,49 +925,23 @@ mod tests {
     /// 10 Dec 2026), as async-imap reports it.
     #[test]
     fn login_errors() {
-        let cfg = |host: &str| Config {
-            host: host.into(),
-            port: 993,
-            user: "me@example.com".into(),
-            password: String::new(),
-        };
-        let no = |info: &str| {
-            format!("no response: code: Some(AuthenticationFailed), info: Some(\"{info}\")")
-        };
-        let gmail =
-            friendly_login_error(&cfg("imap.gmail.com"), &no("Invalid credentials (Failure)"));
-        assert!(
-            gmail.contains("app password") && gmail.contains("me@example.com"),
-            "{gmail}"
-        );
-        let app = Config {
-            password: "abcdefghijklmnop".into(),
-            ..cfg("imap.gmail.com")
-        };
+        let cfg = |host: &str| Config { host: host.into(), port: 993, user: "me@example.com".into(), password: String::new() };
+        let no = |info: &str| format!("no response: code: Some(AuthenticationFailed), info: Some(\"{info}\")");
+        let gmail = friendly_login_error(&cfg("imap.gmail.com"), &no("Invalid credentials (Failure)"));
+        assert!(gmail.contains("app password") && gmail.contains("me@example.com"), "{gmail}");
+        let app = Config { password: "abcdefghijklmnop".into(), ..cfg("imap.gmail.com") };
         let m = friendly_login_error(&app, &no("Invalid credentials (Failure)"));
-        assert!(
-            m.contains("didn't accept that app password") && m.contains("me@example.com"),
-            "{m}"
-        );
-        let normal = Config {
-            password: "MyGmail2026!".into(),
-            ..cfg("imap.gmail.com")
-        };
+        assert!(m.contains("didn't accept that app password") && m.contains("me@example.com"), "{m}");
+        let normal = Config { password: "MyGmail2026!".into(), ..cfg("imap.gmail.com") };
         let m = friendly_login_error(&normal, &no("Invalid credentials (Failure)"));
-        assert!(
-            m.contains("isn't an app password") && m.contains("2-Step Verification"),
-            "{m}"
-        );
+        assert!(m.contains("isn't an app password") && m.contains("2-Step Verification"), "{m}");
         for (host, info) in [
             ("imap.mail.yahoo.com", "LOGIN Invalid credentials"),
             ("imap.mail.me.com", "Authentication Failed"),
             ("imap.zoho.com", "Invalid credentials(Failure)"),
             ("imap.aol.com", "LOGIN Invalid credentials"),
             ("imap.gmx.com", "authentication failed"),
-            (
-                "imap.yandex.com",
-                "LOGIN invalid credentials or IMAP is disabled sc=abc",
-            ),
+            ("imap.yandex.com", "LOGIN invalid credentials or IMAP is disabled sc=abc"),
             ("imap.acme.io", "LOGIN failed."),
         ] {
             let m = friendly_login_error(&cfg(host), &no(info));
@@ -1309,26 +950,14 @@ mod tests {
         }
         let fm = friendly_login_error(&cfg("imap.fastmail.com"), "no response: code: None, info: Some(\"Incorrect username, password or access token.\")");
         assert!(fm.starts_with("Fastmail didn't accept"), "{fm}");
-        let ms = friendly_login_error(
-            &cfg("outlook.office365.com"),
-            "no response: code: None, info: Some(\"Basic authentication is disabled.\")",
-        );
+        let ms = friendly_login_error(&cfg("outlook.office365.com"), "no response: code: None, info: Some(\"Basic authentication is disabled.\")");
         assert_eq!(ms, MICROSOFT_NO);
         let web = friendly_login_error(&cfg("imap.gmail.com"), &no("[ALERT] Please log in via your web browser: https://support.google.com/mail/accounts/answer/78754 (Failure)"));
         assert!(web.contains("confirm it was you"), "{web}");
-        let zoho = friendly_login_error(
-            &cfg("imap.zoho.com"),
-            "no response: code: None, info: Some(\"You are yet to enable IMAP for your account.\")",
-        );
+        let zoho = friendly_login_error(&cfg("imap.zoho.com"), "no response: code: None, info: Some(\"You are yet to enable IMAP for your account.\")");
         assert!(zoho.contains("IMAP Access"), "{zoho}");
-        let odd = friendly_login_error(
-            &cfg("imap.acme.io"),
-            "no response: code: None, info: Some(\"Account \\\"x\\\" suspended\")",
-        );
-        assert_eq!(
-            odd,
-            "Your mail server didn't let Aru sign in. It said: \"Account \"x\" suspended\""
-        );
+        let odd = friendly_login_error(&cfg("imap.acme.io"), "no response: code: None, info: Some(\"Account \\\"x\\\" suspended\")");
+        assert_eq!(odd, "Your mail server didn't let Aru sign in. It said: \"Account \"x\" suspended\"");
     }
 
     #[test]
@@ -1336,29 +965,15 @@ mod tests {
         assert_eq!(translate_query("in:inbox category:primary"), "ALL");
         assert_eq!(translate_query("in:inbox is:unread"), "UNSEEN");
         assert_eq!(translate_query("is:starred"), "FLAGGED");
-        assert_eq!(
-            translate_query("in:inbox from:amazon invoice"),
-            "FROM \"amazon\" TEXT \"invoice\""
-        );
-        assert_eq!(
-            translate_query("say \"hi\" newer_than:2d"),
-            "TEXT \"say\" TEXT \"\\\"hi\\\"\""
-        );
+        assert_eq!(translate_query("in:inbox from:amazon invoice"), "FROM \"amazon\" TEXT \"invoice\"");
+        assert_eq!(translate_query("say \"hi\" newer_than:2d"), "TEXT \"say\" TEXT \"\\\"hi\\\"\"");
         assert_eq!(quote("₹ back\\slash"), "\" back\\\\slash\"");
     }
 
     #[test]
     fn gmail_uses_its_own_search() {
-        let g = Config {
-            host: "imap.gmail.com".into(),
-            port: 993,
-            user: "a@gmail.com".into(),
-            password: "x".into(),
-        };
-        assert_eq!(
-            search_keys(&g, "in:inbox category:primary"),
-            "X-GM-RAW \"in:inbox category:primary\""
-        );
+        let g = Config { host: "imap.gmail.com".into(), port: 993, user: "a@gmail.com".into(), password: "x".into() };
+        assert_eq!(search_keys(&g, "in:inbox category:primary"), "X-GM-RAW \"in:inbox category:primary\"");
         let k = money_keys(&g, 1_700_000_000);
         assert!(k.starts_with("X-GM-RAW \"(from:("), "{k}");
         assert!(k.ends_with("after:1700000000\""));
@@ -1366,17 +981,9 @@ mod tests {
 
     #[test]
     fn money_search_for_other_servers() {
-        let z = Config {
-            host: "imap.zoho.in".into(),
-            port: 993,
-            user: "a@zohomail.in".into(),
-            password: "x".into(),
-        };
+        let z = Config { host: "imap.zoho.in".into(), port: 993, user: "a@zohomail.in".into(), password: "x".into() };
         let k = money_keys(&z, 1_700_000_000);
-        assert!(
-            k.starts_with("SINCE 14-Nov-2023 (OR FROM \"famapp.in\" (OR FROM"),
-            "{k}"
-        );
+        assert!(k.starts_with("SINCE 14-Nov-2023 (OR FROM \"famapp.in\" (OR FROM"), "{k}");
         assert!(k.contains("SUBJECT \"order confirmation\""));
         assert_eq!(k.matches('(').count(), k.matches(')').count());
     }
@@ -1396,9 +1003,7 @@ mod tests {
     #[test]
     fn parses_a_message_summary_fields() {
         let raw = b"From: \"Shop\" <orders@shop.example>\r\nTo: me@example.com\r\nSubject: Your receipt\r\nDate: Thu, 03 Dec 2026 10:00:00 +0000\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nTotal: \xe2\x82\xb9470.82\r\nThanks!\r\n";
-        let m = mail_parser::MessageParser::default()
-            .parse(&raw[..])
-            .unwrap();
+        let m = mail_parser::MessageParser::default().parse(&raw[..]).unwrap();
         assert_eq!(from_line(&m), "Shop <orders@shop.example>");
         assert_eq!(m.subject(), Some("Your receipt"));
         assert!(plain_text(&m).contains("₹470.82"));
@@ -1408,9 +1013,7 @@ mod tests {
     #[test]
     fn html_only_mail_becomes_text() {
         let raw = b"From: a@b.c\r\nSubject: x\r\nContent-Type: text/html\r\n\r\n<p>Paid <b>Rs. 50</b></p>";
-        let m = mail_parser::MessageParser::default()
-            .parse(&raw[..])
-            .unwrap();
+        let m = mail_parser::MessageParser::default().parse(&raw[..]).unwrap();
         assert!(plain_text(&m).contains("Rs. 50"));
     }
 }

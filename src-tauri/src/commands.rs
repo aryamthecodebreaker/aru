@@ -9,10 +9,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::google::{calendar, gmail, oauth};
 use crate::notch::{self, NotchState, Rect};
-use crate::system::{
-    audio, clipboard, color, controls, convert, font, fx, media, procs, screentime, startup_apps,
-    stats, weather,
-};
+use crate::system::{audio, clipboard, color, controls, convert, font, fx, media, procs, screentime, startup_apps, stats, weather};
 use crate::{claude_stats, db, mail, money, mycal, timers::Timer, usage, vault, AppState};
 
 type R<T> = Result<T, String>;
@@ -22,11 +19,7 @@ fn now_ms() -> i64 {
 }
 
 fn setting(state: &AppState, key: &str) -> Option<String> {
-    state
-        .db
-        .lock()
-        .ok()
-        .and_then(|db| db::get_setting(&db, key))
+    state.db.lock().ok().and_then(|db| db::get_setting(&db, key))
 }
 
 fn sql<T>(r: rusqlite::Result<T>) -> R<T> {
@@ -74,10 +67,7 @@ pub fn settings_set(app: AppHandle, state: State<AppState>, key: String, value: 
 
 /// Hand the saved snippets to the keyboard hook (starts or stops it).
 pub fn apply_snippets(state: &AppState) {
-    crate::snippets::configure(
-        setting(state, "snippets.items").as_deref(),
-        setting(state, "snippets.on").as_deref(),
-    );
+    crate::snippets::configure(setting(state, "snippets.items").as_deref(), setting(state, "snippets.on").as_deref());
 }
 
 #[tauri::command]
@@ -162,17 +152,12 @@ pub fn list_accounts(state: &AppState) -> R<Vec<Account>> {
     // Repair a blank default left behind by older builds (remove the last
     // account, then add one back): the first account becomes the default.
     if default.is_empty() {
-        if let Ok(first) = db.query_row(
-            "SELECT email FROM accounts ORDER BY added_at LIMIT 1",
-            [],
-            |r| r.get::<_, String>(0),
-        ) {
+        if let Ok(first) = db.query_row("SELECT email FROM accounts ORDER BY added_at LIMIT 1", [], |r| r.get::<_, String>(0)) {
             let _ = db::set_setting(&db, "calendar.default", &first);
             default = first;
         }
     }
-    let mut s =
-        sql(db.prepare("SELECT email, color, needs_auth, kind FROM accounts ORDER BY added_at"))?;
+    let mut s = sql(db.prepare("SELECT email, color, needs_auth, kind FROM accounts ORDER BY added_at"))?;
     let rows = sql(s.query_map([], |r| {
         let email: String = r.get(0)?;
         Ok(Account {
@@ -201,23 +186,9 @@ pub fn accounts_list(state: State<AppState>) -> R<Vec<Account>> {
 }
 
 #[tauri::command]
-pub async fn account_add(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    hint: Option<String>,
-) -> R<String> {
+pub async fn account_add(app: AppHandle, state: State<'_, AppState>, hint: Option<String>) -> R<String> {
     let opener = app.clone();
-    let email = oauth::add_account(
-        &state,
-        |url| {
-            opener
-                .opener()
-                .open_url(url, None::<&str>)
-                .map_err(|e| e.to_string())
-        },
-        hint,
-    )
-    .await?;
+    let email = oauth::add_account(&state, |url| opener.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()), hint).await?;
     let _ = app.emit("accounts:changed", &email);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.set_focus();
@@ -250,12 +221,7 @@ pub async fn imap_account_add(
 
 /// Save (or clear with "") an account's private calendar link.
 #[tauri::command]
-pub async fn account_set_calendar(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    email: String,
-    url: String,
-) -> R<()> {
+pub async fn account_set_calendar(app: AppHandle, state: State<'_, AppState>, email: String, url: String) -> R<()> {
     mail::set_calendar(&state, &email, &url).await?;
     let _ = app.emit("accounts:changed", &email);
     let _ = app.emit("calendar:changed", ());
@@ -314,12 +280,7 @@ pub struct MailPage {
 /// One page across one or more accounts, merged newest first. `pages` holds
 /// each account's next-page token from the previous call ("load more").
 #[tauri::command]
-pub async fn mail_list(
-    state: State<'_, AppState>,
-    accounts: Vec<String>,
-    q: String,
-    pages: HashMap<String, String>,
-) -> R<MailPage> {
+pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: String, pages: HashMap<String, String>) -> R<MailPage> {
     use futures_util::future::join_all;
     let st: &AppState = &state;
     let results = join_all(accounts.iter().map(|a| {
@@ -334,11 +295,7 @@ pub async fn mail_list(
         }
     }))
     .await;
-    let mut out = MailPage {
-        messages: vec![],
-        pages: HashMap::new(),
-        errors: HashMap::new(),
-    };
+    let mut out = MailPage { messages: vec![], pages: HashMap::new(), errors: HashMap::new() };
     for (acct, r) in results {
         match r {
             Ok(p) => {
@@ -357,11 +314,7 @@ pub async fn mail_list(
 }
 
 #[tauri::command]
-pub async fn mail_get(
-    state: State<'_, AppState>,
-    account: String,
-    id: String,
-) -> R<gmail::FullMessage> {
+pub async fn mail_get(state: State<'_, AppState>, account: String, id: String) -> R<gmail::FullMessage> {
     if let Some(cfg) = mail::imap_config_for(&state, &account) {
         return mail::imap::get(&cfg, &account, &id).await;
     }
@@ -373,19 +326,9 @@ pub async fn mail_get(
 }
 
 #[tauri::command]
-pub async fn mail_modify(
-    state: State<'_, AppState>,
-    account: String,
-    id: String,
-    add: Vec<String>,
-    remove: Vec<String>,
-) -> R<()> {
+pub async fn mail_modify(state: State<'_, AppState>, account: String, id: String, add: Vec<String>, remove: Vec<String>) -> R<()> {
     const OK: &[&str] = &["UNREAD", "STARRED", "INBOX", "IMPORTANT", "TRASH"];
-    if add
-        .iter()
-        .chain(remove.iter())
-        .any(|l| !OK.contains(&l.as_str()))
-    {
+    if add.iter().chain(remove.iter()).any(|l| !OK.contains(&l.as_str())) {
         return Err("unsupported label".into());
     }
     if let Some(cfg) = mail::imap_config_for(&state, &account) {
@@ -425,18 +368,10 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
         .into_iter()
         .map(|a| (a.email, a.color))
         .collect();
-    let mut out = EventsPage {
-        events: vec![],
-        errors: HashMap::new(),
-    };
+    let mut out = EventsPage { events: vec![], errors: HashMap::new() };
     for a in accounts {
         if a == mycal::ACCOUNT {
-            match state
-                .db
-                .lock()
-                .map_err(|_| "database busy".to_string())
-                .and_then(|db| sql(mycal::events(&db, from, to)))
-            {
+            match state.db.lock().map_err(|_| "database busy".to_string()).and_then(|db| sql(mycal::events(&db, from, to))) {
                 Ok(ev) => out.events.extend(ev),
                 Err(e) => {
                     out.errors.insert(mycal::CALENDAR.into(), e);
@@ -462,12 +397,7 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
 }
 
 #[tauri::command]
-pub async fn calendar_events(
-    state: State<'_, AppState>,
-    accounts: Vec<String>,
-    from: i64,
-    to: i64,
-) -> R<EventsPage> {
+pub async fn calendar_events(state: State<'_, AppState>, accounts: Vec<String>, from: i64, to: i64) -> R<EventsPage> {
     if to <= from || to - from > 120 * 86_400 {
         return Err("date range too large".into());
     }
@@ -502,67 +432,22 @@ pub struct CalProblem {
 /// its last known events (so a blip offline doesn't empty the board), but
 /// only while it is still a visible account: a removed or hidden calendar,
 /// or a slow answer from one, can never put events back.
-pub fn merge_refresh(
-    prev: &[calendar::Event],
-    page: EventsPage,
-    still_visible: &[String],
-    signed_out: &[String],
-    hidden: usize,
-    now: i64,
-) -> (Vec<calendar::Event>, CalStatus) {
-    let mut status = CalStatus {
-        hidden,
-        refreshed_at: now,
-        ..Default::default()
-    };
-    let mut events: Vec<calendar::Event> = page
-        .events
-        .into_iter()
-        .filter(|e| still_visible.contains(&e.account))
-        .collect();
-    let failed: Vec<(String, String)> = page
-        .errors
-        .into_iter()
-        .map(|(a, e)| {
-            (
-                if a == mycal::CALENDAR {
-                    mycal::ACCOUNT.to_string()
-                } else {
-                    a
-                },
-                e,
-            )
-        })
-        .collect();
-    status.checked = still_visible
-        .iter()
-        .filter(|a| !failed.iter().any(|(f, _)| f == *a))
-        .count();
+pub fn merge_refresh(prev: &[calendar::Event], page: EventsPage, still_visible: &[String], signed_out: &[String], hidden: usize, now: i64) -> (Vec<calendar::Event>, CalStatus) {
+    let mut status = CalStatus { hidden, refreshed_at: now, ..Default::default() };
+    let mut events: Vec<calendar::Event> = page.events.into_iter().filter(|e| still_visible.contains(&e.account)).collect();
+    let failed: Vec<(String, String)> = page.errors.into_iter().map(|(a, e)| (if a == mycal::CALENDAR { mycal::ACCOUNT.to_string() } else { a }, e)).collect();
+    status.checked = still_visible.iter().filter(|a| !failed.iter().any(|(f, _)| f == *a)).count();
     for (a, e) in failed {
         if !still_visible.contains(&a) {
             continue;
         }
-        let old: Vec<_> = prev
-            .iter()
-            .filter(|x| x.account == a && x.end > now)
-            .cloned()
-            .collect();
+        let old: Vec<_> = prev.iter().filter(|x| x.account == a && x.end > now).cloned().collect();
         let last_known = !old.is_empty();
         events.extend(old);
-        status.attention.push(CalProblem {
-            account: a,
-            reason: "error".into(),
-            detail: e,
-            last_known,
-        });
+        status.attention.push(CalProblem { account: a, reason: "error".into(), detail: e, last_known });
     }
     for a in signed_out {
-        status.attention.push(CalProblem {
-            account: a.clone(),
-            reason: "sign_in".into(),
-            detail: String::new(),
-            last_known: false,
-        });
+        status.attention.push(CalProblem { account: a.clone(), reason: "sign_in".into(), detail: String::new(), last_known: false });
     }
     status.attention.sort_by(|x, y| x.account.cmp(&y.account));
     events.sort_by_key(|e| e.start);
@@ -571,11 +456,7 @@ pub fn merge_refresh(
 
 #[tauri::command]
 pub fn calendar_status(state: State<AppState>) -> CalStatus {
-    state
-        .cache
-        .lock()
-        .map(|c| c.cal_status.clone())
-        .unwrap_or_default()
+    state.cache.lock().map(|c| c.cal_status.clone()).unwrap_or_default()
 }
 
 /// Upcoming events from the notch's cache (refreshed in the background).
@@ -593,18 +474,11 @@ pub fn calendar_upcoming(state: State<AppState>) -> Vec<calendar::Event> {
 /// changed event shows on the notch (and alerts) without waiting for the
 /// next background refresh.
 fn refresh_my_events_cache(state: &AppState) {
-    if setting(state, "calendar.hidden").is_some_and(|h| {
-        serde_json::from_str::<Vec<String>>(&h).is_ok_and(|v| v.iter().any(|x| x == mycal::ACCOUNT))
-    }) {
+    if setting(state, "calendar.hidden").is_some_and(|h| serde_json::from_str::<Vec<String>>(&h).is_ok_and(|v| v.iter().any(|x| x == mycal::ACCOUNT))) {
         return;
     }
     let now = chrono::Utc::now().timestamp();
-    let mine = state
-        .db
-        .lock()
-        .ok()
-        .and_then(|db| mycal::events(&db, now - 3600, now + 7 * 86_400).ok())
-        .unwrap_or_default();
+    let mine = state.db.lock().ok().and_then(|db| mycal::events(&db, now - 3600, now + 7 * 86_400).ok()).unwrap_or_default();
     if let Ok(mut c) = state.cache.lock() {
         c.events.retain(|e| e.account != mycal::ACCOUNT);
         c.events.extend(mine);
@@ -633,12 +507,7 @@ pub fn my_event_save(app: AppHandle, state: State<AppState>, event: mycal::MyEve
 /// this computer). Needs the calendar.events permission: accounts signed in
 /// before 0.2.11 get "Sign in again" first.
 #[tauri::command]
-pub async fn gcal_event_create(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    account: String,
-    event: calendar::NewEvent,
-) -> R<()> {
+pub async fn gcal_event_create(app: AppHandle, state: State<'_, AppState>, account: String, event: calendar::NewEvent) -> R<()> {
     calendar::create(&state, &account, &event).await?;
     let _ = app.emit("calendar:changed", ());
     Ok(())
@@ -662,13 +531,8 @@ pub fn money_accounts(state: &AppState) -> Vec<String> {
     let accounts = list_accounts(state).unwrap_or_default();
     let exists = |e: &String| accounts.iter().any(|a| &a.email == e);
     // A Money account that was since removed falls back to the default.
-    let configured = setting(state, "money.account")
-        .filter(|s| !s.is_empty())
-        .filter(exists);
-    let default = accounts
-        .iter()
-        .find(|a| a.calendar_default)
-        .map(|a| a.email.clone());
+    let configured = setting(state, "money.account").filter(|s| !s.is_empty()).filter(exists);
+    let default = accounts.iter().find(|a| a.calendar_default).map(|a| a.email.clone());
     configured.or(default).into_iter().collect()
 }
 
@@ -705,14 +569,7 @@ pub fn money_recent(state: State<AppState>, limit: i64) -> R<Vec<money::Txn>> {
 }
 
 #[tauri::command]
-pub fn money_override(
-    app: AppHandle,
-    state: State<AppState>,
-    id: i64,
-    category: String,
-    direction: String,
-    hidden: bool,
-) -> R<()> {
+pub fn money_override(app: AppHandle, state: State<AppState>, id: i64, category: String, direction: String, hidden: bool) -> R<()> {
     let db = state.db.lock().map_err(|_| "database busy")?;
     money::set_override(&db, id, &category, &direction, hidden)?;
     let _ = app.emit("money:changed", ());
@@ -730,9 +587,7 @@ pub fn subs_list(state: State<AppState>) -> R<Vec<money::Subscription>> {
 #[tauri::command]
 pub async fn usage_snapshot(state: State<'_, AppState>) -> R<usage::UsageSnapshot> {
     let dir = state.data_dir.clone();
-    tokio::task::spawn_blocking(move || usage::snapshot(&dir))
-        .await
-        .map_err(|e| e.to_string())
+    tokio::task::spawn_blocking(move || usage::snapshot(&dir)).await.map_err(|e| e.to_string())
 }
 
 fn exe_path() -> R<String> {
@@ -742,10 +597,7 @@ fn exe_path() -> R<String> {
     if let Some(p) = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()) {
         return Ok(p.to_string_lossy().into_owned());
     }
-    Ok(std::env::current_exe()
-        .map_err(|e| e.to_string())?
-        .to_string_lossy()
-        .into_owned())
+    Ok(std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned())
 }
 
 /// Seconds a permission request may wait for the notch, if that's on.
@@ -790,25 +642,15 @@ pub fn agents_hand_off(app: AppHandle, id: u64) {
 /// Turn "approve from the notch" on or off (and set how long to wait), then
 /// rewrite Claude Code's hooks to match.
 #[tauri::command]
-pub fn agents_set_approve(
-    app: AppHandle,
-    state: State<AppState>,
-    on: bool,
-    hold: Option<u64>,
-) -> R<()> {
+pub fn agents_set_approve(app: AppHandle, state: State<AppState>, on: bool, hold: Option<u64>) -> R<()> {
     {
         let db = state.db.lock().map_err(|_| "database busy")?;
-        db::set_setting(&db, "agents.approve", if on { "1" } else { "0" })
-            .map_err(|e| e.to_string())?;
+        db::set_setting(&db, "agents.approve", if on { "1" } else { "0" }).map_err(|e| e.to_string())?;
         if let Some(h) = hold {
-            db::set_setting(&db, "agents.hold", &h.clamp(10, 300).to_string())
-                .map_err(|e| e.to_string())?;
+            db::set_setting(&db, "agents.hold", &h.clamp(10, 300).to_string()).map_err(|e| e.to_string())?;
         }
     }
-    let _ = app.emit(
-        "settings:changed",
-        ("agents.approve", if on { "1" } else { "0" }),
-    );
+    let _ = app.emit("settings:changed", ("agents.approve", if on { "1" } else { "0" }));
     usage::refresh_hooks(&state.data_dir, &exe_path()?, approve_plan(&app)).map(|_| ())
 }
 
@@ -851,11 +693,7 @@ pub fn clip_delete(state: State<AppState>, id: i64) -> R<()> {
 #[tauri::command]
 pub fn clip_pin(state: State<AppState>, id: i64, pinned: bool) -> R<()> {
     let db = state.db.lock().map_err(|_| "database busy")?;
-    sql(db.execute(
-        "UPDATE clipboard SET pinned = ?2 WHERE id = ?1",
-        rusqlite::params![id, pinned as i64],
-    ))
-    .map(|_| ())
+    sql(db.execute("UPDATE clipboard SET pinned = ?2 WHERE id = ?1", rusqlite::params![id, pinned as i64])).map(|_| ())
 }
 
 #[tauri::command]
@@ -873,9 +711,7 @@ pub fn media_now(state: State<AppState>) -> Option<media::NowPlaying> {
 
 #[tauri::command]
 pub async fn media_control(action: String) -> R<()> {
-    tokio::task::spawn_blocking(move || media::control(&action))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || media::control(&action)).await.map_err(|e| e.to_string())?
 }
 
 // --------------------------------------------------------------- screentime
@@ -904,11 +740,7 @@ pub fn screentime_day(state: State<AppState>, day: String) -> R<Vec<AppTimePrett
     let db = state.db.lock().map_err(|_| "database busy")?;
     Ok(sql(screentime::day(&db, &day))?
         .into_iter()
-        .map(|a| AppTimePretty {
-            name: screentime::pretty(&a.app),
-            app: a.app,
-            seconds: a.seconds,
-        })
+        .map(|a| AppTimePretty { name: screentime::pretty(&a.app), app: a.app, seconds: a.seconds })
         .collect())
 }
 
@@ -927,9 +759,7 @@ pub async fn weather_get(state: State<'_, AppState>, force: bool) -> R<Option<we
             }
         }
     }
-    let Some(place) = weather_place(&state) else {
-        return Ok(None);
-    };
+    let Some(place) = weather_place(&state) else { return Ok(None) };
     let w = weather::fetch(&state.http, &place).await?;
     if let Ok(mut c) = state.cache.lock() {
         c.weather = Some(w.clone());
@@ -945,11 +775,7 @@ pub async fn weather_search(state: State<'_, AppState>, q: String) -> R<Vec<weat
 #[tauri::command]
 pub fn weather_set_place(state: State<AppState>, place: weather::Place) -> R<()> {
     let db = state.db.lock().map_err(|_| "database busy")?;
-    sql(db::set_setting(
-        &db,
-        "weather.place",
-        &serde_json::to_string(&place).map_err(|e| e.to_string())?,
-    ))?;
+    sql(db::set_setting(&db, "weather.place", &serde_json::to_string(&place).map_err(|e| e.to_string())?))?;
     if let Ok(mut c) = state.cache.lock() {
         c.weather = None;
     }
@@ -969,17 +795,8 @@ pub struct Note {
 #[tauri::command]
 pub fn notes_list(state: State<AppState>) -> R<Vec<Note>> {
     let db = state.db.lock().map_err(|_| "database busy")?;
-    let mut s = sql(db.prepare(
-        "SELECT id, body, pinned, updated FROM notes ORDER BY pinned DESC, updated DESC",
-    ))?;
-    let rows = sql(s.query_map([], |r| {
-        Ok(Note {
-            id: r.get(0)?,
-            body: r.get(1)?,
-            pinned: r.get::<_, i64>(2)? != 0,
-            updated: r.get(3)?,
-        })
-    }))?;
+    let mut s = sql(db.prepare("SELECT id, body, pinned, updated FROM notes ORDER BY pinned DESC, updated DESC"))?;
+    let rows = sql(s.query_map([], |r| Ok(Note { id: r.get(0)?, body: r.get(1)?, pinned: r.get::<_, i64>(2)? != 0, updated: r.get(3)? })))?;
     sql(rows.collect())
 }
 
@@ -989,17 +806,11 @@ pub fn note_save(state: State<AppState>, id: Option<i64>, body: String, pinned: 
     let now = chrono::Utc::now().timestamp();
     match id {
         Some(id) => {
-            sql(db.execute(
-                "UPDATE notes SET body = ?2, pinned = ?3, updated = ?4 WHERE id = ?1",
-                rusqlite::params![id, body, pinned as i64, now],
-            ))?;
+            sql(db.execute("UPDATE notes SET body = ?2, pinned = ?3, updated = ?4 WHERE id = ?1", rusqlite::params![id, body, pinned as i64, now]))?;
             Ok(id)
         }
         None => {
-            sql(db.execute(
-                "INSERT INTO notes(body, pinned, updated) VALUES (?1, ?2, ?3)",
-                rusqlite::params![body, pinned as i64, now],
-            ))?;
+            sql(db.execute("INSERT INTO notes(body, pinned, updated) VALUES (?1, ?2, ?3)", rusqlite::params![body, pinned as i64, now]))?;
             Ok(db.last_insert_rowid())
         }
     }
@@ -1015,9 +826,7 @@ pub fn note_delete(state: State<AppState>, id: i64) -> R<()> {
 
 /// Checkpoint the timers so they survive a restart (see timers.rs).
 pub fn save_timers(state: &AppState) {
-    let Some(cp) = state.timers.lock().ok().map(|t| t.checkpoint()) else {
-        return;
-    };
+    let Some(cp) = state.timers.lock().ok().map(|t| t.checkpoint()) else { return };
     if let Ok(db) = state.db.lock() {
         let _ = db::set_setting(&db, crate::timers::CHECKPOINT_KEY, &cp);
     }
@@ -1028,11 +837,7 @@ pub fn save_timers(state: &AppState) {
 /// checkpoint that can't be read is dropped: Aru starts with no timers
 /// rather than failing to start.
 pub fn restore_timers(state: &AppState) -> Vec<String> {
-    let saved = state
-        .db
-        .lock()
-        .ok()
-        .and_then(|db| db::get_setting(&db, crate::timers::CHECKPOINT_KEY));
+    let saved = state.db.lock().ok().and_then(|db| db::get_setting(&db, crate::timers::CHECKPOINT_KEY));
     let Some(json) = saved else { return vec![] };
     match crate::timers::Timers::restore(&json, now_ms()) {
         Ok(r) => {
@@ -1052,50 +857,27 @@ pub fn restore_timers(state: &AppState) -> Vec<String> {
 
 fn timers_changed(app: &AppHandle, state: &AppState) -> Vec<Timer> {
     save_timers(state);
-    let list = state
-        .timers
-        .lock()
-        .map(|t| t.list.clone())
-        .unwrap_or_default();
+    let list = state.timers.lock().map(|t| t.list.clone()).unwrap_or_default();
     let _ = app.emit("timers:changed", &list);
     list
 }
 
 #[tauri::command]
 pub fn timers_list(state: State<AppState>) -> Vec<Timer> {
-    state
-        .timers
-        .lock()
-        .map(|t| t.list.clone())
-        .unwrap_or_default()
+    state.timers.lock().map(|t| t.list.clone()).unwrap_or_default()
 }
 
 #[tauri::command]
-pub fn timer_start(
-    app: AppHandle,
-    state: State<AppState>,
-    label: String,
-    kind: String,
-    secs: i64,
-) -> R<Vec<Timer>> {
+pub fn timer_start(app: AppHandle, state: State<AppState>, label: String, kind: String, secs: i64) -> R<Vec<Timer>> {
     if !(1..=24 * 3600).contains(&secs) || !["timer", "focus", "break"].contains(&kind.as_str()) {
         return Err("invalid timer".into());
     }
-    state
-        .timers
-        .lock()
-        .map_err(|_| "busy")?
-        .start(&label, &kind, secs * 1000, now_ms());
+    state.timers.lock().map_err(|_| "busy")?.start(&label, &kind, secs * 1000, now_ms());
     Ok(timers_changed(&app, &state))
 }
 
 #[tauri::command]
-pub fn timer_action(
-    app: AppHandle,
-    state: State<AppState>,
-    id: u64,
-    action: String,
-) -> R<Vec<Timer>> {
+pub fn timer_action(app: AppHandle, state: State<AppState>, id: u64, action: String) -> R<Vec<Timer>> {
     {
         let mut t = state.timers.lock().map_err(|_| "busy")?;
         match action.as_str() {
@@ -1123,12 +905,8 @@ fn today() -> String {
 #[tauri::command]
 pub fn water_get(state: State<AppState>) -> Water {
     Water {
-        today: setting(&state, &format!("water.{}", today()))
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0),
-        goal: setting(&state, "water.goal")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(8),
+        today: setting(&state, &format!("water.{}", today())).and_then(|s| s.parse().ok()).unwrap_or(0),
+        goal: setting(&state, "water.goal").and_then(|s| s.parse().ok()).unwrap_or(8),
     }
 }
 
@@ -1137,14 +915,8 @@ pub fn water_add(state: State<AppState>, delta: i64) -> R<Water> {
     {
         let db = state.db.lock().map_err(|_| "database busy")?;
         let key = format!("water.{}", today());
-        let cur: i64 = db::get_setting(&db, &key)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0);
-        sql(db::set_setting(
-            &db,
-            &key,
-            &(cur + delta).clamp(0, 40).to_string(),
-        ))?;
+        let cur: i64 = db::get_setting(&db, &key).and_then(|s| s.parse().ok()).unwrap_or(0);
+        sql(db::set_setting(&db, &key, &(cur + delta).clamp(0, 40).to_string()))?;
     }
     Ok(water_get(state))
 }
@@ -1196,10 +968,7 @@ pub struct CommandStatus {
 
 #[tauri::command]
 pub fn command_status(app: AppHandle) -> CommandStatus {
-    CommandStatus {
-        hotkey: crate::launcher::hotkey_setting(&app),
-        active: crate::launcher::active_hotkey(),
-    }
+    CommandStatus { hotkey: crate::launcher::hotkey_setting(&app), active: crate::launcher::active_hotkey() }
 }
 
 #[tauri::command]
@@ -1230,22 +999,13 @@ pub async fn chrome_open(profile: Option<String>, incognito: bool, url: Option<S
 
 #[tauri::command]
 pub fn notch_test_alert(app: AppHandle) {
-    notch::alert(
-        &app,
-        "test",
-        "Aru is ready",
-        "Hover the pill to open it",
-        None,
-    );
+    notch::alert(&app, "test", "Aru is ready", "Hover the pill to open it", None);
 }
 
 // -------------------------------------------------------------------- vault
 
 fn vault_roots(state: &AppState) -> Vec<String> {
-    vault::parse_roots(
-        setting(state, "vault.roots").as_deref(),
-        setting(state, "vault.root").as_deref(),
-    )
+    vault::parse_roots(setting(state, "vault.roots").as_deref(), setting(state, "vault.root").as_deref())
 }
 
 fn save_vault_roots(state: &AppState, roots: &[String]) -> R<()> {
@@ -1256,18 +1016,12 @@ fn save_vault_roots(state: &AppState, roots: &[String]) -> R<()> {
 
 /// One of the saved vaults, by its path. The UI can't open an arbitrary folder.
 fn vault_root(state: &AppState, root: &str) -> R<PathBuf> {
-    if !vault_roots(state)
-        .iter()
-        .any(|r| r.eq_ignore_ascii_case(root))
-    {
+    if !vault_roots(state).iter().any(|r| r.eq_ignore_ascii_case(root)) {
         return Err("That vault isn't in Aru's list. Add it first.".into());
     }
     let p = PathBuf::from(root);
     if !p.is_dir() {
-        return Err(
-            "This vault folder no longer exists. Remove it, or add it again from its new place."
-                .into(),
-        );
+        return Err("This vault folder no longer exists. Remove it, or add it again from its new place.".into());
     }
     Ok(p)
 }
@@ -1292,19 +1046,14 @@ pub fn vault_add(state: State<AppState>, path: String) -> R<()> {
 /// Forget a vault. Its files are not touched.
 #[tauri::command]
 pub fn vault_remove(state: State<AppState>, path: String) -> R<()> {
-    let roots: Vec<String> = vault_roots(&state)
-        .into_iter()
-        .filter(|r| !r.eq_ignore_ascii_case(&path))
-        .collect();
+    let roots: Vec<String> = vault_roots(&state).into_iter().filter(|r| !r.eq_ignore_ascii_case(&path)).collect();
     save_vault_roots(&state, &roots)
 }
 
 #[tauri::command]
 pub async fn vault_tree(state: State<'_, AppState>, root: String) -> R<Vec<vault::Node>> {
     let root = vault_root(&state, &root)?;
-    tokio::task::spawn_blocking(move || vault::tree(&root))
-        .await
-        .map_err(|e| e.to_string())
+    tokio::task::spawn_blocking(move || vault::tree(&root)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1323,15 +1072,9 @@ pub fn vault_create(state: State<AppState>, root: String, rel: String, body: Str
 }
 
 #[tauri::command]
-pub async fn vault_search(
-    state: State<'_, AppState>,
-    root: String,
-    q: String,
-) -> R<Vec<vault::Hit>> {
+pub async fn vault_search(state: State<'_, AppState>, root: String, q: String) -> R<Vec<vault::Hit>> {
     let root = vault_root(&state, &root)?;
-    tokio::task::spawn_blocking(move || vault::search(&root, &q))
-        .await
-        .map_err(|e| e.to_string())
+    tokio::task::spawn_blocking(move || vault::search(&root, &q)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1342,9 +1085,7 @@ pub fn app_quit(app: AppHandle) {
 // -------------------------------------------------------------- system stats
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> R<T> {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| e.to_string())
+    tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1462,9 +1203,7 @@ pub fn file_open(app: AppHandle, path: String) -> R<()> {
     if !std::path::Path::new(&path).exists() {
         return Err("That file is no longer there.".into());
     }
-    app.opener()
-        .open_path(path, None::<&str>)
-        .map_err(|e| e.to_string())
+    app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]
@@ -1475,29 +1214,14 @@ pub struct Converted {
 }
 
 #[tauri::command]
-pub async fn image_convert(
-    paths: Vec<String>,
-    format: String,
-    quality: u8,
-    max_side: u32,
-) -> R<Vec<Converted>> {
+pub async fn image_convert(paths: Vec<String>, format: String, quality: u8, max_side: u32) -> R<Vec<Converted>> {
     blocking(move || {
         paths
             .into_iter()
-            .map(
-                |src| match convert::convert(&src, &format, quality, max_side) {
-                    Ok(out) => Converted {
-                        src,
-                        out: Some(out),
-                        error: None,
-                    },
-                    Err(e) => Converted {
-                        src,
-                        out: None,
-                        error: Some(e),
-                    },
-                },
-            )
+            .map(|src| match convert::convert(&src, &format, quality, max_side) {
+                Ok(out) => Converted { src, out: Some(out), error: None },
+                Err(e) => Converted { src, out: None, error: Some(e) },
+            })
             .collect()
     })
     .await
@@ -1552,8 +1276,7 @@ pub fn font_pick(app: AppHandle) -> R<()> {
 /// network is down, the last saved ones (the caller shows their date).
 #[tauri::command]
 pub async fn fx_rates(state: State<'_, AppState>) -> R<Option<fx::Rates>> {
-    let saved: Option<fx::Rates> =
-        setting(&state, "fx.rates").and_then(|s| serde_json::from_str(&s).ok());
+    let saved: Option<fx::Rates> = setting(&state, "fx.rates").and_then(|s| serde_json::from_str(&s).ok());
     let now = chrono::Utc::now().timestamp();
     if let Some(r) = &saved {
         if now - r.fetched_at < 6 * 3600 {
@@ -1563,11 +1286,7 @@ pub async fn fx_rates(state: State<'_, AppState>) -> R<Option<fx::Rates>> {
     match fx::fetch(&state.http).await {
         Ok(r) => {
             if let Ok(db) = state.db.lock() {
-                let _ = db::set_setting(
-                    &db,
-                    "fx.rates",
-                    &serde_json::to_string(&r).unwrap_or_default(),
-                );
+                let _ = db::set_setting(&db, "fx.rates", &serde_json::to_string(&r).unwrap_or_default());
             }
             Ok(Some(r))
         }
@@ -1598,29 +1317,13 @@ mod cal_status_tests {
     }
 
     fn page(events: Vec<calendar::Event>, errors: &[(&str, &str)]) -> EventsPage {
-        EventsPage {
-            events,
-            errors: errors
-                .iter()
-                .map(|(a, e)| (a.to_string(), e.to_string()))
-                .collect(),
-        }
+        EventsPage { events, errors: errors.iter().map(|(a, e)| (a.to_string(), e.to_string())).collect() }
     }
 
     #[test]
     fn local_event_plus_provider_failure() {
         let vis = vec!["a@x.com".to_string(), mycal::ACCOUNT.to_string()];
-        let (events, st) = merge_refresh(
-            &[],
-            page(
-                vec![ev(mycal::ACCOUNT, "mine", 100)],
-                &[("a@x.com", "offline: timed out")],
-            ),
-            &vis,
-            &[],
-            0,
-            0,
-        );
+        let (events, st) = merge_refresh(&[], page(vec![ev(mycal::ACCOUNT, "mine", 100)], &[("a@x.com", "offline: timed out")]), &vis, &[], 0, 0);
         assert_eq!(events.len(), 1);
         assert_eq!(st.checked, 1);
         assert_eq!(st.attention.len(), 1);
@@ -1632,18 +1335,8 @@ mod cal_status_tests {
     fn failed_calendar_keeps_last_known_events() {
         let vis = vec!["a@x.com".to_string()];
         let prev = vec![ev("a@x.com", "standup", 500), ev("a@x.com", "over", -5000)];
-        let (events, st) = merge_refresh(
-            &prev,
-            page(vec![], &[("a@x.com", "offline")]),
-            &vis,
-            &[],
-            0,
-            0,
-        );
-        assert_eq!(
-            events.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
-            vec!["standup"]
-        );
+        let (events, st) = merge_refresh(&prev, page(vec![], &[("a@x.com", "offline")]), &vis, &[], 0, 0);
+        assert_eq!(events.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec!["standup"]);
         assert!(st.attention[0].last_known);
     }
 
@@ -1661,42 +1354,21 @@ mod cal_status_tests {
         // The fetch began with b@ visible; b@ was removed before it answered.
         let still = vec!["a@x.com".to_string()];
         let prev = vec![ev("b@x.com", "old", 500)];
-        let (events, st) = merge_refresh(
-            &prev,
-            page(vec![ev("b@x.com", "late", 900)], &[("b@x.com", "slow")]),
-            &still,
-            &[],
-            0,
-            0,
-        );
+        let (events, st) = merge_refresh(&prev, page(vec![ev("b@x.com", "late", 900)], &[("b@x.com", "slow")]), &still, &[], 0, 0);
         assert!(events.is_empty());
         assert!(st.attention.is_empty());
     }
 
     #[test]
     fn signed_out_calendar_needs_attention() {
-        let (_, st) = merge_refresh(
-            &[],
-            page(vec![], &[]),
-            &[mycal::ACCOUNT.to_string()],
-            &["c@x.com".to_string()],
-            0,
-            0,
-        );
+        let (_, st) = merge_refresh(&[], page(vec![], &[]), &[mycal::ACCOUNT.to_string()], &["c@x.com".to_string()], 0, 0);
         assert_eq!(st.attention[0].reason, "sign_in");
     }
 
     #[test]
     fn my_events_error_maps_to_its_account() {
         let vis = vec![mycal::ACCOUNT.to_string()];
-        let (_, st) = merge_refresh(
-            &[],
-            page(vec![], &[(mycal::CALENDAR, "database busy")]),
-            &vis,
-            &[],
-            0,
-            0,
-        );
+        let (_, st) = merge_refresh(&[], page(vec![], &[(mycal::CALENDAR, "database busy")]), &vis, &[], 0, 0);
         assert_eq!(st.attention[0].account, mycal::ACCOUNT);
         assert_eq!(st.checked, 0);
     }

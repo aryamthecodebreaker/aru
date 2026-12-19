@@ -116,28 +116,9 @@ fn last_amount_after(text: &str, label: &str) -> Option<(i64, String)> {
 }
 
 const AI_WORDS: &[&str] = &[
-    "anthropic",
-    "claude",
-    "openai",
-    "chatgpt",
-    "cursor",
-    "command code",
-    "perplexity",
-    "gemini",
-    "google ai",
-    "midjourney",
-    "numa",
-    "copilot",
-    "github",
-    "elevenlabs",
-    "sarvam",
-    "replit",
-    "lovable",
-    "v0",
-    "kling",
-    "runway",
-    "x premium",
-    "grok",
+    "anthropic", "claude", "openai", "chatgpt", "cursor", "command code", "perplexity",
+    "gemini", "google ai", "midjourney", "numa", "copilot", "github", "elevenlabs",
+    "sarvam", "replit", "lovable", "v0", "kling", "runway", "x premium", "grok",
 ];
 
 pub fn categorize(counterparty: &str, direction: Direction, fallback: &str) -> String {
@@ -149,22 +130,14 @@ pub fn categorize(counterparty: &str, direction: Direction, fallback: &str) -> S
 }
 
 fn tidy(s: &str) -> String {
-    s.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .trim_matches(['.', ',', ' '])
-        .to_string()
+    s.split_whitespace().collect::<Vec<_>>().join(" ").trim_matches(['.', ',', ' ']).to_string()
 }
 
 fn period_of(text: &str) -> Option<String> {
     let t = text.to_lowercase();
     if t.contains("/month") || t.contains("per month") || t.contains("monthly") {
         Some("month".into())
-    } else if t.contains("/year")
-        || t.contains("per year")
-        || t.contains("annual")
-        || t.contains("yearly")
-    {
+    } else if t.contains("/year") || t.contains("per year") || t.contains("annual") || t.contains("yearly") {
         Some("year".into())
     } else {
         None
@@ -176,14 +149,8 @@ fn period_of(text: &str) -> Option<String> {
 fn famapp(e: &Email) -> Option<Parsed> {
     static RX_IN: OnceLock<Regex> = OnceLock::new();
     static RX_OUT: OnceLock<Regex> = OnceLock::new();
-    let rx_in = re(
-        &RX_IN,
-        r"received\s+₹\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s+from\s+(.+?)\s+at\s",
-    );
-    let rx_out = re(
-        &RX_OUT,
-        r"paid\s+₹\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s+to\s+(.+?)\s+at\s",
-    );
+    let rx_in = re(&RX_IN, r"received\s+₹\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s+from\s+(.+?)\s+at\s");
+    let rx_out = re(&RX_OUT, r"paid\s+₹\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s+to\s+(.+?)\s+at\s");
     if let Some(c) = rx_in.captures(e.body) {
         let who = tidy(&c[2]);
         return Some(Parsed {
@@ -214,11 +181,7 @@ fn famapp(e: &Email) -> Option<Parsed> {
 }
 
 fn razorpay_settlement(e: &Email) -> Option<Parsed> {
-    if !e
-        .subject
-        .to_lowercase()
-        .contains("settlement has been processed")
-    {
+    if !e.subject.to_lowercase().contains("settlement has been processed") {
         return None;
     }
     let (amount, cur) = amount_after(e.body, "settlement of amount")
@@ -244,10 +207,7 @@ fn stripe_receipt(e: &Email) -> Option<Parsed> {
         .or_else(|| first_amount(e.body))?;
     // Stripe subscription receipts show a service range like "Nov 23–Dec 23, 2026".
     static RANGE: OnceLock<Regex> = OnceLock::new();
-    let range = re(
-        &RANGE,
-        r"[A-Z][a-z]{2} \d{1,2}\s*[–-]\s*[A-Z][a-z]{2} \d{1,2}, \d{4}",
-    );
+    let range = re(&RANGE, r"[A-Z][a-z]{2} \d{1,2}\s*[–-]\s*[A-Z][a-z]{2} \d{1,2}, \d{4}");
     let period = period_of(e.body).or_else(|| range.is_match(e.body).then(|| "month".to_string()));
     Some(Parsed {
         amount_minor: amount,
@@ -286,10 +246,7 @@ fn google_play(e: &Email) -> Option<Parsed> {
         return None;
     }
     static ITEM: OnceLock<Regex> = OnceLock::new();
-    let item_rx = re(
-        &ITEM,
-        r"(?m)^\s*(.+?)\s+(?:₹|Rs\.?|\$|€|£)\s*[0-9][0-9,.]*(?:/(?:month|year|week))?\s*$",
-    );
+    let item_rx = re(&ITEM, r"(?m)^\s*(.+?)\s+(?:₹|Rs\.?|\$|€|£)\s*[0-9][0-9,.]*(?:/(?:month|year|week))?\s*$");
     static SELLER: OnceLock<Regex> = OnceLock::new();
     let seller_rx = re(&SELLER, r"(?i)subscription from (.+?) on Google Play");
     let item = item_rx
@@ -313,10 +270,7 @@ fn google_play(e: &Email) -> Option<Parsed> {
 
 fn google_payments(e: &Email) -> Option<Parsed> {
     static RX: OnceLock<Regex> = OnceLock::new();
-    let rx = re(
-        &RX,
-        r"(?s)payment of\s+(₹|\$|€|£)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s+was applied to\s+(.+?)\s+on\s",
-    );
+    let rx = re(&RX, r"(?s)payment of\s+(₹|\$|€|£)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s+was applied to\s+(.+?)\s+on\s");
     let c = rx.captures(e.body)?;
     let who = tidy(&c[3]);
     Some(Parsed {
@@ -352,27 +306,16 @@ fn amazon_cashback(e: &Email) -> Option<Parsed> {
 /// "payment successful"). Counterparty = sender display name or domain.
 fn generic_receipt(e: &Email, sender_name: &str) -> Option<Parsed> {
     let s = e.subject.to_lowercase();
-    let looks = [
-        "receipt",
-        "invoice",
-        "order confirm",
-        "payment successful",
-        "payment received",
-        "your order",
-    ]
-    .iter()
-    .any(|k| s.contains(k));
+    let looks = ["receipt", "invoice", "order confirm", "payment successful", "payment received", "your order"]
+        .iter()
+        .any(|k| s.contains(k));
     if !looks {
         return None;
     }
     let (amount, cur) = last_amount_after(e.body, "total")
         .or_else(|| first_amount(e.subject))
         .or_else(|| first_amount(e.body))?;
-    let who = if sender_name.is_empty() {
-        "Unknown merchant".to_string()
-    } else {
-        tidy(sender_name)
-    };
+    let who = if sender_name.is_empty() { "Unknown merchant".to_string() } else { tidy(sender_name) };
     Some(Parsed {
         amount_minor: amount,
         currency: cur,
@@ -391,9 +334,7 @@ fn domain_of(from: &str) -> String {
         .map(|(_, a)| a.trim_end_matches('>'))
         .unwrap_or(from)
         .to_lowercase();
-    addr.rsplit_once('@')
-        .map(|(_, d)| d.to_string())
-        .unwrap_or(addr)
+    addr.rsplit_once('@').map(|(_, d)| d.to_string()).unwrap_or(addr)
 }
 
 fn display_name(from: &str) -> String {
@@ -423,19 +364,9 @@ pub const MONEY_SUBJECTS: &[&str] = &["receipt", "invoice", "order confirmation"
 pub fn money_query() -> String {
     let subjects: Vec<String> = MONEY_SUBJECTS
         .iter()
-        .map(|s| {
-            if s.contains(' ') {
-                format!("\"{s}\"")
-            } else {
-                s.to_string()
-            }
-        })
+        .map(|s| if s.contains(' ') { format!("\"{s}\"") } else { s.to_string() })
         .collect();
-    format!(
-        "from:({}) OR subject:({})",
-        MONEY_SENDERS.join(" OR "),
-        subjects.join(" OR ")
-    )
+    format!("from:({}) OR subject:({})", MONEY_SENDERS.join(" OR "), subjects.join(" OR "))
 }
 
 /// The transaction in a money email, if any. A $0 receipt (a free plan, a
@@ -481,11 +412,7 @@ mod tests {
     use super::*;
 
     fn p(from: &str, subject: &str, body: &str) -> Option<Parsed> {
-        parse(&Email {
-            from,
-            subject,
-            body,
-        })
+        parse(&Email { from, subject, body })
     }
 
     #[test]
@@ -499,12 +426,7 @@ mod tests {
 
     #[test]
     fn zero_receipts_are_not_transactions() {
-        assert!(p(
-            "Vercel Inc <invoice+statements@vercel.com>",
-            "Your receipt from Vercel Inc #1234-5678",
-            "Receipt\nAmount paid $0.00\nPaid December 1, 2026"
-        )
-        .is_none());
+        assert!(p("Vercel Inc <invoice+statements@vercel.com>", "Your receipt from Vercel Inc #1234-5678", "Receipt\nAmount paid $0.00\nPaid December 1, 2026").is_none());
     }
 
     #[test]
@@ -557,12 +479,7 @@ mod tests {
 
     #[test]
     fn razorpay_other_mail_ignored() {
-        assert!(p(
-            "Razorpay <downtime-alerts@razorpay.com>",
-            "[Alert] Issue affecting subscription payments",
-            "₹ 10"
-        )
-        .is_none());
+        assert!(p("Razorpay <downtime-alerts@razorpay.com>", "[Alert] Issue affecting subscription payments", "₹ 10").is_none());
     }
 
     #[test]
@@ -596,12 +513,7 @@ mod tests {
     #[test]
     fn google_play_subscription() {
         let body = "Google Play\n\nThank you\n\nYour subscription from OpenAI OpCo, LLC on Google Play has renewed. Manage\nyour subscriptions\n\nOrder number: GPA.0000-0000-0000-00000\n\nItem Price\n\nChatGPT Plus (ChatGPT by OpenAI) ₹1,950.00/month\n\nAuto-renewing subscription\n\nTotal: ₹1,950.00/month\n\n(Includes GST of ₹297.46)\n";
-        let t = p(
-            "Google Play <googleplay-noreply@google.com>",
-            "Your Google Play Order Receipt from 20 Nov 2026",
-            body,
-        )
-        .unwrap();
+        let t = p("Google Play <googleplay-noreply@google.com>", "Your Google Play Order Receipt from 20 Nov 2026", body).unwrap();
         assert_eq!(t.amount_minor, 195_000);
         assert_eq!(t.counterparty, "ChatGPT Plus (ChatGPT by OpenAI)");
         assert_eq!(t.category, "AI & software");
@@ -624,32 +536,17 @@ mod tests {
 
     #[test]
     fn amazon_cashback_is_income() {
-        let t = p(
-            "<no-reply@amazonpay.in>",
-            "Your cashback of ₹10.00 is here!",
-            "",
-        )
-        .unwrap();
+        let t = p("<no-reply@amazonpay.in>", "Your cashback of ₹10.00 is here!", "").unwrap();
         assert_eq!(t.amount_minor, 1_000);
         assert_eq!(t.direction, Direction::In);
     }
 
     #[test]
     fn generic_and_ignored() {
-        let t = p(
-            "YouTube <noreply-purchases@youtube.com>",
-            "Your YouTube Super Chat receipt from Sep 12, 2026",
-            "Super Chat\nTotal: ₹75.00",
-        )
-        .unwrap();
+        let t = p("YouTube <noreply-purchases@youtube.com>", "Your YouTube Super Chat receipt from Sep 12, 2026", "Super Chat\nTotal: ₹75.00").unwrap();
         assert_eq!(t.amount_minor, 7_500);
         assert_eq!(t.counterparty, "YouTube");
-        assert!(p(
-            "GitHub <notifications@github.com>",
-            "[repo] receipt PR",
-            "₹1"
-        )
-        .is_none());
+        assert!(p("GitHub <notifications@github.com>", "[repo] receipt PR", "₹1").is_none());
         assert!(p("Someone <a@b.com>", "lunch?", "₹100").is_none());
     }
 }

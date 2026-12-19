@@ -94,17 +94,8 @@ pub fn name_problem(name: &str) -> Option<String> {
     if name == "." || name == ".." {
         return Some("That name isn't allowed".into());
     }
-    if let Some(c) = name.chars().find(|c| {
-        matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || (*c as u32) < 32
-    }) {
-        return Some(format!(
-            "Names can't contain {}",
-            if (c as u32) < 32 {
-                "control characters".into()
-            } else {
-                format!("\"{c}\"")
-            }
-        ));
+    if let Some(c) = name.chars().find(|c| matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || (*c as u32) < 32) {
+        return Some(format!("Names can't contain {}", if (c as u32) < 32 { "control characters".into() } else { format!("\"{c}\"") }));
     }
     if name.ends_with(' ') || name.ends_with('.') {
         return Some("Names can't end with a space or a dot".into());
@@ -112,9 +103,7 @@ pub fn name_problem(name: &str) -> Option<String> {
     let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
     let reserved = ["CON", "PRN", "AUX", "NUL"];
     if reserved.contains(&stem.as_str())
-        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.len() == 4
-            && stem.as_bytes()[3].is_ascii_digit())
+        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit())
     {
         return Some(format!("{stem} is a name Windows reserves"));
     }
@@ -127,16 +116,8 @@ pub fn name_problem(name: &str) -> Option<String> {
 /// The new name for one file, or an error for a bad pattern.
 pub fn new_name(name: &str, o: &Options, index: usize) -> Result<String, String> {
     let (stem, ext) = split_ext(name);
-    let scope = if o.scope.is_empty() {
-        "name"
-    } else {
-        o.scope.as_str()
-    };
-    let num = format!(
-        "{:0width$}",
-        o.number_start as usize + index,
-        width = o.number_pad.max(1) as usize
-    );
+    let scope = if o.scope.is_empty() { "name" } else { o.scope.as_str() };
+    let num = format!("{:0width$}", o.number_start as usize + index, width = o.number_pad.max(1) as usize);
     let replacement = o.replace.replace("{n}", &num);
 
     let transform = |s: &str| -> Result<String, String> {
@@ -147,12 +128,7 @@ pub fn new_name(name: &str, o: &Options, index: usize) -> Result<String, String>
                 .case_insensitive(!o.match_case)
                 .size_limit(1 << 20)
                 .build()
-                .map_err(|e| {
-                    format!(
-                        "The pattern doesn't work: {}",
-                        e.to_string().lines().last().unwrap_or("")
-                    )
-                })?;
+                .map_err(|e| format!("The pattern doesn't work: {}", e.to_string().lines().last().unwrap_or("")))?;
             if o.all {
                 re.replace_all(s, replacement.as_str()).into_owned()
             } else {
@@ -183,11 +159,7 @@ pub fn new_name(name: &str, o: &Options, index: usize) -> Result<String, String>
         _ => (transform(stem)?, ext.to_string()),
     };
     stem2 = add_number(stem2, o, &num, false);
-    Ok(if ext2.is_empty() {
-        stem2
-    } else {
-        format!("{stem2}.{ext2}")
-    })
+    Ok(if ext2.is_empty() { stem2 } else { format!("{stem2}.{ext2}") })
 }
 
 fn add_number(s: String, o: &Options, num: &str, whole: bool) -> String {
@@ -214,26 +186,12 @@ pub fn plan(paths: &[String], o: &Options) -> Result<Vec<PlanItem>, String> {
     let mut items = Vec::with_capacity(paths.len());
     for (i, p) in paths.iter().enumerate() {
         let path = Path::new(p);
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let to_name = new_name(&name, o, i)?;
         let to = path.with_file_name(&to_name).to_string_lossy().into_owned();
         let changed = to_name != name;
-        let problem = if changed {
-            name_problem(&to_name)
-        } else {
-            None
-        };
-        items.push(PlanItem {
-            from: p.clone(),
-            to,
-            name_from: name,
-            name_to: to_name,
-            changed,
-            problem,
-        });
+        let problem = if changed { name_problem(&to_name) } else { None };
+        items.push(PlanItem { from: p.clone(), to, name_from: name, name_to: to_name, changed, problem });
     }
     // Two files ending up with the same name, or a new name that is taken by
     // a file that isn't in this batch.
@@ -273,22 +231,13 @@ pub struct Outcome {
 /// temporary name next to it, phase 2 to its final name; a failure in phase 2
 /// puts that file back under its old name.
 pub fn apply(items: &[PlanItem]) -> Outcome {
-    let todo: Vec<&PlanItem> = items
-        .iter()
-        .filter(|i| i.changed && i.problem.is_none())
-        .collect();
-    run(todo
-        .iter()
-        .map(|i| (PathBuf::from(&i.from), PathBuf::from(&i.to)))
-        .collect())
+    let todo: Vec<&PlanItem> = items.iter().filter(|i| i.changed && i.problem.is_none()).collect();
+    run(todo.iter().map(|i| (PathBuf::from(&i.from), PathBuf::from(&i.to))).collect())
 }
 
 /// Undo: the same two-step move in reverse.
 pub fn undo(done: &[Done]) -> Outcome {
-    run(done
-        .iter()
-        .map(|d| (PathBuf::from(&d.to), PathBuf::from(&d.from)))
-        .collect())
+    run(done.iter().map(|d| (PathBuf::from(&d.to), PathBuf::from(&d.from))).collect())
 }
 
 fn run(moves: Vec<(PathBuf, PathBuf)>) -> Outcome {
@@ -299,30 +248,21 @@ fn run(moves: Vec<(PathBuf, PathBuf)>) -> Outcome {
         let tmp = from.with_file_name(format!("{tag}-{k}.tmp"));
         match std::fs::rename(&from, &tmp) {
             Ok(()) => staged.push((from, tmp, to)),
-            Err(e) => out
-                .failed
-                .push((from.to_string_lossy().into_owned(), friendly(&e))),
+            Err(e) => out.failed.push((from.to_string_lossy().into_owned(), friendly(&e))),
         }
     }
     for (from, tmp, to) in staged {
         // Don't overwrite a file that appeared since the preview.
         if to.exists() {
             let _ = std::fs::rename(&tmp, &from);
-            out.failed.push((
-                from.to_string_lossy().into_owned(),
-                "A file with that name is already there".into(),
-            ));
+            out.failed.push((from.to_string_lossy().into_owned(), "A file with that name is already there".into()));
             continue;
         }
         match std::fs::rename(&tmp, &to) {
-            Ok(()) => out.renamed.push(Done {
-                from: from.to_string_lossy().into_owned(),
-                to: to.to_string_lossy().into_owned(),
-            }),
+            Ok(()) => out.renamed.push(Done { from: from.to_string_lossy().into_owned(), to: to.to_string_lossy().into_owned() }),
             Err(e) => {
                 let _ = std::fs::rename(&tmp, &from);
-                out.failed
-                    .push((from.to_string_lossy().into_owned(), friendly(&e)));
+                out.failed.push((from.to_string_lossy().into_owned(), friendly(&e)));
             }
         }
     }
@@ -332,9 +272,7 @@ fn run(moves: Vec<(PathBuf, PathBuf)>) -> Outcome {
 pub fn friendly(e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::NotFound => "It isn't there any more".into(),
-        std::io::ErrorKind::PermissionDenied => {
-            "Access denied (it may be open in another app)".into()
-        }
+        std::io::ErrorKind::PermissionDenied => "Access denied (it may be open in another app)".into(),
         _ => {
             #[cfg(windows)]
             if e.raw_os_error() == Some(32) {
@@ -373,8 +311,7 @@ pub fn expand(paths: &[String], into_folders: bool) -> Vec<String> {
 // ------------------------------------------------------------------ UI calls
 
 fn arg<T: serde::de::DeserializeOwned>(args: &serde_json::Value, key: &str) -> Result<T, String> {
-    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null))
-        .map_err(|e| format!("{key}: {e}"))
+    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null)).map_err(|e| format!("{key}: {e}"))
 }
 
 fn json<T: serde::Serialize>(v: T) -> Result<serde_json::Value, String> {
@@ -387,11 +324,7 @@ fn data_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
     app.state::<crate::AppState>().data_dir.clone()
 }
 
-pub fn call(
-    _app: &tauri::AppHandle,
-    action: &str,
-    args: serde_json::Value,
-) -> Result<serde_json::Value, String> {
+pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
     match action {
         "preview" | "apply" => {
             let paths: Vec<String> = arg(&args, "paths")?;
@@ -418,101 +351,39 @@ mod tests {
     use super::*;
 
     fn o() -> Options {
-        Options {
-            all: true,
-            ..Default::default()
-        }
+        Options { all: true, ..Default::default() }
     }
 
     #[test]
     fn replace_plain_keeps_extension() {
-        let opts = Options {
-            find: "IMG".into(),
-            replace: "Trip".into(),
-            ..o()
-        };
+        let opts = Options { find: "IMG".into(), replace: "Trip".into(), ..o() };
         assert_eq!(new_name("IMG_001.jpg", &opts, 0).unwrap(), "Trip_001.jpg");
         // Case-insensitive by default.
         assert_eq!(new_name("img_002.JPG", &opts, 0).unwrap(), "Trip_002.JPG");
         // `$1` in a plain replacement is literal.
-        let opts = Options {
-            find: "a".into(),
-            replace: "$1".into(),
-            ..o()
-        };
+        let opts = Options { find: "a".into(), replace: "$1".into(), ..o() };
         assert_eq!(new_name("a.txt", &opts, 0).unwrap(), "$1.txt");
     }
 
     #[test]
     fn regex_groups_and_numbering() {
-        let opts = Options {
-            find: r"(\d+)-(\d+)".into(),
-            replace: "$2-$1".into(),
-            regex: true,
-            ..o()
-        };
+        let opts = Options { find: r"(\d+)-(\d+)".into(), replace: "$2-$1".into(), regex: true, ..o() };
         assert_eq!(new_name("12-34.txt", &opts, 0).unwrap(), "34-12.txt");
-        let opts = Options {
-            find: ".*".into(),
-            replace: "Photo {n}".into(),
-            regex: true,
-            all: false,
-            number_start: 1,
-            number_pad: 3,
-            ..Default::default()
-        };
+        let opts = Options { find: ".*".into(), replace: "Photo {n}".into(), regex: true, all: false, number_start: 1, number_pad: 3, ..Default::default() };
         assert_eq!(new_name("DSC8812.jpg", &opts, 4).unwrap(), "Photo 005.jpg");
-        assert!(new_name(
-            "x",
-            &Options {
-                find: "(".into(),
-                regex: true,
-                ..o()
-            },
-            0
-        )
-        .is_err());
+        assert!(new_name("x", &Options { find: "(".into(), regex: true, ..o() }, 0).is_err());
     }
 
     #[test]
     fn case_and_scope() {
-        let opts = Options {
-            case: "title".into(),
-            ..o()
-        };
-        assert_eq!(
-            new_name("my holiday-pics.PNG", &opts, 0).unwrap(),
-            "My Holiday-Pics.PNG"
-        );
-        let opts = Options {
-            case: "lower".into(),
-            scope: "ext".into(),
-            ..o()
-        };
+        let opts = Options { case: "title".into(), ..o() };
+        assert_eq!(new_name("my holiday-pics.PNG", &opts, 0).unwrap(), "My Holiday-Pics.PNG");
+        let opts = Options { case: "lower".into(), scope: "ext".into(), ..o() };
         assert_eq!(new_name("Report.PDF", &opts, 0).unwrap(), "Report.pdf");
-        let opts = Options {
-            case: "upper".into(),
-            scope: "both".into(),
-            ..o()
-        };
+        let opts = Options { case: "upper".into(), scope: "both".into(), ..o() };
         assert_eq!(new_name("a.txt", &opts, 0).unwrap(), "A.TXT");
-        assert_eq!(
-            new_name(
-                ".gitignore",
-                &Options {
-                    case: "upper".into(),
-                    ..o()
-                },
-                0
-            )
-            .unwrap(),
-            ".GITIGNORE"
-        );
-        let opts = Options {
-            number: true,
-            number_start: 1,
-            ..o()
-        };
+        assert_eq!(new_name(".gitignore", &Options { case: "upper".into(), ..o() }, 0).unwrap(), ".GITIGNORE");
+        let opts = Options { number: true, number_start: 1, ..o() };
         assert_eq!(new_name("a.txt", &opts, 1).unwrap(), "a 2.txt");
     }
 
@@ -541,16 +412,7 @@ mod tests {
         let s = |p: &PathBuf| p.to_string_lossy().into_owned();
 
         // Swap a and b with a regex that maps a->b and b->a.
-        let mut items = plan(
-            &[s(&a), s(&b)],
-            &Options {
-                find: "^a$".into(),
-                replace: "b".into(),
-                regex: true,
-                ..o()
-            },
-        )
-        .unwrap();
+        let mut items = plan(&[s(&a), s(&b)], &Options { find: "^a$".into(), replace: "b".into(), regex: true, ..o() }).unwrap();
         // b -> a manually so it's a real swap.
         items[1].to = s(&a);
         items[1].name_to = "a.txt".into();
@@ -565,47 +427,18 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "A");
 
         // Renaming a to c clashes with a file outside the batch.
-        let items = plan(
-            &[s(&a)],
-            &Options {
-                find: "a".into(),
-                replace: "c".into(),
-                ..o()
-            },
-        )
-        .unwrap();
+        let items = plan(&[s(&a)], &Options { find: "a".into(), replace: "c".into(), ..o() }).unwrap();
         assert!(items[0].problem.as_deref().unwrap().contains("already"));
         // Two files to the same name.
-        let items = plan(
-            &[s(&a), s(&b)],
-            &Options {
-                find: ".*".into(),
-                replace: "z".into(),
-                regex: true,
-                all: false,
-                ..Default::default()
-            },
-        )
-        .unwrap();
+        let items = plan(&[s(&a), s(&b)], &Options { find: ".*".into(), replace: "z".into(), regex: true, all: false, ..Default::default() }).unwrap();
         assert!(items[1].problem.is_some());
 
         // Case-only rename works.
-        let items = plan(
-            &[s(&a)],
-            &Options {
-                case: "upper".into(),
-                ..o()
-            },
-        )
-        .unwrap();
+        let items = plan(&[s(&a)], &Options { case: "upper".into(), ..o() }).unwrap();
         assert!(items[0].problem.is_none(), "{:?}", items[0].problem);
         let out = apply(&items);
         assert!(out.failed.is_empty(), "{:?}", out.failed);
-        let names: Vec<String> = std::fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
+        let names: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert!(names.contains(&"A.txt".to_string()), "{names:?}");
         assert!(!names.iter().any(|n| n.contains("aru-rename")));
         let _ = std::fs::remove_dir_all(&dir);

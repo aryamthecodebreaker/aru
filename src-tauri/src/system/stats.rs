@@ -57,13 +57,7 @@ pub fn read() -> Stats {
             s.net_down = rx.saturating_sub(p.rx) as f64 / secs;
             s.net_up = tx.saturating_sub(p.tx) as f64 / secs;
         }
-        *prev = Some(Prev {
-            idle,
-            total,
-            rx,
-            tx,
-            at: now,
-        });
+        *prev = Some(Prev { idle, total, rx, tx, at: now });
     }
     (s.mem_used, s.mem_total) = imp::memory();
     (s.disk_used, s.disk_total) = imp::disk();
@@ -78,16 +72,12 @@ pub fn read() -> Stats {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_pmset(out: &str) -> (Option<u8>, bool) {
     let ac = out.contains("'AC Power'");
-    let Some(line) = out.lines().find(|l| l.contains("InternalBattery")) else {
-        return (None, ac);
-    };
+    let Some(line) = out.lines().find(|l| l.contains("InternalBattery")) else { return (None, ac) };
     let pct = line
         .split(|c: char| c.is_whitespace() || c == ';')
         .find_map(|w| w.strip_suffix('%').and_then(|n| n.parse::<u8>().ok()))
         .filter(|p| *p <= 100);
-    let charging = line.contains("; charging")
-        || line.contains("; charged")
-        || (ac && !line.contains("discharging"));
+    let charging = line.contains("; charging") || line.contains("; charged") || (ac && !line.contains("discharging"));
     (pct, charging)
 }
 
@@ -99,9 +89,7 @@ mod imp {
     use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
     use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-    use windows::Win32::System::SystemInformation::{
-        GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
-    };
+    use windows::Win32::System::SystemInformation::{GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX};
     use windows::Win32::System::Threading::GetSystemTimes;
 
     fn ft(f: FILETIME) -> u64 {
@@ -110,11 +98,7 @@ mod imp {
 
     /// (idle, kernel + user). Kernel time already includes idle time.
     pub fn cpu_times() -> (u64, u64) {
-        let (mut idle, mut kernel, mut user) = (
-            FILETIME::default(),
-            FILETIME::default(),
-            FILETIME::default(),
-        );
+        let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
         unsafe {
             if GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)).is_err() {
                 return (0, 0);
@@ -124,10 +108,7 @@ mod imp {
     }
 
     pub fn memory() -> (u64, u64) {
-        let mut m = MEMORYSTATUSEX {
-            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-            ..Default::default()
-        };
+        let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
         unsafe {
             if GlobalMemoryStatusEx(&mut m).is_err() {
                 return (0, 0);
@@ -178,10 +159,7 @@ mod imp {
             for r in rows {
                 // Only real hardware interfaces, so filter-driver duplicates
                 // of the same adapter aren't counted twice.
-                if r.Type == 24
-                    || r.OperStatus != IfOperStatusUp
-                    || r.InterfaceAndOperStatusFlags._bitfield & 1 == 0
-                {
+                if r.Type == 24 || r.OperStatus != IfOperStatusUp || r.InterfaceAndOperStatusFlags._bitfield & 1 == 0 {
                     continue;
                 }
                 rx += r.InOctets;
@@ -204,24 +182,14 @@ mod imp {
         let name = CString::new(name).ok()?;
         let mut v = T::default();
         let mut len = std::mem::size_of::<T>();
-        let r = unsafe {
-            libc::sysctlbyname(
-                name.as_ptr(),
-                &mut v as *mut T as *mut _,
-                &mut len,
-                std::ptr::null_mut(),
-                0,
-            )
-        };
+        let r = unsafe { libc::sysctlbyname(name.as_ptr(), &mut v as *mut T as *mut _, &mut len, std::ptr::null_mut(), 0) };
         (r == 0 && len == std::mem::size_of::<T>()).then_some(v)
     }
 
     /// (idle, total) ticks summed over all cores.
     pub fn cpu_times() -> (u64, u64) {
         let mut info = libc::host_cpu_load_info { cpu_ticks: [0; 4] };
-        let mut count = (std::mem::size_of::<libc::host_cpu_load_info>()
-            / std::mem::size_of::<libc::integer_t>())
-            as libc::mach_msg_type_number_t;
+        let mut count = (std::mem::size_of::<libc::host_cpu_load_info>() / std::mem::size_of::<libc::integer_t>()) as libc::mach_msg_type_number_t;
         let r = unsafe {
             libc::host_statistics(
                 libc::mach_host_self(),
@@ -242,26 +210,15 @@ mod imp {
     pub fn memory() -> (u64, u64) {
         let total: u64 = sysctl("hw.memsize").unwrap_or(0);
         let mut vm: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
-        let mut count = (std::mem::size_of::<libc::vm_statistics64>()
-            / std::mem::size_of::<libc::integer_t>())
-            as libc::mach_msg_type_number_t;
+        let mut count = (std::mem::size_of::<libc::vm_statistics64>() / std::mem::size_of::<libc::integer_t>()) as libc::mach_msg_type_number_t;
         let r = unsafe {
-            libc::host_statistics64(
-                libc::mach_host_self(),
-                libc::HOST_VM_INFO64,
-                &mut vm as *mut _ as libc::host_info64_t,
-                &mut count,
-            )
+            libc::host_statistics64(libc::mach_host_self(), libc::HOST_VM_INFO64, &mut vm as *mut _ as libc::host_info64_t, &mut count)
         };
         if r != 0 || total == 0 {
             return (0, total);
         }
-        let page: u64 = sysctl::<u64>("hw.pagesize")
-            .or_else(|| sysctl::<u32>("hw.pagesize").map(u64::from))
-            .unwrap_or(4096);
-        let used =
-            (vm.active_count as u64 + vm.wire_count as u64 + vm.compressor_page_count as u64)
-                * page;
+        let page: u64 = sysctl::<u64>("hw.pagesize").or_else(|| sysctl::<u32>("hw.pagesize").map(u64::from)).unwrap_or(4096);
+        let used = (vm.active_count as u64 + vm.wire_count as u64 + vm.compressor_page_count as u64) * page;
         (used.min(total), total)
     }
 
@@ -303,17 +260,11 @@ mod imp {
     }
 
     pub fn uptime() -> u64 {
-        let boot: libc::timeval = sysctl("kern.boottime").unwrap_or(libc::timeval {
-            tv_sec: 0,
-            tv_usec: 0,
-        });
+        let boot: libc::timeval = sysctl("kern.boottime").unwrap_or(libc::timeval { tv_sec: 0, tv_usec: 0 });
         if boot.tv_sec <= 0 {
             return 0;
         }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         now.saturating_sub(boot.tv_sec as u64)
     }
 
@@ -329,10 +280,7 @@ mod imp {
         while !p.is_null() {
             let a = unsafe { &*p };
             p = a.ifa_next;
-            if a.ifa_addr.is_null()
-                || a.ifa_data.is_null()
-                || a.ifa_flags & libc::IFF_LOOPBACK as u32 != 0
-            {
+            if a.ifa_addr.is_null() || a.ifa_data.is_null() || a.ifa_flags & libc::IFF_LOOPBACK as u32 != 0 {
                 continue;
             }
             if unsafe { (*a.ifa_addr).sa_family } as i32 != libc::AF_LINK {
@@ -353,26 +301,18 @@ mod imp {
 
     /// (idle, total) jiffies over all cores, from the first line of /proc/stat.
     pub fn cpu_times() -> (u64, u64) {
-        std::fs::read_to_string("/proc/stat")
-            .ok()
-            .and_then(|s| super::parse_proc_stat(&s))
-            .unwrap_or((0, 0))
+        std::fs::read_to_string("/proc/stat").ok().and_then(|s| super::parse_proc_stat(&s)).unwrap_or((0, 0))
     }
 
     /// Used = total - MemAvailable, what GNOME System Monitor and `free` show.
     pub fn memory() -> (u64, u64) {
-        std::fs::read_to_string("/proc/meminfo")
-            .ok()
-            .map(|s| super::parse_meminfo(&s))
-            .unwrap_or((0, 0))
+        std::fs::read_to_string("/proc/meminfo").ok().map(|s| super::parse_meminfo(&s)).unwrap_or((0, 0))
     }
 
     /// The disk holding the home folder.
     pub fn disk() -> (u64, u64) {
         let path = std::env::var("HOME").unwrap_or_else(|_| "/".into());
-        let Ok(c) = CString::new(path) else {
-            return (0, 0);
-        };
+        let Ok(c) = CString::new(path) else { return (0, 0) };
         let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
         if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
             return (0, 0);
@@ -385,23 +325,14 @@ mod imp {
 
     /// The first battery under /sys/class/power_supply.
     pub fn battery() -> (Option<u8>, bool) {
-        let Ok(rd) = std::fs::read_dir("/sys/class/power_supply") else {
-            return (None, false);
-        };
+        let Ok(rd) = std::fs::read_dir("/sys/class/power_supply") else { return (None, false) };
         for e in rd.flatten() {
             let p = e.path();
             let kind = std::fs::read_to_string(p.join("type")).unwrap_or_default();
-            if kind.trim() != "Battery"
-                || std::fs::read_to_string(p.join("scope")).is_ok_and(|s| s.trim() == "Device")
-            {
+            if kind.trim() != "Battery" || std::fs::read_to_string(p.join("scope")).is_ok_and(|s| s.trim() == "Device") {
                 continue;
             }
-            let Some(cap) = std::fs::read_to_string(p.join("capacity"))
-                .ok()
-                .and_then(|s| s.trim().parse::<u8>().ok())
-            else {
-                continue;
-            };
+            let Some(cap) = std::fs::read_to_string(p.join("capacity")).ok().and_then(|s| s.trim().parse::<u8>().ok()) else { continue };
             let status = std::fs::read_to_string(p.join("status")).unwrap_or_default();
             let charging = matches!(status.trim(), "Charging" | "Full");
             return (Some(cap.min(100)), charging);
@@ -412,21 +343,14 @@ mod imp {
     pub fn uptime() -> u64 {
         std::fs::read_to_string("/proc/uptime")
             .ok()
-            .and_then(|s| {
-                s.split_whitespace()
-                    .next()
-                    .and_then(|v| v.parse::<f64>().ok())
-            })
+            .and_then(|s| s.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()))
             .map(|v| v as u64)
             .unwrap_or(0)
     }
 
     /// Bytes in and out on every interface but loopback and virtual ones.
     pub fn net_bytes() -> (u64, u64) {
-        std::fs::read_to_string("/proc/net/dev")
-            .ok()
-            .map(|s| super::parse_net_dev(&s))
-            .unwrap_or((0, 0))
+        std::fs::read_to_string("/proc/net/dev").ok().map(|s| super::parse_net_dev(&s)).unwrap_or((0, 0))
     }
 }
 
@@ -434,12 +358,7 @@ mod imp {
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn parse_proc_stat(s: &str) -> Option<(u64, u64)> {
     let line = s.lines().find(|l| l.starts_with("cpu "))?;
-    let v: Vec<u64> = line
-        .split_whitespace()
-        .skip(1)
-        .take(8)
-        .filter_map(|x| x.parse().ok())
-        .collect();
+    let v: Vec<u64> = line.split_whitespace().skip(1).take(8).filter_map(|x| x.parse().ok()).collect();
     if v.len() < 4 {
         return None;
     }
@@ -451,16 +370,10 @@ fn parse_proc_stat(s: &str) -> Option<(u64, u64)> {
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn parse_meminfo(s: &str) -> (u64, u64) {
     let kb = |key: &str| {
-        s.lines()
-            .find(|l| l.starts_with(key))
-            .and_then(|l| l.split_whitespace().nth(1))
-            .and_then(|v| v.parse::<u64>().ok())
-            .map(|v| v * 1024)
+        s.lines().find(|l| l.starts_with(key)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<u64>().ok()).map(|v| v * 1024)
     };
     let total = kb("MemTotal:").unwrap_or(0);
-    let avail = kb("MemAvailable:")
-        .or_else(|| Some(kb("MemFree:")? + kb("Cached:").unwrap_or(0)))
-        .unwrap_or(0);
+    let avail = kb("MemAvailable:").or_else(|| Some(kb("MemFree:")? + kb("Cached:").unwrap_or(0))).unwrap_or(0);
     (total.saturating_sub(avail), total)
 }
 
@@ -469,21 +382,12 @@ fn parse_meminfo(s: &str) -> (u64, u64) {
 fn parse_net_dev(s: &str) -> (u64, u64) {
     let (mut rx, mut tx) = (0u64, 0u64);
     for line in s.lines().skip(2) {
-        let Some((name, rest)) = line.split_once(':') else {
-            continue;
-        };
+        let Some((name, rest)) = line.split_once(':') else { continue };
         let name = name.trim();
-        if name == "lo"
-            || ["docker", "veth", "br-", "virbr", "vmnet", "tun", "tap"]
-                .iter()
-                .any(|p| name.starts_with(p))
-        {
+        if name == "lo" || ["docker", "veth", "br-", "virbr", "vmnet", "tun", "tap"].iter().any(|p| name.starts_with(p)) {
             continue;
         }
-        let f: Vec<u64> = rest
-            .split_whitespace()
-            .filter_map(|v| v.parse().ok())
-            .collect();
+        let f: Vec<u64> = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect();
         if f.len() >= 9 {
             rx += f[0];
             tx += f[8];
@@ -520,14 +424,8 @@ mod tests {
 
     #[test]
     fn reads_linux_proc_files() {
-        assert_eq!(
-            parse_proc_stat("cpu  10 0 5 80 5 0 0 0 0 0\ncpu0 1 2 3 4\n"),
-            Some((85, 100))
-        );
-        assert_eq!(
-            parse_meminfo("MemTotal:  1000 kB\nMemFree: 100 kB\nMemAvailable:  400 kB\n"),
-            (600 * 1024, 1000 * 1024)
-        );
+        assert_eq!(parse_proc_stat("cpu  10 0 5 80 5 0 0 0 0 0\ncpu0 1 2 3 4\n"), Some((85, 100)));
+        assert_eq!(parse_meminfo("MemTotal:  1000 kB\nMemFree: 100 kB\nMemAvailable:  400 kB\n"), (600 * 1024, 1000 * 1024));
         let dev = "Inter-|   Receive\n face |bytes\n    lo: 999 1 0 0 0 0 0 0 999 1 0 0 0 0 0 0\n  eth0: 100 1 0 0 0 0 0 0 50 1 0 0 0 0 0 0\n";
         assert_eq!(parse_net_dev(dev), (100, 50));
     }

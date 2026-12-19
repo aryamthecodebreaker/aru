@@ -17,19 +17,8 @@ pub struct Picked {
 /// Windows COLORREF is 0x00BBGGRR.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn from_colorref(c: u32, x: i32, y: i32) -> Picked {
-    let (r, g, b) = (
-        (c & 0xff) as u8,
-        ((c >> 8) & 0xff) as u8,
-        ((c >> 16) & 0xff) as u8,
-    );
-    Picked {
-        hex: format!("#{r:02X}{g:02X}{b:02X}"),
-        r,
-        g,
-        b,
-        x,
-        y,
-    }
+    let (r, g, b) = ((c & 0xff) as u8, ((c >> 8) & 0xff) as u8, ((c >> 16) & 0xff) as u8);
+    Picked { hex: format!("#{r:02X}{g:02X}{b:02X}"), r, g, b, x, y }
 }
 
 #[cfg_attr(target_os = "linux", allow(dead_code))]
@@ -50,13 +39,10 @@ mod imp {
     use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, VK_ESCAPE, VK_RETURN, VK_SPACE,
-    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE, VK_RETURN, VK_SPACE};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetCursorPos, PeekMessageW, SetWindowsHookExW,
-        TranslateMessage, UnhookWindowsHookEx, MSG, MSLLHOOKSTRUCT, PM_REMOVE, WH_MOUSE_LL,
-        WM_LBUTTONDOWN, WM_LBUTTONUP,
+        CallNextHookEx, DispatchMessageW, GetCursorPos, PeekMessageW, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, MSG, MSLLHOOKSTRUCT, PM_REMOVE, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP,
     };
 
     static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -163,23 +149,10 @@ mod imp {
     pub fn pick(on: impl Fn(Event) + Send + 'static) -> Result<(), String> {
         let handler = RcBlock::new(move |color: *mut NSColor| {
             // SAFETY: AppKit passes a valid NSColor, or nil on cancel.
-            let picked = unsafe { color.as_ref() }
-                .and_then(|c| c.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace()))
-                .map(|c| {
-                    let (r, g, b) = (
-                        channel(c.redComponent()),
-                        channel(c.greenComponent()),
-                        channel(c.blueComponent()),
-                    );
-                    Picked {
-                        hex: format!("#{r:02X}{g:02X}{b:02X}"),
-                        r,
-                        g,
-                        b,
-                        x: 0,
-                        y: 0,
-                    }
-                });
+            let picked = unsafe { color.as_ref() }.and_then(|c| c.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())).map(|c| {
+                let (r, g, b) = (channel(c.redComponent()), channel(c.greenComponent()), channel(c.blueComponent()));
+                Picked { hex: format!("#{r:02X}{g:02X}{b:02X}"), r, g, b, x: 0, y: 0 }
+            });
             on(picked.map_or(Event::Cancelled, Event::Picked));
         });
         let sampler = NSColorSampler::new();

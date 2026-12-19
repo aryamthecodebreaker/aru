@@ -45,13 +45,7 @@ pub fn ensure(base: &Path) -> Result<PathBuf, String> {
 
 fn size_of(p: &Path) -> u64 {
     if p.is_dir() {
-        walkdir::WalkDir::new(p)
-            .into_iter()
-            .flatten()
-            .filter_map(|e| e.metadata().ok())
-            .filter(|m| m.is_file())
-            .map(|m| m.len())
-            .sum()
+        walkdir::WalkDir::new(p).into_iter().flatten().filter_map(|e| e.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum()
     } else {
         std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)
     }
@@ -62,32 +56,19 @@ pub fn list(base: &Path) -> Result<Vec<Template>, String> {
     let mut v: Vec<Template> = std::fs::read_dir(&d)
         .map_err(|e| e.to_string())?
         .flatten()
-        .filter(|e| {
-            !e.file_name().to_string_lossy().starts_with('.') && e.file_name() != "desktop.ini"
-        })
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.') && e.file_name() != "desktop.ini")
         .map(|e| {
             let p = e.path();
-            Template {
-                name: e.file_name().to_string_lossy().into_owned(),
-                dir: p.is_dir(),
-                size: size_of(&p),
-                path: p.to_string_lossy().into_owned(),
-            }
+            Template { name: e.file_name().to_string_lossy().into_owned(), dir: p.is_dir(), size: size_of(&p), path: p.to_string_lossy().into_owned() }
         })
         .collect();
-    v.sort_by(|a, b| {
-        b.dir
-            .cmp(&a.dir)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
+    v.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     Ok(v)
 }
 
 /// Fill `$YYYY $YY $MM $DD $hh $mm $ss $USER` in a name.
 pub fn fill(name: &str, now: chrono::DateTime<chrono::Local>) -> String {
-    let user = std::env::var("USERNAME")
-        .or_else(|_| std::env::var("USER"))
-        .unwrap_or_default();
+    let user = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
     name.replace("$YYYY", &now.format("%Y").to_string())
         .replace("$YY", &now.format("%y").to_string())
         .replace("$MM", &now.format("%m").to_string())
@@ -114,44 +95,29 @@ pub fn free_name(dir: &Path, name: &str) -> PathBuf {
             return p;
         }
     }
-    dir.join(format!(
-        "{stem} ({}){ext}",
-        chrono::Utc::now().timestamp_millis()
-    ))
+    dir.join(format!("{stem} ({}){ext}", chrono::Utc::now().timestamp_millis()))
 }
 
 fn copy_tree(from: &Path, to: &Path, now: chrono::DateTime<chrono::Local>) -> Result<(), String> {
     if from.is_dir() {
         std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
-        for e in std::fs::read_dir(from)
-            .map_err(|e| e.to_string())?
-            .flatten()
-        {
+        for e in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
             let child = to.join(fill(&e.file_name().to_string_lossy(), now));
             copy_tree(&e.path(), &child, now)?;
         }
         Ok(())
     } else {
-        std::fs::copy(from, to)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        std::fs::copy(from, to).map(|_| ()).map_err(|e| e.to_string())
     }
 }
 
 /// Make a copy of `template` inside `target_dir`. `name` overrides the
 /// template's name. Returns the new path.
-pub fn create(
-    base: &Path,
-    template: &str,
-    target_dir: &str,
-    name: Option<&str>,
-) -> Result<String, String> {
+pub fn create(base: &Path, template: &str, target_dir: &str, name: Option<&str>) -> Result<String, String> {
     let tdir = dir(base);
     let src = PathBuf::from(template);
     // Only things inside the templates folder.
-    let canon_src = src
-        .canonicalize()
-        .map_err(|_| "That template isn't there any more".to_string())?;
+    let canon_src = src.canonicalize().map_err(|_| "That template isn't there any more".to_string())?;
     let canon_dir = tdir.canonicalize().map_err(|e| e.to_string())?;
     if !canon_src.starts_with(&canon_dir) || canon_src == canon_dir {
         return Err("That isn't one of your templates".into());
@@ -161,16 +127,7 @@ pub fn create(
         return Err("Pick a folder to create it in".into());
     }
     let now = chrono::Local::now();
-    let raw = name
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| {
-            src.file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned()
-        });
+    let raw = name.map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| src.file_name().unwrap_or_default().to_string_lossy().into_owned());
     let filled = fill(&raw, now);
     if let Some(p) = super::bulk_rename::name_problem(&filled) {
         return Err(p);
@@ -184,11 +141,7 @@ pub fn create(
 pub fn add(base: &Path, from: &str) -> Result<String, String> {
     let d = ensure(base)?;
     let src = Path::new(from);
-    let name = src
-        .file_name()
-        .ok_or("Pick a file or folder")?
-        .to_string_lossy()
-        .into_owned();
+    let name = src.file_name().ok_or("Pick a file or folder")?.to_string_lossy().into_owned();
     let dest = free_name(&d, &name);
     if src.is_dir() {
         let count = walkdir::WalkDir::new(src).into_iter().count();
@@ -205,24 +158,17 @@ pub fn add(base: &Path, from: &str) -> Result<String, String> {
 fn copy_raw(from: &Path, to: &Path) -> Result<(), String> {
     if from.is_dir() {
         std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
-        for e in std::fs::read_dir(from)
-            .map_err(|e| e.to_string())?
-            .flatten()
-        {
+        for e in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
             copy_raw(&e.path(), &to.join(e.file_name()))?;
         }
         Ok(())
     } else {
-        std::fs::copy(from, to)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        std::fs::copy(from, to).map(|_| ()).map_err(|e| e.to_string())
     }
 }
 
 pub fn remove(base: &Path, template: &str) -> Result<(), String> {
-    let p = PathBuf::from(template)
-        .canonicalize()
-        .map_err(|_| "That template isn't there any more".to_string())?;
+    let p = PathBuf::from(template).canonicalize().map_err(|_| "That template isn't there any more".to_string())?;
     let d = dir(base).canonicalize().map_err(|e| e.to_string())?;
     if !p.starts_with(&d) || p == d {
         return Err("That isn't one of your templates".into());
@@ -238,8 +184,7 @@ pub fn remove(base: &Path, template: &str) -> Result<(), String> {
 // ------------------------------------------------------------------ UI calls
 
 fn arg<T: serde::de::DeserializeOwned>(args: &serde_json::Value, key: &str) -> Result<T, String> {
-    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null))
-        .map_err(|e| format!("{key}: {e}"))
+    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null)).map_err(|e| format!("{key}: {e}"))
 }
 
 fn json<T: serde::Serialize>(v: T) -> Result<serde_json::Value, String> {
@@ -258,26 +203,14 @@ struct TemplateList {
     items: Vec<Template>,
 }
 
-pub fn call(
-    app: &tauri::AppHandle,
-    action: &str,
-    args: serde_json::Value,
-) -> Result<serde_json::Value, String> {
+pub fn call(app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
     let base = data_dir(app);
     match action {
         "list" => {
             let items = list(&base)?;
-            json(TemplateList {
-                folder: dir(&base).to_string_lossy().into_owned(),
-                items,
-            })
+            json(TemplateList { folder: dir(&base).to_string_lossy().into_owned(), items })
         }
-        "create" => json(create(
-            &base,
-            &arg::<String>(&args, "template")?,
-            &arg::<String>(&args, "target")?,
-            arg::<Option<String>>(&args, "name")?.as_deref(),
-        )?),
+        "create" => json(create(&base, &arg::<String>(&args, "template")?, &arg::<String>(&args, "target")?, arg::<Option<String>>(&args, "name")?.as_deref())?),
         "add" => json(add(&base, &arg::<String>(&args, "from")?)?),
         "remove" => json(remove(&base, &arg::<String>(&args, "template")?)?),
         _ => Err(super::unknown("file-templates", action)),
@@ -294,13 +227,8 @@ mod tests {
 
     #[test]
     fn placeholders() {
-        let t = chrono::Local
-            .with_ymd_and_hms(2026, 12, 19, 9, 5, 0)
-            .unwrap();
-        assert_eq!(
-            fill("Report $YYYY-$MM-$DD $hh.$mm", t),
-            "Report 2026-12-19 09.05"
-        );
+        let t = chrono::Local.with_ymd_and_hms(2026, 12, 19, 9, 5, 0).unwrap();
+        assert_eq!(fill("Report $YYYY-$MM-$DD $hh.$mm", t), "Report 2026-12-19 09.05");
         assert_eq!(fill("$YY", t), "26");
     }
 

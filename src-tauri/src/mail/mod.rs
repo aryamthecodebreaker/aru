@@ -12,9 +12,7 @@ use std::sync::OnceLock;
 use crate::google::calendar::Event;
 use crate::{secrets, AppState};
 
-const ACCOUNT_COLORS: &[&str] = &[
-    "#7c9cff", "#ff8a65", "#4dd0a1", "#f5c451", "#c58cff", "#5ec8f2",
-];
+const ACCOUNT_COLORS: &[&str] = &["#7c9cff", "#ff8a65", "#4dd0a1", "#f5c451", "#c58cff", "#5ec8f2"];
 
 fn imap_key(email: &str) -> String {
     format!("imap.{email}")
@@ -34,12 +32,7 @@ pub fn kind_of(state: &AppState, email: &str) -> String {
         .db
         .lock()
         .ok()
-        .and_then(|db| {
-            db.query_row("SELECT kind FROM accounts WHERE email = ?1", [email], |r| {
-                r.get::<_, String>(0)
-            })
-            .ok()
-        })
+        .and_then(|db| db.query_row("SELECT kind FROM accounts WHERE email = ?1", [email], |r| r.get::<_, String>(0)).ok())
         .unwrap_or_else(|| "google".into())
 }
 
@@ -56,21 +49,12 @@ pub fn ical_url(email: &str) -> Result<Option<String>, String> {
 }
 
 fn is_loopback(h: &str) -> bool {
-    matches!(
-        h.to_ascii_lowercase().as_str(),
-        "127.0.0.1" | "localhost" | "::1" | "[::1]"
-    )
+    matches!(h.to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]")
 }
 
 fn valid_email(e: &str) -> bool {
-    let Some((user, domain)) = e.split_once('@') else {
-        return false;
-    };
-    !user.is_empty()
-        && domain.contains('.')
-        && !domain.starts_with('.')
-        && !domain.ends_with('.')
-        && !e.chars().any(|c| c.is_whitespace() || c == ',')
+    let Some((user, domain)) = e.split_once('@') else { return false };
+    !user.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.') && !e.chars().any(|c| c.is_whitespace() || c == ',')
 }
 
 /// What the setup screen shows once an email is typed: the server Aru will
@@ -127,11 +111,7 @@ pub async fn discover(http: &reqwest::Client, email: &str) -> (String, u16) {
     if domain.is_empty() || !domain.contains('.') {
         return (format!("imap.{domain}"), 993);
     }
-    if let Some(hit) = discovered()
-        .lock()
-        .ok()
-        .and_then(|c| c.get(&domain).cloned())
-    {
+    if let Some(hit) = discovered().lock().ok().and_then(|c| c.get(&domain).cloned()) {
         return hit;
     }
     let look = async {
@@ -144,10 +124,7 @@ pub async fn discover(http: &reqwest::Client, email: &str) -> (String, u16) {
         }
         // A web host's own domain is often in the database even when its
         // customers' domains aren't.
-        let base = mx
-            .first()
-            .map(|m| base_domain(m))
-            .filter(|b| *b != domain)?;
+        let base = mx.first().map(|m| base_domain(m)).filter(|b| *b != domain)?;
         ispdb(http, &base).await
     };
     match tokio::time::timeout(std::time::Duration::from_secs(8), look).await {
@@ -165,17 +142,8 @@ pub async fn discover(http: &reqwest::Client, email: &str) -> (String, u16) {
 fn base_domain(host: &str) -> String {
     let labels: Vec<&str> = host.trim_end_matches('.').split('.').collect();
     let n = labels.len();
-    let keep = if n >= 3
-        && ["co", "com", "net", "org", "ac"].contains(&labels[n - 2])
-        && labels[n - 1].len() == 2
-    {
-        3
-    } else {
-        2
-    };
-    labels[n.saturating_sub(keep)..]
-        .join(".")
-        .to_ascii_lowercase()
+    let keep = if n >= 3 && ["co", "com", "net", "org", "ac"].contains(&labels[n - 2]) && labels[n - 1].len() == 2 { 3 } else { 2 };
+    labels[n.saturating_sub(keep)..].join(".").to_ascii_lowercase()
 }
 
 /// IMAP server for a domain whose mail goes to a provider Aru knows.
@@ -222,18 +190,8 @@ fn server_for_mx(mx: &str) -> Option<(String, u16)> {
 /// (Rust has no system MX lookup without another dependency).
 async fn mx_hosts(http: &reqwest::Client, domain: &str) -> Vec<String> {
     let url = format!("https://cloudflare-dns.com/dns-query?name={domain}&type=MX");
-    let Ok(resp) = http
-        .get(&url)
-        .header("Accept", "application/dns-json")
-        .timeout(std::time::Duration::from_secs(4))
-        .send()
-        .await
-    else {
-        return vec![];
-    };
-    let Ok(v) = resp.json::<serde_json::Value>().await else {
-        return vec![];
-    };
+    let Ok(resp) = http.get(&url).header("Accept", "application/dns-json").timeout(std::time::Duration::from_secs(4)).send().await else { return vec![] };
+    let Ok(v) = resp.json::<serde_json::Value>().await else { return vec![] };
     parse_mx(&v)
 }
 
@@ -245,30 +203,19 @@ fn parse_mx(v: &serde_json::Value) -> Vec<String> {
                 .filter(|r| r["type"].as_u64() == Some(15))
                 .filter_map(|r| {
                     let (pref, host) = r["data"].as_str()?.trim().split_once(' ')?;
-                    Some((
-                        pref.parse().unwrap_or(100),
-                        host.trim().trim_end_matches('.').to_ascii_lowercase(),
-                    ))
+                    Some((pref.parse().unwrap_or(100), host.trim().trim_end_matches('.').to_ascii_lowercase()))
                 })
                 .collect()
         })
         .unwrap_or_default();
     mx.sort();
-    mx.into_iter()
-        .map(|(_, h)| h)
-        .filter(|h| !h.is_empty())
-        .collect()
+    mx.into_iter().map(|(_, h)| h).filter(|h| !h.is_empty()).collect()
 }
 
 /// Thunderbird's public provider database: the IMAP server for a domain.
 async fn ispdb(http: &reqwest::Client, domain: &str) -> Option<(String, u16)> {
     let url = format!("https://autoconfig.thunderbird.net/v1.1/{domain}");
-    let resp = http
-        .get(&url)
-        .timeout(std::time::Duration::from_secs(4))
-        .send()
-        .await
-        .ok()?;
+    let resp = http.get(&url).timeout(std::time::Duration::from_secs(4)).send().await.ok()?;
     if !resp.status().is_success() {
         return None;
     }
@@ -295,9 +242,7 @@ fn parse_ispdb(xml: &str, domain: &str) -> Option<(String, u16)> {
         if host.contains('%') || host.is_empty() {
             continue;
         }
-        let port: u16 = tag(body, "port")
-            .and_then(|p| p.parse().ok())
-            .unwrap_or(993);
+        let port: u16 = tag(body, "port").and_then(|p| p.parse().ok()).unwrap_or(993);
         if tag(body, "socketType").as_deref() == Some("SSL") {
             return Some((host, port));
         }
@@ -332,9 +277,7 @@ pub async fn add_account(
     let host = host.map(|h| h.trim().to_string()).filter(|h| !h.is_empty());
     let (host, port) = match host {
         Some(h) => {
-            let p = port
-                .filter(|p| *p > 0)
-                .unwrap_or(if is_loopback(&h) { 1143 } else { 993 });
+            let p = port.filter(|p| *p > 0).unwrap_or(if is_loopback(&h) { 1143 } else { 993 });
             (h, p)
         }
         None => {
@@ -349,29 +292,19 @@ pub async fn add_account(
     if password.is_empty() {
         return Err("Paste the app password first.".into());
     }
-    let cfg = imap::Config {
-        host,
-        port,
-        user: email.clone(),
-        password,
-    };
+    let cfg = imap::Config { host, port, user: email.clone(), password };
     imap::verify(&cfg).await?;
     let ical = match calendar.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
         Some(c) => Some(check_ical(state, c).await?),
         None => None,
     };
 
-    secrets::write(
-        &imap_key(&email),
-        &serde_json::to_string(&cfg).map_err(|e| e.to_string())?,
-    )?;
+    secrets::write(&imap_key(&email), &serde_json::to_string(&cfg).map_err(|e| e.to_string())?)?;
     if let Some(u) = &ical {
         secrets::write(&ical_key(&email), u)?;
     }
     let db = state.db.lock().map_err(|_| "database busy")?;
-    let n: i64 = db
-        .query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))
-        .unwrap_or(0);
+    let n: i64 = db.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0)).unwrap_or(0);
     let color = ACCOUNT_COLORS[(n as usize) % ACCOUNT_COLORS.len()];
     db.execute(
         "INSERT INTO accounts(email, added_at, color, needs_auth, kind) VALUES (?1, ?2, ?3, 0, 'imap')
@@ -437,10 +370,7 @@ async fn fetch_ical(state: &AppState, url: &str, fresh: bool) -> Result<String, 
     if resp.content_length().is_some_and(|n| n > 30_000_000) {
         return Err("That calendar is too big to download.".into());
     }
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| format!("Could not download the calendar: {e}"))?;
+    let body = resp.text().await.map_err(|e| format!("Could not download the calendar: {e}"))?;
     if let Ok(mut c) = cache().lock() {
         c.insert(url.to_string(), (now(), body.clone()));
     }
@@ -448,16 +378,8 @@ async fn fetch_ical(state: &AppState, url: &str, fresh: bool) -> Result<String, 
 }
 
 /// Events in [from, to) from an account's calendar link (none if no link).
-pub async fn events(
-    state: &AppState,
-    email: &str,
-    color: &str,
-    from: i64,
-    to: i64,
-) -> Result<Vec<Event>, String> {
-    let Some(url) = ical_url(email)? else {
-        return Ok(vec![]);
-    };
+pub async fn events(state: &AppState, email: &str, color: &str, from: i64, to: i64) -> Result<Vec<Event>, String> {
+    let Some(url) = ical_url(email)? else { return Ok(vec![]) };
     let body = fetch_ical(state, &url, false).await?;
     if !ical::looks_like_ics(&body) {
         return Err("The calendar link no longer returns a calendar.".into());
@@ -486,11 +408,7 @@ pub(crate) fn meet_link(location: &str, description: &str) -> String {
     for text in [location, description] {
         for w in text.split(|c: char| c.is_whitespace() || c == '<' || c == '>' || c == '"') {
             let w = w.trim_end_matches([')', '.', ',']);
-            if w.starts_with("https://meet.google.com/")
-                || w.starts_with("https://zoom.us/")
-                || w.contains(".zoom.us/j/")
-                || w.starts_with("https://teams.microsoft.com/")
-            {
+            if w.starts_with("https://meet.google.com/") || w.starts_with("https://zoom.us/") || w.contains(".zoom.us/j/") || w.starts_with("https://teams.microsoft.com/") {
                 return w.to_string();
             }
         }
@@ -512,14 +430,8 @@ mod tests {
 
     #[test]
     fn meet_links() {
-        assert_eq!(
-            meet_link("", "Join: https://meet.google.com/abc-defg-hij."),
-            "https://meet.google.com/abc-defg-hij"
-        );
-        assert_eq!(
-            meet_link("https://us02web.zoom.us/j/123", ""),
-            "https://us02web.zoom.us/j/123"
-        );
+        assert_eq!(meet_link("", "Join: https://meet.google.com/abc-defg-hij."), "https://meet.google.com/abc-defg-hij");
+        assert_eq!(meet_link("https://us02web.zoom.us/j/123", ""), "https://us02web.zoom.us/j/123");
         assert_eq!(meet_link("Room 4", "no link"), "");
     }
 
@@ -527,10 +439,7 @@ mod tests {
     fn guesses() {
         let g = guess(" a@gmail.com ");
         assert!(g.gmail);
-        assert_eq!(
-            g.app_password_url.as_deref(),
-            Some("https://myaccount.google.com/apppasswords?authuser=a%40gmail.com")
-        );
+        assert_eq!(g.app_password_url.as_deref(), Some("https://myaccount.google.com/apppasswords?authuser=a%40gmail.com"));
         assert!(g.unsupported.is_none());
         let o = guess("me@hotmail.co.uk");
         assert!(o.unsupported.is_some());
@@ -558,29 +467,15 @@ mod tests {
 
     #[test]
     fn mx_records() {
-        let v: serde_json::Value = serde_json::from_str(
-            r#"{"Status":0,"Answer":[
+        let v: serde_json::Value = serde_json::from_str(r#"{"Status":0,"Answer":[
             {"name":"acme.io","type":15,"TTL":300,"data":"10 alt1.aspmx.l.google.com."},
-            {"name":"acme.io","type":15,"TTL":300,"data":"1 aspmx.l.google.com."}]}"#,
-        )
-        .unwrap();
+            {"name":"acme.io","type":15,"TTL":300,"data":"1 aspmx.l.google.com."}]}"#).unwrap();
         let mx = parse_mx(&v);
         assert_eq!(mx[0], "aspmx.l.google.com");
         assert_eq!(server_for_mx(&mx[0]), Some(("imap.gmail.com".into(), 993)));
-        assert_eq!(
-            server_for_mx("mx.zoho.in"),
-            Some(("imap.zoho.in".into(), 993))
-        );
-        assert_eq!(
-            server_for_mx("acme-io.mail.protection.outlook.com")
-                .unwrap()
-                .0,
-            "outlook.office365.com"
-        );
-        assert_eq!(
-            server_for_mx("mx1.hostinger.com").unwrap().0,
-            "imap.hostinger.com"
-        );
+        assert_eq!(server_for_mx("mx.zoho.in"), Some(("imap.zoho.in".into(), 993)));
+        assert_eq!(server_for_mx("acme-io.mail.protection.outlook.com").unwrap().0, "outlook.office365.com");
+        assert_eq!(server_for_mx("mx1.hostinger.com").unwrap().0, "imap.hostinger.com");
         assert_eq!(server_for_mx("mail.acme.io"), None);
         assert!(parse_mx(&serde_json::json!({"Status": 3})).is_empty());
         assert_eq!(base_domain("mx1.mail.hostinger.com."), "hostinger.com");
@@ -594,15 +489,9 @@ mod tests {
           <incomingServer type="imap"><hostname>imap.web.de</hostname><port>143</port><socketType>STARTTLS</socketType></incomingServer>
           <incomingServer type="imap"><hostname>imap.web.de</hostname><port>993</port><socketType>SSL</socketType></incomingServer>
         </emailProvider></clientConfig>"#;
-        assert_eq!(
-            parse_ispdb(xml, "web.de"),
-            Some(("imap.web.de".into(), 993))
-        );
+        assert_eq!(parse_ispdb(xml, "web.de"), Some(("imap.web.de".into(), 993)));
         let starttls_only = r#"<incomingServer type="imap"><hostname>mail.%EMAILDOMAIN%</hostname><port>143</port><socketType>STARTTLS</socketType></incomingServer>"#;
-        assert_eq!(
-            parse_ispdb(starttls_only, "acme.io"),
-            Some(("mail.acme.io".into(), 993))
-        );
+        assert_eq!(parse_ispdb(starttls_only, "acme.io"), Some(("mail.acme.io".into(), 993)));
         assert_eq!(parse_ispdb("<html>not found</html>", "x.io"), None);
     }
 }

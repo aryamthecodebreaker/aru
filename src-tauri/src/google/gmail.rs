@@ -111,19 +111,11 @@ pub fn split_from(from: &str) -> (String, String) {
 
 fn has_attachment(p: &Part) -> bool {
     p.filename.as_deref().is_some_and(|f| !f.is_empty())
-        || p.parts
-            .as_ref()
-            .is_some_and(|ps| ps.iter().any(has_attachment))
+        || p.parts.as_ref().is_some_and(|ps| ps.iter().any(has_attachment))
 }
 
 fn summarize(account: &str, m: &RawMessage) -> MessageSummary {
-    let empty = Part {
-        mime_type: None,
-        filename: None,
-        headers: None,
-        body: None,
-        parts: None,
-    };
+    let empty = Part { mime_type: None, filename: None, headers: None, body: None, parts: None };
     let p = m.payload.as_ref().unwrap_or(&empty);
     let from = header(p, "From").to_string();
     let (from_name, _) = split_from(&from);
@@ -136,11 +128,7 @@ fn summarize(account: &str, m: &RawMessage) -> MessageSummary {
         from,
         subject: header(p, "Subject").to_string(),
         snippet: html_unescape(m.snippet.as_deref().unwrap_or("")),
-        date: m
-            .internal_date
-            .as_deref()
-            .and_then(|d| d.parse().ok())
-            .unwrap_or(0),
+        date: m.internal_date.as_deref().and_then(|d| d.parse().ok()).unwrap_or(0),
         unread: labels.iter().any(|l| l == "UNREAD"),
         starred: labels.iter().any(|l| l == "STARRED"),
         has_attachment: has_attachment(p),
@@ -159,35 +147,17 @@ fn enc(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
-pub async fn list_ids(
-    state: &AppState,
-    email: &str,
-    q: &str,
-    page: Option<&str>,
-    max: u32,
-) -> Result<(Vec<String>, Option<String>), String> {
+pub async fn list_ids(state: &AppState, email: &str, q: &str, page: Option<&str>, max: u32) -> Result<(Vec<String>, Option<String>), String> {
     let mut url = format!("{BASE}/messages?maxResults={max}&q={}", enc(q));
     if let Some(p) = page {
         url.push_str("&pageToken=");
         url.push_str(&enc(p));
     }
     let r: ListResp = get_json(state, email, &url).await?;
-    Ok((
-        r.messages
-            .unwrap_or_default()
-            .into_iter()
-            .map(|m| m.id)
-            .collect(),
-        r.next_page_token,
-    ))
+    Ok((r.messages.unwrap_or_default().into_iter().map(|m| m.id).collect(), r.next_page_token))
 }
 
-pub async fn get_raw(
-    state: &AppState,
-    email: &str,
-    id: &str,
-    format: &str,
-) -> Result<RawMessage, String> {
+pub async fn get_raw(state: &AppState, email: &str, id: &str, format: &str) -> Result<RawMessage, String> {
     let mut url = format!("{BASE}/messages/{}?format={format}", enc(id));
     if format == "metadata" {
         url.push_str("&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date");
@@ -196,28 +166,16 @@ pub async fn get_raw(
 }
 
 /// One page of messages matching a Gmail search (e.g. "in:inbox category:primary").
-pub async fn list(
-    state: &AppState,
-    email: &str,
-    q: &str,
-    page: Option<&str>,
-) -> Result<ListPage, String> {
+pub async fn list(state: &AppState, email: &str, q: &str, page: Option<&str>) -> Result<ListPage, String> {
     let (ids, next) = list_ids(state, email, q, page, 25).await?;
     let mut out: Vec<MessageSummary> = stream::iter(ids)
-        .map(|id| async move {
-            get_raw(state, email, &id, "metadata")
-                .await
-                .map(|m| summarize(email, &m))
-        })
+        .map(|id| async move { get_raw(state, email, &id, "metadata").await.map(|m| summarize(email, &m)) })
         .buffer_unordered(8)
         .filter_map(|r| async move { r.ok() })
         .collect()
         .await;
     out.sort_by_key(|m| std::cmp::Reverse(m.date));
-    Ok(ListPage {
-        messages: out,
-        next_page_token: next,
-    })
+    Ok(ListPage { messages: out, next_page_token: next })
 }
 
 fn decode(data: &str) -> Vec<u8> {
@@ -228,12 +186,7 @@ fn decode(data: &str) -> Vec<u8> {
 }
 
 /// Depth-first: first text/html and first text/plain bodies, plus attachment names.
-pub fn extract(
-    p: &Part,
-    html: &mut Option<String>,
-    text: &mut Option<String>,
-    files: &mut Vec<String>,
-) {
+pub fn extract(p: &Part, html: &mut Option<String>, text: &mut Option<String>, files: &mut Vec<String>) {
     let mime = p.mime_type.as_deref().unwrap_or("");
     if let Some(f) = p.filename.as_deref().filter(|f| !f.is_empty()) {
         files.push(f.to_string());
@@ -266,32 +219,17 @@ pub fn plain_text(p: &Part) -> String {
 /// opens outside the app.
 pub fn sanitize(html: &str) -> String {
     let mut b = ammonia::Builder::default();
-    b.add_generic_attributes([
-        "style",
-        "align",
-        "valign",
-        "width",
-        "height",
-        "bgcolor",
-        "border",
-        "cellpadding",
-        "cellspacing",
-        "color",
-        "dir",
-    ])
-    .add_tags(["center", "font", "style"])
-    .rm_clean_content_tags(["style"])
-    .link_rel(Some("noopener noreferrer"))
-    .url_schemes(["http", "https", "mailto", "cid"].into_iter().collect())
-    .set_tag_attribute_value("a", "target", "_blank");
+    b.add_generic_attributes(["style", "align", "valign", "width", "height", "bgcolor", "border", "cellpadding", "cellspacing", "color", "dir"])
+        .add_tags(["center", "font", "style"])
+        .rm_clean_content_tags(["style"])
+        .link_rel(Some("noopener noreferrer"))
+        .url_schemes(["http", "https", "mailto", "cid"].into_iter().collect())
+        .set_tag_attribute_value("a", "target", "_blank");
     b.clean(html).to_string()
 }
 
 fn text_to_html(t: &str) -> String {
-    let esc = t
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
+    let esc = t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     format!("<pre style=\"white-space:pre-wrap;font:14px/1.5 system-ui\">{esc}</pre>")
 }
 
@@ -309,11 +247,7 @@ pub async fn get(state: &AppState, email: &str, id: &str) -> Result<FullMessage,
     Ok(FullMessage {
         to: header(p, "To").to_string(),
         cc: header(p, "Cc").to_string(),
-        web_url: format!(
-            "https://mail.google.com/mail/?authuser={}#all/{}",
-            enc(email),
-            summary.thread_id
-        ),
+        web_url: format!("https://mail.google.com/mail/?authuser={}#all/{}", enc(email), summary.thread_id),
         summary,
         html,
         text,
@@ -321,13 +255,7 @@ pub async fn get(state: &AppState, email: &str, id: &str) -> Result<FullMessage,
     })
 }
 
-pub async fn modify(
-    state: &AppState,
-    email: &str,
-    id: &str,
-    add: &[String],
-    remove: &[String],
-) -> Result<(), String> {
+pub async fn modify(state: &AppState, email: &str, id: &str, add: &[String], remove: &[String]) -> Result<(), String> {
     post_json(
         state,
         email,
@@ -352,8 +280,7 @@ pub struct Unread {
 }
 
 pub async fn unread(state: &AppState, email: &str) -> Unread {
-    let primary =
-        get_json::<Label>(state, email, &format!("{BASE}/labels/CATEGORY_PERSONAL")).await;
+    let primary = get_json::<Label>(state, email, &format!("{BASE}/labels/CATEGORY_PERSONAL")).await;
     let inbox = get_json::<Label>(state, email, &format!("{BASE}/labels/INBOX")).await;
     let error = primary.as_ref().err().or(inbox.as_ref().err()).cloned();
     Unread {
@@ -390,14 +317,7 @@ mod tests {
             "multipart/mixed",
             None,
             Some(vec![
-                part(
-                    "multipart/alternative",
-                    None,
-                    Some(vec![
-                        part("text/plain", Some("hi ₹10"), None),
-                        part("text/html", Some("<b>hi</b>"), None),
-                    ]),
-                ),
+                part("multipart/alternative", None, Some(vec![part("text/plain", Some("hi ₹10"), None), part("text/html", Some("<b>hi</b>"), None)])),
                 att,
             ]),
         );
@@ -417,9 +337,7 @@ mod tests {
 
     #[test]
     fn sanitizer_strips_danger_keeps_style() {
-        let out = sanitize(
-            r#"<div style="color:red" onclick="x()">Hi<script>alert(1)</script><a href="javascript:x">a</a><a href="https://x.com">b</a><iframe src="https://e"></iframe></div>"#,
-        );
+        let out = sanitize(r#"<div style="color:red" onclick="x()">Hi<script>alert(1)</script><a href="javascript:x">a</a><a href="https://x.com">b</a><iframe src="https://e"></iframe></div>"#);
         assert!(out.contains("style=\"color:red\""));
         assert!(!out.contains("onclick"));
         assert!(!out.contains("<script"));
@@ -430,10 +348,7 @@ mod tests {
 
     #[test]
     fn from_header_split() {
-        assert_eq!(
-            split_from("\"FamApp\" <no-reply@famapp.in>"),
-            ("FamApp".into(), "no-reply@famapp.in".into())
-        );
+        assert_eq!(split_from("\"FamApp\" <no-reply@famapp.in>"), ("FamApp".into(), "no-reply@famapp.in".into()));
         assert_eq!(split_from("a@b.com"), ("a@b.com".into(), "a@b.com".into()));
     }
 }

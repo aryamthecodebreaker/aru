@@ -27,11 +27,7 @@ pub fn targets(paths: &[String], cap: usize) -> (Vec<String>, bool) {
     for p in paths {
         let path = Path::new(p);
         if path.is_dir() {
-            for e in walkdir::WalkDir::new(path)
-                .follow_links(false)
-                .into_iter()
-                .flatten()
-            {
+            for e in walkdir::WalkDir::new(path).follow_links(false).into_iter().flatten() {
                 if e.file_type().is_file() {
                     out.push(e.path().to_string_lossy().into_owned());
                     if out.len() >= cap {
@@ -73,11 +69,7 @@ pub fn find(paths: &[String]) -> Result<Report, String> {
     let me = std::process::id();
     holders.retain(|h| h.pid != me && h.pid != 0);
     holders.sort_by_key(|h| h.name.to_lowercase());
-    Ok(Report {
-        holders,
-        checked: files.len(),
-        truncated,
-    })
+    Ok(Report { holders, checked: files.len(), truncated })
 }
 
 /// Parse `lsof -F pcn` output into holders.
@@ -97,13 +89,7 @@ pub fn parse_lsof(out: &str) -> Vec<Holder> {
                         let h = v.remove(i);
                         v.push(h);
                     } else {
-                        v.push(Holder {
-                            pid,
-                            name: String::new(),
-                            exe: None,
-                            files: vec![],
-                            can_end: true,
-                        });
+                        v.push(Holder { pid, name: String::new(), exe: None, files: vec![], can_end: true });
                     }
                 }
             }
@@ -156,13 +142,7 @@ mod imp {
                     let mut needed = 0u32;
                     let mut count = infos.len() as u32;
                     let mut reasons = 0u32;
-                    let r: WIN32_ERROR = RmGetList(
-                        session,
-                        &mut needed,
-                        &mut count,
-                        Some(infos.as_mut_ptr()),
-                        &mut reasons,
-                    );
+                    let r: WIN32_ERROR = RmGetList(session, &mut needed, &mut count, Some(infos.as_mut_ptr()), &mut reasons);
                     if r == ERROR_MORE_DATA {
                         infos = vec![RM_PROCESS_INFO::default(); needed as usize + 8];
                         continue;
@@ -175,13 +155,8 @@ mod imp {
                         .map(|i| {
                             let n = &i.strAppName;
                             let len = n.iter().position(|&c| c == 0).unwrap_or(n.len());
-                            let service =
-                                i.ApplicationType == RmService || i.ApplicationType == RmCritical;
-                            (
-                                i.Process.dwProcessId,
-                                String::from_utf16_lossy(&n[..len]),
-                                !service,
-                            )
+                            let service = i.ApplicationType == RmService || i.ApplicationType == RmCritical;
+                            (i.Process.dwProcessId, String::from_utf16_lossy(&n[..len]), !service)
                         })
                         .collect());
                 }
@@ -199,13 +174,7 @@ mod imp {
         for chunk in files.chunks(500) {
             for (pid, name, can_end) in holders_of(chunk)? {
                 if !out.iter().any(|h| h.pid == pid) {
-                    out.push(Holder {
-                        pid,
-                        name,
-                        exe: None,
-                        files: vec![],
-                        can_end,
-                    });
+                    out.push(Holder { pid, name, exe: None, files: vec![], can_end });
                 }
             }
         }
@@ -242,11 +211,7 @@ mod imp {
     use std::path::Path;
 
     pub fn holders(given: &[String], files: &[String]) -> Result<Vec<Holder>, String> {
-        let mut cmd = std::process::Command::new(if Path::new("/usr/sbin/lsof").exists() {
-            "/usr/sbin/lsof"
-        } else {
-            "lsof"
-        });
+        let mut cmd = std::process::Command::new(if Path::new("/usr/sbin/lsof").exists() { "/usr/sbin/lsof" } else { "lsof" });
         cmd.arg("-w").arg("-F").arg("pcn");
         // Folders: +D walks them (and catches processes whose working
         // directory is inside). Plain files are passed as they are.
@@ -262,9 +227,7 @@ mod imp {
             cmd.arg("--").args(&plain);
         }
         let _ = files;
-        let out = cmd
-            .output()
-            .map_err(|e| format!("Couldn't run lsof: {e}"))?;
+        let out = cmd.output().map_err(|e| format!("Couldn't run lsof: {e}"))?;
         // lsof exits 1 when nothing has the file open.
         let mut v = parse_lsof(&String::from_utf8_lossy(&out.stdout));
         let mut sys = sysinfo::System::new();
@@ -282,8 +245,7 @@ mod imp {
 // ------------------------------------------------------------------ UI calls
 
 fn arg<T: serde::de::DeserializeOwned>(args: &serde_json::Value, key: &str) -> Result<T, String> {
-    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null))
-        .map_err(|e| format!("{key}: {e}"))
+    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null)).map_err(|e| format!("{key}: {e}"))
 }
 
 fn json<T: serde::Serialize>(v: T) -> Result<serde_json::Value, String> {
@@ -296,11 +258,7 @@ fn data_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
     app.state::<crate::AppState>().data_dir.clone()
 }
 
-pub fn call(
-    _app: &tauri::AppHandle,
-    action: &str,
-    args: serde_json::Value,
-) -> Result<serde_json::Value, String> {
+pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
     match action {
         "find" => json(find(&arg::<Vec<String>>(&args, "paths")?)?),
         // Same rules as the task manager: critical processes and Aru itself are refused.
@@ -341,10 +299,7 @@ mod tests {
             assert_eq!(r.checked, 1);
             assert!(r.holders.iter().all(|x| x.pid != std::process::id()));
         }
-        assert_eq!(
-            targets(&[dir.to_string_lossy().into_owned()], 10).0.len(),
-            1
-        );
+        assert_eq!(targets(&[dir.to_string_lossy().into_owned()], 10).0.len(), 1);
         drop(h);
         assert!(find(&[dir.join("nope").to_string_lossy().into_owned()]).is_err());
         let _ = std::fs::remove_dir_all(&dir);
@@ -356,14 +311,8 @@ mod tests {
         // PowerShell opens the file without sharing and waits.
         let f = std::env::temp_dir().join(format!("aru-locked-{}.txt", std::process::id()));
         std::fs::write(&f, "x").unwrap();
-        let script = format!(
-            "$s=[IO.File]::Open('{}','Open','ReadWrite','None'); Start-Sleep 25",
-            f.display()
-        );
-        let mut child = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", &script])
-            .spawn()
-            .unwrap();
+        let script = format!("$s=[IO.File]::Open('{}','Open','ReadWrite','None'); Start-Sleep 25", f.display());
+        let mut child = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &script]).spawn().unwrap();
         // PowerShell can take a while to start on a busy machine: look again
         // until it holds the file (up to 12 s).
         let mut r = find(&[f.to_string_lossy().into_owned()]).unwrap();
@@ -376,11 +325,7 @@ mod tests {
         }
         let _ = child.kill();
         let _ = child.wait();
-        assert!(
-            r.holders.iter().any(|h| h.pid == child.id()),
-            "{:?}",
-            r.holders
-        );
+        assert!(r.holders.iter().any(|h| h.pid == child.id()), "{:?}", r.holders);
     }
 
     #[cfg(target_os = "macos")]
@@ -388,19 +333,11 @@ mod tests {
     fn sees_another_process_holding_a_file() {
         let f = std::env::temp_dir().join(format!("aru-locked-{}.txt", std::process::id()));
         std::fs::write(&f, "x").unwrap();
-        let mut child = std::process::Command::new("/bin/sh")
-            .arg("-c")
-            .arg(format!("exec 3<'{}'; sleep 15", f.display()))
-            .spawn()
-            .unwrap();
+        let mut child = std::process::Command::new("/bin/sh").arg("-c").arg(format!("exec 3<'{}'; sleep 15", f.display())).spawn().unwrap();
         std::thread::sleep(std::time::Duration::from_secs(2));
         let r = find(&[f.to_string_lossy().into_owned()]).unwrap();
         let _ = child.kill();
         let _ = child.wait();
-        assert!(
-            r.holders.iter().any(|h| h.pid == child.id()),
-            "{:?}",
-            r.holders
-        );
+        assert!(r.holders.iter().any(|h| h.pid == child.id()), "{:?}", r.holders);
     }
 }

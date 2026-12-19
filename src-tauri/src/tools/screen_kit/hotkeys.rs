@@ -15,14 +15,7 @@ pub enum Key {
     Crop,
 }
 
-pub const ALL: [Key; 6] = [
-    Key::Ruler,
-    Key::Zoom,
-    Key::Jump,
-    Key::Rings,
-    Key::Cross,
-    Key::Crop,
-];
+pub const ALL: [Key; 6] = [Key::Ruler, Key::Zoom, Key::Jump, Key::Rings, Key::Cross, Key::Crop];
 
 impl Key {
     pub fn setting(self) -> &'static str {
@@ -61,28 +54,20 @@ impl Key {
 }
 
 pub fn shortcut_text(app: &AppHandle, k: Key) -> String {
-    super::setting(app, k.setting())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| k.default().to_string())
+    super::setting(app, k.setting()).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| k.default().to_string())
 }
 
 /// Shortcuts that are on and parse, per tool.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn wanted(app: &AppHandle) -> Vec<(Key, Shortcut)> {
-    ALL.iter()
-        .filter(|k| k.available())
-        .filter_map(|&k| parse_shortcut(&shortcut_text(app, k)).map(|s| (k, s)))
-        .collect()
+    ALL.iter().filter(|k| k.available()).filter_map(|&k| parse_shortcut(&shortcut_text(app, k)).map(|s| (k, s))).collect()
 }
 
 /// Which shortcuts registered (others are taken by another app or off).
 static ACTIVE: Mutex<Vec<Key>> = Mutex::new(Vec::new());
 
 pub fn active(k: Key) -> bool {
-    ACTIVE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .contains(&k)
+    ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).contains(&k)
 }
 
 /// Run a tool from its shortcut, off the shortcut thread.
@@ -107,10 +92,7 @@ pub fn fire(k: Key) {
                 crate::life::log(&format!("screen tools: {k:?}: {e}"));
                 if let Some(app) = super::app() {
                     use tauri::Emitter;
-                    let _ = app.emit(
-                        "tool:flash",
-                        serde_json::json!({ "title": "Aru", "body": e }),
-                    );
+                    let _ = app.emit("tool:flash", serde_json::json!({ "title": "Aru", "body": e }));
                 }
             }
         })
@@ -126,13 +108,8 @@ mod imp {
     use std::sync::OnceLock;
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
-        MOD_SHIFT, MOD_WIN,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetMessageW, PostThreadMessageW, MSG, WM_APP, WM_HOTKEY,
-    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN};
+    use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, PostThreadMessageW, MSG, WM_APP, WM_HOTKEY};
 
     static THREAD: AtomicU32 = AtomicU32::new(0);
     static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -141,9 +118,7 @@ mod imp {
 
     pub fn start(app: &AppHandle) {
         let _ = APP.set(app.clone());
-        let _ = std::thread::Builder::new()
-            .name("aru-tool-keys".into())
-            .spawn(run);
+        let _ = std::thread::Builder::new().name("aru-tool-keys".into()).spawn(run);
     }
 
     pub fn reload() {
@@ -182,14 +157,10 @@ mod imp {
             }
             // Letters and digits: the virtual-key code is the ASCII code.
             // SAFETY: registers a thread hotkey.
-            if unsafe { RegisterHotKey(None, BASE + n, HOT_KEY_MODIFIERS(m.0), s.key as u32) }
-                .is_ok()
-            {
+            if unsafe { RegisterHotKey(None, BASE + n, HOT_KEY_MODIFIERS(m.0), s.key as u32) }.is_ok() {
                 got.push(k);
             } else {
-                crate::life::log(&format!(
-                    "screen tools: shortcut for {k:?} is taken by another app"
-                ));
+                crate::life::log(&format!("screen tools: shortcut for {k:?} is taken by another app"));
             }
         }
         *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = got;
@@ -238,11 +209,7 @@ mod imp {
         // The launcher's shortcut loop owns the event channel; it hands us
         // the presses that aren't the command bar's.
         crate::launcher::add_hotkey_handler(Box::new(|id| {
-            let hit = REG
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .as_ref()
-                .and_then(|r| r.keys.iter().find(|(h, _)| h.id() == id).map(|(_, k)| *k));
+            let hit = REG.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|r| r.keys.iter().find(|(h, _)| h.id() == id).map(|(_, k)| *k));
             match hit {
                 Some(k) => {
                     fire(k);
@@ -255,11 +222,7 @@ mod imp {
     }
 
     fn code(c: char) -> Option<Code> {
-        let name = if c.is_ascii_digit() {
-            format!("Digit{c}")
-        } else {
-            format!("Key{c}")
-        };
+        let name = if c.is_ascii_digit() { format!("Digit{c}") } else { format!("Key{c}") };
         name.parse().ok()
     }
 
@@ -270,12 +233,7 @@ mod imp {
             let mut reg = REG.lock().unwrap_or_else(|e| e.into_inner());
             if reg.is_none() {
                 match GlobalHotKeyManager::new() {
-                    Ok(manager) => {
-                        *reg = Some(Reg {
-                            manager,
-                            keys: Vec::new(),
-                        })
-                    }
+                    Ok(manager) => *reg = Some(Reg { manager, keys: Vec::new() }),
                     Err(e) => {
                         crate::life::log(&format!("screen tools: shortcuts unavailable: {e}"));
                         return;
@@ -307,9 +265,7 @@ mod imp {
                     r.keys.push((h, k));
                     got.push(k);
                 } else {
-                    crate::life::log(&format!(
-                        "screen tools: shortcut for {k:?} is taken by another app"
-                    ));
+                    crate::life::log(&format!("screen tools: shortcut for {k:?} is taken by another app"));
                 }
             }
             *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = got;

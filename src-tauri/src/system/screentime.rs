@@ -28,14 +28,8 @@ pub struct AppTime {
 }
 
 pub fn day(conn: &Connection, day: &str) -> rusqlite::Result<Vec<AppTime>> {
-    let mut s =
-        conn.prepare("SELECT app, seconds FROM screentime WHERE day = ?1 ORDER BY seconds DESC")?;
-    let rows = s.query_map([day], |r| {
-        Ok(AppTime {
-            app: r.get(0)?,
-            seconds: r.get(1)?,
-        })
-    })?;
+    let mut s = conn.prepare("SELECT app, seconds FROM screentime WHERE day = ?1 ORDER BY seconds DESC")?;
+    let rows = s.query_map([day], |r| Ok(AppTime { app: r.get(0)?, seconds: r.get(1)? }))?;
     rows.collect()
 }
 
@@ -48,15 +42,12 @@ pub struct DayTotal {
 /// Total seconds for each of the `n` days ending at `last_day` (YYYY-MM-DD),
 /// oldest first, with zero for days that have no data.
 pub fn days(conn: &Connection, last_day: &str, n: i64) -> rusqlite::Result<Vec<DayTotal>> {
-    let end = chrono::NaiveDate::parse_from_str(last_day, "%Y-%m-%d")
-        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let end = chrono::NaiveDate::parse_from_str(last_day, "%Y-%m-%d").map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
     let mut s = conn.prepare("SELECT COALESCE(SUM(seconds), 0) FROM screentime WHERE day = ?1")?;
     (0..n)
         .rev()
         .map(|i| {
-            let day = (end - chrono::Duration::days(i))
-                .format("%Y-%m-%d")
-                .to_string();
+            let day = (end - chrono::Duration::days(i)).format("%Y-%m-%d").to_string();
             let seconds: i64 = s.query_row([&day], |r| r.get(0))?;
             Ok(DayTotal { day, seconds })
         })
@@ -106,8 +97,7 @@ pub fn process_exe(pid: u32) -> Option<String> {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION,
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     if pid == 0 {
         return None;
@@ -116,9 +106,7 @@ pub fn process_exe(pid: u32) -> Option<String> {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; 1024];
         let mut len = buf.len() as u32;
-        let ok =
-            QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
-                .is_ok();
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
         let _ = CloseHandle(h);
         if !ok {
             return None;
@@ -133,10 +121,7 @@ pub fn idle_secs() -> u64 {
     use windows::Win32::System::SystemInformation::GetTickCount;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     unsafe {
-        let mut info = LASTINPUTINFO {
-            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
-            dwTime: 0,
-        };
+        let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
         if !GetLastInputInfo(&mut info).as_bool() {
             return 0;
         }
@@ -193,10 +178,7 @@ mod tests {
         assert_eq!(pretty("windowsterminal.exe"), "Windows Terminal");
         assert_eq!(pretty("zcode.exe"), "Zcode");
         let week = days(&c, "2026-12-04", 3).unwrap();
-        assert_eq!(
-            week.iter().map(|d| d.seconds).collect::<Vec<_>>(),
-            vec![0, 15, 5]
-        );
+        assert_eq!(week.iter().map(|d| d.seconds).collect::<Vec<_>>(), vec![0, 15, 5]);
         assert_eq!(week[0].day, "2026-12-02");
     }
 }

@@ -92,9 +92,7 @@ fn fields(b: &[u8]) -> Vec<(u64, Val<'_>)> {
             }
             2 => {
                 let Some(len) = varint(b, &mut i) else { break };
-                let Some(end) = i.checked_add(len as usize).filter(|&e| e <= b.len()) else {
-                    break;
-                };
+                let Some(end) = i.checked_add(len as usize).filter(|&e| e <= b.len()) else { break };
                 let s = &b[i..end];
                 i = end;
                 Val::Bytes(s)
@@ -131,44 +129,28 @@ pub fn parse_step(meta: &[u8]) -> Option<Call> {
     if at <= 0 || input + output + cache_read == 0 {
         return None;
     }
-    Some(Call {
-        at,
-        input,
-        output,
-        cache_read,
-    })
+    Some(Call { at, input, output, cache_read })
 }
 
 // ---------------------------------------------------------------- files
 
 fn home() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
+    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
 }
 
 fn conversation_dirs(home: &Path) -> Vec<PathBuf> {
     let g = home.join(".gemini");
-    vec![
-        g.join("antigravity").join("conversations"),
-        g.join("antigravity-cli").join("conversations"),
-    ]
+    vec![g.join("antigravity").join("conversations"), g.join("antigravity-cli").join("conversations")]
 }
 
 fn calls_in(path: &Path) -> Vec<Call> {
     use rusqlite::{Connection, OpenFlags};
     // Read-only, and never create anything next to Antigravity's files.
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let Ok(conn) = Connection::open_with_flags(path, flags) else {
-        return vec![];
-    };
+    let Ok(conn) = Connection::open_with_flags(path, flags) else { return vec![] };
     let _ = conn.busy_timeout(Duration::from_millis(300));
-    let Ok(mut st) = conn.prepare("SELECT metadata FROM steps WHERE metadata IS NOT NULL") else {
-        return vec![];
-    };
-    let Ok(rows) = st.query_map([], |r| r.get::<_, Vec<u8>>(0)) else {
-        return vec![];
-    };
+    let Ok(mut st) = conn.prepare("SELECT metadata FROM steps WHERE metadata IS NOT NULL") else { return vec![] };
+    let Ok(rows) = st.query_map([], |r| r.get::<_, Vec<u8>>(0)) else { return vec![] };
     rows.flatten().filter_map(|m| parse_step(&m)).collect()
 }
 
@@ -192,14 +174,8 @@ fn recent_calls(home: &Path, since: SystemTime) -> Vec<(PathBuf, Call)> {
                 continue;
             }
             // The write-ahead log changes first; take the newer of the two.
-            let stamp = |q: &Path| {
-                fs::metadata(q)
-                    .ok()
-                    .map(|m| (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()))
-            };
-            let Some((mut mt, mut len)) = stamp(&p) else {
-                continue;
-            };
+            let stamp = |q: &Path| fs::metadata(q).ok().map(|m| (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()));
+            let Some((mut mt, mut len)) = stamp(&p) else { continue };
             if let Some((wm, wl)) = stamp(&p.with_extension("db-wal")) {
                 mt = mt.max(wm);
                 len += wl;
@@ -259,11 +235,7 @@ pub fn summarize(calls: &[(PathBuf, Call)], now: i64) -> Option<AntigravityUsage
     }
     t.conversations = convs_t.len() as u64;
     w.conversations = convs_w.len() as u64;
-    Some(AntigravityUsage {
-        today: t,
-        week: w,
-        last_used: last,
-    })
+    Some(AntigravityUsage { today: t, week: w, last_used: last })
 }
 
 pub fn usage() -> Option<AntigravityUsage> {
@@ -301,51 +273,21 @@ mod tests {
     /// thinking 4, answer 27}.
     fn real_like_step(at: u64) -> Vec<u8> {
         let ts = [int_f(1, at), int_f(2, 718_360_300)].concat();
-        let usage = [
-            int_f(1, 1530),
-            int_f(2, 2216),
-            int_f(3, 31),
-            int_f(5, 10361),
-            int_f(6, 24),
-            msg_f(7, b"msg-0001"),
-            int_f(9, 4),
-            int_f(10, 27),
-        ]
-        .concat();
-        [
-            msg_f(1, &ts),
-            int_f(3, 2),
-            msg_f(9, &usage),
-            msg_f(12, b"step-0001"),
-        ]
-        .concat()
+        let usage = [int_f(1, 1530), int_f(2, 2216), int_f(3, 31), int_f(5, 10361), int_f(6, 24), msg_f(7, b"msg-0001"), int_f(9, 4), int_f(10, 27)].concat();
+        [msg_f(1, &ts), int_f(3, 2), msg_f(9, &usage), msg_f(12, b"step-0001")].concat()
     }
 
     #[test]
     fn model_call_step_parses() {
         let c = parse_step(&real_like_step(1_797_355_537)).unwrap();
-        assert_eq!(
-            c,
-            Call {
-                at: 1_797_355_537,
-                input: 2216,
-                output: 31,
-                cache_read: 10361
-            }
-        );
+        assert_eq!(c, Call { at: 1_797_355_537, input: 2216, output: 31, cache_read: 10361 });
     }
 
     #[test]
     fn tool_steps_and_junk_are_skipped() {
         // A tool-call step: timestamp but no usage.
         let ts = [int_f(1, 1_797_355_537)].concat();
-        let tool = [
-            msg_f(1, &ts),
-            int_f(3, 2),
-            msg_f(4, b"call_1"),
-            int_f(11, 1530),
-        ]
-        .concat();
+        let tool = [msg_f(1, &ts), int_f(3, 2), msg_f(4, b"call_1"), int_f(11, 1530)].concat();
         assert!(parse_step(&tool).is_none());
         assert!(parse_step(b"").is_none());
         assert!(parse_step(&[0xff, 0xff, 0xff]).is_none());
@@ -358,12 +300,7 @@ mod tests {
         let now = Local::now().timestamp();
         let a = PathBuf::from("a.db");
         let b = PathBuf::from("b.db");
-        let call = |at: i64| Call {
-            at,
-            input: 100,
-            output: 10,
-            cache_read: 900,
-        };
+        let call = |at: i64| Call { at, input: 100, output: 10, cache_read: 900 };
         let calls = vec![
             (a.clone(), call(now - 60)),
             (a.clone(), call(now - 30)),
@@ -371,24 +308,8 @@ mod tests {
             (b.clone(), call(now - 30 * 86_400)),
         ];
         let u = summarize(&calls, now).unwrap();
-        assert_eq!(
-            u.today,
-            Totals {
-                calls: 2,
-                input: 2000,
-                output: 20,
-                conversations: 1
-            }
-        );
-        assert_eq!(
-            u.week,
-            Totals {
-                calls: 3,
-                input: 3000,
-                output: 30,
-                conversations: 2
-            }
-        );
+        assert_eq!(u.today, Totals { calls: 2, input: 2000, output: 20, conversations: 1 });
+        assert_eq!(u.week, Totals { calls: 3, input: 3000, output: 30, conversations: 2 });
         assert_eq!(u.last_used, Some(now - 30));
         assert!(summarize(&[], now).is_none());
     }
@@ -396,26 +317,15 @@ mod tests {
     #[test]
     fn reads_a_conversation_file() {
         let dir = std::env::temp_dir().join(format!("aru-agy-{}", std::process::id()));
-        let conv = dir
-            .join(".gemini")
-            .join("antigravity")
-            .join("conversations");
+        let conv = dir.join(".gemini").join("antigravity").join("conversations");
         fs::create_dir_all(&conv).unwrap();
         let db = conv.join("x.db");
         let _ = fs::remove_file(&db);
         let c = rusqlite::Connection::open(&db).unwrap();
-        c.execute_batch(
-            "CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, metadata blob);",
-        )
-        .unwrap();
+        c.execute_batch("CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, metadata blob);").unwrap();
         let now = chrono::Utc::now().timestamp() as u64;
-        c.execute(
-            "INSERT INTO steps VALUES (1, 15, ?1)",
-            [real_like_step(now)],
-        )
-        .unwrap();
-        c.execute("INSERT INTO steps VALUES (2, 2, ?1)", [vec![1u8, 2, 3]])
-            .unwrap();
+        c.execute("INSERT INTO steps VALUES (1, 15, ?1)", [real_like_step(now)]).unwrap();
+        c.execute("INSERT INTO steps VALUES (2, 2, ?1)", [vec![1u8, 2, 3]]).unwrap();
         drop(c);
         let calls = recent_calls(&dir, SystemTime::now() - Duration::from_secs(3600));
         assert_eq!(calls.len(), 1);

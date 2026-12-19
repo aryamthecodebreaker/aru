@@ -42,12 +42,7 @@ pub enum Event {
 /// Clean up a family name: first entry of a CSS-style list, no quotes.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn tidy_family(raw: &str) -> Option<String> {
-    let first = raw
-        .split(',')
-        .next()?
-        .trim()
-        .trim_matches(|c| c == '"' || c == '\'')
-        .trim();
+    let first = raw.split(',').next()?.trim().trim_matches(|c| c == '"' || c == '\'').trim();
     // macOS reports hidden system families with a leading dot (".SF NS").
     let first = first.trim_start_matches('.');
     if first.is_empty() {
@@ -83,27 +78,25 @@ pub fn pick(on: impl Fn(Event) + Send + Sync + 'static) -> Result<(), String> {
 
     // Asker: one platform probe, answering one request at a time.
     let (on2, busy2) = (on.clone(), busy.clone());
-    let asker = std::thread::Builder::new()
-        .name("aru-fontask".into())
-        .spawn(move || {
-            let probe = imp::Probe::new();
-            for req in rx {
-                match req {
-                    Req::Hover(x, y) => {
-                        on2(Event::Hover(probe.at(x, y)));
-                        busy2.store(false, Ordering::SeqCst);
-                    }
-                    Req::Pick(x, y) => {
-                        on2(probe.at(x, y).map_or(Event::NotFound, Event::Picked));
-                        return;
-                    }
-                    Req::Cancel => {
-                        on2(Event::Cancelled);
-                        return;
-                    }
+    let asker = std::thread::Builder::new().name("aru-fontask".into()).spawn(move || {
+        let probe = imp::Probe::new();
+        for req in rx {
+            match req {
+                Req::Hover(x, y) => {
+                    on2(Event::Hover(probe.at(x, y)));
+                    busy2.store(false, Ordering::SeqCst);
+                }
+                Req::Pick(x, y) => {
+                    on2(probe.at(x, y).map_or(Event::NotFound, Event::Picked));
+                    return;
+                }
+                Req::Cancel => {
+                    on2(Event::Cancelled);
+                    return;
                 }
             }
-        });
+        }
+    });
     if let Err(e) = asker {
         ACTIVE.store(false, Ordering::SeqCst);
         return Err(e.to_string());
@@ -151,26 +144,18 @@ mod imp {
     use windows::core::Interface;
     use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::Graphics::Gdi::{GetObjectW, HGDIOBJ, LOGFONTW};
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
-    };
-    use windows::Win32::System::Variant::{
-        VariantClear, VariantToBoolean, VariantToDouble, VariantToInt32, VARIANT, VT_BSTR,
-    };
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::System::Variant::{VariantClear, VariantToBoolean, VariantToDouble, VariantToInt32, VARIANT, VT_BSTR};
     use windows::Win32::UI::Accessibility::{
-        CUIAutomation, IUIAutomation, IUIAutomation2, IUIAutomationElement,
-        IUIAutomationTextPattern, IUIAutomationTextRange, TextUnit_Character, TextUnit_Word,
-        UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_FontWeightAttributeId,
+        CUIAutomation, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationTextRange,
+        TextUnit_Character, TextUnit_Word, UIA_FontNameAttributeId, UIA_FontSizeAttributeId, UIA_FontWeightAttributeId,
         UIA_IsItalicAttributeId, UIA_TextPatternId, UIA_TEXTATTRIBUTE_ID,
     };
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, VK_ESCAPE, VK_RETURN, VK_SPACE,
-    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE, VK_RETURN, VK_SPACE};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetCursorPos, GetWindowThreadProcessId, PeekMessageW,
-        SendMessageTimeoutW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx,
-        WindowFromPoint, MSG, MSLLHOOKSTRUCT, PM_REMOVE, SMTO_ABORTIFHUNG, WH_MOUSE_LL, WM_GETFONT,
-        WM_LBUTTONDOWN, WM_LBUTTONUP,
+        CallNextHookEx, DispatchMessageW, GetCursorPos, GetWindowThreadProcessId, PeekMessageW, SendMessageTimeoutW,
+        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, MSG, MSLLHOOKSTRUCT, PM_REMOVE, SMTO_ABORTIFHUNG,
+        WH_MOUSE_LL, WM_GETFONT, WM_LBUTTONDOWN, WM_LBUTTONUP,
     };
 
     pub fn ready() -> Result<(), String> {
@@ -206,8 +191,7 @@ mod imp {
         pub fn new() -> Self {
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-                let uia: Option<IUIAutomation> =
-                    CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok();
+                let uia: Option<IUIAutomation> = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok();
                 // A hung app shouldn't stall the finder for long.
                 if let Some(u2) = uia.as_ref().and_then(|u| u.cast::<IUIAutomation2>().ok()) {
                     let _ = u2.SetConnectionTimeout(1500);
@@ -221,9 +205,7 @@ mod imp {
             let uia = self.uia.as_ref()?;
             unsafe {
                 let pt = POINT { x, y };
-                let Ok(el) = uia.ElementFromPoint(pt) else {
-                    return classic(pt);
-                };
+                let Ok(el) = uia.ElementFromPoint(pt) else { return classic(pt) };
                 // The notch itself is not something to identify.
                 if el.CurrentProcessId().ok()? as u32 == std::process::id() {
                     return None;
@@ -234,9 +216,7 @@ mod imp {
                 let mut cur: Option<IUIAutomationElement> = Some(el);
                 for _ in 0..30 {
                     let Some(e) = cur else { break };
-                    if let Ok(tp) =
-                        e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
-                    {
+                    if let Ok(tp) = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) {
                         if let Some(f) = read(&tp, pt) {
                             return Some(f);
                         }
@@ -261,63 +241,35 @@ mod imp {
             return None;
         }
         let mut res = 0usize;
-        let ok = SendMessageTimeoutW(
-            hwnd,
-            WM_GETFONT,
-            WPARAM(0),
-            LPARAM(0),
-            SMTO_ABORTIFHUNG,
-            300,
-            Some(&mut res),
-        );
+        let ok = SendMessageTimeoutW(hwnd, WM_GETFONT, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 300, Some(&mut res));
         if ok.0 == 0 || res == 0 {
             return None;
         }
         let mut lf = LOGFONTW::default();
-        let n = GetObjectW(
-            HGDIOBJ(res as *mut _),
-            std::mem::size_of::<LOGFONTW>() as i32,
-            Some(&mut lf as *mut _ as *mut _),
-        );
+        let n = GetObjectW(HGDIOBJ(res as *mut _), std::mem::size_of::<LOGFONTW>() as i32, Some(&mut lf as *mut _ as *mut _));
         if n == 0 {
             return None;
         }
-        let len = lf
-            .lfFaceName
-            .iter()
-            .position(|c| *c == 0)
-            .unwrap_or(lf.lfFaceName.len());
+        let len = lf.lfFaceName.iter().position(|c| *c == 0).unwrap_or(lf.lfFaceName.len());
         let family = tidy_family(&String::from_utf16_lossy(&lf.lfFaceName[..len]))?;
         // lfHeight < 0 is the character height in device pixels.
         let px = (lf.lfHeight != 0).then(|| lf.lfHeight.unsigned_abs() as f64);
         // FW_DONTCARE (0) draws as normal.
         let weight = Some(if lf.lfWeight > 0 { lf.lfWeight } else { 400 });
-        Some(Font {
-            family,
-            px,
-            weight,
-            italic: lf.lfItalic != 0,
-            sample: String::new(),
-        })
+        Some(Font { family, px, weight, italic: lf.lfItalic != 0, sample: String::new() })
     }
 
     unsafe fn read(tp: &IUIAutomationTextPattern, pt: POINT) -> Option<Font> {
         let range = tp.RangeFromPoint(pt).ok()?;
         let word = range.Clone().ok();
         range.ExpandToEnclosingUnit(TextUnit_Character).ok()?;
-        let family = attr(&range, UIA_FontNameAttributeId)?
-            .string()
-            .and_then(|f| tidy_family(&f))?;
+        let family = attr(&range, UIA_FontNameAttributeId)?.string().and_then(|f| tidy_family(&f))?;
         let px = attr(&range, UIA_FontSizeAttributeId)
             .and_then(|v| VariantToDouble(&v.0).ok())
             .filter(|s| *s > 0.0)
             .map(pt_to_px);
-        let weight = attr(&range, UIA_FontWeightAttributeId)
-            .and_then(|v| VariantToInt32(&v.0).ok())
-            .filter(|w| *w > 0);
-        let italic = attr(&range, UIA_IsItalicAttributeId)
-            .and_then(|v| VariantToBoolean(&v.0).ok())
-            .is_some_and(|b| b.as_bool());
+        let weight = attr(&range, UIA_FontWeightAttributeId).and_then(|v| VariantToInt32(&v.0).ok()).filter(|w| *w > 0);
+        let italic = attr(&range, UIA_IsItalicAttributeId).and_then(|v| VariantToBoolean(&v.0).ok()).is_some_and(|b| b.as_bool());
         let sample = word
             .and_then(|w| {
                 w.ExpandToEnclosingUnit(TextUnit_Word).ok()?;
@@ -325,13 +277,7 @@ mod imp {
             })
             .map(|t| t.to_string().trim().to_string())
             .unwrap_or_default();
-        Some(Font {
-            family,
-            px,
-            weight,
-            italic,
-            sample,
-        })
+        Some(Font { family, px, weight, italic, sample })
     }
 
     // Mouse: same approach as the colour picker. A low-level hook swallows
@@ -431,23 +377,9 @@ mod imp {
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
         fn AXUIElementCreateSystemWide() -> CFTypeRef;
-        fn AXUIElementCopyElementAtPosition(
-            app: CFTypeRef,
-            x: f32,
-            y: f32,
-            el: *mut CFTypeRef,
-        ) -> i32;
-        fn AXUIElementCopyAttributeValue(
-            el: CFTypeRef,
-            attr: CFTypeRef,
-            out: *mut CFTypeRef,
-        ) -> i32;
-        fn AXUIElementCopyParameterizedAttributeValue(
-            el: CFTypeRef,
-            attr: CFTypeRef,
-            param: CFTypeRef,
-            out: *mut CFTypeRef,
-        ) -> i32;
+        fn AXUIElementCopyElementAtPosition(app: CFTypeRef, x: f32, y: f32, el: *mut CFTypeRef) -> i32;
+        fn AXUIElementCopyAttributeValue(el: CFTypeRef, attr: CFTypeRef, out: *mut CFTypeRef) -> i32;
+        fn AXUIElementCopyParameterizedAttributeValue(el: CFTypeRef, attr: CFTypeRef, param: CFTypeRef, out: *mut CFTypeRef) -> i32;
         fn AXUIElementGetPid(el: CFTypeRef, pid: *mut i32) -> i32;
         fn AXUIElementSetMessagingTimeout(el: CFTypeRef, secs: f32) -> i32;
         fn AXValueCreate(kind: u32, ptr: *const c_void) -> CFTypeRef;
@@ -471,48 +403,22 @@ mod imp {
         fn CFStringCreateWithCString(alloc: CFTypeRef, s: *const i8, enc: u32) -> CFTypeRef;
         fn CFStringGetLength(s: CFTypeRef) -> isize;
         fn CFStringGetCString(s: CFTypeRef, buf: *mut i8, size: isize, enc: u32) -> u8;
-        fn CFDictionaryCreate(
-            alloc: CFTypeRef,
-            keys: *const CFTypeRef,
-            values: *const CFTypeRef,
-            n: isize,
-            kc: *const c_void,
-            vc: *const c_void,
-        ) -> CFTypeRef;
+        fn CFDictionaryCreate(alloc: CFTypeRef, keys: *const CFTypeRef, values: *const CFTypeRef, n: isize, kc: *const c_void, vc: *const c_void) -> CFTypeRef;
         fn CFDictionaryGetValue(d: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
         fn CFNumberGetValue(n: CFTypeRef, kind: isize, out: *mut c_void) -> u8;
-        fn CFArrayCreate(
-            alloc: CFTypeRef,
-            values: *const CFTypeRef,
-            n: isize,
-            cb: *const c_void,
-        ) -> CFTypeRef;
+        fn CFArrayCreate(alloc: CFTypeRef, values: *const CFTypeRef, n: isize, cb: *const c_void) -> CFTypeRef;
         fn CFAttributedStringGetString(s: CFTypeRef) -> CFTypeRef;
         fn CFAttributedStringGetLength(s: CFTypeRef) -> isize;
-        fn CFAttributedStringGetAttribute(
-            s: CFTypeRef,
-            at: isize,
-            name: CFTypeRef,
-            eff: *mut CFRange,
-        ) -> CFTypeRef;
+        fn CFAttributedStringGetAttribute(s: CFTypeRef, at: isize, name: CFTypeRef, eff: *mut CFRange) -> CFTypeRef;
         fn CFRunLoopGetCurrent() -> CFTypeRef;
         fn CFRunLoopAddSource(rl: CFTypeRef, src: CFTypeRef, mode: CFTypeRef);
         fn CFRunLoopRemoveSource(rl: CFTypeRef, src: CFTypeRef, mode: CFTypeRef);
         fn CFRunLoopRunInMode(mode: CFTypeRef, secs: f64, once: u8) -> i32;
-        fn CFMachPortCreateRunLoopSource(
-            alloc: CFTypeRef,
-            port: CFTypeRef,
-            order: isize,
-        ) -> CFTypeRef;
+        fn CFMachPortCreateRunLoopSource(alloc: CFTypeRef, port: CFTypeRef, order: isize) -> CFTypeRef;
         fn CFMachPortInvalidate(port: CFTypeRef);
     }
 
-    type TapCallback = extern "C" fn(
-        proxy: CFTypeRef,
-        kind: u32,
-        event: CFTypeRef,
-        user: *mut c_void,
-    ) -> CFTypeRef;
+    type TapCallback = extern "C" fn(proxy: CFTypeRef, kind: u32, event: CFTypeRef, user: *mut c_void) -> CFTypeRef;
 
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
@@ -520,14 +426,7 @@ mod imp {
         fn CGEventGetLocation(e: CFTypeRef) -> CGPoint;
         fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
         fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
-        fn CGEventTapCreate(
-            tap: u32,
-            place: u32,
-            options: u32,
-            mask: u64,
-            cb: TapCallback,
-            user: *mut c_void,
-        ) -> CFTypeRef;
+        fn CGEventTapCreate(tap: u32, place: u32, options: u32, mask: u64, cb: TapCallback, user: *mut c_void) -> CFTypeRef;
         fn CGEventTapEnable(tap: CFTypeRef, enable: u8);
     }
 
@@ -558,33 +457,19 @@ mod imp {
         }
         let size = CFStringGetLength(s) * 4 + 1;
         let mut buf = vec![0i8; size as usize];
-        (CFStringGetCString(s, buf.as_mut_ptr(), size, UTF8) != 0).then(|| {
-            std::ffi::CStr::from_ptr(buf.as_ptr())
-                .to_string_lossy()
-                .into_owned()
-        })
+        (CFStringGetCString(s, buf.as_mut_ptr(), size, UTF8) != 0).then(|| std::ffi::CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
     }
 
     fn attr(el: CFTypeRef, name: &str) -> Option<Cf> {
         let mut out: CFTypeRef = std::ptr::null();
         let ok = unsafe { AXUIElementCopyAttributeValue(el, cfstr(name).0, &mut out) } == 0;
-        if ok {
-            Cf::new(out)
-        } else {
-            None
-        }
+        if ok { Cf::new(out) } else { None }
     }
 
     fn param(el: CFTypeRef, name: &str, p: CFTypeRef) -> Option<Cf> {
         let mut out: CFTypeRef = std::ptr::null();
-        let ok =
-            unsafe { AXUIElementCopyParameterizedAttributeValue(el, cfstr(name).0, p, &mut out) }
-                == 0;
-        if ok {
-            Cf::new(out)
-        } else {
-            None
-        }
+        let ok = unsafe { AXUIElementCopyParameterizedAttributeValue(el, cfstr(name).0, p, &mut out) } == 0;
+        if ok { Cf::new(out) } else { None }
     }
 
     pub fn ready() -> Result<(), String> {
@@ -602,9 +487,7 @@ mod imp {
                 return Ok(());
             }
         }
-        let _ = std::process::Command::new("open")
-            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-            .spawn();
+        let _ = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility").spawn();
         Err("To read fonts, Aru needs Accessibility access. Turn on Aru in System Settings › Privacy & Security › Accessibility, then try again.".into())
     }
 
@@ -636,10 +519,7 @@ mod imp {
                 if AXUIElementGetPid(el.0, &mut pid) == 0 && pid as u32 == std::process::id() {
                     return None;
                 }
-                let pt = CGPoint {
-                    x: x as f64,
-                    y: y as f64,
-                };
+                let pt = CGPoint { x: x as f64, y: y as f64 };
                 let point = Cf::new(AXValueCreate(AX_POINT, &pt as *const _ as *const c_void))?;
                 // Walk up from the element under the pointer to the first
                 // one that answers for a position (text views, web areas).
@@ -649,9 +529,7 @@ mod imp {
                     if let Some(f) = by_range(cur, point.0).or_else(|| by_marker(cur, point.0)) {
                         return Some(f);
                     }
-                    let Some(parent) = attr(cur, "AXParent") else {
-                        break;
-                    };
+                    let Some(parent) = attr(cur, "AXParent") else { break };
                     cur = parent.0;
                     owned.push(parent);
                 }
@@ -664,28 +542,18 @@ mod imp {
     unsafe fn by_range(el: CFTypeRef, point: CFTypeRef) -> Option<Font> {
         let r = param(el, "AXRangeForPosition", point)?;
         let mut range = CFRange::default();
-        if AXValueGetValue(r.0, AX_RANGE, &mut range as *mut _ as *mut c_void) == 0
-            || range.location < 0
-        {
+        if AXValueGetValue(r.0, AX_RANGE, &mut range as *mut _ as *mut c_void) == 0 || range.location < 0 {
             return None;
         }
-        let one = CFRange {
-            location: range.location,
-            length: 1,
-        };
+        let one = CFRange { location: range.location, length: 1 };
         let v = Cf::new(AXValueCreate(AX_RANGE, &one as *const _ as *const c_void))?;
         let s = param(el, "AXAttributedStringForRange", v.0)?;
         let mut font = from_attributed(s.0)?;
         // A word of context, when the element gives its plain text.
-        let ctx = CFRange {
-            location: (range.location - 8).max(0),
-            length: 24,
-        };
+        let ctx = CFRange { location: (range.location - 8).max(0), length: 24 };
         if let Some(cv) = Cf::new(AXValueCreate(AX_RANGE, &ctx as *const _ as *const c_void)) {
             if let Some(t) = param(el, "AXStringForRange", cv.0) {
-                font.sample = to_string(t.0)
-                    .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
-                    .unwrap_or_default();
+                font.sample = to_string(t.0).map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
             }
         }
         Some(font)
@@ -696,12 +564,7 @@ mod imp {
         let start = param(el, "AXTextMarkerForPosition", point)?;
         let end = param(el, "AXNextTextMarkerForTextMarker", start.0)?;
         let pair = [start.0, end.0];
-        let arr = Cf::new(CFArrayCreate(
-            std::ptr::null(),
-            pair.as_ptr(),
-            2,
-            &kCFTypeArrayCallBacks,
-        ))?;
+        let arr = Cf::new(CFArrayCreate(std::ptr::null(), pair.as_ptr(), 2, &kCFTypeArrayCallBacks))?;
         let range = param(el, "AXTextMarkerRangeForUnorderedTextMarkers", arr.0)?;
         let s = param(el, "AXAttributedStringForTextMarkerRange", range.0)?;
         from_attributed(s.0)
@@ -718,9 +581,7 @@ mod imp {
         }
         let get = |k: &str| CFDictionaryGetValue(d, cfstr(k).0);
         let name = to_string(get("AXFontName"));
-        let family = to_string(get("AXFontFamily"))
-            .or_else(|| name.clone())
-            .and_then(|f| tidy_family(&f))?;
+        let family = to_string(get("AXFontFamily")).or_else(|| name.clone()).and_then(|f| tidy_family(&f))?;
         let size = get("AXFontSize");
         let mut px = None;
         if !size.is_null() && CFGetTypeID(size) == CFNumberGetTypeID() {
@@ -731,20 +592,10 @@ mod imp {
             }
         }
         let face = name.unwrap_or_default().to_ascii_lowercase();
-        let weight = WEIGHTS
-            .iter()
-            .find(|(w, _)| face.contains(w))
-            .map(|(_, n)| *n)
-            .or(Some(400));
+        let weight = WEIGHTS.iter().find(|(w, _)| face.contains(w)).map(|(_, n)| *n).or(Some(400));
         let italic = face.contains("italic") || face.contains("oblique");
         let sample = to_string(CFAttributedStringGetString(s)).unwrap_or_default();
-        Some(Font {
-            family,
-            px,
-            weight,
-            italic,
-            sample,
-        })
+        Some(Font { family, px, weight, italic, sample })
     }
 
     /// Weight from the PostScript face name ("Inter-SemiBold").
@@ -765,12 +616,7 @@ mod imp {
     static CLICK: Mutex<Option<(i32, i32)>> = Mutex::new(None);
     static TAP: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
-    extern "C" fn tap_cb(
-        _proxy: CFTypeRef,
-        kind: u32,
-        event: CFTypeRef,
-        _user: *mut c_void,
-    ) -> CFTypeRef {
+    extern "C" fn tap_cb(_proxy: CFTypeRef, kind: u32, event: CFTypeRef, _user: *mut c_void) -> CFTypeRef {
         const DOWN: u32 = 1;
         const UP: u32 = 2;
         const DISABLED_TIMEOUT: u32 = 0xFFFF_FFFE;
@@ -779,8 +625,7 @@ mod imp {
             match kind {
                 DOWN => {
                     let p = CGEventGetLocation(event);
-                    *CLICK.lock().unwrap_or_else(|e| e.into_inner()) =
-                        Some((p.x as i32, p.y as i32));
+                    *CLICK.lock().unwrap_or_else(|e| e.into_inner()) = Some((p.x as i32, p.y as i32));
                     std::ptr::null()
                 }
                 UP => std::ptr::null(),
@@ -817,11 +662,7 @@ mod imp {
             let mask = (1u64 << 1) | (1u64 << 2);
             let tap = CGEventTapCreate(1, 0, 0, mask, tap_cb, std::ptr::null_mut());
             let rl = CFRunLoopGetCurrent();
-            let src = if tap.is_null() {
-                std::ptr::null()
-            } else {
-                CFMachPortCreateRunLoopSource(std::ptr::null(), tap, 0)
-            };
+            let src = if tap.is_null() { std::ptr::null() } else { CFMachPortCreateRunLoopSource(std::ptr::null(), tap, 0) };
             if !src.is_null() {
                 TAP.store(tap as *mut c_void, Ordering::SeqCst);
                 CFRunLoopAddSource(rl, src, kCFRunLoopDefaultMode);
@@ -903,10 +744,7 @@ mod tests {
 
     #[test]
     fn family_is_tidied() {
-        assert_eq!(
-            tidy_family("\"Segoe UI\", Arial, sans-serif").as_deref(),
-            Some("Segoe UI")
-        );
+        assert_eq!(tidy_family("\"Segoe UI\", Arial, sans-serif").as_deref(), Some("Segoe UI"));
         assert_eq!(tidy_family(".SF NS").as_deref(), Some("SF NS"));
         assert_eq!(tidy_family("  "), None);
         assert_eq!(tidy_family("Inter").as_deref(), Some("Inter"));

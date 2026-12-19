@@ -60,20 +60,9 @@ pub struct Status {
 
 pub fn status(app: &AppHandle) -> Status {
     let p = app.state::<Pending>();
-    let ready =
-        p.0.lock()
-            .ok()
-            .and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
-    let manual = if ready.is_some() {
-        None
-    } else {
-        p.1.lock().ok().and_then(|m| m.clone())
-    };
-    Status {
-        current: app.package_info().version.to_string(),
-        ready,
-        manual,
-    }
+    let ready = p.0.lock().ok().and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
+    let manual = if ready.is_some() { None } else { p.1.lock().ok().and_then(|m| m.clone()) };
+    Status { current: app.package_info().version.to_string(), ready, manual }
 }
 
 /// "v1.2.3" or "1.2.3" -> (1, 2, 3). None for anything else.
@@ -81,11 +70,7 @@ pub fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
     let v = v.trim().trim_start_matches('v');
     let core = v.split(['-', '+']).next()?;
     let mut it = core.split('.').map(|n| n.parse::<u64>().ok());
-    let r = (
-        it.next()??,
-        it.next().flatten().unwrap_or(0),
-        it.next().flatten().unwrap_or(0),
-    );
+    let r = (it.next()??, it.next().flatten().unwrap_or(0), it.next().flatten().unwrap_or(0));
     Some(r)
 }
 
@@ -102,9 +87,7 @@ async fn latest_release(app: &AppHandle) -> Option<Manual> {
     }
     let http = app.state::<crate::AppState>().http.clone();
     let r = http
-        .get(format!(
-            "https://api.github.com/repos/{REPO}/releases/latest"
-        ))
+        .get(format!("https://api.github.com/repos/{REPO}/releases/latest"))
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -114,10 +97,7 @@ async fn latest_release(app: &AppHandle) -> Option<Manual> {
         .json::<Rel>()
         .await
         .ok()?;
-    Some(Manual {
-        version: r.tag_name.trim_start_matches('v').to_string(),
-        url: r.html_url,
-    })
+    Some(Manual { version: r.tag_name.trim_start_matches('v').to_string(), url: r.html_url })
 }
 
 /// Time for another check? `last` is the wall-clock time of the last one.
@@ -161,17 +141,8 @@ pub fn start(app: &AppHandle) {
             // playing: don't pop an installer over it.
             // A running timer waits too: it would survive the restart, but a
             // focus block finishing during an install is easy to miss.
-            let timing = a
-                .state::<crate::AppState>()
-                .timers
-                .lock()
-                .is_ok_and(|t| t.running());
-            if ready
-                && !timing
-                && installs_quietly()
-                && crate::system::screentime::idle_secs() >= APPLY_WHEN_IDLE_SECS
-                && !crate::system::media::now_playing(false).is_some_and(|m| m.playing)
-            {
+            let timing = a.state::<crate::AppState>().timers.lock().is_ok_and(|t| t.running());
+            if ready && !timing && installs_quietly() && crate::system::screentime::idle_secs() >= APPLY_WHEN_IDLE_SECS && !crate::system::media::now_playing(false).is_some_and(|m| m.playing) {
                 log("PC idle; installing the downloaded update");
                 if let Err(e) = install(&a) {
                     log(&format!("update could not be installed: {e}"));
@@ -188,10 +159,7 @@ pub fn start(app: &AppHandle) {
 fn installs_quietly() -> bool {
     #[cfg(target_os = "linux")]
     {
-        !matches!(
-            tauri::utils::platform::bundle_type(),
-            Some(tauri::utils::config::BundleType::Deb)
-        )
+        !matches!(tauri::utils::platform::bundle_type(), Some(tauri::utils::config::BundleType::Deb))
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -229,27 +197,15 @@ async fn check(app: AppHandle) -> Result<(), String> {
     if st.0.lock().is_ok_and(|p| p.is_some()) {
         return Ok(());
     }
-    let known =
-        st.1.lock()
-            .ok()
-            .and_then(|m| m.as_ref().map(|m| m.version.clone()));
+    let known = st.1.lock().ok().and_then(|m| m.as_ref().map(|m| m.version.clone()));
     if known.as_deref() == Some(rel.version.as_str()) {
         return Ok(());
     }
-    log(&format!(
-        "v{} is out but can't update by itself; asking the user to download it",
-        rel.version
-    ));
+    log(&format!("v{} is out but can't update by itself; asking the user to download it", rel.version));
     if let Ok(mut m) = st.1.lock() {
         *m = Some(rel.clone());
     }
-    crate::notch::alert(
-        &app,
-        "update",
-        format!("Aru v{} is out", rel.version),
-        "Open the notch and click it to download",
-        None,
-    );
+    crate::notch::alert(&app, "update", format!("Aru v{} is out", rel.version), "Open the notch and click it to download", None);
     let _ = app.emit("update:status", status(&app));
     Ok(())
 }
@@ -271,12 +227,7 @@ async fn signed(app: &AppHandle) -> bool {
             return false;
         }
     };
-    let already = app
-        .state::<Pending>()
-        .0
-        .lock()
-        .ok()
-        .and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
+    let already = app.state::<Pending>().0.lock().ok().and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
     if already.as_deref() == Some(update.version.as_str()) {
         return true;
     }
@@ -305,35 +256,21 @@ const QUIET_RELAUNCH: &str = "relaunch-quiet";
 /// (in the last ten minutes). Reading it clears it.
 pub fn take_quiet_relaunch(data_dir: &std::path::Path) -> bool {
     let p = data_dir.join(QUIET_RELAUNCH);
-    let Ok(text) = std::fs::read_to_string(&p) else {
-        return false;
-    };
+    let Ok(text) = std::fs::read_to_string(&p) else { return false };
     let _ = std::fs::remove_file(&p);
-    text.trim()
-        .parse::<i64>()
-        .is_ok_and(|t| (chrono::Utc::now().timestamp() - t).abs() < 600)
+    text.trim().parse::<i64>().is_ok_and(|t| (chrono::Utc::now().timestamp() - t).abs() < 600)
 }
 
 /// Run the downloaded installer. On Windows this ends Aru; the installer
 /// starts it again when it's done.
 pub fn install(app: &AppHandle) -> Result<(), String> {
-    let taken = app
-        .state::<Pending>()
-        .0
-        .lock()
-        .map_err(|e| e.to_string())?
-        .take();
-    let Some((update, bytes)) = taken else {
-        return Err("No update is ready yet.".into());
-    };
+    let taken = app.state::<Pending>().0.lock().map_err(|e| e.to_string())?.take();
+    let Some((update, bytes)) = taken else { return Err("No update is ready yet.".into()) };
     log(&format!("installing update {}", update.version));
     // The installer starts Aru again with no arguments; this note tells that
     // copy to come back quietly (notch only) rather than open its window.
     if let Ok(dir) = app.path().app_data_dir() {
-        let _ = std::fs::write(
-            dir.join(QUIET_RELAUNCH),
-            chrono::Utc::now().timestamp().to_string(),
-        );
+        let _ = std::fs::write(dir.join(QUIET_RELAUNCH), chrono::Utc::now().timestamp().to_string());
     }
     if let Err(e) = update.install(bytes) {
         if let Ok(dir) = app.path().app_data_dir() {

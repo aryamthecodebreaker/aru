@@ -16,7 +16,8 @@ fn entry(name: &str) -> Result<Entry, String> {
     if name.is_empty() || name.len() > 200 {
         return Err("invalid credential name".into());
     }
-    Entry::new(&format!("{PREFIX}{name}"), "default").map_err(|_| format!("{STORE} is unavailable"))
+    Entry::new(&format!("{PREFIX}{name}"), "default")
+        .map_err(|_| format!("{STORE} is unavailable"))
 }
 
 pub fn read(name: &str) -> Option<String> {

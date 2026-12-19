@@ -101,11 +101,7 @@ unsafe fn to_string(s: CFTypeRef) -> Option<String> {
     }
     let size = CFStringGetLength(s) * 4 + 1;
     let mut buf = vec![0i8; size as usize];
-    (CFStringGetCString(s, buf.as_mut_ptr(), size, UTF8) != 0).then(|| {
-        std::ffi::CStr::from_ptr(buf.as_ptr())
-            .to_string_lossy()
-            .into_owned()
-    })
+    (CFStringGetCString(s, buf.as_mut_ptr(), size, UTF8) != 0).then(|| std::ffi::CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
 }
 
 unsafe fn dict_i64(d: CFTypeRef, key: &str) -> Option<i64> {
@@ -142,16 +138,12 @@ fn app_el(pid: i32) -> Cf {
 
 fn windows_of(pid: i32) -> Vec<Cf> {
     let app = app_el(pid);
-    let Some(arr) = attr(app.0, "AXWindows") else {
-        return Vec::new();
-    };
+    let Some(arr) = attr(app.0, "AXWindows") else { return Vec::new() };
     unsafe {
         if CFGetTypeID(arr.0) != CFArrayGetTypeID() {
             return Vec::new();
         }
-        (0..CFArrayGetCount(arr.0))
-            .map(|i| Cf(CFRetain(CFArrayGetValueAtIndex(arr.0, i))))
-            .collect()
+        (0..CFArrayGetCount(arr.0)).map(|i| Cf(CFRetain(CFArrayGetValueAtIndex(arr.0, i)))).collect()
     }
 }
 
@@ -161,34 +153,18 @@ fn frame_of(win: CFTypeRef) -> Option<Rect> {
     let mut p = CGPoint::default();
     let mut s = CGSize::default();
     unsafe {
-        if AXValueGetValue(pos.0, AX_POINT, &mut p as *mut CGPoint as *mut c_void) == 0
-            || AXValueGetValue(size.0, AX_SIZE, &mut s as *mut CGSize as *mut c_void) == 0
-        {
+        if AXValueGetValue(pos.0, AX_POINT, &mut p as *mut CGPoint as *mut c_void) == 0 || AXValueGetValue(size.0, AX_SIZE, &mut s as *mut CGSize as *mut c_void) == 0 {
             return None;
         }
     }
-    Some(Rect {
-        x: p.x.round() as i32,
-        y: p.y.round() as i32,
-        w: s.w.round() as i32,
-        h: s.h.round() as i32,
-    })
+    Some(Rect { x: p.x.round() as i32, y: p.y.round() as i32, w: s.w.round() as i32, h: s.h.round() as i32 })
 }
 
 fn set_frame(win: CFTypeRef, r: &Rect) -> bool {
-    let p = CGPoint {
-        x: r.x as f64,
-        y: r.y as f64,
-    };
-    let s = CGSize {
-        w: r.w as f64,
-        h: r.h as f64,
-    };
+    let p = CGPoint { x: r.x as f64, y: r.y as f64 };
+    let s = CGSize { w: r.w as f64, h: r.h as f64 };
     unsafe {
-        let pv = Cf(AXValueCreate(
-            AX_POINT,
-            &p as *const CGPoint as *const c_void,
-        ));
+        let pv = Cf(AXValueCreate(AX_POINT, &p as *const CGPoint as *const c_void));
         let sv = Cf(AXValueCreate(AX_SIZE, &s as *const CGSize as *const c_void));
         // Size, move, size again: a window that couldn't grow before it moved
         // (the screen edge was in the way) gets its size on the second go.
@@ -201,9 +177,7 @@ fn set_frame(win: CFTypeRef, r: &Rect) -> bool {
 
 fn focused_window(pid: i32) -> Option<Cf> {
     let app = app_el(pid);
-    attr(app.0, "AXFocusedWindow")
-        .or_else(|| attr(app.0, "AXMainWindow"))
-        .or_else(|| windows_of(pid).into_iter().next())
+    attr(app.0, "AXFocusedWindow").or_else(|| attr(app.0, "AXMainWindow")).or_else(|| windows_of(pid).into_iter().next())
 }
 
 // --------------------------------------------------------------- tracking
@@ -218,36 +192,30 @@ pub fn start_tracking(app: &AppHandle) {
     if APP.set(app.clone()).is_err() {
         return;
     }
-    let _ = std::thread::Builder::new()
-        .name("aru-wk-front".into())
-        .spawn(|| {
-            let me = std::process::id() as i32;
-            let mut tick = 0u32;
-            loop {
-                let pid = crate::system::macos::frontmost_pid();
-                if pid > 0 && pid != me {
-                    LAST_PID.store(pid, Ordering::SeqCst);
-                }
-                if tick.is_multiple_of(10) {
-                    refresh_screens();
-                }
-                tick = tick.wrapping_add(1);
-                std::thread::sleep(std::time::Duration::from_millis(400));
+    let _ = std::thread::Builder::new().name("aru-wk-front".into()).spawn(|| {
+        let me = std::process::id() as i32;
+        let mut tick = 0u32;
+        loop {
+            let pid = crate::system::macos::frontmost_pid();
+            if pid > 0 && pid != me {
+                LAST_PID.store(pid, Ordering::SeqCst);
             }
-        });
+            if tick.is_multiple_of(10) {
+                refresh_screens();
+            }
+            tick = tick.wrapping_add(1);
+            std::thread::sleep(std::time::Duration::from_millis(400));
+        }
+    });
 }
 
 fn measure_screens() -> Vec<Rect> {
     use objc2::MainThreadMarker;
     use objc2_app_kit::NSScreen;
-    let Some(mtm) = MainThreadMarker::new() else {
-        return Vec::new();
-    };
+    let Some(mtm) = MainThreadMarker::new() else { return Vec::new() };
     autoreleasepool(|_| {
         let screens = NSScreen::screens(mtm);
-        let Some(main_h) = screens.iter().next().map(|s| s.frame().size.height) else {
-            return Vec::new();
-        };
+        let Some(main_h) = screens.iter().next().map(|s| s.frame().size.height) else { return Vec::new() };
         screens
             .iter()
             .map(|s| {
@@ -291,10 +259,7 @@ pub fn screens() -> Vec<Rect> {
 
 fn app_name(pid: i32) -> String {
     autoreleasepool(|_| {
-        NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
-            .and_then(|a| a.localizedName())
-            .map(|n| n.to_string())
-            .unwrap_or_default()
+        NSRunningApplication::runningApplicationWithProcessIdentifier(pid).and_then(|a| a.localizedName()).map(|n| n.to_string()).unwrap_or_default()
     })
 }
 
@@ -316,11 +281,7 @@ fn bundle_path(pid: i32) -> Option<String> {
 pub fn target_app() -> Option<(i32, String)> {
     let me = std::process::id() as i32;
     let front = crate::system::macos::frontmost_pid();
-    let pid = if front > 0 && front != me {
-        front
-    } else {
-        LAST_PID.load(Ordering::SeqCst)
-    };
+    let pid = if front > 0 && front != me { front } else { LAST_PID.load(Ordering::SeqCst) };
     (pid > 0).then(|| (pid, app_name(pid)))
 }
 
@@ -366,28 +327,18 @@ pub fn app_windows() -> Vec<MacWin> {
             if dict_i64(d, "kCGWindowLayer") != Some(0) {
                 continue;
             }
-            let Some(pid) = dict_i64(d, "kCGWindowOwnerPID").map(|p| p as i32) else {
-                continue;
-            };
+            let Some(pid) = dict_i64(d, "kCGWindowOwnerPID").map(|p| p as i32) else { continue };
             if pid == me {
                 continue;
             }
             let bounds = CFDictionaryGetValue(d, cfstr("kCGWindowBounds").0);
             let mut r = CGRect::default();
-            if bounds.is_null()
-                || CGRectMakeWithDictionaryRepresentation(bounds, &mut r) == 0
-                || r.size.w < 60.0
-                || r.size.h < 40.0
-            {
+            if bounds.is_null() || CGRectMakeWithDictionaryRepresentation(bounds, &mut r) == 0 || r.size.w < 60.0 || r.size.h < 40.0 {
                 continue;
             }
-            let name = to_string(CFDictionaryGetValue(d, cfstr("kCGWindowOwnerName").0))
-                .unwrap_or_default();
-            let title =
-                to_string(CFDictionaryGetValue(d, cfstr("kCGWindowName").0)).unwrap_or_default();
-            let Some(path) = bundle_path(pid) else {
-                continue;
-            };
+            let name = to_string(CFDictionaryGetValue(d, cfstr("kCGWindowOwnerName").0)).unwrap_or_default();
+            let title = to_string(CFDictionaryGetValue(d, cfstr("kCGWindowName").0)).unwrap_or_default();
+            let Some(path) = bundle_path(pid) else { continue };
             if !path.ends_with(".app") {
                 continue;
             }
@@ -396,12 +347,7 @@ pub fn app_windows() -> Vec<MacWin> {
                 name,
                 path,
                 title,
-                rect: Rect {
-                    x: r.origin.x as i32,
-                    y: r.origin.y as i32,
-                    w: r.size.w as i32,
-                    h: r.size.h as i32,
-                },
+                rect: Rect { x: r.origin.x as i32, y: r.origin.y as i32, w: r.size.w as i32, h: r.size.h as i32 },
             });
         }
     }
@@ -421,23 +367,12 @@ pub fn regular_apps_front_to_back() -> Vec<i32> {
 
 pub fn pid_for_bundle_path(path: &str) -> Option<i32> {
     let want = path.trim_end_matches('/').to_lowercase();
-    let pids: Vec<i32> = autoreleasepool(|_| {
-        NSWorkspace::sharedWorkspace()
-            .runningApplications()
-            .iter()
-            .map(|a| a.processIdentifier())
-            .collect()
-    });
-    pids.into_iter().find(|pid| {
-        bundle_path(*pid).is_some_and(|p| p.trim_end_matches('/').to_lowercase() == want)
-    })
+    let pids: Vec<i32> = autoreleasepool(|_| NSWorkspace::sharedWorkspace().runningApplications().iter().map(|a| a.processIdentifier()).collect());
+    pids.into_iter().find(|pid| bundle_path(*pid).is_some_and(|p| p.trim_end_matches('/').to_lowercase() == want))
 }
 
 pub fn open_app(path: &str) -> Result<(), String> {
-    let st = std::process::Command::new("/usr/bin/open")
-        .arg(path)
-        .status()
-        .map_err(|e| e.to_string())?;
+    let st = std::process::Command::new("/usr/bin/open").arg(path).status().map_err(|e| e.to_string())?;
     if st.success() {
         Ok(())
     } else {
@@ -454,11 +389,7 @@ pub fn place_windows(pid: i32, rects: &[Rect]) -> usize {
     if !trusted() {
         return 0;
     }
-    windows_of(pid)
-        .iter()
-        .zip(rects)
-        .filter(|(w, r)| set_frame(w.0, r))
-        .count()
+    windows_of(pid).iter().zip(rects).filter(|(w, r)| set_frame(w.0, r)).count()
 }
 
 /// A window for the window hopper.
@@ -478,20 +409,12 @@ pub fn all_windows() -> Result<Vec<HopWin>, String> {
     for pid in regular_apps_front_to_back() {
         let app = app_name(pid);
         for (i, w) in windows_of(pid).iter().enumerate() {
-            let title = attr(w.0, "AXTitle")
-                .and_then(|t| unsafe { to_string(t.0) })
-                .unwrap_or_default();
-            let minimized =
-                attr(w.0, "AXMinimized").is_some_and(|m| unsafe { m.0 == kCFBooleanTrue });
+            let title = attr(w.0, "AXTitle").and_then(|t| unsafe { to_string(t.0) }).unwrap_or_default();
+            let minimized = attr(w.0, "AXMinimized").is_some_and(|m| unsafe { m.0 == kCFBooleanTrue });
             if title.is_empty() && minimized {
                 continue;
             }
-            out.push(HopWin {
-                pid,
-                index: i,
-                app: app.clone(),
-                title,
-            });
+            out.push(HopWin { pid, index: i, app: app.clone(), title });
         }
     }
     Ok(out)

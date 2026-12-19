@@ -2,14 +2,14 @@
 //! an Obsidian vault. All logic lives in Rust; the UI calls `commands`.
 
 pub mod agents;
-pub mod antigravity;
 mod bg;
-mod chrome;
+pub mod antigravity;
 mod claude_stats;
 mod commands;
 mod db;
 pub mod diagnose;
 mod google;
+mod chrome;
 mod launcher;
 pub mod life;
 mod mail;
@@ -18,13 +18,13 @@ mod mycal;
 mod news;
 mod notch;
 mod secrets;
-mod snippets;
 pub mod soak;
+mod snippets;
 mod startup;
+mod updater;
 mod system;
 mod timers;
 pub mod tools;
-mod updater;
 pub mod usage;
 mod vault;
 
@@ -101,13 +101,7 @@ const MAIN_KEEP: std::time::Duration = std::time::Duration::from_secs(60);
 fn build_main(app: &tauri::AppHandle, view: Option<&str>) -> Option<tauri::WebviewWindow> {
     // Same window as tauri.conf.json (and tauri.macos.conf.json) describe;
     // it is marked `"create": false` there so it isn't made at start.
-    let mut cfg = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|w| w.label == MAIN)?
-        .clone();
+    let mut cfg = app.config().app.windows.iter().find(|w| w.label == MAIN)?.clone();
     if let Some(v) = view {
         cfg.url = tauri::WebviewUrl::App(format!("index.html?view={}", url_encode(v)).into());
     }
@@ -126,9 +120,7 @@ fn build_main(app: &tauri::AppHandle, view: Option<&str>) -> Option<tauri::Webvi
 fn url_encode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
             _ => format!("%{b:02X}"),
         })
         .collect()
@@ -138,21 +130,10 @@ fn url_encode(s: &str) -> String {
 /// on (a 13" laptop, or a screen that went away), so its title bar and
 /// buttons are never off the edge.
 fn fit_on_screen(w: &tauri::WebviewWindow) {
-    let monitor = w
-        .current_monitor()
-        .ok()
-        .flatten()
-        .or_else(|| w.primary_monitor().ok().flatten());
-    let (Some(m), Ok(pos), Ok(size)) = (monitor, w.outer_position(), w.outer_size()) else {
-        return;
-    };
+    let monitor = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten());
+    let (Some(m), Ok(pos), Ok(size)) = (monitor, w.outer_position(), w.outer_size()) else { return };
     let area = m.work_area();
-    let (ax, ay, aw, ah) = (
-        area.position.x,
-        area.position.y,
-        area.size.width as i32,
-        area.size.height as i32,
-    );
+    let (ax, ay, aw, ah) = (area.position.x, area.position.y, area.size.width as i32, area.size.height as i32);
     let (x, y, sw, sh) = (pos.x, pos.y, size.width as i32, size.height as i32);
     if x >= ax && y >= ay && x + sw <= ax + aw && y + sh <= ay + ah {
         return;
@@ -160,19 +141,10 @@ fn fit_on_screen(w: &tauri::WebviewWindow) {
     let (nw, nh) = (sw.min(aw * 94 / 100), sh.min(ah * 94 / 100));
     if (nw, nh) != (sw, sh) {
         // outer_size includes the title bar; set_size takes the inner size.
-        let inner = w
-            .inner_size()
-            .map(|i| (i.width as i32, i.height as i32))
-            .unwrap_or((sw, sh));
-        let _ = w.set_size(tauri::PhysicalSize::new(
-            (inner.0 - (sw - nw)).max(1) as u32,
-            (inner.1 - (sh - nh)).max(1) as u32,
-        ));
+        let inner = w.inner_size().map(|i| (i.width as i32, i.height as i32)).unwrap_or((sw, sh));
+        let _ = w.set_size(tauri::PhysicalSize::new((inner.0 - (sw - nw)).max(1) as u32, (inner.1 - (sh - nh)).max(1) as u32));
     }
-    let _ = w.set_position(tauri::PhysicalPosition::new(
-        ax + (aw - nw) / 2,
-        ay + (ah - nh) / 2,
-    ));
+    let _ = w.set_position(tauri::PhysicalPosition::new(ax + (aw - nw) / 2, ay + (ah - nh) / 2));
 }
 
 /// Hide the main window; Aru and its notch keep running. On a Mac the Dock
@@ -208,12 +180,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         .tooltip("Aru")
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                 show_main(tray.app_handle());
             }
         })
@@ -241,31 +208,20 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 fn init_state(app: &tauri::App) -> Result<AppState, String> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    let conn =
-        db::open(&data_dir.join("aru.db")).map_err(|e| format!("could not open database: {e}"))?;
+    let conn = db::open(&data_dir.join("aru.db")).map_err(|e| format!("could not open database: {e}"))?;
     if db::get_setting(&conn, "weather.place").is_none() {
         if let Some(p) = system::weather::place_from_numa() {
-            let _ = db::set_setting(
-                &conn,
-                "weather.place",
-                &serde_json::to_string(&p).unwrap_or_default(),
-            );
+            let _ = db::set_setting(&conn, "weather.place", &serde_json::to_string(&p).unwrap_or_default());
         }
     }
     // 0.2.4 added the coding-agents reading; show it to people who had
     // already picked their ticker readings.
     if db::get_setting(&conn, "ticker.agents_added").is_none() {
-        if let Some(mut keys) = db::get_setting(&conn, "ticker.items")
-            .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
-        {
+        if let Some(mut keys) = db::get_setting(&conn, "ticker.items").and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok()) {
             if !keys.iter().any(|k| k == "agents") {
                 let at = keys.iter().position(|k| k == "time").map_or(0, |i| i + 1);
                 keys.insert(at, "agents".into());
-                let _ = db::set_setting(
-                    &conn,
-                    "ticker.items",
-                    &serde_json::to_string(&keys).unwrap_or_default(),
-                );
+                let _ = db::set_setting(&conn, "ticker.items", &serde_json::to_string(&keys).unwrap_or_default());
             }
         }
         let _ = db::set_setting(&conn, "ticker.agents_added", "1");
@@ -273,9 +229,7 @@ fn init_state(app: &tauri::App) -> Result<AppState, String> {
     // 0.3.4 added News (off until turned on). People who picked their own
     // dock get it next to Home, where it's meant to be found.
     if db::get_setting(&conn, "dock.news_added").is_none() {
-        if let Some(mut pins) = db::get_setting(&conn, "dock.pins")
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        {
+        if let Some(mut pins) = db::get_setting(&conn, "dock.pins").and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) {
             if let Some(ids) = pins.get_mut("ids").and_then(|v| v.as_array_mut()) {
                 if !ids.iter().any(|v| v == "news") {
                     let at = ids.iter().position(|v| v == "home").map_or(0, |i| i + 1);
@@ -306,13 +260,7 @@ fn init_state(app: &tauri::App) -> Result<AppState, String> {
 /// start, off the main thread (schtasks takes a moment). Dev builds skip it,
 /// since their exe can't run without the dev server.
 fn repair_startup(app: &tauri::AppHandle, state: &AppState) {
-    let off = state
-        .db
-        .lock()
-        .ok()
-        .and_then(|db| db::get_setting(&db, "autostart.off"))
-        .as_deref()
-        == Some("1");
+    let off = state.db.lock().ok().and_then(|db| db::get_setting(&db, "autostart.off")).as_deref() == Some("1");
     let app = app.clone();
     std::thread::spawn(move || life::guarded(|| startup::repair(&app, off)));
 }
@@ -335,21 +283,14 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--background"]),
-        ))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--background"])))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(notch::NotchState::default())
         .manage(updater::Pending::default())
         .setup(|app| {
             // Logged here, not before the builder: a second copy (from the
             // sign-in or unlock task) exits in the single-instance plugin.
-            life::log(&format!(
-                "Aru {} starting {:?}",
-                env!("CARGO_PKG_VERSION"),
-                std::env::args().skip(1).collect::<Vec<_>>()
-            ));
+            life::log(&format!("Aru {} starting {:?}", env!("CARGO_PKG_VERSION"), std::env::args().skip(1).collect::<Vec<_>>()));
             #[cfg(target_os = "macos")]
             {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -376,9 +317,7 @@ pub fn run() {
             agents::start(app.handle());
             commands::refresh_claude_hooks(app.handle());
             updater::start(app.handle());
-            let background = std::env::args().any(|a| a == "--background" || a == "--command-bar")
-                || startup::launched_at_startup()
-                || after_update;
+            let background = std::env::args().any(|a| a == "--background" || a == "--command-bar") || startup::launched_at_startup() || after_update;
             if !background {
                 show_main(app.handle());
             }

@@ -42,16 +42,9 @@ pub fn gallery(path: &str, show_hidden: bool) -> Result<Gallery, String> {
         .into_iter()
         .filter(|e| show_hidden || !e.name.starts_with('.'))
         .map(|e| {
-            let (kind, _, lang) = if e.dir {
-                ("folder", "", "")
-            } else {
-                classify(&e.name)
-            };
+            let (kind, _, lang) = if e.dir { ("folder", "", "") } else { classify(&e.name) };
             Card {
-                ext: Path::new(&e.name)
-                    .extension()
-                    .map(|x| x.to_string_lossy().to_uppercase())
-                    .unwrap_or_default(),
+                ext: Path::new(&e.name).extension().map(|x| x.to_string_lossy().to_uppercase()).unwrap_or_default(),
                 name: e.name,
                 path: e.path,
                 dir: e.dir,
@@ -62,23 +55,13 @@ pub fn gallery(path: &str, show_hidden: bool) -> Result<Gallery, String> {
             }
         })
         .collect();
-    Ok(Gallery {
-        path: path.to_string(),
-        parent: p.parent().map(|x| x.to_string_lossy().into_owned()),
-        cards,
-        total,
-    })
+    Ok(Gallery { path: path.to_string(), parent: p.parent().map(|x| x.to_string_lossy().into_owned()), cards, total })
 }
 
 /// The first `lines` lines of a text file, for a card.
 pub fn snippet(path: &str, lines: usize) -> Option<String> {
     let (text, _) = read_text(Path::new(path), 4096)?;
-    let mut s: String = text
-        .lines()
-        .take(lines)
-        .map(|l| l.chars().take(120).collect::<String>())
-        .collect::<Vec<_>>()
-        .join("\n");
+    let mut s: String = text.lines().take(lines).map(|l| l.chars().take(120).collect::<String>()).collect::<Vec<_>>().join("\n");
     if s.trim().is_empty() {
         s = String::new();
     }
@@ -97,10 +80,7 @@ pub struct Faces {
 pub fn faces(paths: &[String], size: u32) -> Faces {
     let mut f = Faces::default();
     for p in paths.iter().take(60) {
-        let name = Path::new(p)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         match classify(&name).0 {
             "image" | "svg" => {
                 if let Ok(t) = thumbnail(p, size) {
@@ -121,28 +101,17 @@ pub fn faces(paths: &[String], size: u32) -> Faces {
 // ------------------------------------------------------------------ UI calls
 
 fn arg<T: serde::de::DeserializeOwned>(args: &serde_json::Value, key: &str) -> Result<T, String> {
-    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null))
-        .map_err(|e| format!("{key}: {e}"))
+    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null)).map_err(|e| format!("{key}: {e}"))
 }
 
 fn json<T: serde::Serialize>(v: T) -> Result<serde_json::Value, String> {
     serde_json::to_value(v).map_err(|e| e.to_string())
 }
 
-pub fn call(
-    _app: &tauri::AppHandle,
-    action: &str,
-    args: serde_json::Value,
-) -> Result<serde_json::Value, String> {
+pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
     match action {
-        "gallery" => json(gallery(
-            &arg::<String>(&args, "path")?,
-            arg::<Option<bool>>(&args, "hidden")?.unwrap_or(false),
-        )?),
-        "faces" => json(faces(
-            &arg::<Vec<String>>(&args, "paths")?,
-            arg::<Option<u32>>(&args, "size")?.unwrap_or(160),
-        )),
+        "gallery" => json(gallery(&arg::<String>(&args, "path")?, arg::<Option<bool>>(&args, "hidden")?.unwrap_or(false))?),
+        "faces" => json(faces(&arg::<Vec<String>>(&args, "paths")?, arg::<Option<u32>>(&args, "size")?.unwrap_or(160))),
         "home" => json(home_folders()),
         _ => Err(super::unknown("file-previews", action)),
     }
@@ -150,9 +119,7 @@ pub fn call(
 
 /// Handy starting folders: Pictures, Downloads, Documents, Desktop.
 fn home_folders() -> Vec<(String, String)> {
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_default();
+    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_default();
     ["Pictures", "Downloads", "Documents", "Desktop"]
         .iter()
         .map(|n| (n.to_string(), Path::new(&home).join(n)))
@@ -175,21 +142,12 @@ mod tests {
         std::fs::create_dir_all(dir.join("folder")).unwrap();
         std::fs::write(dir.join("readme.md"), "# Title\nline 2\n").unwrap();
         std::fs::write(dir.join(".hidden"), "x").unwrap();
-        std::fs::write(
-            dir.join("pic.svg"),
-            "<svg xmlns='http://www.w3.org/2000/svg'/>",
-        )
-        .unwrap();
-        image::RgbImage::from_pixel(400, 300, image::Rgb([200, 0, 0]))
-            .save(dir.join("red.png"))
-            .unwrap();
+        std::fs::write(dir.join("pic.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+        image::RgbImage::from_pixel(400, 300, image::Rgb([200, 0, 0])).save(dir.join("red.png")).unwrap();
         let g = gallery(&dir.to_string_lossy(), false).unwrap();
         assert_eq!(g.cards[0].kind, "folder");
         assert!(g.cards.iter().all(|c| c.name != ".hidden"));
-        assert_eq!(
-            gallery(&dir.to_string_lossy(), true).unwrap().cards.len(),
-            5
-        );
+        assert_eq!(gallery(&dir.to_string_lossy(), true).unwrap().cards.len(), 5);
         let paths: Vec<String> = g.cards.iter().map(|c| c.path.clone()).collect();
         let f = faces(&paths, 96);
         let s = |n: &str| dir.join(n).to_string_lossy().into_owned();
