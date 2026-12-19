@@ -42,7 +42,10 @@ jobs:
           taskkill /F /IM aru.exe 2>$null
           $exe = @("$env:LOCALAPPDATA\Aru\aru.exe", "$env:LOCALAPPDATA\Programs\Aru\aru.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $exe) { throw "aru.exe not found after install" }
+          Write-Host "installed at $exe"
           "ARU_EXE=$exe" >> $env:GITHUB_ENV
+          # taskkill's "no such process" must not fail the step.
+          $global:LASTEXITCODE = 0
       - name: Drag the notch
         run: python scripts/notch_drag_smoke.py "${{ env.ARU_EXE }}"
 
