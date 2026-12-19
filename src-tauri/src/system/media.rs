@@ -24,6 +24,119 @@ impl NowPlaying {
     }
 }
 
+/// What the background media loop should do after one reading.
+#[derive(Debug, Default, PartialEq)]
+pub struct Step {
+    /// Send this to the pages (`media:changed`).
+    pub emit: Option<Option<NowPlaying>>,
+    /// Pop the pill for this track.
+    pub alert: Option<NowPlaying>,
+}
+
+/// Keeps the media loop cheap on a busy PC. Cover art is read once per
+/// track and kept for the last few tracks, so a player that flips between
+/// two sessions (two tabs, a tab and Spotify) doesn't re-read and re-send
+/// a large picture every second. The pages hear about a track only when
+/// something they show changes: the playhead is extrapolated in the page,
+/// so it's sent again only after a seek. A track pops the pill at most once
+/// a minute.
+///
+/// 18-19 Dec 2026: on 0.3.6 the old loop sent the full reading, picture
+/// included, every second while something played, and Aru.exe grew from
+/// 24 MB to 3.6 GB overnight.
+#[derive(Default)]
+pub struct Tracker {
+    last: Option<NowPlaying>,
+    last_at: Option<std::time::Instant>,
+    last_key: String,
+    art: std::collections::VecDeque<(String, Option<String>)>,
+    alerted: std::collections::VecDeque<(String, std::time::Instant)>,
+}
+
+const ART_KEEP: usize = 4;
+const SEEK_SECS: f64 = 3.0;
+const ALERT_AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+impl Tracker {
+    /// One reading (`probe`, without art). `read_art` is called only for a
+    /// track whose picture isn't known yet.
+    pub fn step(
+        &mut self,
+        probe: Option<NowPlaying>,
+        read_art: impl FnOnce() -> Option<String>,
+        now: std::time::Instant,
+    ) -> Step {
+        let mut out = Step::default();
+        let np = probe.map(|mut n| {
+            let key = n.track_key();
+            let art = match self.art.iter().find(|(k, _)| *k == key) {
+                Some((_, a)) => a.clone(),
+                None => {
+                    let a = read_art();
+                    if self.art.len() >= ART_KEEP {
+                        self.art.pop_front();
+                    }
+                    self.art.push_back((key, a.clone()));
+                    a
+                }
+            };
+            n.art = art;
+            n
+        });
+        let key = np.as_ref().map(NowPlaying::track_key).unwrap_or_default();
+        if key != self.last_key {
+            self.last_key = key.clone();
+            if let Some(n) = np.as_ref().filter(|n| n.playing) {
+                self.alerted
+                    .retain(|(_, t)| now.duration_since(*t) < ALERT_AGAIN);
+                if !self.alerted.iter().any(|(k, _)| *k == key) {
+                    self.alerted.push_back((key, now));
+                    out.alert = Some(n.clone());
+                }
+            }
+        }
+        let elapsed = self
+            .last_at
+            .map(|t| now.duration_since(t).as_secs_f64())
+            .unwrap_or(0.0);
+        if differs(self.last.as_ref(), np.as_ref(), elapsed) {
+            self.last = np.clone();
+            self.last_at = Some(now);
+            out.emit = Some(np);
+        }
+        out
+    }
+}
+
+/// Whether `new` shows something the pages don't have yet. `elapsed`:
+/// seconds since `old` was sent.
+fn differs(old: Option<&NowPlaying>, new: Option<&NowPlaying>, elapsed: f64) -> bool {
+    match (old, new) {
+        (None, None) => false,
+        (Some(a), Some(b)) => {
+            let same_but_playhead = NowPlaying {
+                position_s: None,
+                ..a.clone()
+            } == NowPlaying {
+                position_s: None,
+                ..b.clone()
+            };
+            if !same_but_playhead {
+                return true;
+            }
+            match (a.position_s, b.position_s) {
+                (Some(p), Some(q)) => {
+                    let expected = if a.playing { p + elapsed } else { p };
+                    (q - expected).abs() > SEEK_SECS
+                }
+                (None, None) => false,
+                _ => true,
+            }
+        }
+        _ => true,
+    }
+}
+
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub fn app_label(aumid: &str) -> String {
     let a = aumid.to_lowercase();
@@ -55,8 +168,25 @@ mod imp {
     };
     use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
 
+    thread_local! {
+        /// One session manager per thread, made once. Asking Windows for a
+        /// new one on every reading (once a second) leaked ~2.4 KB a call
+        /// whenever something was playing: ~200 MB a day (soak, 19 Dec 2026).
+        /// Leaked on purpose: releasing a WinRT object from a thread-local
+        /// destructor at exit (under the loader lock) can hang the process.
+        static MANAGER: std::cell::Cell<Option<&'static Manager>> = const { std::cell::Cell::new(None) };
+    }
+
     fn session() -> Option<Session> {
-        let mgr = Manager::RequestAsync().ok()?.get().ok()?;
+        let mgr = match MANAGER.with(|m| m.get()) {
+            Some(m) => m,
+            None => {
+                let m: &'static Manager = Box::leak(Box::new(Manager::RequestAsync().ok()?.get().ok()?));
+                MANAGER.with(|c| c.set(Some(m)));
+                m
+            }
+        };
+        // Nothing playing comes back as an error (a null session).
         mgr.GetCurrentSession().ok()
     }
 
@@ -356,6 +486,87 @@ mod tests {
         let music = parse_mac_track("Apple Music", "Song\nmissing value\nAlbum\npaused\n3\n180\n").unwrap();
         assert_eq!((music.artist.as_str(), music.playing, music.art), ("", false, None));
         assert!(parse_mac_track("Spotify", "").is_none());
+    }
+
+    fn track(title: &str, pos: f64) -> NowPlaying {
+        NowPlaying {
+            title: title.into(),
+            artist: "A".into(),
+            app: "Chrome".into(),
+            playing: true,
+            position_s: Some(pos),
+            duration_s: Some(300.0),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn tracker_sends_art_once_and_skips_playhead_ticks() {
+        use std::time::{Duration, Instant};
+        let mut t = Tracker::default();
+        let t0 = Instant::now();
+        let reads = std::cell::Cell::new(0);
+        let art = || {
+            reads.set(reads.get() + 1);
+            Some("data:image/png;base64,AAAA".to_string())
+        };
+        let s = t.step(Some(track("One", 10.0)), art, t0);
+        assert_eq!(
+            s.emit.as_ref().unwrap().as_ref().unwrap().art.as_deref(),
+            Some("data:image/png;base64,AAAA")
+        );
+        assert!(s.alert.is_some());
+        // The playhead moves with the clock: nothing to send, art not re-read.
+        for i in 1..30 {
+            let s = t.step(
+                Some(track("One", 10.0 + i as f64)),
+                art,
+                t0 + Duration::from_secs(i),
+            );
+            assert_eq!(s, Step::default(), "tick {i}");
+        }
+        assert_eq!(reads.get(), 1);
+        // A seek is sent.
+        let s = t.step(Some(track("One", 200.0)), art, t0 + Duration::from_secs(30));
+        assert!(s.emit.is_some() && s.alert.is_none());
+        // Paused: sent once.
+        let mut p = track("One", 200.0);
+        p.playing = false;
+        assert!(t
+            .step(Some(p.clone()), art, t0 + Duration::from_secs(31))
+            .emit
+            .is_some());
+        assert!(t
+            .step(Some(p), art, t0 + Duration::from_secs(40))
+            .emit
+            .is_none());
+        assert_eq!(reads.get(), 1);
+    }
+
+    #[test]
+    fn tracker_flipping_sessions_reads_art_once_and_alerts_once() {
+        use std::time::{Duration, Instant};
+        let mut t = Tracker::default();
+        let t0 = Instant::now();
+        let reads = std::cell::Cell::new(0);
+        let art = || {
+            reads.set(reads.get() + 1);
+            None
+        };
+        let mut alerts = 0;
+        for i in 0..50u64 {
+            let name = if i % 2 == 0 { "Tab A" } else { "Tab B" };
+            let s = t.step(Some(track(name, 5.0)), art, t0 + Duration::from_secs(i));
+            alerts += s.alert.is_some() as u32;
+        }
+        assert_eq!(reads.get(), 2, "one picture read per track");
+        assert_eq!(alerts, 2, "each track pops the pill once a minute at most");
+        // Nothing playing any more: sent once.
+        assert!(t.step(None, art, t0 + Duration::from_secs(60)).emit == Some(None));
+        assert!(t
+            .step(None, art, t0 + Duration::from_secs(61))
+            .emit
+            .is_none());
     }
 
     #[test]

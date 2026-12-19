@@ -71,8 +71,22 @@ jobs:
           $v = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           "version=$v" >> $env:GITHUB_OUTPUT
 
+      # Line tables in a separate aru.pdb (the exe is unchanged), kept as an
+      # artifact so a hang dump from a user's PC (diag\aru-hang-*.dmp) can
+      # be read with function names.
       - name: Build aru.exe
         run: npx tauri build --no-bundle
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          CARGO_PROFILE_RELEASE_STRIP: none
+
+      - name: Keep aru.pdb
+        uses: actions/upload-artifact@v7
+        with:
+          name: aru-pdb-${{ steps.v.outputs.version }}
+          path: src-tauri/target/release/aru.pdb
+          retention-days: 90
+          if-no-files-found: warn
 
       # ---------------------------------------------- sign aru.exe (SignPath)
       - name: Upload unsigned aru.exe

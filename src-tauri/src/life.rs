@@ -18,6 +18,10 @@ use std::time::Duration;
 /// Same folder Tauri uses for app data (identifier `dev.aru.app`):
 /// %APPDATA% on Windows, ~/Library/Application Support on macOS,
 /// ~/.local/share (XDG_DATA_HOME) on Linux.
+pub fn data_dir() -> Option<PathBuf> {
+    log_path()?.parent().map(PathBuf::from)
+}
+
 fn log_path() -> Option<PathBuf> {
     let base = if cfg!(target_os = "macos") {
         std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"))
@@ -84,6 +88,7 @@ pub fn exit_meaning(code: u32) -> Option<&'static str> {
         0xC000_0409 => "aborted (a fatal error, or out of memory)",
         0xC000_0017 | 0xC000_012D => "the PC ran out of memory",
         101 => "panic",
+        3 => "its main thread stopped responding, so it ended itself",
         _ => return None,
     })
 }

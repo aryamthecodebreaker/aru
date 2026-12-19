@@ -110,35 +110,20 @@ pub fn start(app: &AppHandle) {
     // Now playing: emit every change, pop the pill when the track changes.
     {
         let app = app.clone();
-        let mut last_key = String::new();
-        let mut last_art: Option<String> = None;
+        let mut tracker = media::Tracker::default();
         spawn_loop("aru-media", Duration::from_millis(1000), move || {
             let probe = media::now_playing(false);
-            let key = probe.as_ref().map(|n| n.track_key()).unwrap_or_default();
-            let changed_track = key != last_key;
-            let np = if changed_track && probe.is_some() {
-                media::now_playing(true)
-            } else {
-                probe.map(|mut n| {
-                    n.art = last_art.clone();
-                    n
-                })
-            };
-            let st = app.state::<AppState>();
-            let prev = st.media.lock().ok().and_then(|m| m.clone());
-            if np != prev {
+            let step = tracker.step(probe, || media::now_playing(true).and_then(|n| n.art), Instant::now());
+            if let Some(np) = step.emit {
+                let st = app.state::<AppState>();
                 if let Ok(mut m) = st.media.lock() {
                     *m = np.clone();
                 }
                 let _ = app.emit("media:changed", &np);
             }
-            if changed_track {
-                last_key = key;
-                last_art = np.as_ref().and_then(|n| n.art.clone());
-                if let Some(n) = np.as_ref().filter(|n| n.playing) {
-                    let body = if n.artist.is_empty() { n.app.clone() } else { n.artist.clone() };
-                    alert(&app, "media", n.title.clone(), body, n.art.clone());
-                }
+            if let Some(n) = step.alert {
+                let body = if n.artist.is_empty() { n.app.clone() } else { n.artist.clone() };
+                alert(&app, "media", n.title.clone(), body, n.art.clone());
             }
         });
     }

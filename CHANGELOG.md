@@ -4,6 +4,12 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.8](docs/releases/v0.3.8.md)
+
+- If Aru's main thread stops responding (seen after waking from sleep), it logs it, saves a small dump in `diag\` and restarts itself within a minute.
+- Now playing keeps one Windows media session manager instead of making one every second (leaked ~200 MB a day while media played), reads cover art once per track and sends the notch only real changes.
+- Clicking an account that can't sync on the notch signs it in again.
+
 ## [0.3.7](docs/releases/v0.3.7.md)
 
 - The notch opens on hover only when the pointer stops on it, not when it passes over or an alert drops down under it, and it doesn't bounce open right after closing.
