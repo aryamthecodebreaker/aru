@@ -181,13 +181,8 @@ mod imp {
             if m.is_none() {
                 *m = Some(Manager::RequestAsync().ok()?.get().ok()?);
             }
-            let s = m.as_ref()?.GetCurrentSession();
-            if s.is_err() {
-                // A manager that stopped working (Windows' media service
-                // restarted): make a new one next time.
-                *m = None;
-            }
-            s.ok()
+            // Nothing playing comes back as an error (a null session).
+            m.as_ref()?.GetCurrentSession().ok()
         })
     }
 
