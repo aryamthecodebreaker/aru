@@ -54,6 +54,17 @@ jobs:
       - name: Build
         run: npx tauri build --no-bundle
 
+      # Something playing, with cover art, as on a real PC: the media poller's
+      # busy path (an idle runner has no media session at all).
+      - name: Start a media session
+        shell: powershell
+        run: |
+          scripts/media-session.ps1
+          Start-Process -FilePath src-tauri/target/release/aru.exe -ArgumentList "--diagnose" -Wait -RedirectStandardOutput diag.json -NoNewWindow
+          $d = Get-Content diag.json -Raw
+          Write-Host $d
+          if ($d -notmatch '"now_playing": "playing"') { Write-Host "::warning::no media session visible to Aru; the media path is not soaked" }
+
       - name: Pollers (aru --soak)
         shell: powershell
         run: |

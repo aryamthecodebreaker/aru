@@ -133,6 +133,15 @@ fn pollers() -> Vec<Poller> {
                 let _ = std::hint::black_box(media::now_playing(false));
             },
         },
+        // Cover art is read on each track change; with a player that keeps
+        // reporting new tracks this is the worst case.
+        Poller {
+            name: "media.now_playing+art",
+            every_secs: 60.0,
+            run: || {
+                let _ = std::hint::black_box(media::now_playing(true));
+            },
+        },
         Poller {
             name: "screentime.foreground_app",
             every_secs: 5.0,
