@@ -1,14 +1,14 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowDownLeft, ArrowUpRight, Video } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, MY_EVENTS, type CalEvent, type CalStatus } from "../../lib/api";
+import { api, errText, MY_EVENTS, type CalEvent, type CalStatus } from "../../lib/api";
 import { addDays, dayMonth, money, moneyShort, relative, startOfDay, time, weekdayLong } from "../../lib/format";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
 import { CopyLink, Linked } from "../../ui/links";
 import { meetingUrl } from "../../lib/links";
 import { useNotch } from "../data";
-import { friendlySyncError, needsSignIn } from "../../lib/syncerror";
+import { friendlyGoogleSignInError, friendlySyncError, missingPermission, needsSignIn } from "../../lib/syncerror";
 import { mailCopy } from "../../lib/mailsummary";
 
 function NotConnected({ what }: { what: string }) {
@@ -64,7 +64,9 @@ export function MailPanel() {
                   <span className="acct-dot" style={{ background: a.color }} aria-hidden />
                   <span className="grow truncate">{a.email}</span>
                   {a.needs_auth || needsSignIn(u?.error) ? (
-                    <span className="err">Sign in again</span>
+                    <span className="err" title={u?.error ? friendlySyncError(u.error) : undefined}>
+                      {missingPermission(u?.error) ? "Tick every box" : "Sign in again"}
+                    </span>
                   ) : u?.error ? (
                     <span className="faint" title={friendlySyncError(u.error)}>
                       Can't sync
@@ -132,7 +134,7 @@ function CalAttention({ status }: { status: CalStatus | null }) {
           <span className="faint truncate">
             {p.account === MY_EVENTS ? "My events" : p.account}
             {" · "}
-            {p.reason === "sign_in" || needsSignIn(p.detail) ? "Google signed you out" : p.last_known ? "couldn't refresh, showing last known events" : "couldn't refresh"}
+            {missingPermission(p.detail) ? "needs a permission, sign in again" : p.reason === "sign_in" || needsSignIn(p.detail) ? "Google signed you out" : p.last_known ? "couldn't refresh, showing last known events" : "couldn't refresh"}
           </span>
           {(p.reason === "sign_in" || needsSignIn(p.detail)) && p.account.includes("@") && <Reconnect account={p.account} />}
         </span>
@@ -144,17 +146,22 @@ function CalAttention({ status }: { status: CalStatus | null }) {
 /** One click back in: opens Google's page, you press Allow, done. */
 function Reconnect({ account }: { account: string }) {
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
+  const [why, setWhy] = useState<string>();
   if (state === "done") return <span className="faint">Signed in. Events are back in a minute or two.</span>;
   return (
     <button
       className="btn sm primary"
       disabled={state === "busy"}
+      title={state === "error" ? why : undefined}
       onClick={() => {
         setState("busy");
         api
           .accountAdd(account)
           .then(() => setState("done"))
-          .catch(() => setState("error"));
+          .catch((e) => {
+            setWhy(friendlyGoogleSignInError(errText(e)));
+            setState("error");
+          });
       }}
     >
       {state === "busy" ? "Finish in your browser…" : state === "error" ? "Try again" : "Sign in again"}
