@@ -11,7 +11,12 @@ use super::wk::{self, zones};
 
 fn read(app: &AppHandle) -> zones::Config {
     let s = |k: &str| wk::setting(app, &format!("tool.window-layouts.{k}"));
-    zones::Config::from_settings(s("zones").as_deref(), s("gap").as_deref(), s("drag").as_deref(), s("keys").as_deref())
+    zones::Config::from_settings(
+        s("zones").as_deref(),
+        s("gap").as_deref(),
+        s("drag").as_deref(),
+        s("keys").as_deref(),
+    )
 }
 
 pub fn call(app: &AppHandle, action: &str, args: Value) -> Result<Value, String> {

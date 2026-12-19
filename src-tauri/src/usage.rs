@@ -46,7 +46,9 @@ pub struct UsageSnapshot {
 }
 
 fn home() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
 }
 
 fn now() -> i64 {
@@ -58,7 +60,12 @@ fn now() -> i64 {
 /// inferred, so the UI can say so instead of showing a confident 0%.
 fn settle(w: Window, at: i64) -> Window {
     match w.resets_at {
-        Some(r) if r <= at => Window { used_percent: 0.0, resets_at: None, reset_passed: true, ..w },
+        Some(r) if r <= at => Window {
+            used_percent: 0.0,
+            resets_at: None,
+            reset_passed: true,
+            ..w
+        },
         _ => w,
     }
 }
@@ -71,7 +78,9 @@ fn epoch_of(v: &Value) -> Option<i64> {
         return Some(f as i64);
     }
     let s = v.as_str()?;
-    chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.timestamp())
+    chrono::DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|d| d.timestamp())
 }
 
 // ------------------------------------------------------------------ Codex
@@ -101,11 +110,12 @@ pub fn parse_codex_line(line: &str) -> Option<Limits> {
     }
     let five = codex_window(rl.get("primary")?)?;
     let weekly = rl.get("secondary").and_then(codex_window);
-    let read_at = v
-        .get("timestamp")
-        .and_then(epoch_of)
-        .unwrap_or_else(now);
-    Some(Limits { five_hour: Some(five), weekly, read_at })
+    let read_at = v.get("timestamp").and_then(epoch_of).unwrap_or_else(now);
+    Some(Limits {
+        five_hour: Some(five),
+        weekly,
+        read_at,
+    })
 }
 
 fn newest_files(dir: &Path, ext: &str, limit: usize) -> Vec<PathBuf> {
@@ -122,7 +132,9 @@ fn newest_files(dir: &Path, ext: &str, limit: usize) -> Vec<PathBuf> {
 
 /// Read only the last `max` bytes of a file (session logs get large).
 fn tail(path: &Path, max: u64) -> String {
-    let Ok(mut f) = fs::File::open(path) else { return String::new() };
+    let Ok(mut f) = fs::File::open(path) else {
+        return String::new();
+    };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
     if len > max {
         let _ = f.seek(SeekFrom::Start(len - max));
@@ -182,7 +194,9 @@ pub fn last_codex_turn(text: &str) -> Option<(bool, i64)> {
         if !started && !line.contains("\"task_complete\"") {
             continue;
         }
-        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
         let finished = match v.pointer("/payload/type").and_then(Value::as_str) {
             Some("task_complete") => true,
             Some("task_started") => false,
@@ -235,7 +249,11 @@ pub fn parse_claude_status(json: &str, read_at: i64) -> Option<Limits> {
     if five.is_none() && weekly.is_none() {
         return None;
     }
-    Some(Limits { five_hour: five, weekly, read_at })
+    Some(Limits {
+        five_hour: five,
+        weekly,
+        read_at,
+    })
 }
 
 pub fn claude_status_file(data_dir: &Path) -> PathBuf {
@@ -267,7 +285,6 @@ pub fn claude_plan() -> Option<String> {
         .and_then(Value::as_str)
         .map(|s| s.to_string())
 }
-
 
 // -------------------------------------------------- Claude Code connection
 
@@ -303,8 +320,12 @@ fi
 }
 
 pub fn claude_connected(data_dir: &Path) -> bool {
-    let Some(p) = claude_settings_path() else { return false };
-    let Ok(text) = fs::read_to_string(p) else { return false };
+    let Some(p) = claude_settings_path() else {
+        return false;
+    };
+    let Ok(text) = fs::read_to_string(p) else {
+        return false;
+    };
     text.contains(&fwd(&status_script(data_dir))) || text.contains(STATUS_FLAG)
 }
 
@@ -331,7 +352,9 @@ fn is_our_status(cmd: &str, data_dir: &Path) -> bool {
 }
 
 fn status_cmd_of(v: &Value) -> Option<&str> {
-    v.get("statusLine").and_then(|sl| sl.get("command")).and_then(Value::as_str)
+    v.get("statusLine")
+        .and_then(|sl| sl.get("command"))
+        .and_then(Value::as_str)
 }
 
 /// The user's own status line from before Aru wrapped it, exactly as it was.
@@ -342,44 +365,74 @@ fn prev_status_file(data_dir: &Path) -> PathBuf {
 /// Wrap the user's status line and add Aru's hooks (agents.rs). Backs up settings.json
 /// first and keeps every other setting untouched.
 pub fn connect_claude(data_dir: &Path, exe: &str, approve: Option<u64>) -> Result<(), String> {
-    connect_claude_at(&claude_settings_path().ok_or("home folder not found")?, data_dir, exe, approve)
+    connect_claude_at(
+        &claude_settings_path().ok_or("home folder not found")?,
+        data_dir,
+        exe,
+        approve,
+    )
 }
 
-fn connect_claude_at(path: &Path, data_dir: &Path, exe: &str, approve: Option<u64>) -> Result<(), String> {
+fn connect_claude_at(
+    path: &Path,
+    data_dir: &Path,
+    exe: &str,
+    approve: Option<u64>,
+) -> Result<(), String> {
     connect_claude_with(path, data_dir, exe, approve, cfg!(windows))
 }
 
-fn connect_claude_with(path: &Path, data_dir: &Path, exe: &str, approve: Option<u64>, windows: bool) -> Result<(), String> {
+fn connect_claude_with(
+    path: &Path,
+    data_dir: &Path,
+    exe: &str,
+    approve: Option<u64>,
+    windows: bool,
+) -> Result<(), String> {
     // No ~/.claude at all: Claude Code was never run here. Say so plainly
     // instead of failing on the backup.
     if !path.parent().is_some_and(Path::is_dir) {
-        return Err("Claude Code isn't set up on this PC yet. Install it, run `claude` once, then connect.".into());
+        return Err(
+            "Claude Code isn't set up on this PC yet. Install it, run `claude` once, then connect."
+                .into(),
+        );
     }
     let existing = fs::read_to_string(path).ok();
     let text = existing.clone().unwrap_or_else(|| "{}".into());
-    let mut v: Value = serde_json::from_str(&text).map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
+    let mut v: Value = serde_json::from_str(&text)
+        .map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
     fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
     if existing.is_some() {
-        backup_settings(path, &text).map_err(|e| format!("could not back up Claude settings: {e}"))?;
+        backup_settings(path, &text)
+            .map_err(|e| format!("could not back up Claude settings: {e}"))?;
     }
 
     let script = status_script(data_dir);
     fs::write(&script, script_body(data_dir)).map_err(|e| e.to_string())?;
     let ours = status_command(data_dir, exe, windows);
-    let obj = v.as_object_mut().ok_or("Claude settings.json is not an object")?;
+    let obj = v
+        .as_object_mut()
+        .ok_or("Claude settings.json is not an object")?;
     // Keep the user's status line whole (padding and any other fields), not
     // just its command, so disconnecting puts back exactly what was there.
     // Aru's own line (an older kind included) is never saved as "theirs".
     let prev = obj
         .get("statusLine")
-        .filter(|sl| !sl.get("command").and_then(Value::as_str).is_some_and(|c| is_our_status(c, data_dir)))
+        .filter(|sl| {
+            !sl.get("command")
+                .and_then(Value::as_str)
+                .is_some_and(|c| is_our_status(c, data_dir))
+        })
         .cloned();
     if let Some(prev) = prev {
         let cmd = prev.get("command").and_then(Value::as_str).unwrap_or("");
         fs::write(data_dir.join("statusline-prev.cmd"), cmd).map_err(|e| e.to_string())?;
         fs::write(prev_status_file(data_dir), prev.to_string()).map_err(|e| e.to_string())?;
     }
-    obj.insert("statusLine".into(), serde_json::json!({ "type": "command", "command": ours }));
+    obj.insert(
+        "statusLine".into(),
+        serde_json::json!({ "type": "command", "command": ours }),
+    );
 
     crate::agents::install_hooks(obj, exe, approve)?;
     save_settings(path, &v)
@@ -401,13 +454,18 @@ fn save_settings(path: &Path, v: &Value) -> Result<(), String> {
 /// newest few of Aru's copies (every Aru update rewrites the hooks, and the
 /// copies would otherwise pile up in ~/.claude).
 fn backup_settings(path: &Path, text: &str) -> std::io::Result<()> {
-    fs::write(path.with_extension(format!("json.aru-backup-{}", now())), text)?;
+    fs::write(
+        path.with_extension(format!("json.aru-backup-{}", now())),
+        text,
+    )?;
     prune_backups(path, 5);
     Ok(())
 }
 
 fn prune_backups(path: &Path, keep: usize) {
-    let (Some(dir), Some(stem)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else { return };
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return;
+    };
     let prefix = format!("{stem}.aru-backup-");
     let Ok(rd) = fs::read_dir(dir) else { return };
     let mut found: Vec<(i64, PathBuf)> = rd
@@ -428,25 +486,41 @@ fn prune_backups(path: &Path, keep: usize) {
 /// Aru's hooks. Only what Aru still owns is touched: a status line the user
 /// changed since connecting stays as they set it.
 pub fn disconnect_claude(data_dir: &Path) -> Result<(), String> {
-    disconnect_claude_at(&claude_settings_path().ok_or("home folder not found")?, data_dir)
+    disconnect_claude_at(
+        &claude_settings_path().ok_or("home folder not found")?,
+        data_dir,
+    )
 }
 
 fn disconnect_claude_at(path: &Path, data_dir: &Path) -> Result<(), String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let mut v: Value = serde_json::from_str(&text).map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
+    let mut v: Value = serde_json::from_str(&text)
+        .map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
     backup_settings(path, &text).map_err(|e| format!("could not back up Claude settings: {e}"))?;
     let obj = v.as_object_mut().ok_or("not an object")?;
-    let still_ours = obj.get("statusLine").and_then(|sl| sl.get("command")).and_then(Value::as_str).is_some_and(|c| is_our_status(c, data_dir));
+    let still_ours = obj
+        .get("statusLine")
+        .and_then(|sl| sl.get("command"))
+        .and_then(Value::as_str)
+        .is_some_and(|c| is_our_status(c, data_dir));
     if still_ours {
-        let saved = fs::read_to_string(prev_status_file(data_dir)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(Value::is_object);
-        let older = fs::read_to_string(data_dir.join("statusline-prev.cmd")).ok().filter(|c| !c.trim().is_empty());
+        let saved = fs::read_to_string(prev_status_file(data_dir))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .filter(Value::is_object);
+        let older = fs::read_to_string(data_dir.join("statusline-prev.cmd"))
+            .ok()
+            .filter(|c| !c.trim().is_empty());
         match (saved, older) {
             (Some(sl), _) => {
                 obj.insert("statusLine".into(), sl);
             }
             // Connected by an Aru that only kept the command.
             (None, Some(cmd)) => {
-                obj.insert("statusLine".into(), serde_json::json!({ "type": "command", "command": cmd }));
+                obj.insert(
+                    "statusLine".into(),
+                    serde_json::json!({ "type": "command", "command": cmd }),
+                );
             }
             (None, None) => {
                 obj.remove("statusLine");
@@ -466,15 +540,28 @@ pub fn refresh_hooks(data_dir: &Path, exe: &str, approve: Option<u64>) -> Result
     if !claude_connected(data_dir) {
         return Ok(false);
     }
-    refresh_at(&claude_settings_path().ok_or("home folder not found")?, data_dir, exe, approve, cfg!(windows))
+    refresh_at(
+        &claude_settings_path().ok_or("home folder not found")?,
+        data_dir,
+        exe,
+        approve,
+        cfg!(windows),
+    )
 }
 
 /// Also moves Aru's status line to the current kind (the old Windows
 /// `bash "...sh"` line never ran on PCs where `bash` is WSL's). A status line
 /// that isn't Aru's is left alone.
-fn refresh_at(path: &Path, data_dir: &Path, exe: &str, approve: Option<u64>, windows: bool) -> Result<bool, String> {
+fn refresh_at(
+    path: &Path,
+    data_dir: &Path,
+    exe: &str,
+    approve: Option<u64>,
+    windows: bool,
+) -> Result<bool, String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let mut v: Value = serde_json::from_str(&text).map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
+    let mut v: Value = serde_json::from_str(&text)
+        .map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
     let want = status_command(data_dir, exe, windows);
     let status_stale = status_cmd_of(&v).is_some_and(|c| is_our_status(c, data_dir) && c != want);
     if crate::agents::hooks_current(&v, exe, approve) && !status_stale {
@@ -511,7 +598,9 @@ pub fn run_statusline() {
     if fs::write(&tmp, &input).is_ok() && fs::rename(&tmp, &file).is_err() {
         let _ = fs::remove_file(&tmp);
     }
-    let prev = fs::read_to_string(dir.join("statusline-prev.cmd")).ok().filter(|c| !c.trim().is_empty());
+    let prev = fs::read_to_string(dir.join("statusline-prev.cmd"))
+        .ok()
+        .filter(|c| !c.trim().is_empty());
     let shown = prev.and_then(|cmd| run_prev_status(&cmd, &input));
     match shown {
         Some(out) => {
@@ -550,7 +639,12 @@ fn run_prev_status(cmd: &str, input: &[u8]) -> Option<Vec<u8>> {
         use std::os::windows::process::CommandExt;
         c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = c
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
     if let Some(mut si) = child.stdin.take() {
         let _ = si.write_all(input);
     }
@@ -570,7 +664,13 @@ fn git_bash() -> Option<PathBuf> {
         }
     }
     if let Some(p) = std::env::var_os("LOCALAPPDATA") {
-        tries.push(PathBuf::from(p).join("Programs").join("Git").join("bin").join("bash.exe"));
+        tries.push(
+            PathBuf::from(p)
+                .join("Programs")
+                .join("Git")
+                .join("bin")
+                .join("bash.exe"),
+        );
     }
     tries.into_iter().find(|p| p.is_file())
 }
@@ -581,13 +681,26 @@ pub fn codex_live(at: i64) -> Vec<crate::agents::Agent> {
     let cutoff = SystemTime::now() - std::time::Duration::from_secs(20 * 60);
     newest_files(&h.join(".codex").join("sessions"), "jsonl", 4)
         .into_iter()
-        .filter(|f| fs::metadata(f).and_then(|m| m.modified()).is_ok_and(|m| m >= cutoff))
+        .filter(|f| {
+            fs::metadata(f)
+                .and_then(|m| m.modified())
+                .is_ok_and(|m| m >= cutoff)
+        })
         .filter_map(|f| {
             let text = tail(&f, 512 * 1024);
             let (finished, t) = last_codex_turn(&text)?;
             let meta = head_line(&f);
-            let cwd = meta.as_ref().and_then(|v| v.pointer("/payload/cwd")).and_then(Value::as_str).unwrap_or("").to_string();
-            let id = meta.as_ref().and_then(|v| v.pointer("/payload/id")).and_then(Value::as_str).map(str::to_string);
+            let cwd = meta
+                .as_ref()
+                .and_then(|v| v.pointer("/payload/cwd"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let id = meta
+                .as_ref()
+                .and_then(|v| v.pointer("/payload/id"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
             let done = finished && at - t >= CODEX_SETTLE;
             let mut project = crate::agents::project_of(&cwd);
             if cwd.is_empty() {
@@ -615,7 +728,10 @@ fn head_line(path: &Path) -> Option<Value> {
     use std::io::BufRead;
     let f = fs::File::open(path).ok()?;
     let mut line = String::new();
-    std::io::BufReader::new(f).take(64 * 1024).read_line(&mut line).ok()?;
+    std::io::BufReader::new(f)
+        .take(64 * 1024)
+        .read_line(&mut line)
+        .ok()?;
     serde_json::from_str(&line).ok()
 }
 
@@ -642,9 +758,20 @@ mod tests {
         }
         std::fs::write(dir.join("settings.json.bak"), "{}").unwrap();
         super::prune_backups(&settings, 2);
-        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().into_string().unwrap())
+            .collect();
         left.sort();
-        assert_eq!(left, ["settings.json.aru-backup-300", "settings.json.aru-backup-400", "settings.json.bak"]);
+        assert_eq!(
+            left,
+            [
+                "settings.json.aru-backup-300",
+                "settings.json.aru-backup-400",
+                "settings.json.bak"
+            ]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -654,16 +781,39 @@ mod tests {
 
     #[test]
     fn codex_goal_mode_turns_are_not_done() {
-        let ev = |t: &str, kind: &str| format!(r#"{{"timestamp":"2026-12-05T{t}Z","type":"event_msg","payload":{{"type":"{kind}"}}}}"#);
+        let ev = |t: &str, kind: &str| {
+            format!(
+                r#"{{"timestamp":"2026-12-05T{t}Z","type":"event_msg","payload":{{"type":"{kind}"}}}}"#
+            )
+        };
         // Goal mode: a turn ends and the next starts in the same second.
-        let running = [ev("14:24:40.100", "task_started"), ev("14:55:50.881", "task_complete"), ev("14:55:51.002", "task_started")].join("
-");
+        let running = [
+            ev("14:24:40.100", "task_started"),
+            ev("14:55:50.881", "task_complete"),
+            ev("14:55:51.002", "task_started"),
+        ]
+        .join(
+            "
+",
+        );
         assert_eq!(last_codex_turn(&running).map(|x| x.0), Some(false));
-        let done = [ev("14:55:51.002", "task_started"), ev("15:25:45.073", "task_complete"), r#"{"type":"event_msg","payload":{"type":"token_count"}}"#.to_string()].join("
-");
+        let done = [
+            ev("14:55:51.002", "task_started"),
+            ev("15:25:45.073", "task_complete"),
+            r#"{"type":"event_msg","payload":{"type":"token_count"}}"#.to_string(),
+        ]
+        .join(
+            "
+",
+        );
         let (finished, t) = last_codex_turn(&done).unwrap();
         assert!(finished);
-        assert_eq!(t, chrono::DateTime::parse_from_rfc3339("2026-12-05T15:25:45Z").unwrap().timestamp());
+        assert_eq!(
+            t,
+            chrono::DateTime::parse_from_rfc3339("2026-12-05T15:25:45Z")
+                .unwrap()
+                .timestamp()
+        );
         assert!(last_codex_turn("no turns here").is_none());
     }
 
@@ -687,7 +837,12 @@ mod tests {
 
     #[test]
     fn expired_window_reads_zero() {
-        let w = Window { used_percent: 80.0, resets_at: Some(100), window_minutes: Some(300), reset_passed: false };
+        let w = Window {
+            used_percent: 80.0,
+            resets_at: Some(100),
+            window_minutes: Some(300),
+            reset_passed: false,
+        };
         let s = settle(w.clone(), 200);
         assert_eq!(s.used_percent, 0.0);
         assert!(s.reset_passed, "an inferred zero says so");
@@ -722,21 +877,36 @@ mod tests {
         fs::write(&path, before.to_string()).unwrap();
         connect_claude_at(&path, &data, "C:/Aru/aru.exe", Some(45)).unwrap();
         let mut v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert!(is_our_status(v["statusLine"]["command"].as_str().unwrap(), &data));
+        assert!(is_our_status(
+            v["statusLine"]["command"].as_str().unwrap(),
+            &data
+        ));
         // Connecting twice keeps the user's original, not Aru's own line.
         connect_claude_at(&path, &data, "C:/Aru/aru.exe", Some(45)).unwrap();
         // The user adds a hook of their own inside one of Aru's groups.
         v = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        v["hooks"]["Stop"][1]["hooks"].as_array_mut().unwrap().push(serde_json::json!({ "type": "command", "command": "later.sh" }));
+        v["hooks"]["Stop"][1]["hooks"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({ "type": "command", "command": "later.sh" }));
         v["theme"] = "dark".into();
         fs::write(&path, v.to_string()).unwrap();
         disconnect_claude_at(&path, &data).unwrap();
         let after: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(after["statusLine"], before["statusLine"], "status line back exactly, padding included");
+        assert_eq!(
+            after["statusLine"], before["statusLine"],
+            "status line back exactly, padding included"
+        );
         assert_eq!(after["model"], "opus");
-        assert_eq!(after["theme"], "dark", "edits made while connected are kept");
+        assert_eq!(
+            after["theme"], "dark",
+            "edits made while connected are kept"
+        );
         let stop = after["hooks"]["Stop"].to_string();
-        assert!(stop.contains("mine.sh") && stop.contains("later.sh"), "user hooks kept: {stop}");
+        assert!(
+            stop.contains("mine.sh") && stop.contains("later.sh"),
+            "user hooks kept: {stop}"
+        );
         assert!(!after.to_string().contains("--aru-hook"));
         assert!(after["hooks"].get("PermissionRequest").is_none());
         let _ = fs::remove_dir_all(&root);
@@ -766,7 +936,10 @@ mod tests {
         assert!(after.get("statusLine").is_none());
         assert!(serde_json::from_str::<Value>("{bad").is_err());
         fs::write(&path, "{bad").unwrap();
-        assert!(disconnect_claude_at(&path, &data).is_err(), "malformed settings are left alone");
+        assert!(
+            disconnect_claude_at(&path, &data).is_err(),
+            "malformed settings are left alone"
+        );
         assert_eq!(fs::read_to_string(&path).unwrap(), "{bad");
         let _ = fs::remove_dir_all(&root);
     }
@@ -787,7 +960,11 @@ mod tests {
         fs::create_dir_all(&claude).unwrap();
         let path = claude.join("settings.json");
         let theirs = serde_json::json!({ "type": "command", "command": "bash -c 'hud'" });
-        fs::write(&path, serde_json::json!({ "statusLine": theirs }).to_string()).unwrap();
+        fs::write(
+            &path,
+            serde_json::json!({ "statusLine": theirs }).to_string(),
+        )
+        .unwrap();
         // An older Aru connected with `bash "...sh"` (never ran where bash = WSL).
         connect_claude_with(&path, &data, "C:/Aru/aru.exe", None, false).unwrap();
         let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -795,17 +972,33 @@ mod tests {
         // Start-up refresh on Windows swaps in Aru's own command.
         assert!(refresh_at(&path, &data, "C:/Aru/aru.exe", None, true).unwrap());
         let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(status_cmd_of(&v), Some("\"C:/Aru/aru.exe\" --aru-statusline"));
-        assert!(!refresh_at(&path, &data, "C:/Aru/aru.exe", None, true).unwrap(), "nothing left to change");
+        assert_eq!(
+            status_cmd_of(&v),
+            Some("\"C:/Aru/aru.exe\" --aru-statusline")
+        );
+        assert!(
+            !refresh_at(&path, &data, "C:/Aru/aru.exe", None, true).unwrap(),
+            "nothing left to change"
+        );
         // Reconnecting doesn't save Aru's old line as the user's.
         connect_claude_with(&path, &data, "C:/Aru/aru.exe", None, true).unwrap();
-        assert_eq!(fs::read_to_string(data.join("statusline-prev.cmd")).unwrap(), "bash -c 'hud'");
+        assert_eq!(
+            fs::read_to_string(data.join("statusline-prev.cmd")).unwrap(),
+            "bash -c 'hud'"
+        );
         disconnect_claude_at(&path, &data).unwrap();
         let after: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(after["statusLine"], theirs);
         // A status line that isn't Aru's is never rewritten by the refresh.
-        fs::write(&path, serde_json::json!({ "statusLine": theirs }).to_string()).unwrap();
-        assert!(!status_cmd_of(&serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap()).is_some_and(|c| is_our_status(c, &data)));
+        fs::write(
+            &path,
+            serde_json::json!({ "statusLine": theirs }).to_string(),
+        )
+        .unwrap();
+        assert!(!status_cmd_of(
+            &serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap()
+        )
+        .is_some_and(|c| is_our_status(c, &data)));
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -820,7 +1013,11 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         // ...then 8 newer "guardian" helper sessions with none.
         for i in 0..8 {
-            fs::write(day.join(format!("rollout-guardian-{i}.jsonl")), "{\"type\":\"session_meta\"}\n").unwrap();
+            fs::write(
+                day.join(format!("rollout-guardian-{i}.jsonl")),
+                "{\"type\":\"session_meta\"}\n",
+            )
+            .unwrap();
         }
         let l = codex_limits_in(&root).expect("reading found");
         assert_eq!(l.read_at, 1_796_301_285);

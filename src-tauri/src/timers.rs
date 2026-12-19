@@ -51,7 +51,10 @@ pub struct Restored {
 
 impl std::fmt::Debug for Timers {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Timers").field("list", &self.list).field("next_id", &self.next_id).finish()
+        f.debug_struct("Timers")
+            .field("list", &self.list)
+            .field("next_id", &self.next_id)
+            .finish()
     }
 }
 
@@ -108,7 +111,11 @@ impl Timers {
     /// The checkpoint to save after every change (not every tick: deadlines
     /// are absolute, so nothing changes between transitions).
     pub fn checkpoint(&self) -> String {
-        serde_json::to_string(&Checkpoint { v: CHECKPOINT_VERSION, timers: self.list.clone() }).unwrap_or_default()
+        serde_json::to_string(&Checkpoint {
+            v: CHECKPOINT_VERSION,
+            timers: self.list.clone(),
+        })
+        .unwrap_or_default()
     }
 
     /// Bring timers back after a restart. Running timers keep their original
@@ -118,7 +125,8 @@ impl Timers {
     /// of replaying every phase it missed. Err on a checkpoint this version
     /// can't read, so the caller can start clean.
     pub fn restore(json: &str, now: i64) -> Result<Restored, String> {
-        let cp: Checkpoint = serde_json::from_str(json).map_err(|e| format!("unreadable timer checkpoint: {e}"))?;
+        let cp: Checkpoint =
+            serde_json::from_str(json).map_err(|e| format!("unreadable timer checkpoint: {e}"))?;
         if cp.v != CHECKPOINT_VERSION {
             return Err(format!("timer checkpoint version {} not supported", cp.v));
         }
@@ -236,7 +244,10 @@ mod tests {
         // Nothing replays: the next tick finishes nothing.
         assert!(r.timers.tick(3 * 3_600_000 + 1).is_empty());
         // A restore of the saved state after that reports nothing again.
-        assert!(Timers::restore(&r.timers.checkpoint(), 4 * 3_600_000).unwrap().missed.is_empty());
+        assert!(Timers::restore(&r.timers.checkpoint(), 4 * 3_600_000)
+            .unwrap()
+            .missed
+            .is_empty());
     }
 
     #[test]

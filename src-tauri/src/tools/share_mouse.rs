@@ -42,13 +42,18 @@ const MAX_FRAME: usize = 2 * 1024 * 1024;
 pub fn new_code() -> String {
     const ABC: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
     let mut r = rand::thread_rng();
-    let s: String = (0..8).map(|_| ABC[r.gen_range(0..ABC.len())] as char).collect();
+    let s: String = (0..8)
+        .map(|_| ABC[r.gen_range(0..ABC.len())] as char)
+        .collect();
     format!("{}-{}", &s[..4], &s[4..])
 }
 
 /// Codes match however they're typed: case, spaces and dashes don't count.
 pub fn normal_code(code: &str) -> String {
-    code.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect()
+    code.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
 }
 
 /// One direction's key and message counter.
@@ -68,7 +73,9 @@ impl Half {
         let mut buf = plain.to_vec();
         let nonce = self.nonce();
         // Sealing only fails for absurd lengths (> 256 GB).
-        let _ = self.key.seal_in_place_append_tag(nonce, Aad::empty(), &mut buf);
+        let _ = self
+            .key
+            .seal_in_place_append_tag(nonce, Aad::empty(), &mut buf);
         buf
     }
     pub fn open(&mut self, data: &[u8]) -> Option<Vec<u8>> {
@@ -80,7 +87,11 @@ impl Half {
 }
 
 fn half(material: &[u8], label: &[u8]) -> Half {
-    let k: [u8; 32] = Sha256::new().chain_update(material).chain_update(label).finalize().into();
+    let k: [u8; 32] = Sha256::new()
+        .chain_update(material)
+        .chain_update(label)
+        .finalize()
+        .into();
     // A 32-byte key is always valid for ChaCha20-Poly1305.
     let key = LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, &k).expect("32-byte key"));
     Half { key, n: 0 }
@@ -88,7 +99,12 @@ fn half(material: &[u8], label: &[u8]) -> Half {
 
 /// (sending half, receiving half) for one side of a link. Both sides mix
 /// the code with both random hellos, so every connection gets new keys.
-pub fn derive(code: &str, dialer_nonce: &[u8; 16], listener_nonce: &[u8; 16], i_dialed: bool) -> (Half, Half) {
+pub fn derive(
+    code: &str,
+    dialer_nonce: &[u8; 16],
+    listener_nonce: &[u8; 16],
+    i_dialed: bool,
+) -> (Half, Half) {
     let material: Vec<u8> = Sha256::new()
         .chain_update(b"aru share-mouse v1")
         .chain_update(normal_code(code).as_bytes())
@@ -109,16 +125,40 @@ pub fn derive(code: &str, dialer_nonce: &[u8; 16], listener_nonce: &[u8; 16], i_
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "t")]
 pub enum Msg {
-    Hello { name: String, side: String, id: String },
+    Hello {
+        name: String,
+        side: String,
+        id: String,
+    },
     /// Your turn: the pointer comes in at this fraction along your edge.
-    Enter { at: f64 },
+    Enter {
+        at: f64,
+    },
     /// Back to you, at this fraction along your edge.
-    Leave { at: f64 },
-    Move { dx: i32, dy: i32 },
-    Button { b: u8, down: bool },
-    Wheel { d: i32, h: bool },
-    Key { vk: u16, scan: u16, ext: bool, down: bool },
-    Clip { text: String },
+    Leave {
+        at: f64,
+    },
+    Move {
+        dx: i32,
+        dy: i32,
+    },
+    Button {
+        b: u8,
+        down: bool,
+    },
+    Wheel {
+        d: i32,
+        h: bool,
+    },
+    Key {
+        vk: u16,
+        scan: u16,
+        ext: bool,
+        down: bool,
+    },
+    Clip {
+        text: String,
+    },
     Ping,
 }
 
@@ -151,8 +191,15 @@ pub struct Linked {
 
 /// Swap hellos, derive keys, and swap encrypted Hello messages. A wrong
 /// code shows up as a Hello that won't decrypt.
-pub fn handshake(mut stream: TcpStream, code: &str, i_dialed: bool, me: Msg) -> Result<Linked, String> {
-    stream.set_read_timeout(Some(Duration::from_secs(5))).map_err(|e| e.to_string())?;
+pub fn handshake(
+    mut stream: TcpStream,
+    code: &str,
+    i_dialed: bool,
+    me: Msg,
+) -> Result<Linked, String> {
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|e| e.to_string())?;
     let _ = stream.set_nodelay(true);
     let mut mine = [0u8; 16];
     rand::thread_rng().fill(&mut mine);
@@ -160,24 +207,39 @@ pub fn handshake(mut stream: TcpStream, code: &str, i_dialed: bool, me: Msg) -> 
     hello.extend_from_slice(&mine);
     stream.write_all(&hello).map_err(|e| e.to_string())?;
     let mut theirs = [0u8; 20];
-    stream.read_exact(&mut theirs).map_err(|_| "The other computer didn't answer like Aru".to_string())?;
+    stream
+        .read_exact(&mut theirs)
+        .map_err(|_| "The other computer didn't answer like Aru".to_string())?;
     if &theirs[..4] != MAGIC {
         return Err("That isn't Aru on the other end".into());
     }
     let mut their_nonce = [0u8; 16];
     their_nonce.copy_from_slice(&theirs[4..]);
-    let (dn, ln) = if i_dialed { (&mine, &their_nonce) } else { (&their_nonce, &mine) };
+    let (dn, ln) = if i_dialed {
+        (&mine, &their_nonce)
+    } else {
+        (&their_nonce, &mine)
+    };
     let (mut send, mut recv) = derive(code, dn, ln, i_dialed);
     let out = send.seal(&serde_json::to_vec(&me).map_err(|e| e.to_string())?);
     write_frame(&mut stream, &out).map_err(|e| e.to_string())?;
     let frame = read_frame(&mut stream).map_err(|e| e.to_string())?;
-    let plain = recv.open(&frame).ok_or("The pairing codes don't match. Type the same code on both computers.")?;
+    let plain = recv
+        .open(&frame)
+        .ok_or("The pairing codes don't match. Type the same code on both computers.")?;
     let peer: Msg = serde_json::from_slice(&plain).map_err(|_| "Garbled hello")?;
     if !matches!(peer, Msg::Hello { .. }) {
         return Err("Garbled hello".into());
     }
-    stream.set_read_timeout(Some(Duration::from_secs(4))).map_err(|e| e.to_string())?;
-    Ok(Linked { stream, send, recv, peer })
+    stream
+        .set_read_timeout(Some(Duration::from_secs(4)))
+        .map_err(|e| e.to_string())?;
+    Ok(Linked {
+        stream,
+        send,
+        recv,
+        peer,
+    })
 }
 
 // ------------------------------------------------------------ geometry
@@ -302,12 +364,19 @@ struct Status {
 }
 
 fn my_name() -> String {
-    std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "This PC".into())
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "This PC".into())
 }
 
 fn status() -> Status {
     with(|s| {
-        let fresh: Vec<Peer> = s.found.iter().filter(|p| p.seen.is_some_and(|t| t.elapsed() < Duration::from_secs(8))).cloned().collect();
+        let fresh: Vec<Peer> = s
+            .found
+            .iter()
+            .filter(|p| p.seen.is_some_and(|t| t.elapsed() < Duration::from_secs(8)))
+            .cloned()
+            .collect();
         Status {
             on: s.on,
             code: s.code.clone(),
@@ -321,7 +390,10 @@ fn status() -> Status {
             },
             error: s.error.clone(),
             found: fresh,
-            side_mismatch: s.peer_side.as_deref().is_some_and(|p| p != opposite(&s.side)),
+            side_mismatch: s
+                .peer_side
+                .as_deref()
+                .is_some_and(|p| p != opposite(&s.side)),
             windows_only: !cfg!(windows),
         }
     })
@@ -344,7 +416,9 @@ fn read_settings(app: &AppHandle) {
     with(|s| {
         s.on = g("on").as_deref() == Some("1");
         s.code = g("code").unwrap_or_default();
-        s.side = g("side").filter(|v| ["left", "right", "above", "below"].contains(&v.as_str())).unwrap_or_else(|| "right".into());
+        s.side = g("side")
+            .filter(|v| ["left", "right", "above", "below"].contains(&v.as_str()))
+            .unwrap_or_else(|| "right".into());
         s.clipboard = g("clipboard").as_deref() != Some("0");
         s.peer_addr = g("peer").unwrap_or_default().trim().to_string();
         if s.id.is_empty() {
@@ -393,96 +467,124 @@ fn stop_link() {
 }
 
 fn me_hello() -> Msg {
-    with(|s| Msg::Hello { name: my_name(), side: s.side.clone(), id: s.id.clone() })
+    with(|s| Msg::Hello {
+        name: my_name(),
+        side: s.side.clone(),
+        id: s.id.clone(),
+    })
 }
 
 fn spawn_listener(app: AppHandle, gen: u64) {
-    let _ = std::thread::Builder::new().name("aru-share-listen".into()).spawn(move || {
-        let l = match std::net::TcpListener::bind(("0.0.0.0", PORT)) {
-            Ok(l) => l,
-            Err(e) => {
-                with(|s| s.error = Some(format!("Can't listen on port {PORT}: {e}")));
-                emit_status(&app);
-                return;
-            }
-        };
-        let _ = l.set_nonblocking(true);
-        while alive(gen) {
-            match l.accept() {
-                Ok((stream, _)) => {
-                    let _ = stream.set_nonblocking(false);
-                    let app = app.clone();
-                    std::thread::spawn(move || run_session(app, gen, stream, false));
+    let _ = std::thread::Builder::new()
+        .name("aru-share-listen".into())
+        .spawn(move || {
+            let l = match std::net::TcpListener::bind(("0.0.0.0", PORT)) {
+                Ok(l) => l,
+                Err(e) => {
+                    with(|s| s.error = Some(format!("Can't listen on port {PORT}: {e}")));
+                    emit_status(&app);
+                    return;
                 }
-                Err(_) => std::thread::sleep(Duration::from_millis(200)),
+            };
+            let _ = l.set_nonblocking(true);
+            while alive(gen) {
+                match l.accept() {
+                    Ok((stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let app = app.clone();
+                        std::thread::spawn(move || run_session(app, gen, stream, false));
+                    }
+                    Err(_) => std::thread::sleep(Duration::from_millis(200)),
+                }
             }
-        }
-    });
+        });
 }
 
 fn spawn_dialer(app: AppHandle, gen: u64) {
-    let _ = std::thread::Builder::new().name("aru-share-dial".into()).spawn(move || {
-        while alive(gen) {
-            let (connected, addr) = with(|s| (s.tx.is_some(), s.peer_addr.clone()));
-            if !connected && !addr.is_empty() {
-                let target = if addr.contains(':') { addr.clone() } else { format!("{addr}:{PORT}") };
-                let resolved = std::net::ToSocketAddrs::to_socket_addrs(&target).ok().and_then(|mut a| a.next());
-                if let Some(sa) = resolved {
-                    if let Ok(stream) = TcpStream::connect_timeout(&sa, Duration::from_secs(2)) {
-                        run_session(app.clone(), gen, stream, true);
+    let _ = std::thread::Builder::new()
+        .name("aru-share-dial".into())
+        .spawn(move || {
+            while alive(gen) {
+                let (connected, addr) = with(|s| (s.tx.is_some(), s.peer_addr.clone()));
+                if !connected && !addr.is_empty() {
+                    let target = if addr.contains(':') {
+                        addr.clone()
+                    } else {
+                        format!("{addr}:{PORT}")
+                    };
+                    let resolved = std::net::ToSocketAddrs::to_socket_addrs(&target)
+                        .ok()
+                        .and_then(|mut a| a.next());
+                    if let Some(sa) = resolved {
+                        if let Ok(stream) = TcpStream::connect_timeout(&sa, Duration::from_secs(2))
+                        {
+                            run_session(app.clone(), gen, stream, true);
+                        }
                     }
                 }
-            }
-            for _ in 0..15 {
-                if !alive(gen) {
-                    return;
+                for _ in 0..15 {
+                    if !alive(gen) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
                 }
-                std::thread::sleep(Duration::from_millis(200));
             }
-        }
-    });
+        });
 }
 
 /// Announce this PC and list others on the network (names and addresses
 /// only; the code never leaves the PC).
 fn spawn_finder(app: AppHandle, gen: u64) {
-    let _ = std::thread::Builder::new().name("aru-share-find".into()).spawn(move || {
-        let Ok(sock) = UdpSocket::bind(("0.0.0.0", FIND_PORT)) else { return };
-        let _ = sock.set_broadcast(true);
-        let _ = sock.set_read_timeout(Some(Duration::from_millis(500)));
-        let mut last_sent = Instant::now() - Duration::from_secs(10);
-        let mut buf = [0u8; 512];
-        while alive(gen) {
-            if last_sent.elapsed() > Duration::from_secs(2) {
-                let id = with(|s| s.id.clone());
-                let msg = format!("ARU-SHARE1|{id}|{}", my_name());
-                let _ = sock.send_to(msg.as_bytes(), ("255.255.255.255", FIND_PORT));
-                last_sent = Instant::now();
+    let _ = std::thread::Builder::new()
+        .name("aru-share-find".into())
+        .spawn(move || {
+            let Ok(sock) = UdpSocket::bind(("0.0.0.0", FIND_PORT)) else {
+                return;
+            };
+            let _ = sock.set_broadcast(true);
+            let _ = sock.set_read_timeout(Some(Duration::from_millis(500)));
+            let mut last_sent = Instant::now() - Duration::from_secs(10);
+            let mut buf = [0u8; 512];
+            while alive(gen) {
+                if last_sent.elapsed() > Duration::from_secs(2) {
+                    let id = with(|s| s.id.clone());
+                    let msg = format!("ARU-SHARE1|{id}|{}", my_name());
+                    let _ = sock.send_to(msg.as_bytes(), ("255.255.255.255", FIND_PORT));
+                    last_sent = Instant::now();
+                }
+                if let Ok((n, from)) = sock.recv_from(&mut buf) {
+                    let text = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let mut parts = text.splitn(3, '|');
+                    if parts.next() != Some("ARU-SHARE1") {
+                        continue;
+                    }
+                    let (Some(id), Some(name)) = (parts.next(), parts.next()) else {
+                        continue;
+                    };
+                    let mine = with(|s| s.id.clone());
+                    if id == mine {
+                        continue;
+                    }
+                    let addr = from.ip().to_string();
+                    let changed = with(|s| {
+                        let fresh = !s.found.iter().any(|p| {
+                            p.addr == addr
+                                && p.seen.is_some_and(|t| t.elapsed() < Duration::from_secs(8))
+                        });
+                        s.found.retain(|p| p.addr != addr);
+                        s.found.push(Peer {
+                            name: name.chars().take(60).collect(),
+                            addr,
+                            seen: Some(Instant::now()),
+                        });
+                        fresh
+                    });
+                    if changed {
+                        emit_status(&app);
+                    }
+                }
             }
-            if let Ok((n, from)) = sock.recv_from(&mut buf) {
-                let text = String::from_utf8_lossy(&buf[..n]).to_string();
-                let mut parts = text.splitn(3, '|');
-                if parts.next() != Some("ARU-SHARE1") {
-                    continue;
-                }
-                let (Some(id), Some(name)) = (parts.next(), parts.next()) else { continue };
-                let mine = with(|s| s.id.clone());
-                if id == mine {
-                    continue;
-                }
-                let addr = from.ip().to_string();
-                let changed = with(|s| {
-                    let fresh = !s.found.iter().any(|p| p.addr == addr && p.seen.is_some_and(|t| t.elapsed() < Duration::from_secs(8)));
-                    s.found.retain(|p| p.addr != addr);
-                    s.found.push(Peer { name: name.chars().take(60).collect(), addr, seen: Some(Instant::now()) });
-                    fresh
-                });
-                if changed {
-                    emit_status(&app);
-                }
-            }
-        }
-    });
+        });
 }
 
 fn run_session(app: AppHandle, gen: u64, stream: TcpStream, dialed: bool) {
@@ -498,8 +600,15 @@ fn run_session(app: AppHandle, gen: u64, stream: TcpStream, dialed: bool) {
             return;
         }
     };
-    let Linked { stream, mut send, mut recv, peer } = linked;
-    let Msg::Hello { name, side, .. } = peer else { return };
+    let Linked {
+        stream,
+        mut send,
+        mut recv,
+        peer,
+    } = linked;
+    let Msg::Hello { name, side, .. } = peer else {
+        return;
+    };
     let (tx, rx) = channel::<Msg>();
     static SESSIONS: AtomicU64 = AtomicU64::new(0);
     let session = SESSIONS.fetch_add(1, Ordering::SeqCst) + 1;
@@ -518,20 +627,25 @@ fn run_session(app: AppHandle, gen: u64, stream: TcpStream, dialed: bool) {
         return;
     }
     emit_status(&app);
-    let Ok(mut writer) = stream.try_clone() else { return };
+    let Ok(mut writer) = stream.try_clone() else {
+        return;
+    };
     // Writer: everything for the other PC goes through here, plus a ping
     // every second so both sides notice a dead link quickly.
     let wgen = gen;
     std::thread::spawn(move || loop {
         match rx.recv_timeout(Duration::from_secs(1)) {
             Ok(m) => {
-                let Ok(plain) = serde_json::to_vec(&m) else { continue };
+                let Ok(plain) = serde_json::to_vec(&m) else {
+                    continue;
+                };
                 if write_frame(&mut writer, &send.seal(&plain)).is_err() {
                     break;
                 }
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                if !alive(wgen) || write_frame(&mut writer, &send.seal(br#"{"t":"Ping"}"#)).is_err() {
+                if !alive(wgen) || write_frame(&mut writer, &send.seal(br#"{"t":"Ping"}"#)).is_err()
+                {
                     break;
                 }
             }
@@ -543,9 +657,15 @@ fn run_session(app: AppHandle, gen: u64, stream: TcpStream, dialed: bool) {
         if !alive(gen) {
             break;
         }
-        let Ok(frame) = read_frame(&mut reader) else { break };
-        let Some(plain) = recv.open(&frame) else { break };
-        let Ok(m) = serde_json::from_slice::<Msg>(&plain) else { continue };
+        let Ok(frame) = read_frame(&mut reader) else {
+            break;
+        };
+        let Some(plain) = recv.open(&frame) else {
+            break;
+        };
+        let Ok(m) = serde_json::from_slice::<Msg>(&plain) else {
+            continue;
+        };
         imp::handle(&app, m);
     }
     let _ = reader.shutdown(std::net::Shutdown::Both);
@@ -635,17 +755,21 @@ mod imp {
     use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-        MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
-        MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP,
-        MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
+        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+        KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MOUSEEVENTF_ABSOLUTE,
+        MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
+        MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+        MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT,
+        MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetCursorPos, GetMessageW, GetSystemMetrics, PostThreadMessageW, SetCursorPos, SetWindowsHookExW, UnhookWindowsHookEx,
-        KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-        SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
-        WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
-        WM_XBUTTONDOWN, WM_XBUTTONUP,
+        CallNextHookEx, GetCursorPos, GetMessageW, GetSystemMetrics, PostThreadMessageW,
+        SetCursorPos, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_EXTENDED,
+        LLKHF_INJECTED, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, SM_CXVIRTUALSCREEN,
+        SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WH_KEYBOARD_LL, WH_MOUSE_LL,
+        WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+        WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP,
+        WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
     };
 
     /// Marks Aru's own injected input so the hooks pass it through.
@@ -703,10 +827,22 @@ mod imp {
                     WM_RBUTTONUP => Some(Msg::Button { b: 2, down: false }),
                     WM_MBUTTONDOWN => Some(Msg::Button { b: 3, down: true }),
                     WM_MBUTTONUP => Some(Msg::Button { b: 3, down: false }),
-                    WM_XBUTTONDOWN => Some(Msg::Button { b: if hi == 1 { 4 } else { 5 }, down: true }),
-                    WM_XBUTTONUP => Some(Msg::Button { b: if hi == 1 { 4 } else { 5 }, down: false }),
-                    WM_MOUSEWHEEL => Some(Msg::Wheel { d: hi as i16 as i32, h: false }),
-                    WM_MOUSEHWHEEL => Some(Msg::Wheel { d: hi as i16 as i32, h: true }),
+                    WM_XBUTTONDOWN => Some(Msg::Button {
+                        b: if hi == 1 { 4 } else { 5 },
+                        down: true,
+                    }),
+                    WM_XBUTTONUP => Some(Msg::Button {
+                        b: if hi == 1 { 4 } else { 5 },
+                        down: false,
+                    }),
+                    WM_MOUSEWHEEL => Some(Msg::Wheel {
+                        d: hi as i16 as i32,
+                        h: false,
+                    }),
+                    WM_MOUSEHWHEEL => Some(Msg::Wheel {
+                        d: hi as i16 as i32,
+                        h: true,
+                    }),
                     _ => None,
                 };
                 if let Some(msg) = msg {
@@ -730,7 +866,12 @@ mod imp {
                     return LRESULT(1);
                 }
                 if down || up {
-                    send(Msg::Key { vk: k.vkCode as u16, scan: k.scanCode as u16, ext: k.flags.0 & LLKHF_EXTENDED.0 != 0, down });
+                    send(Msg::Key {
+                        vk: k.vkCode as u16,
+                        scan: k.scanCode as u16,
+                        ext: k.flags.0 & LLKHF_EXTENDED.0 != 0,
+                        down,
+                    });
                 }
                 return LRESULT(1);
             }
@@ -742,20 +883,22 @@ mod imp {
         if HOOK_THREAD.load(Ordering::SeqCst) != 0 {
             return;
         }
-        let _ = std::thread::Builder::new().name("aru-share-hooks".into()).spawn(|| unsafe {
-            let m = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0);
-            let k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0);
-            HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
-            if let Ok(m) = m {
-                let _ = UnhookWindowsHookEx(m);
-            }
-            if let Ok(k) = k {
-                let _ = UnhookWindowsHookEx(k);
-            }
-            HOOK_THREAD.store(0, Ordering::SeqCst);
-        });
+        let _ = std::thread::Builder::new()
+            .name("aru-share-hooks".into())
+            .spawn(|| unsafe {
+                let m = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0);
+                let k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0);
+                HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+                if let Ok(m) = m {
+                    let _ = UnhookWindowsHookEx(m);
+                }
+                if let Ok(k) = k {
+                    let _ = UnhookWindowsHookEx(k);
+                }
+                HOOK_THREAD.store(0, Ordering::SeqCst);
+            });
     }
 
     fn hooks_off() {
@@ -804,40 +947,45 @@ mod imp {
     /// Watch for the pointer on the edge facing the other PC, and for a
     /// silent link while driving it.
     pub fn spawn_edge_watch(app: AppHandle, gen: u64) {
-        let _ = std::thread::Builder::new().name("aru-share-edge".into()).spawn(move || {
-            let mut armed = true;
-            while alive(gen) {
-                std::thread::sleep(Duration::from_millis(8));
-                let connected = with(|s| s.tx.is_some());
-                let mode = MODE.load(Ordering::SeqCst);
-                if mode == SENDING {
-                    let quiet = LAST_SEEN.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() > Duration::from_secs(3));
-                    if !connected || quiet {
-                        back_to_local();
-                        emit_status(&app);
+        let _ = std::thread::Builder::new()
+            .name("aru-share-edge".into())
+            .spawn(move || {
+                let mut armed = true;
+                while alive(gen) {
+                    std::thread::sleep(Duration::from_millis(8));
+                    let connected = with(|s| s.tx.is_some());
+                    let mode = MODE.load(Ordering::SeqCst);
+                    if mode == SENDING {
+                        let quiet = LAST_SEEN
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .is_some_and(|t| t.elapsed() > Duration::from_secs(3));
+                        if !connected || quiet {
+                            back_to_local();
+                            emit_status(&app);
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                if !connected || mode != LOCAL {
-                    continue;
-                }
-                let (x, y) = cursor();
-                let d = desk();
-                let s = side();
-                match at_edge(&s, x, y, &d) {
-                    // Not while dragging something, and only after the
-                    // pointer has been away from the edge since last time.
-                    Some(at) if armed && !held(0x01) && !held(0x02) => {
-                        armed = false;
-                        start_sending(at, (x, y));
-                        emit_status(&app);
+                    if !connected || mode != LOCAL {
+                        continue;
                     }
-                    Some(_) => {}
-                    None => armed = true,
+                    let (x, y) = cursor();
+                    let d = desk();
+                    let s = side();
+                    match at_edge(&s, x, y, &d) {
+                        // Not while dragging something, and only after the
+                        // pointer has been away from the edge since last time.
+                        Some(at) if armed && !held(0x01) && !held(0x02) => {
+                            armed = false;
+                            start_sending(at, (x, y));
+                            emit_status(&app);
+                        }
+                        Some(_) => {}
+                        None => armed = true,
+                    }
                 }
-            }
-            back_to_local();
-        });
+                back_to_local();
+            });
     }
 
     // ------------------------------------------- being driven
@@ -845,7 +993,16 @@ mod imp {
     fn mouse(flags: MOUSE_EVENT_FLAGS, dx: i32, dy: i32, data: i32) -> INPUT {
         INPUT {
             r#type: INPUT_MOUSE,
-            Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: MARK } },
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx,
+                    dy,
+                    mouseData: data as u32,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: MARK,
+                },
+            },
         }
     }
 
@@ -857,7 +1014,12 @@ mod imp {
         let d = desk();
         let nx = ((x - d.x) as i64 * 65535 / (d.w - 1).max(1) as i64) as i32;
         let ny = ((y - d.y) as i64 * 65535 / (d.h - 1).max(1) as i64) as i32;
-        inject(mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, nx, ny, 0));
+        inject(mouse(
+            MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+            nx,
+            ny,
+            0,
+        ));
     }
 
     fn pressed(on: bool, key: (bool, u16)) {
@@ -887,20 +1049,37 @@ mod imp {
     }
 
     fn key(vk: u16, scan: u16, ext: bool, down: bool) {
-        let mut flags = if down { KEYBD_EVENT_FLAGS(0) } else { KEYEVENTF_KEYUP };
+        let mut flags = if down {
+            KEYBD_EVENT_FLAGS(0)
+        } else {
+            KEYEVENTF_KEYUP
+        };
         if ext {
             flags |= KEYEVENTF_EXTENDEDKEY;
         }
         pressed(down, (false, vk));
         inject(INPUT {
             r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: MARK } },
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(vk),
+                    wScan: scan,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: MARK,
+                },
+            },
         });
     }
 
     /// Let go of anything the other PC was holding down here.
     fn release_all() {
-        let held: Vec<(bool, u16)> = PRESSED.lock().unwrap_or_else(|e| e.into_inner()).take().map(|s| s.into_iter().collect()).unwrap_or_default();
+        let held: Vec<(bool, u16)> = PRESSED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .map(|s| s.into_iter().collect())
+            .unwrap_or_default();
         for (is_button, code) in held {
             if is_button {
                 button(code as u8, false);
@@ -952,9 +1131,23 @@ mod imp {
             }
             Msg::Button { b, down } if MODE.load(Ordering::SeqCst) == RECEIVING => button(b, down),
             Msg::Wheel { d, h } if MODE.load(Ordering::SeqCst) == RECEIVING => {
-                inject(mouse(if h { MOUSEEVENTF_HWHEEL } else { MOUSEEVENTF_WHEEL }, 0, 0, d));
+                inject(mouse(
+                    if h {
+                        MOUSEEVENTF_HWHEEL
+                    } else {
+                        MOUSEEVENTF_WHEEL
+                    },
+                    0,
+                    0,
+                    d,
+                ));
             }
-            Msg::Key { vk, scan, ext, down } if MODE.load(Ordering::SeqCst) == RECEIVING => key(vk, scan, ext, down),
+            Msg::Key {
+                vk,
+                scan,
+                ext,
+                down,
+            } if MODE.load(Ordering::SeqCst) == RECEIVING => key(vk, scan, ext, down),
             Msg::Clip { text } => take_clipboard(&text),
             _ => {}
         }
@@ -1011,7 +1204,17 @@ mod tests {
 
     #[test]
     fn messages_round_trip() {
-        for m in [Msg::Move { dx: -3, dy: 7 }, Msg::Key { vk: 0x41, scan: 30, ext: false, down: true }, Msg::Enter { at: 0.25 }, Msg::Ping] {
+        for m in [
+            Msg::Move { dx: -3, dy: 7 },
+            Msg::Key {
+                vk: 0x41,
+                scan: 30,
+                ext: false,
+                down: true,
+            },
+            Msg::Enter { at: 0.25 },
+            Msg::Ping,
+        ] {
             let j = serde_json::to_vec(&m).unwrap();
             assert_eq!(serde_json::from_slice::<Msg>(&j).unwrap(), m);
         }
@@ -1019,11 +1222,22 @@ mod tests {
 
     #[test]
     fn edges() {
-        let d = Desk { x: -1920, y: 0, w: 3840, h: 1080 };
-        assert_eq!(at_edge("right", 1919, 539, &d).map(|f| (f * 100.0).round()), Some(50.0));
+        let d = Desk {
+            x: -1920,
+            y: 0,
+            w: 3840,
+            h: 1080,
+        };
+        assert_eq!(
+            at_edge("right", 1919, 539, &d).map(|f| (f * 100.0).round()),
+            Some(50.0)
+        );
         assert_eq!(at_edge("right", 1900, 539, &d), None);
         assert_eq!(at_edge("left", -1920, 0, &d), Some(0.0));
-        assert_eq!(at_edge("above", 0, 0, &d).map(|f| (f * 2.0).round()), Some(1.0));
+        assert_eq!(
+            at_edge("above", 0, 0, &d).map(|f| (f * 2.0).round()),
+            Some(1.0)
+        );
         assert_eq!(entry("left", 0.5, &d, 2), (-1918, 540));
         assert_eq!(entry("right", 1.0, &d, 40), (1879, 1079));
         assert!(crosses_back("left", -1925, 100, &d).is_some());
@@ -1039,10 +1253,29 @@ mod tests {
         let addr = l.local_addr().unwrap();
         let server = std::thread::spawn(move || {
             let (s, _) = l.accept().unwrap();
-            handshake(s, "ABCD-EFGH", false, Msg::Hello { name: "B".into(), side: "left".into(), id: "b".into() })
+            handshake(
+                s,
+                "ABCD-EFGH",
+                false,
+                Msg::Hello {
+                    name: "B".into(),
+                    side: "left".into(),
+                    id: "b".into(),
+                },
+            )
         });
         let c = TcpStream::connect(addr).unwrap();
-        let mut a = handshake(c, "abcd efgh", true, Msg::Hello { name: "A".into(), side: "right".into(), id: "a".into() }).unwrap();
+        let mut a = handshake(
+            c,
+            "abcd efgh",
+            true,
+            Msg::Hello {
+                name: "A".into(),
+                side: "right".into(),
+                id: "a".into(),
+            },
+        )
+        .unwrap();
         let mut b = server.join().unwrap().unwrap();
         assert!(matches!(&a.peer, Msg::Hello { name, .. } if name == "B"));
         assert!(matches!(&b.peer, Msg::Hello { name, .. } if name == "A"));
@@ -1050,7 +1283,10 @@ mod tests {
         let m = serde_json::to_vec(&Msg::Move { dx: 5, dy: -2 }).unwrap();
         write_frame(&mut a.stream, &a.send.seal(&m)).unwrap();
         let got = b.recv.open(&read_frame(&mut b.stream).unwrap()).unwrap();
-        assert_eq!(serde_json::from_slice::<Msg>(&got).unwrap(), Msg::Move { dx: 5, dy: -2 });
+        assert_eq!(
+            serde_json::from_slice::<Msg>(&got).unwrap(),
+            Msg::Move { dx: 5, dy: -2 }
+        );
     }
 
     #[test]
@@ -1059,10 +1295,30 @@ mod tests {
         let addr = l.local_addr().unwrap();
         let server = std::thread::spawn(move || {
             let (s, _) = l.accept().unwrap();
-            handshake(s, "AAAA-AAAA", false, Msg::Hello { name: "B".into(), side: "left".into(), id: "b".into() }).err()
+            handshake(
+                s,
+                "AAAA-AAAA",
+                false,
+                Msg::Hello {
+                    name: "B".into(),
+                    side: "left".into(),
+                    id: "b".into(),
+                },
+            )
+            .err()
         });
         let c = TcpStream::connect(addr).unwrap();
-        let err = handshake(c, "BBBB-BBBB", true, Msg::Hello { name: "A".into(), side: "right".into(), id: "a".into() }).err();
+        let err = handshake(
+            c,
+            "BBBB-BBBB",
+            true,
+            Msg::Hello {
+                name: "A".into(),
+                side: "right".into(),
+                id: "a".into(),
+            },
+        )
+        .err();
         assert!(err.unwrap().contains("don't match"));
         assert!(server.join().unwrap().is_some());
     }

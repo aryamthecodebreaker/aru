@@ -9,7 +9,9 @@ use tauri::AppHandle;
 
 pub fn call(app: &AppHandle, action: &str, _args: Value) -> Result<Value, String> {
     match action {
-        "status" => Ok(json!({ "on": kit::on(app, "tool.drag-windows.on", false), "supported": cfg!(windows) })),
+        "status" => Ok(
+            json!({ "on": kit::on(app, "tool.drag-windows.on", false), "supported": cfg!(windows) }),
+        ),
         _ => Err(super::unknown("drag-windows", action)),
     }
 }

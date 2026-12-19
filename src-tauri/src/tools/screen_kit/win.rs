@@ -9,13 +9,15 @@ use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_RECTDESTINATION,
-    DWM_TNP_RECTSOURCE, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
+    DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
+    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE,
+    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
 };
-use windows::Win32::Graphics::Gdi::{GetStockObject, HBRUSH, BLACK_BRUSH};
+use windows::Win32::Graphics::Gdi::{GetStockObject, BLACK_BRUSH, HBRUSH};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY,
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -50,7 +52,9 @@ pub fn configure_hooks(grab: bool, accent: bool) {
     ACCENT_ON.store(accent, Ordering::SeqCst);
     let running = HOOK_THREAD.load(Ordering::SeqCst);
     if (grab || accent) && running == 0 {
-        let _ = std::thread::Builder::new().name("aru-tool-hooks".into()).spawn(hook_loop);
+        let _ = std::thread::Builder::new()
+            .name("aru-tool-hooks".into())
+            .spawn(hook_loop);
     } else if !(grab || accent) && running != 0 {
         // SAFETY: asks that thread's message loop to end.
         unsafe {
@@ -115,7 +119,14 @@ fn movable_at(pt: POINT) -> Option<HWND> {
             return None;
         }
         let class = class_of(hwnd);
-        if ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW"].contains(&class.as_str()) {
+        if [
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+            "Progman",
+            "WorkerW",
+        ]
+        .contains(&class.as_str())
+        {
             return None;
         }
         if own(hwnd) {
@@ -142,7 +153,13 @@ unsafe extern "system" fn mouse_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT
     let msg = w.0 as u32;
     let mut drag = DRAG.lock().unwrap_or_else(|e| e.into_inner());
     match msg {
-        WM_LBUTTONDOWN | WM_RBUTTONDOWN if drag.is_none() && key_down(0x12) && !key_down(0x11) && !key_down(0x5B) && !key_down(0x5C) => {
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN
+            if drag.is_none()
+                && key_down(0x12)
+                && !key_down(0x11)
+                && !key_down(0x5B)
+                && !key_down(0x5C) =>
+        {
             let Some(hwnd) = movable_at(info.pt) else {
                 return CallNextHookEx(None, code, w, l);
             };
@@ -161,14 +178,20 @@ unsafe extern "system" fn mouse_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT
                 rect.left = info.pt.x - w / 2;
                 rect.right = rect.left + w;
             }
-            *drag = Some(Drag { hwnd, start: info.pt, rect, resize });
+            *drag = Some(Drag {
+                hwnd,
+                start: info.pt,
+                rect,
+                resize,
+            });
             LRESULT(1)
         }
         WM_MOUSEMOVE if drag.is_some() => {
             if let Some(d) = *drag {
                 let (dx, dy) = (info.pt.x - d.start.x, info.pt.y - d.start.y);
                 let r = d.rect;
-                let (mut x, mut y, mut cx, mut cy) = (r.left, r.top, r.right - r.left, r.bottom - r.top);
+                let (mut x, mut y, mut cx, mut cy) =
+                    (r.left, r.top, r.right - r.left, r.bottom - r.top);
                 let flags = match d.resize {
                     None => {
                         x += dx;
@@ -193,7 +216,15 @@ unsafe extern "system" fn mouse_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT
                         SET_WINDOW_POS_FLAGS(0)
                     }
                 };
-                let _ = SetWindowPos(d.hwnd, None, x, y, cx, cy, flags | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                let _ = SetWindowPos(
+                    d.hwnd,
+                    None,
+                    x,
+                    y,
+                    cx,
+                    cy,
+                    flags | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                );
             }
             CallNextHookEx(None, code, w, l)
         }
@@ -219,7 +250,13 @@ struct Accent {
     eat_up: Option<u32>,
 }
 
-static ACCENT: Mutex<Accent> = Mutex::new(Accent { held: None, active: false, idx: 0, list: Vec::new(), eat_up: None });
+static ACCENT: Mutex<Accent> = Mutex::new(Accent {
+    held: None,
+    active: false,
+    idx: 0,
+    list: Vec::new(),
+    eat_up: None,
+});
 
 /// How long the letter must be held before Space opens the picker, so fast
 /// typing ("a b") never does.
@@ -236,15 +273,35 @@ fn show_accents(ui: Option<(Vec<String>, usize)>) {
 fn key(vk: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: OWN_INPUT } },
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(vk),
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: OWN_INPUT,
+            },
+        },
     }
 }
 
 fn unicode(unit: u16, up: bool) -> INPUT {
-    let flags = if up { KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } else { KEYEVENTF_UNICODE };
+    let flags = if up {
+        KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+    } else {
+        KEYEVENTF_UNICODE
+    };
     INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: flags, time: 0, dwExtraInfo: OWN_INPUT } },
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(0),
+                wScan: unit,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: OWN_INPUT,
+            },
+        },
     }
 }
 
@@ -288,7 +345,11 @@ unsafe extern "system" fn key_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
     let vk = info.vkCode;
     let mut a = ACCENT.lock().unwrap_or_else(|e| e.into_inner());
-    let swallow = if down { on_down(&mut a, vk) } else { on_up(&mut a, vk) };
+    let swallow = if down {
+        on_down(&mut a, vk)
+    } else {
+        on_up(&mut a, vk)
+    };
     drop(a);
     if swallow {
         LRESULT(1)
@@ -321,7 +382,9 @@ fn on_down(a: &mut Accent, vk: u32) -> bool {
         return false;
     }
     if matches!(vk, VK_SPACE | VK_LEFT | VK_RIGHT) {
-        let Some((_, c, at, shift, _)) = a.held else { return false };
+        let Some((_, c, at, shift, _)) = a.held else {
+            return false;
+        };
         if !a.active {
             if at.elapsed() < HOLD || mods_down() {
                 return false;
@@ -374,7 +437,10 @@ fn on_up(a: &mut Accent, vk: u32) -> bool {
 
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 
-const CURSORS: [u32; 14] = [32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651];
+const CURSORS: [u32; 14] = [
+    32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650,
+    32651,
+];
 
 /// Swap every system pointer for a blank one.
 pub fn hide_cursor() {
@@ -386,7 +452,9 @@ pub fn hide_cursor() {
     for id in CURSORS {
         // SAFETY: SetSystemCursor takes ownership of the new cursor.
         unsafe {
-            if let Ok(c) = CreateCursor(None, 0, 0, 32, 32, and.as_ptr().cast(), xor.as_ptr().cast()) {
+            if let Ok(c) =
+                CreateCursor(None, 0, 0, 32, 32, and.as_ptr().cast(), xor.as_ptr().cast())
+            {
                 if SetSystemCursor(c, SYSTEM_CURSOR_ID(id)).is_err() {
                     let _ = DestroyCursor(c);
                 }
@@ -400,7 +468,12 @@ pub fn show_cursor(force: bool) {
     if HIDDEN.swap(false, Ordering::SeqCst) || force {
         // SAFETY: reloads system cursors from the user's settings.
         unsafe {
-            let _ = SystemParametersInfoW(SPI_SETCURSORS, 0, None, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+            let _ = SystemParametersInfoW(
+                SPI_SETCURSORS,
+                0,
+                None,
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            );
         }
     }
 }
@@ -417,7 +490,12 @@ pub fn click_lock_get() -> bool {
     let mut on = windows::core::BOOL(0);
     // SAFETY: writes a BOOL.
     unsafe {
-        let _ = SystemParametersInfoW(SPI_GETMOUSECLICKLOCK, 0, Some(&mut on as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+        let _ = SystemParametersInfoW(
+            SPI_GETMOUSECLICKLOCK,
+            0,
+            Some(&mut on as *mut _ as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
     }
     on.as_bool()
 }
@@ -425,7 +503,13 @@ pub fn click_lock_get() -> bool {
 pub fn click_lock_set(on: bool) -> Result<(), String> {
     // SAFETY: SPI_SETMOUSECLICKLOCK takes the on/off value in pvParam itself.
     unsafe {
-        SystemParametersInfoW(SPI_SETMOUSECLICKLOCK, 0, Some(on as usize as *mut _), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE).map_err(|e| e.to_string())
+        SystemParametersInfoW(
+            SPI_SETMOUSECLICKLOCK,
+            0,
+            Some(on as usize as *mut _),
+            SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+        )
+        .map_err(|e| e.to_string())
     }
 }
 
@@ -490,9 +574,17 @@ fn fit(thumb: isize, hwnd: HWND, src: RECT) {
     // Keep the crop's shape, centred.
     let s = (cw as f64 / sw as f64).min(ch as f64 / sh as f64);
     let (dw, dh) = ((sw as f64 * s) as i32, (sh as f64 * s) as i32);
-    let dest = RECT { left: (cw - dw) / 2, top: (ch - dh) / 2, right: (cw - dw) / 2 + dw, bottom: (ch - dh) / 2 + dh };
+    let dest = RECT {
+        left: (cw - dw) / 2,
+        top: (ch - dh) / 2,
+        right: (cw - dw) / 2 + dw,
+        bottom: (ch - dh) / 2 + dh,
+    };
     let props = DWM_THUMBNAIL_PROPERTIES {
-        dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
+        dwFlags: DWM_TNP_RECTDESTINATION
+            | DWM_TNP_RECTSOURCE
+            | DWM_TNP_VISIBLE
+            | DWM_TNP_SOURCECLIENTAREAONLY,
         rcDestination: dest,
         rcSource: src,
         opacity: 255,
@@ -566,11 +658,24 @@ fn run_crop(src: isize, crop: RECT, title: &str) {
             return;
         }
         // Crop rectangle relative to the source window.
-        let rel = RECT { left: crop.left - wr.left, top: crop.top - wr.top, right: crop.right - wr.left, bottom: crop.bottom - wr.top };
-        let mut outer = RECT { left: crop.left, top: crop.top, right: crop.right, bottom: crop.bottom };
+        let rel = RECT {
+            left: crop.left - wr.left,
+            top: crop.top - wr.top,
+            right: crop.right - wr.left,
+            bottom: crop.bottom - wr.top,
+        };
+        let mut outer = RECT {
+            left: crop.left,
+            top: crop.top,
+            right: crop.right,
+            bottom: crop.bottom,
+        };
         let style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
         let _ = AdjustWindowRectEx(&mut outer, style, false, WS_EX_APPWINDOW);
-        let name: Vec<u16> = format!("{title} (cropped)").encode_utf16().chain(std::iter::once(0)).collect();
+        let name: Vec<u16> = format!("{title} (cropped)")
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
         let Ok(hwnd) = CreateWindowExW(
             WS_EX_APPWINDOW,
             class,

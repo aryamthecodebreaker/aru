@@ -34,7 +34,10 @@ pub fn call(app: &AppHandle, action: &str, args: Value) -> Result<Value, String>
             Ok(Value::Null)
         }
         "apply" => {
-            imp::set_keys(app, wk::setting(app, "tool.window-hopper.keys").as_deref() != Some("0"));
+            imp::set_keys(
+                app,
+                wk::setting(app, "tool.window-hopper.keys").as_deref() != Some("0"),
+            );
             Ok(json!(imp::key_ok()))
         }
         _ => Err(super::unknown("window-hopper", action)),
@@ -42,7 +45,10 @@ pub fn call(app: &AppHandle, action: &str, args: Value) -> Result<Value, String>
 }
 
 pub fn start(app: &AppHandle) {
-    imp::set_keys(app, wk::setting(app, "tool.window-hopper.keys").as_deref() != Some("0"));
+    imp::set_keys(
+        app,
+        wk::setting(app, "tool.window-hopper.keys").as_deref() != Some("0"),
+    );
 }
 
 #[cfg(windows)]
@@ -52,9 +58,12 @@ mod imp {
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetMessageW, IsIconic, PostThreadMessageW, SetForegroundWindow, ShowWindow, BringWindowToTop, MSG, SW_RESTORE, WM_APP, WM_HOTKEY,
+        BringWindowToTop, GetForegroundWindow, GetMessageW, IsIconic, PostThreadMessageW,
+        SetForegroundWindow, ShowWindow, MSG, SW_RESTORE, WM_APP, WM_HOTKEY,
     };
 
     const WM_SET: u32 = WM_APP + 3;
@@ -66,8 +75,15 @@ mod imp {
         let mut out: Vec<Win> = win::app_windows()
             .into_iter()
             .map(|h| {
-                let exe = win::exe_of_pid(win::pid_of(h)).map(|p| win::exe_name(&p)).unwrap_or_default();
-                Win { id: h.to_string(), app: exe.strip_suffix(".exe").unwrap_or(&exe).to_string(), title: win::title_of(h), minimized: win::state_of(h) == "min" }
+                let exe = win::exe_of_pid(win::pid_of(h))
+                    .map(|p| win::exe_name(&p))
+                    .unwrap_or_default();
+                Win {
+                    id: h.to_string(),
+                    app: exe.strip_suffix(".exe").unwrap_or(&exe).to_string(),
+                    title: win::title_of(h),
+                    minimized: win::state_of(h) == "min",
+                }
             })
             .collect();
         // Stable grouping by app, windows in front-to-back order within each.
@@ -103,10 +119,17 @@ mod imp {
     /// The front app's window you used longest ago comes to the front.
     pub fn next() -> Result<(), String> {
         let fg = unsafe { GetForegroundWindow() }.0 as isize;
-        let cur = if win::is_app_window(fg) { Some(fg) } else { win::target_window() };
+        let cur = if win::is_app_window(fg) {
+            Some(fg)
+        } else {
+            win::target_window()
+        };
         let cur = cur.ok_or("No window in front")?;
         let exe = win::exe_of_pid(win::pid_of(cur)).ok_or("Can't tell which app that is")?;
-        let same: Vec<isize> = win::app_windows().into_iter().filter(|h| win::exe_of_pid(win::pid_of(*h)).as_deref() == Some(exe.as_str())).collect();
+        let same: Vec<isize> = win::app_windows()
+            .into_iter()
+            .filter(|h| win::exe_of_pid(win::pid_of(*h)).as_deref() == Some(exe.as_str()))
+            .collect();
         if same.len() < 2 {
             return Err("That app has only one window open".into());
         }
@@ -119,7 +142,8 @@ mod imp {
         unsafe {
             let _ = UnregisterHotKey(None, 1);
             // Alt + the key left of 1 (` on US keyboards).
-            let ok = on && RegisterHotKey(None, 1, HOT_KEY_MODIFIERS(MOD_ALT.0 | 0x4000), 0xC0).is_ok();
+            let ok =
+                on && RegisterHotKey(None, 1, HOT_KEY_MODIFIERS(MOD_ALT.0 | 0x4000), 0xC0).is_ok();
             OK.store(ok, Ordering::SeqCst);
             if on && !ok {
                 crate::life::log("window hopper: Alt+` is taken by another app");
@@ -139,20 +163,22 @@ mod imp {
         if !on {
             return;
         }
-        let _ = std::thread::Builder::new().name("aru-hopper".into()).spawn(|| unsafe {
-            THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
-            register(WANT.load(Ordering::SeqCst));
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                match msg.message {
-                    WM_HOTKEY => {
-                        let _ = next();
+        let _ = std::thread::Builder::new()
+            .name("aru-hopper".into())
+            .spawn(|| unsafe {
+                THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+                register(WANT.load(Ordering::SeqCst));
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    match msg.message {
+                        WM_HOTKEY => {
+                            let _ = next();
+                        }
+                        WM_SET => register(WANT.load(Ordering::SeqCst)),
+                        _ => {}
                     }
-                    WM_SET => register(WANT.load(Ordering::SeqCst)),
-                    _ => {}
                 }
-            }
-        });
+            });
         // Give the thread a moment so "apply" can report whether it worked.
         std::thread::sleep(std::time::Duration::from_millis(60));
     }
@@ -170,12 +196,20 @@ mod imp {
     pub fn list() -> Result<Vec<Win>, String> {
         Ok(mac::all_windows()?
             .into_iter()
-            .map(|w| Win { id: format!("{}:{}", w.pid, w.index), app: w.app, title: w.title, minimized: false })
+            .map(|w| Win {
+                id: format!("{}:{}", w.pid, w.index),
+                app: w.app,
+                title: w.title,
+                minimized: false,
+            })
             .collect())
     }
     pub fn focus(id: &str) -> Result<(), String> {
         let (pid, idx) = id.split_once(':').ok_or("bad window")?;
-        mac::raise(pid.parse().map_err(|_| "bad window")?, idx.parse().map_err(|_| "bad window")?)
+        mac::raise(
+            pid.parse().map_err(|_| "bad window")?,
+            idx.parse().map_err(|_| "bad window")?,
+        )
     }
     pub fn next() -> Result<(), String> {
         mac::next_window_of_front_app()

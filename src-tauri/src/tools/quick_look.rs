@@ -55,12 +55,17 @@ pub struct Preview {
 }
 
 pub fn ext(path: &Path) -> String {
-    path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+    path.extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
 }
 
 /// (kind, mime, lang)
 pub fn classify(name: &str) -> (&'static str, &'static str, &'static str) {
-    let e = Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let e = Path::new(name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     let lower = name.to_lowercase();
     match e.as_str() {
         "png" => ("image", "image/png", ""),
@@ -103,13 +108,29 @@ pub fn classify(name: &str) -> (&'static str, &'static str, &'static str) {
         "swift" => ("code", "text/plain", "swift"),
         "sh" | "bash" | "zsh" | "fish" => ("code", "text/plain", "shell"),
         "ps1" | "psm1" | "bat" | "cmd" => ("code", "text/plain", "shell"),
-        "html" | "htm" | "xml" | "xaml" | "csproj" | "plist" | "vue" | "svelte" => ("code", "text/plain", "markup"),
+        "html" | "htm" | "xml" | "xaml" | "csproj" | "plist" | "vue" | "svelte" => {
+            ("code", "text/plain", "markup")
+        }
         "css" | "scss" | "less" => ("code", "text/plain", "css"),
         "sql" => ("code", "text/plain", "sql"),
-        "yaml" | "yml" | "toml" | "ini" | "cfg" | "conf" | "reg" | "gcode" | "nc" => ("code", "text/plain", "config"),
-        "txt" | "log" | "text" | "nfo" | "srt" | "vtt" | "env" | "gitignore" | "editorconfig" => ("text", "text/plain", ""),
+        "yaml" | "yml" | "toml" | "ini" | "cfg" | "conf" | "reg" | "gcode" | "nc" => {
+            ("code", "text/plain", "config")
+        }
+        "txt" | "log" | "text" | "nfo" | "srt" | "vtt" | "env" | "gitignore" | "editorconfig" => {
+            ("text", "text/plain", "")
+        }
         _ => {
-            if ["dockerfile", "makefile", "license", "readme", "hosts", ".gitignore", ".env"].contains(&lower.as_str()) {
+            if [
+                "dockerfile",
+                "makefile",
+                "license",
+                "readme",
+                "hosts",
+                ".gitignore",
+                ".env",
+            ]
+            .contains(&lower.as_str())
+            {
                 ("text", "text/plain", "")
             } else {
                 ("", "application/octet-stream", "")
@@ -130,12 +151,26 @@ fn ms(t: std::io::Result<std::time::SystemTime>) -> i64 {
 pub fn read_text(path: &Path, limit: usize) -> Option<(String, bool)> {
     let mut f = std::fs::File::open(path).ok()?;
     let mut buf = Vec::with_capacity(limit.min(1 << 20));
-    f.by_ref().take(limit as u64 + 1).read_to_end(&mut buf).ok()?;
+    f.by_ref()
+        .take(limit as u64 + 1)
+        .read_to_end(&mut buf)
+        .ok()?;
     let truncated = buf.len() > limit;
     buf.truncate(limit);
     if buf.starts_with(&[0xFF, 0xFE]) || buf.starts_with(&[0xFE, 0xFF]) {
         let le = buf[0] == 0xFF;
-        let words: Vec<u16> = buf[2..].as_chunks::<2>().0.iter().map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
+        let words: Vec<u16> = buf[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| {
+                if le {
+                    u16::from_le_bytes([c[0], c[1]])
+                } else {
+                    u16::from_be_bytes([c[0], c[1]])
+                }
+            })
+            .collect();
         return Some((String::from_utf16_lossy(&words), truncated));
     }
     let body = buf.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&buf);
@@ -151,7 +186,10 @@ pub fn looks_binary(b: &[u8]) -> bool {
     if sample.contains(&0) {
         return true;
     }
-    let odd = sample.iter().filter(|&&c| c < 9 || (c > 13 && c < 32)).count();
+    let odd = sample
+        .iter()
+        .filter(|&&c| c < 9 || (c > 13 && c < 32))
+        .count();
     !sample.is_empty() && odd * 100 / sample.len() > 10
 }
 
@@ -166,7 +204,13 @@ pub fn hex_dump(b: &[u8]) -> String {
             }
         }
         s.push(' ');
-        s.extend(row.iter().map(|&c| if (32..127).contains(&c) { c as char } else { '.' }));
+        s.extend(row.iter().map(|&c| {
+            if (32..127).contains(&c) {
+                c as char
+            } else {
+                '.'
+            }
+        }));
         s.push('\n');
     }
     s
@@ -222,26 +266,44 @@ fn b64(b: &[u8]) -> String {
 /// and it's small enough, otherwise decoded and re-encoded at most `max` px.
 fn image_data(path: &Path, mime: &str, max: u32, p: &mut Preview) -> Result<(), String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let shown_natively = matches!(mime, "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/bmp" | "image/x-icon" | "image/avif");
-    let dims = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().ok().and_then(|r| r.into_dimensions().ok());
+    let shown_natively = matches!(
+        mime,
+        "image/png"
+            | "image/jpeg"
+            | "image/gif"
+            | "image/webp"
+            | "image/bmp"
+            | "image/x-icon"
+            | "image/avif"
+    );
+    let dims = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|r| r.into_dimensions().ok());
     if let Some((w, h)) = dims {
         p.width = Some(w);
         p.height = Some(h);
     }
-    let small = dims.map(|(w, h)| w <= max * 2 && h <= max * 2).unwrap_or(true);
+    let small = dims
+        .map(|(w, h)| w <= max * 2 && h <= max * 2)
+        .unwrap_or(true);
     if shown_natively && (bytes.len() < 8 * 1024 * 1024 && small || mime == "image/gif") {
         p.data = Some(b64(&bytes));
         p.mime = mime.to_string();
         return Ok(());
     }
-    let img = image::load_from_memory(&bytes).map_err(|e| format!("Couldn't read this image: {e}"))?;
+    let img =
+        image::load_from_memory(&bytes).map_err(|e| format!("Couldn't read this image: {e}"))?;
     let img = img.thumbnail(max, max);
     let mut out = std::io::Cursor::new(Vec::new());
     if img.color().has_alpha() {
-        img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+        img.write_to(&mut out, image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
         p.mime = "image/png".into();
     } else {
-        img.to_rgb8().write_to(&mut out, image::ImageFormat::Jpeg).map_err(|e| e.to_string())?;
+        img.to_rgb8()
+            .write_to(&mut out, image::ImageFormat::Jpeg)
+            .map_err(|e| e.to_string())?;
         p.mime = "image/jpeg".into();
     }
     p.data = Some(b64(&out.into_inner()));
@@ -254,7 +316,10 @@ pub fn preview(path_str: &str) -> Result<Preview, String> {
         std::io::ErrorKind::NotFound => "That file isn't there any more".to_string(),
         _ => e.to_string(),
     })?;
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path_str.to_string());
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path_str.to_string());
     let mut p = Preview {
         path: path_str.to_string(),
         name: name.clone(),
@@ -288,41 +353,53 @@ pub fn preview(path_str: &str) -> Result<Preview, String> {
         }
         "pdf" | "video" | "audio" | "font" => {
             if meta.len() > EMBED_LIMIT {
-                p.note = Some(format!("Files over {} MB open in their own app", EMBED_LIMIT / 1024 / 1024));
+                p.note = Some(format!(
+                    "Files over {} MB open in their own app",
+                    EMBED_LIMIT / 1024 / 1024
+                ));
             } else {
                 p.data = Some(b64(&std::fs::read(path).map_err(|e| e.to_string())?));
             }
         }
-        _ => {
-            match read_text(path, TEXT_LIMIT) {
-                Some((text, truncated)) => {
-                    p.truncated = truncated;
-                    if p.kind.is_empty() {
-                        p.kind = "text".into();
-                        p.mime = "text/plain".into();
-                    }
-                    if p.kind == "json" && !truncated {
-                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                            p.text = serde_json::to_string_pretty(&v).ok();
-                        }
-                    }
-                    if p.kind == "csv" {
-                        let sep = if mime == "text/tab-separated-values" { '\t' } else if text.lines().next().map(|l| l.matches(';').count() > l.matches(',').count()).unwrap_or(false) { ';' } else { ',' };
-                        p.rows = Some(parse_csv(&text, sep, 200));
-                    }
-                    if p.text.is_none() {
-                        p.text = Some(text);
+        _ => match read_text(path, TEXT_LIMIT) {
+            Some((text, truncated)) => {
+                p.truncated = truncated;
+                if p.kind.is_empty() {
+                    p.kind = "text".into();
+                    p.mime = "text/plain".into();
+                }
+                if p.kind == "json" && !truncated {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                        p.text = serde_json::to_string_pretty(&v).ok();
                     }
                 }
-                None => {
-                    p.kind = "binary".into();
-                    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
-                    let mut buf = vec![0u8; 512];
-                    let n = f.read(&mut buf).unwrap_or(0);
-                    p.hex = Some(hex_dump(&buf[..n]));
+                if p.kind == "csv" {
+                    let sep = if mime == "text/tab-separated-values" {
+                        '\t'
+                    } else if text
+                        .lines()
+                        .next()
+                        .map(|l| l.matches(';').count() > l.matches(',').count())
+                        .unwrap_or(false)
+                    {
+                        ';'
+                    } else {
+                        ','
+                    };
+                    p.rows = Some(parse_csv(&text, sep, 200));
+                }
+                if p.text.is_none() {
+                    p.text = Some(text);
                 }
             }
-        }
+            None => {
+                p.kind = "binary".into();
+                let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+                let mut buf = vec![0u8; 512];
+                let n = f.read(&mut buf).unwrap_or(0);
+                p.hex = Some(hex_dump(&buf[..n]));
+            }
+        },
     }
     Ok(p)
 }
@@ -348,7 +425,11 @@ pub fn folder(path: &Path, limit: usize) -> (Vec<Entry>, u64, u64) {
         count += 1;
         let m = e.metadata().ok();
         let dir = m.as_ref().map(|m| m.is_dir()).unwrap_or(false);
-        let size = if dir { 0 } else { m.as_ref().map(|m| m.len()).unwrap_or(0) };
+        let size = if dir {
+            0
+        } else {
+            m.as_ref().map(|m| m.len()).unwrap_or(0)
+        };
         total += size;
         if v.len() < limit * 4 {
             v.push(Entry {
@@ -360,7 +441,11 @@ pub fn folder(path: &Path, limit: usize) -> (Vec<Entry>, u64, u64) {
             });
         }
     }
-    v.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    v.sort_by(|a, b| {
+        b.dir
+            .cmp(&a.dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     v.truncate(limit);
     (v, count, total)
 }
@@ -368,13 +453,21 @@ pub fn folder(path: &Path, limit: usize) -> (Vec<Entry>, u64, u64) {
 /// A small PNG/JPEG data URL for an image file (lists, rename preview).
 pub fn thumbnail(path_str: &str, size: u32) -> Result<String, String> {
     let path = Path::new(path_str);
-    let (kind, mime, _) = classify(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    let (kind, mime, _) = classify(
+        &path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    );
     if kind == "svg" {
         let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
         if meta.len() > 2 * 1024 * 1024 {
             return Err("too big".into());
         }
-        return Ok(format!("data:image/svg+xml;base64,{}", b64(&std::fs::read(path).map_err(|e| e.to_string())?)));
+        return Ok(format!(
+            "data:image/svg+xml;base64,{}",
+            b64(&std::fs::read(path).map_err(|e| e.to_string())?)
+        ));
     }
     if kind != "image" {
         return Err("no thumbnail".into());
@@ -382,13 +475,18 @@ pub fn thumbnail(path_str: &str, size: u32) -> Result<String, String> {
     let mut p = Preview::default();
     image_data(path, mime, size.clamp(16, 512), &mut p)?;
     // image_data passes small native images through untouched; that's fine.
-    Ok(format!("data:{};base64,{}", p.mime, p.data.unwrap_or_default()))
+    Ok(format!(
+        "data:{};base64,{}",
+        p.mime,
+        p.data.unwrap_or_default()
+    ))
 }
 
 // ------------------------------------------------------------------ UI calls
 
 fn arg<T: serde::de::DeserializeOwned>(args: &serde_json::Value, key: &str) -> Result<T, String> {
-    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null)).map_err(|e| format!("{key}: {e}"))
+    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null))
+        .map_err(|e| format!("{key}: {e}"))
 }
 
 fn json<T: serde::Serialize>(v: T) -> Result<serde_json::Value, String> {
@@ -401,10 +499,17 @@ fn data_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
     app.state::<crate::AppState>().data_dir.clone()
 }
 
-pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
+pub fn call(
+    _app: &tauri::AppHandle,
+    action: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
     match action {
         "preview" => json(preview(&arg::<String>(&args, "path")?)?),
-        "thumb" => json(thumbnail(&arg::<String>(&args, "path")?, arg::<Option<u32>>(&args, "size")?.unwrap_or(96))?),
+        "thumb" => json(thumbnail(
+            &arg::<String>(&args, "path")?,
+            arg::<Option<u32>>(&args, "size")?.unwrap_or(96),
+        )?),
         _ => Err(super::unknown("quick-look", action)),
     }
 }
@@ -429,7 +534,14 @@ mod tests {
     #[test]
     fn csv_quotes() {
         let rows = parse_csv("a,b\n\"x, y\",\"he said \"\"hi\"\"\"\r\n1,2", ',', 10);
-        assert_eq!(rows, vec![vec!["a", "b"], vec!["x, y", "he said \"hi\""], vec!["1", "2"]]);
+        assert_eq!(
+            rows,
+            vec![
+                vec!["a", "b"],
+                vec!["x, y", "he said \"hi\""],
+                vec!["1", "2"]
+            ]
+        );
         assert_eq!(parse_csv("a\nb\nc\n", ',', 2).len(), 2);
     }
 
@@ -455,7 +567,10 @@ mod tests {
         assert_eq!(p.kind, "binary");
         assert!(p.hex.unwrap().starts_with("00000000  00 9f"));
         assert_eq!(preview(&s("u16.txt")).unwrap().text.as_deref(), Some("hi"));
-        assert_eq!(preview(&s("t.csv")).unwrap().rows.unwrap()[1], vec!["1", "2"]);
+        assert_eq!(
+            preview(&s("t.csv")).unwrap().rows.unwrap()[1],
+            vec!["1", "2"]
+        );
         let p = preview(&s("big.png")).unwrap();
         assert_eq!((p.width, p.height), (Some(4000), Some(2500)));
         assert_eq!(p.mime, "image/jpeg", "big images are downscaled");

@@ -29,5 +29,6 @@ pub fn json<T: serde::Serialize>(v: T) -> Result<Value, String> {
 
 /// An argument from the UI, or a plain error naming it.
 pub fn arg<T: serde::de::DeserializeOwned>(args: &Value, name: &str) -> Result<T, String> {
-    serde_json::from_value(args.get(name).cloned().unwrap_or(Value::Null)).map_err(|_| format!("missing or bad \"{name}\""))
+    serde_json::from_value(args.get(name).cloned().unwrap_or(Value::Null))
+        .map_err(|_| format!("missing or bad \"{name}\""))
 }

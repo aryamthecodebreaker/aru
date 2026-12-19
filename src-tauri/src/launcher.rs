@@ -36,7 +36,12 @@ pub const DEFAULT_HOTKEY: &str = "alt+space";
 /// "alt+space", "ctrl+alt+space", "win+shift+space"... `None` for "off" or
 /// anything that isn't modifiers plus Space (a bare Space would eat typing).
 pub fn parse_hotkey(s: &str) -> Option<Hotkey> {
-    let mut k = Hotkey { ctrl: false, alt: false, shift: false, win: false };
+    let mut k = Hotkey {
+        ctrl: false,
+        alt: false,
+        shift: false,
+        win: false,
+    };
     let mut space = false;
     for part in s.to_lowercase().split('+').map(str::trim) {
         match part {
@@ -54,9 +59,19 @@ pub fn parse_hotkey(s: &str) -> Option<Hotkey> {
 /// Names that are clutter in a launcher: uninstallers, readmes, help files.
 pub fn is_clutter(name: &str) -> bool {
     let n = name.to_lowercase();
-    ["uninstall", "readme", "read me", "release notes", "license", "documentation", "help file", "website", "on the web"]
-        .iter()
-        .any(|w| n.contains(w))
+    [
+        "uninstall",
+        "readme",
+        "read me",
+        "release notes",
+        "license",
+        "documentation",
+        "help file",
+        "website",
+        "on the web",
+    ]
+    .iter()
+    .any(|w| n.contains(w))
 }
 
 /// Keep one entry per name, the clutter out, sorted by name.
@@ -75,7 +90,13 @@ struct AppCache {
     icons: HashMap<String, Option<String>>,
 }
 
-static CACHE: LazyLock<Mutex<AppCache>> = LazyLock::new(|| Mutex::new(AppCache { apps: Vec::new(), at: None, icons: HashMap::new() }));
+static CACHE: LazyLock<Mutex<AppCache>> = LazyLock::new(|| {
+    Mutex::new(AppCache {
+        apps: Vec::new(),
+        at: None,
+        icons: HashMap::new(),
+    })
+});
 
 /// Installed apps, re-read at most every five minutes.
 pub fn apps() -> Vec<App> {
@@ -94,12 +115,20 @@ pub fn apps() -> Vec<App> {
 
 /// An app's icon as a PNG data URL, cached.
 pub fn icon(id: &str) -> Option<String> {
-    if let Some(hit) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).icons.get(id) {
+    if let Some(hit) = CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .icons
+        .get(id)
+    {
         return hit.clone();
     }
     let png = imp::icon_png(id, 64).map(|bytes| {
         use base64::Engine;
-        format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+        format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        )
     });
     let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if c.icons.len() > 400 {
@@ -152,13 +181,17 @@ pub fn hotkey_setting(app: &AppHandle) -> String {
     use tauri::Manager;
     let st = app.state::<crate::AppState>();
     let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
-    crate::db::get_setting(&db, "command.hotkey").filter(|s| !s.is_empty()).unwrap_or_else(|| "auto".to_string())
+    crate::db::get_setting(&db, "command.hotkey")
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "auto".to_string())
 }
 
 /// Register the shortcut and wait for it on a thread of its own.
 pub fn start_hotkey(app: &AppHandle) {
     let app = app.clone();
-    let _ = std::thread::Builder::new().name("aru-hotkey".into()).spawn(move || imp::hotkey_loop(&app));
+    let _ = std::thread::Builder::new()
+        .name("aru-hotkey".into())
+        .spawn(move || imp::hotkey_loop(&app));
 }
 
 /// Re-read `command.hotkey` (after it changes in Settings).
@@ -177,19 +210,23 @@ mod imp {
     use windows::core::{Interface, HSTRING, PWSTR};
     use windows::Win32::Foundation::{LPARAM, SIZE, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
-        HBITMAP, HGDIOBJ,
+        CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
     };
     use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_MULTITHREADED};
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_SPACE,
+        RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+        MOD_SHIFT, MOD_WIN, VK_SPACE,
     };
     use windows::Win32::UI::Shell::{
-        BHID_EnumItems, IEnumShellItems, IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY,
-        SIGDN_PARENTRELATIVEPARSING, SIIGBF_ICONONLY,
+        BHID_EnumItems, IEnumShellItems, IShellItem, IShellItemImageFactory,
+        SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+        SIIGBF_ICONONLY,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, PostThreadMessageW, MSG, WM_APP, WM_HOTKEY};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetMessageW, PostThreadMessageW, MSG, WM_APP, WM_HOTKEY,
+    };
 
     const ID: i32 = 0xA2;
     const WM_RELOAD: u32 = WM_APP + 1;
@@ -212,10 +249,14 @@ mod imp {
         com();
         let mut out = Vec::new();
         unsafe {
-            let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from("shell:AppsFolder"), None) else {
+            let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(
+                &HSTRING::from("shell:AppsFolder"),
+                None,
+            ) else {
                 return out;
             };
-            let Ok(items) = folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else {
+            let Ok(items) = folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems)
+            else {
                 return out;
             };
             loop {
@@ -225,7 +266,10 @@ mod imp {
                     break;
                 }
                 let Some(item) = one[0].take() else { break };
-                if let (Some(name), Some(id)) = (name_of(&item, SIGDN_NORMALDISPLAY), name_of(&item, SIGDN_PARENTRELATIVEPARSING)) {
+                if let (Some(name), Some(id)) = (
+                    name_of(&item, SIGDN_NORMALDISPLAY),
+                    name_of(&item, SIGDN_PARENTRELATIVEPARSING),
+                ) {
                     out.push(App { name, id });
                 }
                 if out.len() > 2000 {
@@ -239,14 +283,20 @@ mod imp {
     pub fn icon_png(id: &str, px: i32) -> Option<Vec<u8>> {
         com();
         unsafe {
-            let item = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(format!("shell:AppsFolder\\{id}")), None).ok()?;
+            let item = SHCreateItemFromParsingName::<_, _, IShellItem>(
+                &HSTRING::from(format!("shell:AppsFolder\\{id}")),
+                None,
+            )
+            .ok()?;
             let f: IShellItemImageFactory = item.cast().ok()?;
             let bmp: HBITMAP = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY).ok()?;
             let rgba = bitmap_rgba(bmp);
             let _ = DeleteObject(HGDIOBJ(bmp.0));
             let (w, h, px) = rgba?;
             let mut png = Vec::new();
-            image::RgbaImage::from_raw(w, h, px)?.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
+            image::RgbaImage::from_raw(w, h, px)?
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .ok()?;
             Some(png)
         }
     }
@@ -254,7 +304,12 @@ mod imp {
     /// Top-down RGBA pixels of a 32-bit bitmap.
     unsafe fn bitmap_rgba(bmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
         let mut info = BITMAP::default();
-        if GetObjectW(HGDIOBJ(bmp.0), std::mem::size_of::<BITMAP>() as i32, Some(&mut info as *mut _ as *mut _)) == 0 {
+        if GetObjectW(
+            HGDIOBJ(bmp.0),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut info as *mut _ as *mut _),
+        ) == 0
+        {
             return None;
         }
         let (w, h) = (info.bmWidth, info.bmHeight.abs());
@@ -275,7 +330,15 @@ mod imp {
         };
         let mut buf = vec![0u8; (w * h * 4) as usize];
         let dc = CreateCompatibleDC(None);
-        let lines = GetDIBits(dc, bmp, 0, h as u32, Some(buf.as_mut_ptr() as *mut _), &mut bi, DIB_RGB_COLORS);
+        let lines = GetDIBits(
+            dc,
+            bmp,
+            0,
+            h as u32,
+            Some(buf.as_mut_ptr() as *mut _),
+            &mut bi,
+            DIB_RGB_COLORS,
+        );
         let _ = DeleteDC(dc);
         if lines == 0 {
             return None;
@@ -284,7 +347,13 @@ mod imp {
         let any_alpha = buf.as_chunks::<4>().0.iter().any(|p| p[3] != 0);
         for p in buf.as_chunks_mut::<4>().0 {
             let a = if any_alpha { p[3] } else { 255 };
-            let un = |c: u8| if a == 0 || a == 255 { c } else { ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8 };
+            let un = |c: u8| {
+                if a == 0 || a == 255 {
+                    c
+                } else {
+                    ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8
+                }
+            };
             let (b, g, r) = (p[0], p[1], p[2]);
             p[0] = un(r);
             p[1] = un(g);
@@ -319,9 +388,15 @@ mod imp {
             }
             let setting = hotkey_setting(app);
             let tries = candidates(&setting);
-            let got = tries.iter().find(|h| parse_hotkey(h).is_some_and(register)).map(|h| h.to_string());
+            let got = tries
+                .iter()
+                .find(|h| parse_hotkey(h).is_some_and(register))
+                .map(|h| h.to_string());
             if got.is_none() && !tries.is_empty() {
-                crate::life::log(&format!("command bar shortcut ({}) is taken by another app", tries.join(", ")));
+                crate::life::log(&format!(
+                    "command bar shortcut ({}) is taken by another app",
+                    tries.join(", ")
+                ));
             }
             *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = got;
         };
@@ -362,10 +437,10 @@ mod imp {
     use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
     use std::sync::OnceLock;
 
-    #[cfg(target_os = "macos")]
-    pub use super::mac_apps::{icon_png, list_apps, open_app};
     #[cfg(target_os = "linux")]
     pub use super::linux_apps::{icon_png, list_apps, open_app};
+    #[cfg(target_os = "macos")]
+    pub use super::mac_apps::{icon_png, list_apps, open_app};
 
     struct Registered {
         manager: GlobalHotKeyManager,
@@ -422,9 +497,10 @@ mod imp {
         }
         match &got {
             Some(g) => crate::life::log(&format!("command bar shortcut: {g}")),
-            None if !tries.is_empty() => {
-                crate::life::log(&format!("command bar shortcut ({}) is taken by another app", tries.join(", ")))
-            }
+            None if !tries.is_empty() => crate::life::log(&format!(
+                "command bar shortcut ({}) is taken by another app",
+                tries.join(", ")
+            )),
             None => {}
         }
         // GNOME on Wayland only passes keys to an X11 app while it has the
@@ -464,7 +540,11 @@ mod imp {
     }
 
     fn other_hotkey(id: u32) -> bool {
-        HANDLERS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|f| f(id))
+        HANDLERS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|f| f(id))
     }
 
     pub fn poke(_thread: u32) {
@@ -481,8 +561,15 @@ mod mac_apps {
     use std::path::{Path, PathBuf};
 
     fn app_dirs() -> Vec<PathBuf> {
-        let mut dirs: Vec<PathBuf> =
-            ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities"].iter().map(PathBuf::from).collect();
+        let mut dirs: Vec<PathBuf> = [
+            "/Applications",
+            "/Applications/Utilities",
+            "/System/Applications",
+            "/System/Applications/Utilities",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
         if let Some(h) = std::env::var_os("HOME") {
             dirs.push(PathBuf::from(h).join("Applications"));
         }
@@ -491,7 +578,9 @@ mod mac_apps {
 
     /// `.app` bundles in `dir`, and one folder deeper (e.g. "Microsoft Office").
     fn bundles_in(dir: &Path, depth: u8, out: &mut Vec<App>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
         for e in rd.flatten() {
             let p = e.path();
             let name = e.file_name().to_string_lossy().to_string();
@@ -499,7 +588,10 @@ mod mac_apps {
                 continue;
             }
             if let Some(stem) = name.strip_suffix(".app") {
-                out.push(App { name: stem.to_string(), id: p.to_string_lossy().to_string() });
+                out.push(App {
+                    name: stem.to_string(),
+                    id: p.to_string_lossy().to_string(),
+                });
             } else if depth > 0 && p.is_dir() {
                 bundles_in(&p, depth - 1, out);
             }
@@ -519,9 +611,12 @@ mod mac_apps {
     }
 
     pub fn open_app(id: &str) -> Result<(), String> {
-        std::process::Command::new("/usr/bin/open").arg(id).spawn().map(|_| ()).map_err(|e| e.to_string())
+        std::process::Command::new("/usr/bin/open")
+            .arg(id)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
-
 }
 
 /// Linux: apps from the desktop entries every menu reads, opened the way the
@@ -532,7 +627,13 @@ mod linux_apps {
     use crate::system::linux;
 
     pub fn list_apps() -> Vec<App> {
-        linux::desktop_entries().into_iter().map(|e| App { name: e.name, id: e.path.to_string_lossy().to_string() }).collect()
+        linux::desktop_entries()
+            .into_iter()
+            .map(|e| App {
+                name: e.name,
+                id: e.path.to_string_lossy().to_string(),
+            })
+            .collect()
     }
 
     pub fn icon_png(id: &str, _px: i32) -> Option<Vec<u8>> {
@@ -546,7 +647,8 @@ mod linux_apps {
     }
 
     const KEYS: &str = "org.gnome.settings-daemon.plugins.media-keys";
-    const PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/aru-command-bar/";
+    const PATH: &str =
+        "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/aru-command-bar/";
 
     /// "ctrl+alt+space" -> "<Control><Alt>space"
     pub fn gnome_accel(k: &str) -> Option<String> {
@@ -571,18 +673,37 @@ mod linux_apps {
     /// runs `aru --command-bar`; the running Aru opens the bar). Only on
     /// GNOME under Wayland; elsewhere the X11 shortcut works by itself.
     pub fn sync_gnome_shortcut(hotkey: Option<&str>) {
-        if !linux::wayland_session() || !linux::desktop().contains("gnome") || !linux::has("gsettings") {
+        if !linux::wayland_session()
+            || !linux::desktop().contains("gnome")
+            || !linux::has("gsettings")
+        {
             return;
         }
-        let Ok(list) = linux::run("gsettings", &["get", KEYS, "custom-keybindings"]) else { return };
-        let mut paths: Vec<String> = list.split('\'').filter(|p| p.starts_with('/')).map(str::to_string).collect();
+        let Ok(list) = linux::run("gsettings", &["get", KEYS, "custom-keybindings"]) else {
+            return;
+        };
+        let mut paths: Vec<String> = list
+            .split('\'')
+            .filter(|p| p.starts_with('/'))
+            .map(str::to_string)
+            .collect();
         let had = paths.iter().any(|p| p == PATH);
         let schema = format!("{KEYS}.custom-keybinding:{PATH}");
         match hotkey.and_then(gnome_accel) {
             Some(accel) => {
-                let exe = std::env::var("APPIMAGE").ok().or_else(|| std::env::current_exe().ok().map(|p| p.to_string_lossy().to_string())).unwrap_or_else(|| "aru".into());
+                let exe = std::env::var("APPIMAGE")
+                    .ok()
+                    .or_else(|| {
+                        std::env::current_exe()
+                            .ok()
+                            .map(|p| p.to_string_lossy().to_string())
+                    })
+                    .unwrap_or_else(|| "aru".into());
                 let _ = linux::run("gsettings", &["set", &schema, "name", "Aru command bar"]);
-                let _ = linux::run("gsettings", &["set", &schema, "command", &format!("'{exe}' --command-bar")]);
+                let _ = linux::run(
+                    "gsettings",
+                    &["set", &schema, "command", &format!("'{exe}' --command-bar")],
+                );
                 let _ = linux::run("gsettings", &["set", &schema, "binding", &accel]);
                 if !had {
                     paths.push(PATH.to_string());
@@ -591,7 +712,14 @@ mod linux_apps {
             None if had => paths.retain(|p| p != PATH),
             None => return,
         }
-        let value = format!("[{}]", paths.iter().map(|p| format!("'{p}'")).collect::<Vec<_>>().join(", "));
+        let value = format!(
+            "[{}]",
+            paths
+                .iter()
+                .map(|p| format!("'{p}'"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         let _ = linux::run("gsettings", &["set", KEYS, "custom-keybindings", &value]);
     }
 }
@@ -616,28 +744,53 @@ mod tests {
     #[test]
     #[cfg(target_os = "linux")]
     fn gnome_accelerators() {
-        assert_eq!(linux_apps::gnome_accel("ctrl+alt+space").as_deref(), Some("<Control><Alt>space"));
+        assert_eq!(
+            linux_apps::gnome_accel("ctrl+alt+space").as_deref(),
+            Some("<Control><Alt>space")
+        );
         assert_eq!(linux_apps::gnome_accel("off"), None);
     }
 
     #[test]
     fn hotkeys_need_a_modifier_and_space() {
-        assert_eq!(parse_hotkey("alt+space"), Some(Hotkey { ctrl: false, alt: true, shift: false, win: false }));
-        assert_eq!(parse_hotkey("Ctrl + Alt + Space"), Some(Hotkey { ctrl: true, alt: true, shift: false, win: false }));
+        assert_eq!(
+            parse_hotkey("alt+space"),
+            Some(Hotkey {
+                ctrl: false,
+                alt: true,
+                shift: false,
+                win: false
+            })
+        );
+        assert_eq!(
+            parse_hotkey("Ctrl + Alt + Space"),
+            Some(Hotkey {
+                ctrl: true,
+                alt: true,
+                shift: false,
+                win: false
+            })
+        );
         assert!(parse_hotkey("win+shift+space").is_some());
         assert_eq!(parse_hotkey("off"), None);
         assert_eq!(parse_hotkey("space"), None);
         assert_eq!(parse_hotkey("shift+space"), None);
         assert_eq!(parse_hotkey("alt+k"), None);
         // Auto falls back when Alt+Space is taken; off tries nothing.
-        assert_eq!(candidates("auto"), ["alt+space", "ctrl+alt+space", "win+alt+space"]);
+        assert_eq!(
+            candidates("auto"),
+            ["alt+space", "ctrl+alt+space", "win+alt+space"]
+        );
         assert_eq!(candidates("ctrl+space"), ["ctrl+space"]);
         assert!(candidates("off").is_empty());
     }
 
     #[test]
     fn app_list_is_tidy() {
-        let a = |n: &str, id: &str| App { name: n.into(), id: id.into() };
+        let a = |n: &str, id: &str| App {
+            name: n.into(),
+            id: id.into(),
+        };
         let got = tidy(vec![
             a("spotify", "SpotifyAB.Spotify!Spotify"),
             a("Uninstall Foo", "foo-uninstall"),

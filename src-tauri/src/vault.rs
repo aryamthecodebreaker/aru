@@ -36,7 +36,10 @@ pub fn info(path: &str) -> VaultInfo {
     let p = Path::new(path);
     VaultInfo {
         path: path.to_string(),
-        name: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string()),
+        name: p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string()),
         exists: p.is_dir(),
     }
 }
@@ -58,7 +61,11 @@ pub struct Hit {
 /// `rel` must be a plain relative path: no `..`, no drive letters, no root.
 pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, String> {
     let rel_path = Path::new(rel);
-    if rel.is_empty() || rel_path.components().any(|c| !matches!(c, Component::Normal(_))) {
+    if rel.is_empty()
+        || rel_path
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_)))
+    {
         return Err("That path is outside the vault.".into());
     }
     Ok(root.join(rel_path))
@@ -69,9 +76,16 @@ fn skip(name: &str) -> bool {
 }
 
 fn walk(root: &Path, dir: &Path, depth: usize, budget: &mut usize) -> Vec<Node> {
-    let Ok(rd) = fs::read_dir(dir) else { return vec![] };
+    let Ok(rd) = fs::read_dir(dir) else {
+        return vec![];
+    };
     let mut entries: Vec<_> = rd.filter_map(Result::ok).collect();
-    entries.sort_by_key(|e| (!e.path().is_dir(), e.file_name().to_string_lossy().to_lowercase()));
+    entries.sort_by_key(|e| {
+        (
+            !e.path().is_dir(),
+            e.file_name().to_string_lossy().to_lowercase(),
+        )
+    });
     let mut out = vec![];
     for e in entries {
         if *budget == 0 {
@@ -82,16 +96,30 @@ fn walk(root: &Path, dir: &Path, depth: usize, budget: &mut usize) -> Vec<Node> 
             continue;
         }
         let path = e.path();
-        let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+        let rel = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
         if path.is_dir() {
             if depth >= 10 {
                 continue;
             }
             *budget -= 1;
-            out.push(Node { name, rel, dir: true, children: walk(root, &path, depth + 1, budget) });
+            out.push(Node {
+                name,
+                rel,
+                dir: true,
+                children: walk(root, &path, depth + 1, budget),
+            });
         } else if name.to_lowercase().ends_with(".md") {
             *budget -= 1;
-            out.push(Node { name: name.trim_end_matches(".md").to_string(), rel, dir: false, children: vec![] });
+            out.push(Node {
+                name: name.trim_end_matches(".md").to_string(),
+                rel,
+                dir: false,
+                children: vec![],
+            });
         }
     }
     out
@@ -131,13 +159,17 @@ pub fn create(root: &Path, rel: &str, body: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::AlreadyExists {
-            "A note with that name already exists.".to_string()
-        } else {
-            format!("Could not create note: {e}")
-        }
-    })?;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                "A note with that name already exists.".to_string()
+            } else {
+                format!("Could not create note: {e}")
+            }
+        })?;
     f.write_all(body.as_bytes()).map_err(|e| e.to_string())
 }
 
@@ -153,15 +185,32 @@ pub fn search(root: &Path, q: &str) -> Vec<Hit> {
         .filter_entry(|e| !skip(&e.file_name().to_string_lossy()) || e.depth() == 0)
         .filter_map(Result::ok)
     {
-        if !e.file_type().is_file() || !e.file_name().to_string_lossy().to_lowercase().ends_with(".md") {
+        if !e.file_type().is_file()
+            || !e
+                .file_name()
+                .to_string_lossy()
+                .to_lowercase()
+                .ends_with(".md")
+        {
             continue;
         }
-        let rel = e.path().strip_prefix(root).unwrap_or(e.path()).to_string_lossy().replace('\\', "/");
+        let rel = e
+            .path()
+            .strip_prefix(root)
+            .unwrap_or(e.path())
+            .to_string_lossy()
+            .replace('\\', "/");
         if rel.to_lowercase().contains(&needle) {
-            hits.push(Hit { rel: rel.clone(), line: String::new() });
+            hits.push(Hit {
+                rel: rel.clone(),
+                line: String::new(),
+            });
         } else if let Ok(text) = fs::read_to_string(e.path()) {
             if let Some(line) = text.lines().find(|l| l.to_lowercase().contains(&needle)) {
-                hits.push(Hit { rel, line: line.chars().take(160).collect() });
+                hits.push(Hit {
+                    rel,
+                    line: line.chars().take(160).collect(),
+                });
             }
         }
         if hits.len() >= 60 {
@@ -216,7 +265,10 @@ mod tests {
         assert!(create(&dir, "x.txt", "no").is_err());
         create(&dir, "Fresh.md", "# Fresh\n").unwrap();
         assert_eq!(read(&dir, "Fresh.md").unwrap(), "# Fresh\n");
-        assert_eq!(read(&dir, "Daily/2026-12-03.md").unwrap(), "# Today\nbuy milk");
+        assert_eq!(
+            read(&dir, "Daily/2026-12-03.md").unwrap(),
+            "# Today\nbuy milk"
+        );
         let t = tree(&dir);
         assert_eq!(t.len(), 2);
         assert_eq!(t[0].children[0].name, "2026-12-03");

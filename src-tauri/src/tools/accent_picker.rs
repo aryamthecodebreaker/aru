@@ -10,11 +10,20 @@ use tauri::AppHandle;
 
 pub fn call(app: &AppHandle, action: &str, args: Value) -> Result<Value, String> {
     match action {
-        "status" => Ok(json!({ "on": kit::on(app, "tool.accent-picker.on", false), "supported": cfg!(windows) })),
+        "status" => Ok(
+            json!({ "on": kit::on(app, "tool.accent-picker.on", false), "supported": cfg!(windows) }),
+        ),
         // The choices for one key, for the panel's cheat sheet.
         "list" => {
-            let key = args.get("key").and_then(Value::as_str).and_then(|s| s.chars().next()).unwrap_or('a');
-            Ok(json!(kit::accents::for_key(key.to_ascii_lowercase(), key.is_uppercase())))
+            let key = args
+                .get("key")
+                .and_then(Value::as_str)
+                .and_then(|s| s.chars().next())
+                .unwrap_or('a');
+            Ok(json!(kit::accents::for_key(
+                key.to_ascii_lowercase(),
+                key.is_uppercase()
+            )))
         }
         _ => Err(super::unknown("accent-picker", action)),
     }

@@ -40,7 +40,9 @@ pub struct Screen {
 /// `(prot(monitor)type(lcd)vcp(10 12 60(0F 11 12) 62)mccs_ver(2.2))`.
 pub fn parse_caps(caps: &str) -> Vec<(u8, Vec<u32>)> {
     let lower = caps.to_ascii_lowercase();
-    let Some(start) = lower.find("vcp(") else { return Vec::new() };
+    let Some(start) = lower.find("vcp(") else {
+        return Vec::new();
+    };
     let bytes = lower.as_bytes();
     let mut i = start + 4;
     let mut depth = 1;
@@ -132,8 +134,10 @@ mod imp {
     use super::*;
     use windows::core::BOOL;
     use windows::Win32::Devices::Display::{
-        CapabilitiesRequestAndCapabilitiesReply, DestroyPhysicalMonitors, GetCapabilitiesStringLength, GetNumberOfPhysicalMonitorsFromHMONITOR,
-        GetPhysicalMonitorsFromHMONITOR, GetVCPFeatureAndVCPFeatureReply, SetVCPFeature, PHYSICAL_MONITOR,
+        CapabilitiesRequestAndCapabilitiesReply, DestroyPhysicalMonitors,
+        GetCapabilitiesStringLength, GetNumberOfPhysicalMonitorsFromHMONITOR,
+        GetPhysicalMonitorsFromHMONITOR, GetVCPFeatureAndVCPFeatureReply, SetVCPFeature,
+        PHYSICAL_MONITOR,
     };
     use windows::Win32::Foundation::{LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
@@ -145,7 +149,8 @@ mod imp {
         }
         let mut out: Vec<HMONITOR> = Vec::new();
         unsafe {
-            let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut out as *mut _ as isize));
+            let _ =
+                EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut out as *mut _ as isize));
         }
         out
     }
@@ -176,13 +181,24 @@ mod imp {
 
     fn get(p: &PHYSICAL_MONITOR, code: u8) -> Option<Level> {
         let (mut cur, mut max) = (0u32, 0u32);
-        let ok = unsafe { GetVCPFeatureAndVCPFeatureReply(p.hPhysicalMonitor, code, None, &mut cur, Some(&mut max)) } != 0;
+        let ok = unsafe {
+            GetVCPFeatureAndVCPFeatureReply(
+                p.hPhysicalMonitor,
+                code,
+                None,
+                &mut cur,
+                Some(&mut max),
+            )
+        } != 0;
         (ok && max > 0).then_some(Level { value: cur, max })
     }
 
     fn caps(p: &PHYSICAL_MONITOR) -> Vec<(u8, Vec<u32>)> {
         let mut len = 0u32;
-        if unsafe { GetCapabilitiesStringLength(p.hPhysicalMonitor, &mut len) } == 0 || len == 0 || len > 8192 {
+        if unsafe { GetCapabilitiesStringLength(p.hPhysicalMonitor, &mut len) } == 0
+            || len == 0
+            || len > 8192
+        {
             return Vec::new();
         }
         let mut buf = vec![0u8; len as usize];
@@ -203,7 +219,10 @@ mod imp {
             id: "internal".into(),
             name: "Built-in screen".into(),
             internal: true,
-            brightness: Some(Level { value: v.min(100), max: 100 }),
+            brightness: Some(Level {
+                value: v.min(100),
+                max: 100,
+            }),
             contrast: None,
             volume: None,
             input: None,
@@ -235,11 +254,31 @@ mod imp {
                 return None;
             }
             let caps = caps(p);
-            let inputs = caps.iter().find(|(c, _)| *c == INPUT).map(|(_, v)| v.clone()).unwrap_or_default();
+            let inputs = caps
+                .iter()
+                .find(|(c, _)| *c == INPUT)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default();
             let raw = p.szPhysicalMonitorDescription;
-            let desc = String::from_utf16_lossy(&raw).trim_end_matches('\0').trim().to_string();
-            let name = if desc.is_empty() || desc.contains("Generic") { format!("Monitor {n}") } else { desc };
-            Some(Screen { id, name, internal: false, brightness, contrast, volume, input, inputs })
+            let desc = String::from_utf16_lossy(&raw)
+                .trim_end_matches('\0')
+                .trim()
+                .to_string();
+            let name = if desc.is_empty() || desc.contains("Generic") {
+                format!("Monitor {n}")
+            } else {
+                desc
+            };
+            Some(Screen {
+                id,
+                name,
+                internal: false,
+                brightness,
+                contrast,
+                volume,
+                input,
+                inputs,
+            })
         }));
         if out.is_empty() {
             return Err("No screen here can be changed from Windows. External monitors need DDC/CI switched on in their own menu.".into());
@@ -261,12 +300,20 @@ mod imp {
                 .creation_flags_hidden()
                 .status()
                 .map_err(|e| e.to_string())?;
-            return if st.success() { Ok(()) } else { Err("Windows didn't change the brightness".into()) };
+            return if st.success() {
+                Ok(())
+            } else {
+                Err("Windows didn't change the brightness".into())
+            };
         }
-        let done = with_physical(|pid, p| (pid == id).then(|| unsafe { SetVCPFeature(p.hPhysicalMonitor, code, value) } != 0));
+        let done = with_physical(|pid, p| {
+            (pid == id).then(|| unsafe { SetVCPFeature(p.hPhysicalMonitor, code, value) } != 0)
+        });
         match done.first() {
             Some(true) => Ok(()),
-            Some(false) => Err("The monitor didn't accept that. Check DDC/CI is on in its menu.".into()),
+            Some(false) => {
+                Err("The monitor didn't accept that. Check DDC/CI is on in its menu.".into())
+            }
             None => Err("That monitor isn't connected any more".into()),
         }
     }
@@ -292,9 +339,18 @@ mod tests {
         let caps = "(prot(monitor)type(LCD)model(P2419H)cmds(01 02 03 07 0C E3 F3)vcp(02 04 05 08 10 12 14(05 08 0B 0C) 16 18 1A 52 60(0F 11 12) AA(01 02) AC AE B2 B6 C6 C8 C9 D6(01 04 05) DC(00 03 05) DF E0 E1 E2(00 1D 02 04 0E 12 14) F0(0C) F1 F2 FD)mswhql(1)asset_eep(40)mccs_ver(2.1))";
         let v = parse_caps(caps);
         assert!(v.iter().any(|(c, _)| *c == 0x10));
-        assert_eq!(v.iter().find(|(c, _)| *c == 0x60).map(|(_, l)| l.clone()), Some(vec![0x0F, 0x11, 0x12]));
-        assert_eq!(v.iter().find(|(c, _)| *c == 0x14).map(|(_, l)| l.len()), Some(4));
-        assert!(!v.iter().any(|(c, _)| *c == 0x01), "cmds() are not vcp codes");
+        assert_eq!(
+            v.iter().find(|(c, _)| *c == 0x60).map(|(_, l)| l.clone()),
+            Some(vec![0x0F, 0x11, 0x12])
+        );
+        assert_eq!(
+            v.iter().find(|(c, _)| *c == 0x14).map(|(_, l)| l.len()),
+            Some(4)
+        );
+        assert!(
+            !v.iter().any(|(c, _)| *c == 0x01),
+            "cmds() are not vcp codes"
+        );
         assert!(parse_caps("garbage").is_empty());
     }
 

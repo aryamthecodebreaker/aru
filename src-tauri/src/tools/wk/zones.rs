@@ -26,7 +26,12 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn from_settings(zones: Option<&str>, gap: Option<&str>, drag: Option<&str>, keys: Option<&str>) -> Config {
+    pub fn from_settings(
+        zones: Option<&str>,
+        gap: Option<&str>,
+        drag: Option<&str>,
+        keys: Option<&str>,
+    ) -> Config {
         let mut z = geom::parse_zones(zones);
         if z.is_empty() {
             z = default_zones();
@@ -42,7 +47,26 @@ impl Config {
 
 /// Until you pick one: a wide middle with two sides, the most used layout.
 pub fn default_zones() -> Vec<Zone> {
-    vec![Zone { x: 0.0, y: 0.0, w: 0.25, h: 1.0 }, Zone { x: 0.25, y: 0.0, w: 0.5, h: 1.0 }, Zone { x: 0.75, y: 0.0, w: 0.25, h: 1.0 }]
+    vec![
+        Zone {
+            x: 0.0,
+            y: 0.0,
+            w: 0.25,
+            h: 1.0,
+        },
+        Zone {
+            x: 0.25,
+            y: 0.0,
+            w: 0.5,
+            h: 1.0,
+        },
+        Zone {
+            x: 0.75,
+            y: 0.0,
+            w: 0.25,
+            h: 1.0,
+        },
+    ]
 }
 
 static CONFIG: Mutex<Option<Config>> = Mutex::new(None);
@@ -50,7 +74,11 @@ static CONFIG: Mutex<Option<Config>> = Mutex::new(None);
 static PLACED: Mutex<Option<HashMap<isize, usize>>> = Mutex::new(None);
 
 pub fn config() -> Config {
-    CONFIG.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| Config::from_settings(None, None, None, None))
+    CONFIG
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_else(|| Config::from_settings(None, None, None, None))
 }
 
 fn remember(h: isize, zone: usize) {
@@ -63,12 +91,23 @@ fn remember(h: isize, zone: usize) {
 }
 
 fn placed(h: isize) -> Option<usize> {
-    PLACED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&h).copied())
+    PLACED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(&h).copied())
 }
 
 /// Apply new settings (from Settings or the panel).
 pub fn configure(app: &AppHandle, cfg: Config) {
-    let changed_keys = { CONFIG.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|c| c.keys) != Some(cfg.keys) };
+    let changed_keys = {
+        CONFIG
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|c| c.keys)
+            != Some(cfg.keys)
+    };
     *CONFIG.lock().unwrap_or_else(|e| e.into_inner()) = Some(cfg.clone());
     if changed_keys {
         imp::reload_keys(app);
@@ -82,12 +121,18 @@ pub fn start(app: &AppHandle) {
 /// Put the window you're using into zone `index` on its own screen.
 pub fn snap(index: usize) -> Result<String, String> {
     let cfg = config();
-    let zone = cfg.zones.get(index).ok_or("That zone isn't in the layout")?;
-    let (h, name) = imp::target().ok_or("Click the window you want to place first, then pick a zone.")?;
+    let zone = cfg
+        .zones
+        .get(index)
+        .ok_or("That zone isn't in the layout")?;
+    let (h, name) =
+        imp::target().ok_or("Click the window you want to place first, then pick a zone.")?;
     let work = imp::work_of(h).ok_or("Can't find that window's screen")?;
     let r = geom::zone_rect(zone, &work, cfg.gap);
     if !imp::move_to(h, &r) {
-        return Err(imp::problem().unwrap_or_else(|| format!("{name} wouldn't move. Apps running as administrator can't be moved by Aru.")));
+        return Err(imp::problem().unwrap_or_else(|| {
+            format!("{name} wouldn't move. Apps running as administrator can't be moved by Aru.")
+        }));
     }
     remember(h, index);
     Ok(name)
@@ -97,7 +142,8 @@ pub fn snap(index: usize) -> Result<String, String> {
 pub fn step(forward: bool) -> Result<String, String> {
     let cfg = config();
     let (h, _) = imp::target().ok_or("No window to move")?;
-    let next = geom::step_zone(placed(h), cfg.zones.len(), forward).ok_or("The layout has no zones")?;
+    let next =
+        geom::step_zone(placed(h), cfg.zones.len(), forward).ok_or("The layout has no zones")?;
     snap(next)
 }
 
@@ -146,20 +192,24 @@ mod imp {
     use windows::core::w;
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, FrameRect, InvalidateRect, SelectObject, SetBkMode,
-        SetTextColor, DT_CENTER, DT_SINGLELINE, DT_VCENTER, HDC, PAINTSTRUCT, TRANSPARENT,
+        BeginPaint, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect,
+        FrameRect, InvalidateRect, SelectObject, SetBkMode, SetTextColor, DT_CENTER, DT_SINGLELINE,
+        DT_VCENTER, HDC, PAINTSTRUCT, TRANSPARENT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_WIN, VK_LEFT, VK_RIGHT, VK_SHIFT,
+        GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT,
+        MOD_CONTROL, MOD_NOREPEAT, MOD_WIN, VK_LEFT, VK_RIGHT, VK_SHIFT,
     };
-    use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, PostMessageW, PostThreadMessageW, RegisterClassW,
-        SetLayeredWindowAttributes, SetWindowPos, ShowWindow, TranslateMessage, HWND_TOPMOST, LWA_ALPHA, LWA_COLORKEY, MSG, SWP_NOACTIVATE,
-        SWP_SHOWWINDOW, SW_HIDE, WM_APP, WM_ERASEBKGND, WM_HOTKEY, WM_PAINT, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, PostMessageW,
+        PostThreadMessageW, RegisterClassW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow,
+        TranslateMessage, HWND_TOPMOST, LWA_ALPHA, LWA_COLORKEY, MSG, SWP_NOACTIVATE,
+        SWP_SHOWWINDOW, SW_HIDE, WM_APP, WM_ERASEBKGND, WM_HOTKEY, WM_PAINT, WNDCLASSW,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+        WS_POPUP,
     };
 
     const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
@@ -175,7 +225,9 @@ mod imp {
 
     pub fn target() -> Option<(isize, String)> {
         let h = win::target_window()?;
-        let name = win::exe_of_pid(win::pid_of(h)).map(|p| win::exe_name(&p)).unwrap_or_else(|| "That window".into());
+        let name = win::exe_of_pid(win::pid_of(h))
+            .map(|p| win::exe_name(&p))
+            .unwrap_or_else(|| "That window".into());
         Some((h, name))
     }
     pub fn work_of(h: isize) -> Option<Rect> {
@@ -192,7 +244,9 @@ mod imp {
     }
     pub fn windows_to_fill() -> Vec<(isize, Rect)> {
         let target = win::target_window();
-        let work = target.and_then(win::work_of).or_else(|| win::screens().into_iter().next());
+        let work = target
+            .and_then(win::work_of)
+            .or_else(|| win::screens().into_iter().next());
         let Some(work) = work else { return Vec::new() };
         win::app_windows()
             .into_iter()
@@ -235,9 +289,21 @@ mod imp {
     unsafe extern "system" fn overlay_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         match msg {
             WM_SHOW => {
-                let work = DRAWN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|d| d.work);
+                let work = DRAWN
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                    .map(|d| d.work);
                 if let Some(r) = work {
-                    let _ = SetWindowPos(h, Some(HWND_TOPMOST), r.x, r.y, r.w, r.h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                    let _ = SetWindowPos(
+                        h,
+                        Some(HWND_TOPMOST),
+                        r.x,
+                        r.y,
+                        r.w,
+                        r.h,
+                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    );
                     let _ = InvalidateRect(Some(h), None, true);
                 }
                 LRESULT(0)
@@ -261,31 +327,71 @@ mod imp {
     unsafe fn paint(dc: HDC) {
         let guard = DRAWN.lock().unwrap_or_else(|e| e.into_inner());
         let Some(d) = guard.as_ref() else { return };
-        let all = RECT { left: 0, top: 0, right: d.work.w, bottom: d.work.h };
+        let all = RECT {
+            left: 0,
+            top: 0,
+            right: d.work.w,
+            bottom: d.work.h,
+        };
         let key = CreateSolidBrush(colour(0xFF00FF));
         FillRect(dc, &all, key);
         let _ = DeleteObject(key.into());
-        let local = Rect { x: 0, y: 0, w: d.work.w, h: d.work.h };
-        let font = CreateFontW(-(d.work.h / 9).clamp(28, 120), 0, 0, 0, 600, 0, 0, 0, Default::default(), Default::default(), Default::default(), Default::default(), 0, w!("Segoe UI"));
+        let local = Rect {
+            x: 0,
+            y: 0,
+            w: d.work.w,
+            h: d.work.h,
+        };
+        let font = CreateFontW(
+            -(d.work.h / 9).clamp(28, 120),
+            0,
+            0,
+            0,
+            600,
+            0,
+            0,
+            0,
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            0,
+            w!("Segoe UI"),
+        );
         let old_font = SelectObject(dc, font.into());
         SetBkMode(dc, TRANSPARENT);
         for (i, z) in d.zones.iter().enumerate() {
             let r = geom::zone_rect(z, &local, d.gap.max(6));
-            let rc = RECT { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() };
+            let rc = RECT {
+                left: r.x,
+                top: r.y,
+                right: r.right(),
+                bottom: r.bottom(),
+            };
             let hot = d.hover == Some(i);
             let fill = CreateSolidBrush(colour(if hot { 0xFFB23F } else { 0x141416 }));
             FillRect(dc, &rc, fill);
             let _ = DeleteObject(fill.into());
             let edge = CreateSolidBrush(colour(if hot { 0xFFD089 } else { 0xFFB23F }));
             for k in 0..3 {
-                let e = RECT { left: rc.left + k, top: rc.top + k, right: rc.right - k, bottom: rc.bottom - k };
+                let e = RECT {
+                    left: rc.left + k,
+                    top: rc.top + k,
+                    right: rc.right - k,
+                    bottom: rc.bottom - k,
+                };
                 FrameRect(dc, &e, edge);
             }
             let _ = DeleteObject(edge.into());
             SetTextColor(dc, colour(if hot { 0x1A1206 } else { 0xFFB23F }));
             let mut label: Vec<u16> = (i + 1).to_string().encode_utf16().collect();
             let mut t = rc;
-            DrawTextW(dc, &mut label, &mut t, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(
+                dc,
+                &mut label,
+                &mut t,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            );
         }
         SelectObject(dc, old_font);
         let _ = DeleteObject(font.into());
@@ -294,10 +400,29 @@ mod imp {
     unsafe fn make_overlay() {
         let class = w!("AruZonesOverlay");
         let inst = GetModuleHandleW(None).unwrap_or_default();
-        let wc = WNDCLASSW { lpfnWndProc: Some(overlay_proc), hInstance: inst.into(), lpszClassName: class, ..Default::default() };
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(overlay_proc),
+            hInstance: inst.into(),
+            lpszClassName: class,
+            ..Default::default()
+        };
         RegisterClassW(&wc);
-        let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let Ok(h) = CreateWindowExW(ex, class, w!(""), WS_POPUP, 0, 0, 10, 10, None, None, Some(inst.into()), None) else {
+        let ex =
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        let Ok(h) = CreateWindowExW(
+            ex,
+            class,
+            w!(""),
+            WS_POPUP,
+            0,
+            0,
+            10,
+            10,
+            None,
+            None,
+            Some(inst.into()),
+            None,
+        ) else {
             crate::life::log("zones: overlay window refused");
             return;
         };
@@ -306,7 +431,12 @@ mod imp {
     }
 
     fn show_overlay(work: &Rect, hover: Option<usize>, cfg: &Config) {
-        *DRAWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Drawn { work: *work, zones: cfg.zones.clone(), gap: cfg.gap, hover });
+        *DRAWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Drawn {
+            work: *work,
+            zones: cfg.zones.clone(),
+            gap: cfg.gap,
+            hover,
+        });
         let h = OVERLAY.load(Ordering::SeqCst);
         if h != 0 {
             unsafe {
@@ -364,7 +494,15 @@ mod imp {
         }
     }
 
-    unsafe extern "system" fn on_event(_hook: HWINEVENTHOOK, event: u32, hwnd: HWND, id_object: i32, _child: i32, _thread: u32, _time: u32) {
+    unsafe extern "system" fn on_event(
+        _hook: HWINEVENTHOOK,
+        event: u32,
+        hwnd: HWND,
+        id_object: i32,
+        _child: i32,
+        _thread: u32,
+        _time: u32,
+    ) {
         if id_object != 0 {
             return;
         }
@@ -373,7 +511,9 @@ mod imp {
             EVENT_SYSTEM_FOREGROUND => win::remember_foreground(h),
             EVENT_SYSTEM_MOVESIZESTART => {
                 if !DRAGGING.swap(true, Ordering::SeqCst) {
-                    let _ = std::thread::Builder::new().name("aru-zones-drag".into()).spawn(move || track(h));
+                    let _ = std::thread::Builder::new()
+                        .name("aru-zones-drag".into())
+                        .spawn(move || track(h));
                 }
             }
             EVENT_SYSTEM_MOVESIZEEND => DRAGGING.store(false, Ordering::SeqCst),
@@ -403,7 +543,10 @@ mod imp {
                 taken.push("Right".into());
             }
             if !taken.is_empty() {
-                crate::life::log(&format!("zones: Ctrl+Alt+Win+{} taken by another app", taken.join("/")));
+                crate::life::log(&format!(
+                    "zones: Ctrl+Alt+Win+{} taken by another app",
+                    taken.join("/")
+                ));
             }
         }
     }
@@ -412,32 +555,52 @@ mod imp {
         if APP.set(app.clone()).is_err() {
             return;
         }
-        let _ = std::thread::Builder::new().name("aru-wintools".into()).spawn(|| unsafe {
-            THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
-            let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
-            let _fg = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_event), 0, 0, flags);
-            let _mv = SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, None, Some(on_event), 0, 0, flags);
-            make_overlay();
-            register_keys(config().keys);
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                if msg.message == WM_HOTKEY {
-                    if let Some(app) = APP.get() {
-                        let id = msg.wParam.0 as u32;
-                        let app = app.clone();
-                        // Off this thread: moving windows can take a moment.
-                        std::thread::spawn(move || crate::life::guarded(move || hotkey_action(&app, id)));
+        let _ = std::thread::Builder::new()
+            .name("aru-wintools".into())
+            .spawn(|| unsafe {
+                THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+                let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+                let _fg = SetWinEventHook(
+                    EVENT_SYSTEM_FOREGROUND,
+                    EVENT_SYSTEM_FOREGROUND,
+                    None,
+                    Some(on_event),
+                    0,
+                    0,
+                    flags,
+                );
+                let _mv = SetWinEventHook(
+                    EVENT_SYSTEM_MOVESIZESTART,
+                    EVENT_SYSTEM_MOVESIZEEND,
+                    None,
+                    Some(on_event),
+                    0,
+                    0,
+                    flags,
+                );
+                make_overlay();
+                register_keys(config().keys);
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    if msg.message == WM_HOTKEY {
+                        if let Some(app) = APP.get() {
+                            let id = msg.wParam.0 as u32;
+                            let app = app.clone();
+                            // Off this thread: moving windows can take a moment.
+                            std::thread::spawn(move || {
+                                crate::life::guarded(move || hotkey_action(&app, id))
+                            });
+                        }
+                        continue;
                     }
-                    continue;
+                    if msg.message == WM_RELOAD {
+                        register_keys(config().keys);
+                        continue;
+                    }
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
                 }
-                if msg.message == WM_RELOAD {
-                    register_keys(config().keys);
-                    continue;
-                }
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        });
+            });
     }
 
     pub fn reload_keys(_app: &AppHandle) {
@@ -476,8 +639,13 @@ mod imp {
     }
     pub fn windows_to_fill() -> Vec<(isize, Rect)> {
         // One window per app (each app's focused window), on the main screen.
-        let Some(work) = mac::screens().into_iter().next() else { return Vec::new() };
-        mac::regular_apps_front_to_back().into_iter().map(|pid| (pid as isize, work)).collect()
+        let Some(work) = mac::screens().into_iter().next() else {
+            return Vec::new();
+        };
+        mac::regular_apps_front_to_back()
+            .into_iter()
+            .map(|pid| (pid as isize, work))
+            .collect()
     }
     pub fn start(app: &AppHandle) {
         mac::start_tracking(app);
@@ -485,7 +653,12 @@ mod imp {
         // Our shortcuts arrive on global-hotkey's one shared channel, read
         // by the command bar's loop: claim ours there.
         crate::launcher::add_hotkey_handler(Box::new(move |id| {
-            let action = KEYS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k.id() == id).map(|(_, a)| *a);
+            let action = KEYS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .find(|(k, _)| k.id() == id)
+                .map(|(_, a)| *a);
             match action {
                 Some(n) => {
                     let a = a.clone();
@@ -527,8 +700,22 @@ mod imp {
                 return;
             }
             let mods = Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER;
-            let digits = [Code::Digit1, Code::Digit2, Code::Digit3, Code::Digit4, Code::Digit5, Code::Digit6, Code::Digit7, Code::Digit8, Code::Digit9];
-            let mut want: Vec<(HotKey, u32)> = digits.iter().enumerate().map(|(i, c)| (HotKey::new(Some(mods), *c), i as u32 + 1)).collect();
+            let digits = [
+                Code::Digit1,
+                Code::Digit2,
+                Code::Digit3,
+                Code::Digit4,
+                Code::Digit5,
+                Code::Digit6,
+                Code::Digit7,
+                Code::Digit8,
+                Code::Digit9,
+            ];
+            let mut want: Vec<(HotKey, u32)> = digits
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (HotKey::new(Some(mods), *c), i as u32 + 1))
+                .collect();
             want.push((HotKey::new(Some(mods), Code::ArrowLeft), 10));
             want.push((HotKey::new(Some(mods), Code::ArrowRight), 11));
             for (k, a) in want {
@@ -575,7 +762,12 @@ mod tests {
         assert_eq!(c.zones, default_zones());
         assert_eq!(c.gap, 8);
         assert!(c.drag && c.keys);
-        let c = Config::from_settings(Some(r#"[{"x":0,"y":0,"w":1,"h":1}]"#), Some("200"), Some("0"), Some("0"));
+        let c = Config::from_settings(
+            Some(r#"[{"x":0,"y":0,"w":1,"h":1}]"#),
+            Some("200"),
+            Some("0"),
+            Some("0"),
+        );
         assert_eq!(c.zones.len(), 1);
         assert_eq!(c.gap, 64);
         assert!(!c.drag && !c.keys);

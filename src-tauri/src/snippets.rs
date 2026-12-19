@@ -25,10 +25,14 @@ pub const KEEP: usize = 64;
 /// no whitespace, the phrase non-empty, first one wins on repeats. Longest
 /// shortcut first, so `;addr2` is tried before `;addr`.
 pub fn parse(json: Option<&str>) -> Vec<Snippet> {
-    let raw: Vec<Snippet> = json.and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
+    let raw: Vec<Snippet> = json
+        .and_then(|j| serde_json::from_str(j).ok())
+        .unwrap_or_default();
     let mut out: Vec<Snippet> = Vec::new();
     for s in raw {
-        let ok = s.trigger.chars().count() >= 2 && !s.trigger.chars().any(char::is_whitespace) && !s.text.is_empty();
+        let ok = s.trigger.chars().count() >= 2
+            && !s.trigger.chars().any(char::is_whitespace)
+            && !s.text.is_empty();
         if ok && !out.iter().any(|o| o.trigger == s.trigger) {
             out.push(s);
         }
@@ -47,7 +51,11 @@ pub fn push(buf: &mut String, c: char) {
     buf.push(c);
     let n = buf.chars().count();
     if n > KEEP {
-        let cut = buf.char_indices().nth(n - KEEP).map(|(i, _)| i).unwrap_or(0);
+        let cut = buf
+            .char_indices()
+            .nth(n - KEEP)
+            .map(|(i, _)| i)
+            .unwrap_or(0);
         buf.drain(..cut);
     }
 }
@@ -68,13 +76,15 @@ mod imp {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, GetKeyState, GetKeyboardLayout, SendInput, ToUnicodeEx, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
-        KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU,
-        VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB,
+        GetAsyncKeyState, GetKeyState, GetKeyboardLayout, SendInput, ToUnicodeEx, INPUT, INPUT_0,
+        INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
+        VIRTUAL_KEY, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RETURN, VK_RWIN,
+        VK_SHIFT, VK_TAB,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, PostThreadMessageW,
-        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT,
+        CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW,
+        GetWindowThreadProcessId, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT,
         WM_SYSKEYDOWN,
     };
 
@@ -86,7 +96,11 @@ mod imp {
         buf: String,
         window: isize,
     }
-    static TYPED: Mutex<Typed> = Mutex::new(Typed { list: Vec::new(), buf: String::new(), window: 0 });
+    static TYPED: Mutex<Typed> = Mutex::new(Typed {
+        list: Vec::new(),
+        buf: String::new(),
+        window: 0,
+    });
     /// Thread id of the running hook thread, 0 when off.
     static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
     static TYPER: OnceLock<Mutex<Sender<(usize, String)>>> = OnceLock::new();
@@ -113,7 +127,14 @@ mod imp {
         let mut out = [0u16; 4];
         let n = unsafe {
             let tid = GetWindowThreadProcessId(fg, None);
-            ToUnicodeEx(vk, scan, &state, &mut out, 0x4, Some(GetKeyboardLayout(tid)))
+            ToUnicodeEx(
+                vk,
+                scan,
+                &state,
+                &mut out,
+                0x4,
+                Some(GetKeyboardLayout(tid)),
+            )
         };
         if n != 1 {
             return None;
@@ -141,7 +162,11 @@ mod imp {
         }
         let vkey = VIRTUAL_KEY(vk as u16);
         // Modifiers alone change nothing.
-        if [0x10, 0x11, 0x12, 0x14, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C].contains(&vk) {
+        if [
+            0x10, 0x11, 0x12, 0x14, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C,
+        ]
+        .contains(&vk)
+        {
             return false;
         }
         if vkey == VK_BACK {
@@ -157,19 +182,29 @@ mod imp {
         }
         // VK_PACKET carries the character itself (on-screen keyboards, remote
         // desktop, automation); anything else goes through the layout.
-        let typed = if vk == 0xE7 { char::from_u32(scan).filter(|c| !c.is_control()) } else { char_for(vk, scan, fg) };
+        let typed = if vk == 0xE7 {
+            char::from_u32(scan).filter(|c| !c.is_control())
+        } else {
+            char_for(vk, scan, fg)
+        };
         let Some(c) = typed else {
             // Enter, Tab, arrows, Escape and friends end the word.
             t.buf.clear();
             return false;
         };
         push(&mut t.buf, c);
-        let Some(s) = find(&t.buf, &t.list) else { return false };
+        let Some(s) = find(&t.buf, &t.list) else {
+            return false;
+        };
         let erase = s.trigger.chars().count() - 1;
         let text = s.text.clone();
         t.buf.clear();
         match TYPER.get() {
-            Some(tx) => tx.lock().unwrap_or_else(|e| e.into_inner()).send((erase, text)).is_ok(),
+            Some(tx) => tx
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .send((erase, text))
+                .is_ok(),
             None => false,
         }
     }
@@ -178,14 +213,39 @@ mod imp {
         INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 {
-                ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, time: 0, dwExtraInfo: MARK },
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: if up {
+                        KEYEVENTF_KEYUP
+                    } else {
+                        KEYBD_EVENT_FLAGS(0)
+                    },
+                    time: 0,
+                    dwExtraInfo: MARK,
+                },
             },
         }
     }
 
     fn unit(u: u16, up: bool) -> INPUT {
-        let flags = if up { KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } else { KEYEVENTF_UNICODE };
-        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: u, dwFlags: flags, time: 0, dwExtraInfo: MARK } } }
+        let flags = if up {
+            KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+        } else {
+            KEYEVENTF_UNICODE
+        };
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(0),
+                    wScan: u,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: MARK,
+                },
+            },
+        }
     }
 
     fn send(seq: &mut Vec<INPUT>) {
@@ -208,7 +268,12 @@ mod imp {
             match c {
                 '\r' => {}
                 '\n' => {
-                    seq.extend([key(VK_SHIFT, false), key(VK_RETURN, false), key(VK_RETURN, true), key(VK_SHIFT, true)]);
+                    seq.extend([
+                        key(VK_SHIFT, false),
+                        key(VK_RETURN, false),
+                        key(VK_RETURN, true),
+                        key(VK_SHIFT, true),
+                    ]);
                     send(&mut seq);
                     std::thread::sleep(std::time::Duration::from_millis(60));
                 }
@@ -228,33 +293,37 @@ mod imp {
     fn typer() -> &'static Mutex<Sender<(usize, String)>> {
         TYPER.get_or_init(|| {
             let (tx, rx) = channel::<(usize, String)>();
-            let _ = std::thread::Builder::new().name("aru-snippet-typer".into()).spawn(move || {
-                for (erase, text) in rx {
-                    // Let the hook return before typing.
-                    std::thread::sleep(std::time::Duration::from_millis(15));
-                    type_out(erase, &text);
-                }
-            });
+            let _ = std::thread::Builder::new()
+                .name("aru-snippet-typer".into())
+                .spawn(move || {
+                    for (erase, text) in rx {
+                        // Let the hook return before typing.
+                        std::thread::sleep(std::time::Duration::from_millis(15));
+                        type_out(erase, &text);
+                    }
+                });
             Mutex::new(tx)
         })
     }
 
     fn start() {
         typer();
-        let _ = std::thread::Builder::new().name("aru-snippets".into()).spawn(|| unsafe {
-            let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0) else {
-                eprintln!("snippets: keyboard hook refused");
-                return;
-            };
-            HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-            let _ = UnhookWindowsHookEx(hook);
-            HOOK_THREAD.store(0, Ordering::SeqCst);
-        });
+        let _ = std::thread::Builder::new()
+            .name("aru-snippets".into())
+            .spawn(|| unsafe {
+                let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0) else {
+                    eprintln!("snippets: keyboard hook refused");
+                    return;
+                };
+                HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                let _ = UnhookWindowsHookEx(hook);
+                HOOK_THREAD.store(0, Ordering::SeqCst);
+            });
     }
 
     fn stop() {
@@ -294,7 +363,10 @@ mod tests {
     use super::*;
 
     fn s(t: &str, x: &str) -> Snippet {
-        Snippet { trigger: t.into(), text: x.into() }
+        Snippet {
+            trigger: t.into(),
+            text: x.into(),
+        }
     }
 
     #[test]
@@ -308,9 +380,17 @@ mod tests {
 
     #[test]
     fn matches_the_end_of_what_was_typed() {
-        let list = parse(Some(r#"[{"trigger":";addr","text":"A"},{"trigger":";addr2","text":"B"},{"trigger":";sig","text":"C"}]"#));
-        assert_eq!(find("hello ;addr", &list).map(|s| s.text.as_str()), Some("A"));
-        assert_eq!(find("hello ;addr2", &list).map(|s| s.text.as_str()), Some("B"));
+        let list = parse(Some(
+            r#"[{"trigger":";addr","text":"A"},{"trigger":";addr2","text":"B"},{"trigger":";sig","text":"C"}]"#,
+        ));
+        assert_eq!(
+            find("hello ;addr", &list).map(|s| s.text.as_str()),
+            Some("A")
+        );
+        assert_eq!(
+            find("hello ;addr2", &list).map(|s| s.text.as_str()),
+            Some("B")
+        );
         assert_eq!(find("hi;sig", &list).map(|s| s.text.as_str()), Some("C"));
         assert!(find(";ad", &list).is_none());
         assert!(find(";SIG", &list).is_none());

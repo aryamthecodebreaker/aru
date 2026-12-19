@@ -11,7 +11,12 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Line {
     /// `[#] address name [name...] [# comment]`
-    Entry { enabled: bool, address: String, names: Vec<String>, comment: String },
+    Entry {
+        enabled: bool,
+        address: String,
+        names: Vec<String>,
+        comment: String,
+    },
     /// Comments, blank lines, anything else: kept as written.
     Raw { text: String },
 }
@@ -48,13 +53,23 @@ fn parse_entry(body: &str, enabled: bool) -> Option<Line> {
     if names.is_empty() || !names.iter().all(|n| valid_name(n)) {
         return None;
     }
-    Some(Line::Entry { enabled, address: address.to_string(), names, comment: comment.to_string() })
+    Some(Line::Entry {
+        enabled,
+        address: address.to_string(),
+        names,
+        comment: comment.to_string(),
+    })
 }
 
 pub fn valid_name(n: &str) -> bool {
     !n.is_empty()
         && n.len() <= 253
-        && n.split('.').all(|l| !l.is_empty() && l.len() <= 63 && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        && n.split('.').all(|l| {
+            !l.is_empty()
+                && l.len() <= 63
+                && l.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
 }
 
 pub fn parse(text: &str) -> Vec<Line> {
@@ -69,7 +84,9 @@ pub fn parse(text: &str) -> Vec<Line> {
         } else {
             None
         };
-        out.push(parsed.unwrap_or_else(|| Line::Raw { text: raw.to_string() }));
+        out.push(parsed.unwrap_or_else(|| Line::Raw {
+            text: raw.to_string(),
+        }));
     }
     // Drop the one empty line `lines()` leaves when the file ends in a newline? It doesn't; nothing to do.
     out
@@ -81,7 +98,12 @@ pub fn render(lines: &[Line], crlf: bool) -> String {
     for l in lines {
         match l {
             Line::Raw { text } => s.push_str(text),
-            Line::Entry { enabled, address, names, comment } => {
+            Line::Entry {
+                enabled,
+                address,
+                names,
+                comment,
+            } => {
                 if !enabled {
                     s.push_str("# ");
                 }
@@ -104,9 +126,17 @@ pub fn render(lines: &[Line], crlf: bool) -> String {
 /// Every entry must be a real address and real host names.
 pub fn check(lines: &[Line]) -> Result<(), String> {
     for l in lines {
-        if let Line::Entry { address, names, comment, .. } = l {
+        if let Line::Entry {
+            address,
+            names,
+            comment,
+            ..
+        } = l
+        {
             if address.trim().parse::<IpAddr>().is_err() {
-                return Err(format!("\"{address}\" isn't an IP address (for example 127.0.0.1 or ::1)"));
+                return Err(format!(
+                    "\"{address}\" isn't an IP address (for example 127.0.0.1 or ::1)"
+                ));
             }
             if names.is_empty() {
                 return Err(format!("{address} needs at least one host name"));
@@ -135,8 +165,13 @@ pub fn stamp(text: &str) -> String {
 
 pub fn read() -> Result<HostsFile, String> {
     let p = path();
-    let text = std::fs::read_to_string(&p).map_err(|e| format!("Couldn't read {}: {e}", p.display()))?;
-    Ok(HostsFile { path: p.to_string_lossy().into_owned(), lines: parse(&text), stamp: stamp(&text) })
+    let text =
+        std::fs::read_to_string(&p).map_err(|e| format!("Couldn't read {}: {e}", p.display()))?;
+    Ok(HostsFile {
+        path: p.to_string_lossy().into_owned(),
+        lines: parse(&text),
+        stamp: stamp(&text),
+    })
 }
 
 /// Save, asking for administrator rights if needed. `backup_dir` gets a copy
@@ -180,7 +215,11 @@ fn prune_backups(dir: &Path, keep: usize) {
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.file_name().map(|n| n.to_string_lossy().starts_with("hosts-")).unwrap_or(false))
+        .filter(|p| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().starts_with("hosts-"))
+                .unwrap_or(false)
+        })
         .collect();
     files.sort();
     while files.len() > keep {
@@ -218,10 +257,12 @@ fn flush_dns() {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("ipconfig").arg("/flushdns").creation_flags(0x0800_0000).output();
+        let _ = std::process::Command::new("ipconfig")
+            .arg("/flushdns")
+            .creation_flags(0x0800_0000)
+            .output();
     }
 }
-
 
 /// Run one program as administrator (UAC on Windows, the admin password on a Mac).
 pub mod elevate {
@@ -235,10 +276,16 @@ pub mod elevate {
         use windows::core::{w, PCWSTR};
         use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
         use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
-        use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SEE_MASK_NO_CONSOLE, SHELLEXECUTEINFOW};
+        use windows::Win32::UI::Shell::{
+            ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SEE_MASK_NO_CONSOLE, SHELLEXECUTEINFOW,
+        };
         use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let wide = |s: &str| {
+            s.encode_utf16()
+                .chain(std::iter::once(0))
+                .collect::<Vec<u16>>()
+        };
         let prog = wide(program);
         let params = wide(args);
         let mut info = SHELLEXECUTEINFOW {
@@ -255,7 +302,10 @@ pub mod elevate {
                 if e.code() == ERROR_CANCELLED.to_hresult() {
                     return Err("Cancelled: Windows needs your OK to change this".into());
                 }
-                return Err(format!("Couldn't ask for administrator rights: {}", e.message()));
+                return Err(format!(
+                    "Couldn't ask for administrator rights: {}",
+                    e.message()
+                ));
             }
             if info.hProcess.is_invalid() {
                 return Err("Couldn't start the administrator step".into());
@@ -295,7 +345,9 @@ pub mod elevate {
         let esc = script.replace('\\', "\\\\").replace('"', "\\\"");
         let out = std::process::Command::new("/usr/bin/osascript")
             .arg("-e")
-            .arg(format!("do shell script \"{esc}\" with administrator privileges"))
+            .arg(format!(
+                "do shell script \"{esc}\" with administrator privileges"
+            ))
             .output()
             .map_err(|e| e.to_string())?;
         if out.status.success() {
@@ -323,7 +375,8 @@ pub mod elevate {
 // ------------------------------------------------------------------ UI calls
 
 fn arg<T: serde::de::DeserializeOwned>(args: &serde_json::Value, key: &str) -> Result<T, String> {
-    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null)).map_err(|e| format!("{key}: {e}"))
+    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null))
+        .map_err(|e| format!("{key}: {e}"))
 }
 
 fn json<T: serde::Serialize>(v: T) -> Result<serde_json::Value, String> {
@@ -336,10 +389,18 @@ fn data_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
     app.state::<crate::AppState>().data_dir.clone()
 }
 
-pub fn call(app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
+pub fn call(
+    app: &tauri::AppHandle,
+    action: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
     match action {
         "read" => json(read()?),
-        "save" => json(save(&arg::<Vec<Line>>(&args, "lines")?, &arg::<String>(&args, "stamp")?, &data_dir(app).join("backups"))?),
+        "save" => json(save(
+            &arg::<Vec<Line>>(&args, "lines")?,
+            &arg::<String>(&args, "stamp")?,
+            &data_dir(app).join("backups"),
+        )?),
         "backups" => {
             let d = data_dir(app).join("backups");
             std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
@@ -362,9 +423,18 @@ mod tests {
     fn round_trip_keeps_raw_lines() {
         let lines = parse(STOCK);
         assert_eq!(lines.len(), 8);
-        assert_eq!(lines[0], Line::Raw { text: "# Copyright (c) 1993-2009 Microsoft Corp.".into() });
-        assert!(matches!(&lines[4], Line::Entry { enabled: true, names, .. } if names == &vec!["localhost".to_string(), "dev.local".to_string()]));
-        assert!(matches!(&lines[5], Line::Entry { enabled: false, address, comment, .. } if address == "10.0.0.5" && comment == "off for now"));
+        assert_eq!(
+            lines[0],
+            Line::Raw {
+                text: "# Copyright (c) 1993-2009 Microsoft Corp.".into()
+            }
+        );
+        assert!(
+            matches!(&lines[4], Line::Entry { enabled: true, names, .. } if names == &vec!["localhost".to_string(), "dev.local".to_string()])
+        );
+        assert!(
+            matches!(&lines[5], Line::Entry { enabled: false, address, comment, .. } if address == "10.0.0.5" && comment == "off for now")
+        );
         assert!(matches!(&lines[7], Line::Raw { .. }));
         let out = render(&lines, true);
         assert!(out.contains("\r\n"));
@@ -376,10 +446,20 @@ mod tests {
     fn validation() {
         let mut lines = parse("127.0.0.1 a.test\n");
         assert!(check(&lines).is_ok());
-        lines.push(Line::Entry { enabled: true, address: "999.1.1.1".into(), names: vec!["x".into()], comment: String::new() });
+        lines.push(Line::Entry {
+            enabled: true,
+            address: "999.1.1.1".into(),
+            names: vec!["x".into()],
+            comment: String::new(),
+        });
         assert!(check(&lines).unwrap_err().contains("isn't an IP"));
         lines.pop();
-        lines.push(Line::Entry { enabled: true, address: "::1".into(), names: vec!["bad name!".into()], comment: String::new() });
+        lines.push(Line::Entry {
+            enabled: true,
+            address: "::1".into(),
+            names: vec!["bad name!".into()],
+            comment: String::new(),
+        });
         assert!(check(&lines).is_err());
         assert!(valid_name("my-site.local"));
         assert!(!valid_name("a..b"));
@@ -390,7 +470,13 @@ mod tests {
         // Every CI machine has one; it must parse without losing a line.
         if let Ok(f) = read() {
             let text = std::fs::read_to_string(path()).unwrap();
-            assert_eq!(f.lines.len(), text.strip_prefix('\u{feff}').unwrap_or(&text).lines().count());
+            assert_eq!(
+                f.lines.len(),
+                text.strip_prefix('\u{feff}')
+                    .unwrap_or(&text)
+                    .lines()
+                    .count()
+            );
         }
     }
 }

@@ -36,9 +36,17 @@ pub struct Raw {
 /// A stable, content-free class for an error string.
 pub fn error_class(e: &str) -> &'static str {
     let l = e.to_ascii_lowercase();
-    if l.contains("denied") || l.contains("not authorized") || l.contains("not permitted") || l.contains("-1743") {
+    if l.contains("denied")
+        || l.contains("not authorized")
+        || l.contains("not permitted")
+        || l.contains("-1743")
+    {
         "permission"
-    } else if l.contains("not found") || l.contains("no such") || l.contains("unavailable") || l.contains("no device") {
+    } else if l.contains("not found")
+        || l.contains("no such")
+        || l.contains("unavailable")
+        || l.contains("no device")
+    {
         "unavailable"
     } else if l.contains("timed out") || l.contains("timeout") {
         "timeout"
@@ -119,12 +127,17 @@ fn read() -> Raw {
         foreground_app: screentime::foreground_app(),
         idle_secs: screentime::idle_secs(),
         media: media::now_playing(false).map(|m| m.playing),
-        mixer: audio::mixer().map(|m| (m.volume, m.apps.len())).map_err(|e| e.to_string()),
+        mixer: audio::mixer()
+            .map(|m| (m.volume, m.apps.len()))
+            .map_err(|e| e.to_string()),
         dark_mode: controls::dark_mode(),
         downloads_dir: controls::downloads_dir(),
         clipboard,
         app_count: apps.len(),
-        app_icon_bytes: apps.first().and_then(|a| crate::launcher::icon(&a.id)).map(|u| u.len()),
+        app_icon_bytes: apps
+            .first()
+            .and_then(|a| crate::launcher::icon(&a.id))
+            .map(|u| u.len()),
         secret_store: secret_roundtrip(),
     }
 }
@@ -134,12 +147,18 @@ pub fn report(marker: Option<&str>) -> Value {
 }
 
 pub fn run(marker: Option<&str>) {
-    println!("{}", serde_json::to_string_pretty(&report(marker)).unwrap_or_default());
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&report(marker)).unwrap_or_default()
+    );
 }
 
 /// `aru --font-at X Y`: what the font finder reads at one screen point.
 pub fn font_at(x: i32, y: i32) {
-    println!("{}", serde_json::to_string_pretty(&crate::system::font::at(x, y)).unwrap_or_default());
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&crate::system::font::at(x, y)).unwrap_or_default()
+    );
 }
 
 #[cfg(test)]
@@ -152,7 +171,9 @@ mod tests {
             foreground_app: Some("CANARY_APP_7f3a".into()),
             idle_secs: 3,
             media: Some(true),
-            mixer: Err(format!("{err} CANARY_ERR_c41d at C:\\Users\\CANARY_USER\\x")),
+            mixer: Err(format!(
+                "{err} CANARY_ERR_c41d at C:\\Users\\CANARY_USER\\x"
+            )),
             dark_mode: true,
             downloads_dir: Some("/home/CANARY_PATH_9b2e/Downloads".into()),
             clipboard: Some((Some(41), Some("CANARY_CLIP_secret_e88a".into()))),
@@ -177,15 +198,26 @@ mod tests {
     #[test]
     fn marker_check_is_a_boolean() {
         let r = canaries("x");
-        assert_eq!(shareable(&r, Some("CANARY_CLIP_secret_e88a"))["clipboard"]["matches_marker"], json!(true));
-        assert_eq!(shareable(&r, Some("nope"))["clipboard"]["matches_marker"], json!(false));
-        assert!(shareable(&r, None)["clipboard"].get("matches_marker").is_none());
+        assert_eq!(
+            shareable(&r, Some("CANARY_CLIP_secret_e88a"))["clipboard"]["matches_marker"],
+            json!(true)
+        );
+        assert_eq!(
+            shareable(&r, Some("nope"))["clipboard"]["matches_marker"],
+            json!(false)
+        );
+        assert!(shareable(&r, None)["clipboard"]
+            .get("matches_marker")
+            .is_none());
         assert_eq!(shareable(&r, None)["schema"], json!(SCHEMA));
     }
 
     #[test]
     fn errors_become_classes() {
-        assert_eq!(error_class("Not authorized to send Apple events (-1743)"), "permission");
+        assert_eq!(
+            error_class("Not authorized to send Apple events (-1743)"),
+            "permission"
+        );
         assert_eq!(error_class("device not found"), "unavailable");
         assert_eq!(error_class("weird"), "other");
     }

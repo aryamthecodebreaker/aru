@@ -121,16 +121,38 @@ fn build(r: Resp, place: &str, now: i64) -> Weather {
         .enumerate()
         .map(|(i, d)| Day {
             date: d.clone(),
-            max_c: r.daily.temperature_2m_max.get(i).copied().unwrap_or_default(),
-            min_c: r.daily.temperature_2m_min.get(i).copied().unwrap_or_default(),
+            max_c: r
+                .daily
+                .temperature_2m_max
+                .get(i)
+                .copied()
+                .unwrap_or_default(),
+            min_c: r
+                .daily
+                .temperature_2m_min
+                .get(i)
+                .copied()
+                .unwrap_or_default(),
             code: r.daily.weather_code.get(i).copied().unwrap_or_default(),
         })
         .collect();
     // Hourly times are on the hour; current.time can be "…T14:45". Start at
     // the hour that contains now.
     let hour_now = format!("{}:00", &r.current.time[..r.current.time.len().min(13)]);
-    let first = r.hourly.time.iter().position(|t| *t >= hour_now).unwrap_or(0);
-    let rain = |i: usize| r.hourly.precipitation_probability.get(i).copied().flatten().unwrap_or(0);
+    let first = r
+        .hourly
+        .time
+        .iter()
+        .position(|t| *t >= hour_now)
+        .unwrap_or(0);
+    let rain = |i: usize| {
+        r.hourly
+            .precipitation_probability
+            .get(i)
+            .copied()
+            .flatten()
+            .unwrap_or(0)
+    };
     let hours = (first..(first + 12).min(r.hourly.time.len()))
         .map(|i| Hour {
             time: r.hourly.time[i].clone(),
@@ -163,7 +185,10 @@ pub async fn search(http: &reqwest::Client, q: &str) -> Result<Vec<Place>, Strin
 /// Numa stores the user's city in %APPDATA%\Numa\data\weather.json. If it is
 /// there, reuse it so weather works on first launch.
 pub fn place_from_numa() -> Option<Place> {
-    let path = std::path::PathBuf::from(std::env::var_os("APPDATA")?).join("Numa").join("data").join("weather.json");
+    let path = std::path::PathBuf::from(std::env::var_os("APPDATA")?)
+        .join("Numa")
+        .join("data")
+        .join("weather.json");
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
     if !v.get("HasLocation")?.as_bool()? {
         return None;

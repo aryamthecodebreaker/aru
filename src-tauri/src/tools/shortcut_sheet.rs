@@ -13,7 +13,10 @@ use super::wk;
 /// How long Win must be held, in ms; 0 when the setting is off.
 pub fn hold_ms(app: &AppHandle) -> u64 {
     if cfg!(windows) && wk::setting(app, "tool.shortcut-sheet.hold").as_deref() == Some("1") {
-        wk::setting(app, "tool.shortcut-sheet.hold_ms").and_then(|v| v.parse().ok()).unwrap_or(800u64).clamp(300, 3000)
+        wk::setting(app, "tool.shortcut-sheet.hold_ms")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(800u64)
+            .clamp(300, 3000)
     } else {
         0
     }
@@ -54,27 +57,29 @@ pub fn start(app: &AppHandle) {
     let (tx, rx) = std::sync::mpsc::channel::<bool>();
     wk::keys::hold_events(tx);
     let app = app.clone();
-    let _ = std::thread::Builder::new().name("aru-sheet-hold".into()).spawn(move || {
-        let mut before: Option<String> = None;
-        for show in rx {
-            if show {
-                // Open the board on Tools, showing this sheet.
-                before = wk::setting(&app, "notch.panel");
-                set_panel(&app, "tools");
-                let _ = app.emit("shortcut-sheet:hold", true);
-                crate::notch::open_now(&app);
-            } else {
-                let _ = app.emit("shortcut-sheet:hold", false);
-                let st = app.state::<crate::notch::NotchState>();
-                if st.open.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                    let _ = app.emit_to("notch", "notch:hover", false);
-                }
-                if let Some(p) = before.take() {
-                    set_panel(&app, &p);
+    let _ = std::thread::Builder::new()
+        .name("aru-sheet-hold".into())
+        .spawn(move || {
+            let mut before: Option<String> = None;
+            for show in rx {
+                if show {
+                    // Open the board on Tools, showing this sheet.
+                    before = wk::setting(&app, "notch.panel");
+                    set_panel(&app, "tools");
+                    let _ = app.emit("shortcut-sheet:hold", true);
+                    crate::notch::open_now(&app);
+                } else {
+                    let _ = app.emit("shortcut-sheet:hold", false);
+                    let st = app.state::<crate::notch::NotchState>();
+                    if st.open.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                        let _ = app.emit_to("notch", "notch:hover", false);
+                    }
+                    if let Some(p) = before.take() {
+                        set_panel(&app, &p);
+                    }
                 }
             }
-        }
-    });
+        });
 }
 
 fn set_panel(app: &AppHandle, id: &str) {

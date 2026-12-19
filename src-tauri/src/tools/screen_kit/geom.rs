@@ -45,19 +45,39 @@ pub fn wrap(mons: &[Mon], x: i32, y: i32) -> Option<(i32, i32)> {
     let (left, right, top, bottom) = (m.x, m.x + m.w - 1, m.y, m.y + m.h - 1);
     if x <= left && free(left - 1, y) {
         // Rightmost screen that spans this height, else this one.
-        let t = mons.iter().filter(|o| y >= o.y && y < o.y + o.h).max_by_key(|o| o.x + o.w).copied().unwrap_or(m);
+        let t = mons
+            .iter()
+            .filter(|o| y >= o.y && y < o.y + o.h)
+            .max_by_key(|o| o.x + o.w)
+            .copied()
+            .unwrap_or(m);
         return Some((t.x + t.w - 2, y));
     }
     if x >= right && free(right + 1, y) {
-        let t = mons.iter().filter(|o| y >= o.y && y < o.y + o.h).min_by_key(|o| o.x).copied().unwrap_or(m);
+        let t = mons
+            .iter()
+            .filter(|o| y >= o.y && y < o.y + o.h)
+            .min_by_key(|o| o.x)
+            .copied()
+            .unwrap_or(m);
         return Some((t.x + 1, y));
     }
     if y <= top && free(x, top - 1) {
-        let t = mons.iter().filter(|o| x >= o.x && x < o.x + o.w).max_by_key(|o| o.y + o.h).copied().unwrap_or(m);
+        let t = mons
+            .iter()
+            .filter(|o| x >= o.x && x < o.x + o.w)
+            .max_by_key(|o| o.y + o.h)
+            .copied()
+            .unwrap_or(m);
         return Some((x, t.y + t.h - 2));
     }
     if y >= bottom && free(x, bottom + 1) {
-        let t = mons.iter().filter(|o| x >= o.x && x < o.x + o.w).min_by_key(|o| o.y).copied().unwrap_or(m);
+        let t = mons
+            .iter()
+            .filter(|o| x >= o.x && x < o.x + o.w)
+            .min_by_key(|o| o.y)
+            .copied()
+            .unwrap_or(m);
         return Some((x, t.y + 1));
     }
     None
@@ -116,7 +136,10 @@ impl DoubleTap {
             (None, true) => {
                 self.down_at = Some(now);
                 self.spoiled = other;
-                if self.last_tap.is_some_and(|t| now.duration_since(t) > Self::GAP) {
+                if self
+                    .last_tap
+                    .is_some_and(|t| now.duration_since(t) > Self::GAP)
+                {
                     self.last_tap = None;
                 }
                 false
@@ -132,7 +155,11 @@ impl DoubleTap {
                     self.last_tap = None;
                     return false;
                 }
-                if self.last_tap.take().is_some_and(|t| now.duration_since(t) <= Self::GAP) {
+                if self
+                    .last_tap
+                    .take()
+                    .is_some_and(|t| now.duration_since(t) <= Self::GAP)
+                {
                     return true;
                 }
                 self.last_tap = Some(now);
@@ -153,7 +180,13 @@ mod tests {
     use super::*;
 
     fn m(x: i32, y: i32, w: i32, h: i32) -> Mon {
-        Mon { x, y, w, h, unit: 1.0 }
+        Mon {
+            x,
+            y,
+            w,
+            h,
+            unit: 1.0,
+        }
     }
 
     #[test]
@@ -182,8 +215,24 @@ mod tests {
 
     #[test]
     fn shortcuts_parse() {
-        assert_eq!(parse_shortcut("win+alt+m"), Some(Shortcut { win: true, alt: true, key: 'M', ..Default::default() }));
-        assert_eq!(parse_shortcut("Ctrl + Option + 3"), Some(Shortcut { ctrl: true, alt: true, key: '3', ..Default::default() }));
+        assert_eq!(
+            parse_shortcut("win+alt+m"),
+            Some(Shortcut {
+                win: true,
+                alt: true,
+                key: 'M',
+                ..Default::default()
+            })
+        );
+        assert_eq!(
+            parse_shortcut("Ctrl + Option + 3"),
+            Some(Shortcut {
+                ctrl: true,
+                alt: true,
+                key: '3',
+                ..Default::default()
+            })
+        );
         assert_eq!(parse_shortcut("shift+m"), None);
         assert_eq!(parse_shortcut("alt+m+n"), None);
         assert_eq!(parse_shortcut("alt"), None);

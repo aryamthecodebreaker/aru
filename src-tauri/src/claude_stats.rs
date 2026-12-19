@@ -74,13 +74,20 @@ pub struct Chunk {
 }
 
 fn project_of(cwd: &str) -> String {
-    cwd.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(cwd).to_string()
+    cwd.trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(cwd)
+        .to_string()
 }
 
 /// Parse log lines. `last_id` is the message id the previous chunk ended
 /// on, so a message split across two passes isn't counted twice.
 pub fn scan<I: Iterator<Item = String>>(lines: I, last_id: Option<String>) -> Chunk {
-    let mut out = Chunk { last_id, ..Default::default() };
+    let mut out = Chunk {
+        last_id,
+        ..Default::default()
+    };
     let mut seen_sessions = std::collections::HashSet::new();
     // Tokens of the message currently being read; its last line carries the
     // final usage, so it's committed when the id changes.
@@ -97,16 +104,37 @@ pub fn scan<I: Iterator<Item = String>>(lines: I, last_id: Option<String>) -> Ch
         if !line.contains("\"type\":\"assistant\"") {
             continue;
         }
-        let Ok(l) = serde_json::from_str::<Line>(&line) else { continue };
+        let Ok(l) = serde_json::from_str::<Line>(&line) else {
+            continue;
+        };
         if l.kind.as_deref() != Some("assistant") {
             continue;
         }
-        let (Some(ts), Some(msg)) = (l.timestamp, l.message) else { continue };
-        let Ok(t) = chrono::DateTime::parse_from_rfc3339(&ts) else { continue };
-        let day = t.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string();
-        let project = l.cwd.as_deref().map(project_of).unwrap_or_else(|| "Unknown".into());
+        let (Some(ts), Some(msg)) = (l.timestamp, l.message) else {
+            continue;
+        };
+        let Ok(t) = chrono::DateTime::parse_from_rfc3339(&ts) else {
+            continue;
+        };
+        let day = t
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d")
+            .to_string();
+        let project = l
+            .cwd
+            .as_deref()
+            .map(project_of)
+            .unwrap_or_else(|| "Unknown".into());
         let key = (day.clone(), project);
-        let tools = msg.content.as_ref().map(|c| c.iter().filter(|b| b.kind.as_deref() == Some("tool_use")).count()).unwrap_or(0) as u64;
+        let tools = msg
+            .content
+            .as_ref()
+            .map(|c| {
+                c.iter()
+                    .filter(|b| b.kind.as_deref() == Some("tool_use"))
+                    .count()
+            })
+            .unwrap_or(0) as u64;
         out.usage.entry(key.clone()).or_default().tool_calls += tools;
         if let Some(sid) = l.session_id {
             if seen_sessions.insert((day.clone(), sid.clone())) {
@@ -129,7 +157,9 @@ pub fn scan<I: Iterator<Item = String>>(lines: I, last_id: Option<String>) -> Ch
 }
 
 fn logs_dir() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join(".claude").join("projects"))
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(|h| PathBuf::from(h).join(".claude").join("projects"))
 }
 
 fn recent_logs(dir: &Path) -> Vec<(PathBuf, u64)> {
@@ -160,7 +190,10 @@ fn save(conn: &mut Connection, path: &str, offset: u64, chunk: &Chunk) -> rusqli
         )?;
     }
     for (day, s) in &chunk.sessions {
-        tx.execute("INSERT OR IGNORE INTO claude_sessions(day, session) VALUES (?1, ?2)", params![day, s])?;
+        tx.execute(
+            "INSERT OR IGNORE INTO claude_sessions(day, session) VALUES (?1, ?2)",
+            params![day, s],
+        )?;
     }
     tx.execute(
         "INSERT INTO claude_files(path, offset, last_id) VALUES (?1, ?2, ?3)
@@ -178,9 +211,11 @@ pub fn index(db: &std::sync::Mutex<Connection>) {
         let key = path.to_string_lossy().to_string();
         let (offset, last_id): (u64, Option<String>) = {
             let Ok(c) = db.lock() else { return };
-            c.query_row("SELECT offset, last_id FROM claude_files WHERE path = ?1", [&key], |r| {
-                Ok((r.get::<_, i64>(0)? as u64, r.get(1)?))
-            })
+            c.query_row(
+                "SELECT offset, last_id FROM claude_files WHERE path = ?1",
+                [&key],
+                |r| Ok((r.get::<_, i64>(0)? as u64, r.get(1)?)),
+            )
             .optional()
             .ok()
             .flatten()
@@ -191,7 +226,9 @@ pub fn index(db: &std::sync::Mutex<Connection>) {
         if len <= offset {
             continue;
         }
-        let Ok(mut f) = fs::File::open(&path) else { continue };
+        let Ok(mut f) = fs::File::open(&path) else {
+            continue;
+        };
         if f.seek(SeekFrom::Start(offset)).is_err() {
             continue;
         }
@@ -248,7 +285,12 @@ fn projects_since(conn: &Connection, from: &str) -> rusqlite::Result<Vec<Project
     let mut s = conn.prepare(
         "SELECT project, SUM(messages) m FROM claude_usage WHERE day >= ?1 GROUP BY project HAVING m > 0 ORDER BY m DESC LIMIT 8",
     )?;
-    let rows = s.query_map([from], |r| Ok(ProjectShare { project: r.get(0)?, messages: r.get::<_, i64>(1)? as u64 }))?;
+    let rows = s.query_map([from], |r| {
+        Ok(ProjectShare {
+            project: r.get(0)?,
+            messages: r.get::<_, i64>(1)? as u64,
+        })
+    })?;
     rows.collect()
 }
 
@@ -270,13 +312,23 @@ pub fn stats(conn: &Connection, today: chrono::NaiveDate) -> rusqlite::Result<Cl
                 })
             },
         )?;
-    let mut out = ClaudeStats { today: today_counts, ..Default::default() };
-    out.sessions_today = conn.query_row("SELECT COUNT(*) FROM claude_sessions WHERE day = ?1", [&t], |r| r.get::<_, i64>(0))? as u64;
+    let mut out = ClaudeStats {
+        today: today_counts,
+        ..Default::default()
+    };
+    out.sessions_today = conn.query_row(
+        "SELECT COUNT(*) FROM claude_sessions WHERE day = ?1",
+        [&t],
+        |r| r.get::<_, i64>(0),
+    )? as u64;
     let first = today - chrono::Duration::days(DAYS - 1);
     let mut per_day: HashMap<String, u64> = HashMap::new();
     {
-        let mut s = conn.prepare("SELECT day, SUM(messages) FROM claude_usage WHERE day >= ?1 GROUP BY day")?;
-        for row in s.query_map([fmt(first)], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64)))? {
+        let mut s = conn
+            .prepare("SELECT day, SUM(messages) FROM claude_usage WHERE day >= ?1 GROUP BY day")?;
+        for row in s.query_map([fmt(first)], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))
+        })? {
             let (d, m) = row?;
             per_day.insert(d, m);
         }
@@ -295,7 +347,15 @@ pub fn stats(conn: &Connection, today: chrono::NaiveDate) -> rusqlite::Result<Cl
         it.next();
     }
     out.streak = it.take_while(|d| d.messages > 0).count() as u64;
-    out.busiest = out.days.iter().filter(|d| d.messages > 0).max_by_key(|d| d.messages).map(|d| DayCount { day: d.day.clone(), messages: d.messages });
+    out.busiest = out
+        .days
+        .iter()
+        .filter(|d| d.messages > 0)
+        .max_by_key(|d| d.messages)
+        .map(|d| DayCount {
+            day: d.day.clone(),
+            messages: d.messages,
+        });
     out.projects_today = projects_since(conn, &t)?;
     out.projects_week = projects_since(conn, &fmt(today - chrono::Duration::days(6)))?;
     Ok(out)
@@ -306,7 +366,11 @@ mod tests {
     use super::*;
 
     fn line(id: &str, ts: &str, cwd: &str, out: u64, tool: bool) -> String {
-        let block = if tool { r#"{"type":"tool_use","name":"Bash"}"# } else { r#"{"type":"text","text":"hi"}"# };
+        let block = if tool {
+            r#"{"type":"tool_use","name":"Bash"}"#
+        } else {
+            r#"{"type":"text","text":"hi"}"#
+        };
         format!(
             r#"{{"type":"assistant","timestamp":"{ts}","cwd":"{cwd}","sessionId":"s1","message":{{"id":"{id}","usage":{{"input_tokens":2,"cache_creation_input_tokens":10,"cache_read_input_tokens":100,"output_tokens":{out}}},"content":[{block}]}}}}"#
         )
@@ -334,7 +398,10 @@ mod tests {
         assert_eq!(c.last_id.as_deref(), Some("m2"));
 
         // Next pass continues m2: no new message, but its tool call counts.
-        let c2 = scan(vec![line("m2", "2026-12-03T10:01:02Z", cwd, 9, true)].into_iter(), Some("m2".into()));
+        let c2 = scan(
+            vec![line("m2", "2026-12-03T10:01:02Z", cwd, 9, true)].into_iter(),
+            Some("m2".into()),
+        );
         let v2 = c2.usage.values().next().unwrap();
         assert_eq!((v2.messages, v2.tool_calls, v2.output), (0, 1, 0));
     }
@@ -345,8 +412,19 @@ mod tests {
         crate::db::migrate(&c).unwrap();
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
         let mut chunk = Chunk::default();
-        for (d, p, m) in [("2026-12-01", "aru", 3), ("2026-12-02", "amy", 5), ("2026-12-03", "aru", 2), ("2026-11-20", "amy", 9)] {
-            chunk.usage.insert((d.into(), p.into()), Counts { messages: m, ..Default::default() });
+        for (d, p, m) in [
+            ("2026-12-01", "aru", 3),
+            ("2026-12-02", "amy", 5),
+            ("2026-12-03", "aru", 2),
+            ("2026-11-20", "amy", 9),
+        ] {
+            chunk.usage.insert(
+                (d.into(), p.into()),
+                Counts {
+                    messages: m,
+                    ..Default::default()
+                },
+            );
         }
         chunk.sessions.push(("2026-12-03".into(), "s1".into()));
         save(&mut c, "a.jsonl", 10, &chunk).unwrap();

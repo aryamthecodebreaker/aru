@@ -349,7 +349,9 @@ mod imp {
     use std::path::PathBuf;
 
     fn user_dir() -> Option<PathBuf> {
-        let cfg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| crate::system::linux::home().map(|h| h.join(".config")))?;
+        let cfg = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| crate::system::linux::home().map(|h| h.join(".config")))?;
         Some(cfg.join("autostart"))
     }
 
@@ -370,23 +372,32 @@ mod imp {
 
     fn enabled(text: &str) -> bool {
         let off = |k: &str| kv(text, k).is_some_and(|v| v.eq_ignore_ascii_case("true"));
-        !off("Hidden") && kv(text, "X-GNOME-Autostart-enabled").is_none_or(|v| !v.eq_ignore_ascii_case("false"))
+        !off("Hidden")
+            && kv(text, "X-GNOME-Autostart-enabled")
+                .is_none_or(|v| !v.eq_ignore_ascii_case("false"))
     }
 
     pub fn list() -> Result<Vec<StartupItem>, String> {
         let mut out: Vec<StartupItem> = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        let dirs = [(user_dir(), "You"), (Some(PathBuf::from("/etc/xdg/autostart")), "All users")];
+        let dirs = [
+            (user_dir(), "You"),
+            (Some(PathBuf::from("/etc/xdg/autostart")), "All users"),
+        ];
         for (dir, scope) in dirs {
             let Some(dir) = dir else { continue };
-            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            let Ok(rd) = std::fs::read_dir(&dir) else {
+                continue;
+            };
             for e in rd.flatten() {
                 let p = e.path();
                 let file = e.file_name().to_string_lossy().to_string();
                 if !file.ends_with(".desktop") || !seen.insert(file.clone()) {
                     continue;
                 }
-                let Ok(text) = std::fs::read_to_string(&p) else { continue };
+                let Ok(text) = std::fs::read_to_string(&p) else {
+                    continue;
+                };
                 // Desktop-only helpers (OnlyShowIn another desktop) aren't startup apps here.
                 if let Some(only) = kv(&text, "OnlyShowIn") {
                     let d = crate::system::linux::desktop();
@@ -394,10 +405,13 @@ mod imp {
                         continue;
                     }
                 }
-                if kv(&text, "NoDisplay").is_some_and(|v| v.eq_ignore_ascii_case("true")) && scope == "All users" {
+                if kv(&text, "NoDisplay").is_some_and(|v| v.eq_ignore_ascii_case("true"))
+                    && scope == "All users"
+                {
                     continue;
                 }
-                let name = kv(&text, "Name").unwrap_or_else(|| file.trim_end_matches(".desktop").to_string());
+                let name = kv(&text, "Name")
+                    .unwrap_or_else(|| file.trim_end_matches(".desktop").to_string());
                 let command = kv(&text, "Exec").unwrap_or_default();
                 out.push(StartupItem {
                     id: file.clone(),
@@ -421,13 +435,22 @@ mod imp {
         }
         let dir = user_dir().ok_or("no home folder")?;
         let mine = dir.join(id);
-        let text = std::fs::read_to_string(&mine).or_else(|_| std::fs::read_to_string(PathBuf::from("/etc/xdg/autostart").join(id))).map_err(|_| "That startup app is gone.".to_string())?;
+        let text = std::fs::read_to_string(&mine)
+            .or_else(|_| std::fs::read_to_string(PathBuf::from("/etc/xdg/autostart").join(id)))
+            .map_err(|_| "That startup app is gone.".to_string())?;
         let mut lines: Vec<String> = text
             .lines()
-            .filter(|l| !l.trim_start().starts_with("Hidden=") && !l.trim_start().starts_with("X-GNOME-Autostart-enabled="))
+            .filter(|l| {
+                !l.trim_start().starts_with("Hidden=")
+                    && !l.trim_start().starts_with("X-GNOME-Autostart-enabled=")
+            })
             .map(str::to_string)
             .collect();
-        let at = lines.iter().position(|l| l.trim() == "[Desktop Entry]").map(|i| i + 1).unwrap_or(0);
+        let at = lines
+            .iter()
+            .position(|l| l.trim() == "[Desktop Entry]")
+            .map(|i| i + 1)
+            .unwrap_or(0);
         lines.insert(at, format!("Hidden={}", !on));
         lines.insert(at + 1, format!("X-GNOME-Autostart-enabled={on}"));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

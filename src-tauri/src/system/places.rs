@@ -126,16 +126,56 @@ const COUNTRY_WORDS: &[(&str, &str)] = &[
 ];
 
 const US_STATES: &[(&str, &str)] = &[
-    ("al", "alabama"), ("ak", "alaska"), ("az", "arizona"), ("ar", "arkansas"), ("ca", "california"),
-    ("co", "colorado"), ("ct", "connecticut"), ("de", "delaware"), ("fl", "florida"), ("ga", "georgia"),
-    ("hi", "hawaii"), ("id", "idaho"), ("il", "illinois"), ("in", "indiana"), ("ia", "iowa"),
-    ("ks", "kansas"), ("ky", "kentucky"), ("la", "louisiana"), ("me", "maine"), ("md", "maryland"),
-    ("ma", "massachusetts"), ("mi", "michigan"), ("mn", "minnesota"), ("ms", "mississippi"), ("mo", "missouri"),
-    ("mt", "montana"), ("ne", "nebraska"), ("nv", "nevada"), ("nh", "new hampshire"), ("nj", "new jersey"),
-    ("nm", "new mexico"), ("ny", "new york"), ("nc", "north carolina"), ("nd", "north dakota"), ("oh", "ohio"),
-    ("ok", "oklahoma"), ("or", "oregon"), ("pa", "pennsylvania"), ("ri", "rhode island"), ("sc", "south carolina"),
-    ("sd", "south dakota"), ("tn", "tennessee"), ("tx", "texas"), ("ut", "utah"), ("vt", "vermont"),
-    ("va", "virginia"), ("wa", "washington"), ("wv", "west virginia"), ("wi", "wisconsin"), ("wy", "wyoming"),
+    ("al", "alabama"),
+    ("ak", "alaska"),
+    ("az", "arizona"),
+    ("ar", "arkansas"),
+    ("ca", "california"),
+    ("co", "colorado"),
+    ("ct", "connecticut"),
+    ("de", "delaware"),
+    ("fl", "florida"),
+    ("ga", "georgia"),
+    ("hi", "hawaii"),
+    ("id", "idaho"),
+    ("il", "illinois"),
+    ("in", "indiana"),
+    ("ia", "iowa"),
+    ("ks", "kansas"),
+    ("ky", "kentucky"),
+    ("la", "louisiana"),
+    ("me", "maine"),
+    ("md", "maryland"),
+    ("ma", "massachusetts"),
+    ("mi", "michigan"),
+    ("mn", "minnesota"),
+    ("ms", "mississippi"),
+    ("mo", "missouri"),
+    ("mt", "montana"),
+    ("ne", "nebraska"),
+    ("nv", "nevada"),
+    ("nh", "new hampshire"),
+    ("nj", "new jersey"),
+    ("nm", "new mexico"),
+    ("ny", "new york"),
+    ("nc", "north carolina"),
+    ("nd", "north dakota"),
+    ("oh", "ohio"),
+    ("ok", "oklahoma"),
+    ("or", "oregon"),
+    ("pa", "pennsylvania"),
+    ("ri", "rhode island"),
+    ("sc", "south carolina"),
+    ("sd", "south dakota"),
+    ("tn", "tennessee"),
+    ("tx", "texas"),
+    ("ut", "utah"),
+    ("vt", "vermont"),
+    ("va", "virginia"),
+    ("wa", "washington"),
+    ("wv", "west virginia"),
+    ("wi", "wisconsin"),
+    ("wy", "wyoming"),
     ("dc", "district of columbia"),
 ];
 
@@ -181,16 +221,21 @@ pub struct Query {
 
 /// Old name -> (current name, hint that comes with it).
 fn renamed(folded: &str) -> Option<(&'static str, Option<&'static str>)> {
-    RENAMED.iter().find(|(k, _)| fold(k) == folded).map(|(_, v)| match v.split_once('|') {
-        Some((n, h)) => (n, Some(h)),
-        None => (*v, None),
-    })
+    RENAMED
+        .iter()
+        .find(|(k, _)| fold(k) == folded)
+        .map(|(_, v)| match v.split_once('|') {
+            Some((n, h)) => (n, Some(h)),
+            None => (*v, None),
+        })
 }
 
 /// A hint word that names a country or US state, e.g. "india", "uk", "ca".
 fn is_known_hint(h: &str) -> bool {
     let tight = h.replace(' ', "");
-    COUNTRY_WORDS.iter().any(|(k, _)| fold(k) == h || fold(k).replace(' ', "") == tight)
+    COUNTRY_WORDS
+        .iter()
+        .any(|(k, _)| fold(k) == h || fold(k).replace(' ', "") == tight)
         || US_STATES.iter().any(|(a, n)| *a == tight || *n == h)
 }
 
@@ -198,10 +243,18 @@ pub fn parse(q: &str) -> Query {
     let q = q.trim().trim_end_matches(['.', ',', ' ']);
     let whole = fold(q);
     if let Some((r, h)) = renamed(&whole) {
-        return Query { city: q.to_string(), hint: h.map(str::to_string), renamed: Some(r), alt: None };
+        return Query {
+            city: q.to_string(),
+            hint: h.map(str::to_string),
+            renamed: Some(r),
+            alt: None,
+        };
     }
     let (city, hint) = match q.split_once(',') {
-        Some((c, h)) => (c.trim().to_string(), Some(fold(h)).filter(|h| !h.is_empty())),
+        Some((c, h)) => (
+            c.trim().to_string(),
+            Some(fold(h)).filter(|h| !h.is_empty()),
+        ),
         None => {
             // "Bangalore India", "Paris France", "Austin TX": a known country or
             // state word at the end is a hint.
@@ -220,9 +273,22 @@ pub fn parse(q: &str) -> Query {
     let r = renamed(&fold(&city));
     let hint = hint.or_else(|| r.and_then(|(_, h)| h).map(str::to_string));
     let words: Vec<&str> = city.split_whitespace().collect();
-    let alt = (hint.is_none() && r.is_none() && words.len() >= 2 && fold(words[words.len() - 1]).len() >= 3)
-        .then(|| (words[..words.len() - 1].join(" "), fold(words[words.len() - 1])));
-    Query { city, hint, renamed: r.map(|(n, _)| n), alt }
+    let alt = (hint.is_none()
+        && r.is_none()
+        && words.len() >= 2
+        && fold(words[words.len() - 1]).len() >= 3)
+        .then(|| {
+            (
+                words[..words.len() - 1].join(" "),
+                fold(words[words.len() - 1]),
+            )
+        });
+    Query {
+        city,
+        hint,
+        renamed: r.map(|(n, _)| n),
+        alt,
+    }
 }
 
 /// One result before it becomes a Place.
@@ -247,16 +313,27 @@ impl Hit {
                 parts.push(p.clone());
             }
         }
-        Place { name: parts.join(", "), lat: self.lat, lon: self.lon }
+        Place {
+            name: parts.join(", "),
+            lat: self.lat,
+            lon: self.lon,
+        }
     }
 
     fn matches_hint(&self, hint: &str) -> bool {
         let tight = hint.replace(' ', "");
-        let hint = if tight.len() <= 3 { tight.as_str() } else { hint };
+        let hint = if tight.len() <= 3 {
+            tight.as_str()
+        } else {
+            hint
+        };
         let cc = self.cc.as_deref().unwrap_or("").to_ascii_uppercase();
         let region = fold(self.region.as_deref().unwrap_or(""));
         let country = fold(self.country.as_deref().unwrap_or(""));
-        if let Some((_, code)) = COUNTRY_WORDS.iter().find(|(k, _)| fold(k) == hint || fold(k).replace(' ', "") == hint) {
+        if let Some((_, code)) = COUNTRY_WORDS
+            .iter()
+            .find(|(k, _)| fold(k) == hint || fold(k).replace(' ', "") == hint)
+        {
             return cc == *code;
         }
         if cc == "US" {
@@ -267,7 +344,11 @@ impl Hit {
         if hint.len() == 2 && cc.eq_ignore_ascii_case(hint) {
             return true;
         }
-        hint.len() >= 3 && (region.starts_with(hint) || country.starts_with(hint) || region.contains(hint) || country.contains(hint))
+        hint.len() >= 3
+            && (region.starts_with(hint)
+                || country.starts_with(hint)
+                || region.contains(hint)
+                || country.contains(hint))
     }
 
     fn score(&self, typed: &str, wanted: &str) -> f64 {
@@ -289,9 +370,17 @@ impl Hit {
             _ => {}
         }
         // Airports, stations, campuses: not where anyone lives.
-        if ["airport", "station", "university", "college", "hospital", "port trust", "hostel"]
-            .iter()
-            .any(|w| n.contains(w))
+        if [
+            "airport",
+            "station",
+            "university",
+            "college",
+            "hospital",
+            "port trust",
+            "hostel",
+        ]
+        .iter()
+        .any(|w| n.contains(w))
         {
             s -= 4.0;
         }
@@ -310,13 +399,23 @@ pub fn rank(q: &Query, hits: Vec<Hit>) -> Vec<Place> {
             hits = narrowed;
         }
     }
-    let mut scored: Vec<(f64, usize, Hit)> = hits.into_iter().enumerate().map(|(i, h)| (h.score(&typed, &wanted), i, h)).collect();
-    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
+    let mut scored: Vec<(f64, usize, Hit)> = hits
+        .into_iter()
+        .enumerate()
+        .map(|(i, h)| (h.score(&typed, &wanted), i, h))
+        .collect();
+    scored.sort_by(|a, b| {
+        b.0.partial_cmp(&a.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.1.cmp(&b.1))
+    });
     let mut out: Vec<Hit> = Vec::new();
     for (_, _, h) in scored {
         // The same city from both services lands a few km apart.
         let dup = out.iter().any(|o| {
-            (o.lat - h.lat).abs() < 0.25 && (o.lon - h.lon).abs() < 0.25 && (fold(&o.name) == fold(&h.name) || o.cc == h.cc)
+            (o.lat - h.lat).abs() < 0.25
+                && (o.lon - h.lon).abs() < 0.25
+                && (fold(&o.name) == fold(&h.name) || o.cc == h.cc)
         });
         if !dup {
             out.push(h);
@@ -351,8 +450,19 @@ fn enc(s: &str) -> String {
 }
 
 async fn open_meteo(http: &reqwest::Client, name: &str) -> Result<Vec<Hit>, String> {
-    let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=10&language=en&name={}", enc(name));
-    let r: OmResp = http.get(url).timeout(TIMEOUT).send().await.map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
+    let url = format!(
+        "https://geocoding-api.open-meteo.com/v1/search?count=10&language=en&name={}",
+        enc(name)
+    );
+    let r: OmResp = http
+        .get(url)
+        .timeout(TIMEOUT)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(r.results
         .unwrap_or_default()
         .into_iter()
@@ -400,12 +510,23 @@ async fn photon(http: &reqwest::Client, q: &str) -> Result<Vec<Hit>, String> {
         "https://photon.komoot.io/api/?q={}&limit=10&lang=en&osm_tag=place&layer=city&layer=district&layer=locality",
         enc(q)
     );
-    let r: PhResp = http.get(url).timeout(TIMEOUT).send().await.map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
+    let r: PhResp = http
+        .get(url)
+        .timeout(TIMEOUT)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(r.features
         .into_iter()
         .filter_map(|f| {
             let name = f.properties.name?;
-            let (lon, lat) = (*f.geometry.coordinates.first()?, *f.geometry.coordinates.get(1)?);
+            let (lon, lat) = (
+                *f.geometry.coordinates.first()?,
+                *f.geometry.coordinates.get(1)?,
+            );
             Some(Hit {
                 name,
                 region: f.properties.state,
@@ -425,7 +546,12 @@ async fn photon(http: &reqwest::Client, q: &str) -> Result<Vec<Hit>, String> {
 const GRACE: Duration = Duration::from_millis(1500);
 
 fn has_city(hits: &Result<Vec<Hit>, String>, wanted: &str) -> bool {
-    hits.as_ref().is_ok_and(|v| v.iter().any(|h| fold(&h.name) == wanted && (h.population.unwrap_or(0) > 0 || h.kind.as_deref() == Some("city"))))
+    hits.as_ref().is_ok_and(|v| {
+        v.iter().any(|h| {
+            fold(&h.name) == wanted
+                && (h.population.unwrap_or(0) > 0 || h.kind.as_deref() == Some("city"))
+        })
+    })
 }
 
 pub async fn search(http: &reqwest::Client, raw: &str) -> Result<Vec<Place>, String> {
@@ -433,7 +559,10 @@ pub async fn search(http: &reqwest::Client, raw: &str) -> Result<Vec<Place>, Str
     if fold(&q.city).chars().count() < 2 {
         return Ok(vec![]);
     }
-    let om_name = q.renamed.map(str::to_string).unwrap_or_else(|| q.city.clone());
+    let om_name = q
+        .renamed
+        .map(str::to_string)
+        .unwrap_or_else(|| q.city.clone());
     let wanted = fold(&om_name);
     // Photon gets the whole text (it understands "Paris France"), or the
     // current name for an old one.
@@ -447,7 +576,9 @@ pub async fn search(http: &reqwest::Client, raw: &str) -> Result<Vec<Place>, Str
         // "Sydney" and keep the ones in Australia.
         let alt = async {
             match &q.alt {
-                Some((c, h)) => open_meteo(http, c).await.map(|v| v.into_iter().filter(|x| x.matches_hint(h)).collect()),
+                Some((c, h)) => open_meteo(http, c)
+                    .await
+                    .map(|v| v.into_iter().filter(|x| x.matches_hint(h)).collect()),
                 None => Ok(vec![]),
             }
         };
@@ -467,7 +598,9 @@ pub async fn search(http: &reqwest::Client, raw: &str) -> Result<Vec<Place>, Str
     // a short grace instead of the full timeout, so a slow service never
     // makes the list wait.
     let alt_wanted = q.alt.as_ref().map(|(c, _)| fold(c)).unwrap_or_default();
-    let found = |r: &Result<Vec<Hit>, String>| has_city(r, &wanted) || (!alt_wanted.is_empty() && has_city(r, &alt_wanted));
+    let found = |r: &Result<Vec<Hit>, String>| {
+        has_city(r, &wanted) || (!alt_wanted.is_empty() && has_city(r, &alt_wanted))
+    };
     let late = || Err::<Vec<Hit>, String>("too slow".into());
     let (om, ph) = tokio::select! {
         a = &mut om => {
@@ -482,8 +615,12 @@ pub async fn search(http: &reqwest::Client, raw: &str) -> Result<Vec<Place>, Str
         }
     };
     if let (Err(a), Err(b)) = (&om, &ph) {
-        crate::life::log(&format!("city search failed for {raw:?}: open-meteo {a}; photon {b}"));
-        return Err("Can't reach the city search right now. Check your internet and try again.".into());
+        crate::life::log(&format!(
+            "city search failed for {raw:?}: open-meteo {a}; photon {b}"
+        ));
+        return Err(
+            "Can't reach the city search right now. Check your internet and try again.".into(),
+        );
     }
     let mut hits = om.unwrap_or_default();
     hits.extend(ph.unwrap_or_default());
@@ -495,10 +632,28 @@ mod tests {
     use super::*;
 
     fn om(name: &str, region: &str, cc: &str, lat: f64, lon: f64, pop: Option<u64>) -> Hit {
-        Hit { name: name.into(), region: Some(region.into()), country: None, cc: Some(cc.into()), lat, lon, population: pop, kind: None }
+        Hit {
+            name: name.into(),
+            region: Some(region.into()),
+            country: None,
+            cc: Some(cc.into()),
+            lat,
+            lon,
+            population: pop,
+            kind: None,
+        }
     }
     fn ph(name: &str, region: &str, cc: &str, lat: f64, lon: f64, kind: &str) -> Hit {
-        Hit { name: name.into(), region: Some(region.into()), country: None, cc: Some(cc.into()), lat, lon, population: None, kind: Some(kind.into()) }
+        Hit {
+            name: name.into(),
+            region: Some(region.into()),
+            country: None,
+            cc: Some(cc.into()),
+            lat,
+            lon,
+            population: None,
+            kind: Some(kind.into()),
+        }
     }
 
     #[test]
@@ -506,19 +661,34 @@ mod tests {
         assert_eq!(parse("Bangalore").renamed, Some("Bengaluru"));
         assert_eq!(parse("  bangalore. ").renamed, Some("Bengaluru"));
         let q = parse("Bangalore India");
-        assert_eq!((q.city.as_str(), q.hint.as_deref(), q.renamed), ("Bangalore", Some("india"), Some("Bengaluru")));
+        assert_eq!(
+            (q.city.as_str(), q.hint.as_deref(), q.renamed),
+            ("Bangalore", Some("india"), Some("Bengaluru"))
+        );
         let q = parse("Bengaluru, Karnataka");
-        assert_eq!((q.city.as_str(), q.hint.as_deref(), q.renamed), ("Bengaluru", Some("karnataka"), None));
+        assert_eq!(
+            (q.city.as_str(), q.hint.as_deref(), q.renamed),
+            ("Bengaluru", Some("karnataka"), None)
+        );
         let q = parse("Austin TX");
         assert_eq!((q.city.as_str(), q.hint.as_deref()), ("Austin", Some("tx")));
         let q = parse("Paris France");
-        assert_eq!((q.hint, q.alt), (None, Some(("Paris".to_string(), "france".to_string()))));
+        assert_eq!(
+            (q.hint, q.alt),
+            (None, Some(("Paris".to_string(), "france".to_string())))
+        );
         assert_eq!(parse("New York City").renamed, Some("New York"));
         let q = parse("Washington, D.C.");
-        assert_eq!((q.renamed, q.hint.as_deref()), (Some("Washington"), Some("dc")));
+        assert_eq!(
+            (q.renamed, q.hint.as_deref()),
+            (Some("Washington"), Some("dc"))
+        );
         assert_eq!(parse("Seattle, U.S.").hint.as_deref(), Some("u s"));
         let q = parse("Washington DC");
-        assert_eq!((q.renamed, q.hint.as_deref()), (Some("Washington"), Some("dc")));
+        assert_eq!(
+            (q.renamed, q.hint.as_deref()),
+            (Some("Washington"), Some("dc"))
+        );
         let q = parse("Sydney Australia");
         assert_eq!(q.alt, Some(("Sydney".to_string(), "australia".to_string())));
         assert_eq!(parse("Bengaluru, Karnataka").alt, None);
@@ -541,14 +711,32 @@ mod tests {
         // What the services really returned on 11 Dec for "Bangalore".
         let q = parse("Bangalore");
         let hits = vec![
-            om("Bengaluru", "Karnataka", "IN", 12.97194, 77.59369, Some(8_495_492)),
+            om(
+                "Bengaluru",
+                "Karnataka",
+                "IN",
+                12.97194,
+                77.59369,
+                Some(8_495_492),
+            ),
             om("Bangalore Town", "Sindh", "PK", 24.8717, 67.0839, None),
             ph("Bengaluru", "Karnataka", "IN", 12.9768, 77.5901, "city"),
-            ph("Bangalore Floorings", "Karnataka", "IN", 13.0, 77.6, "locality"),
+            ph(
+                "Bangalore Floorings",
+                "Karnataka",
+                "IN",
+                13.0,
+                77.6,
+                "locality",
+            ),
         ];
         let r = rank(&q, hits);
         assert_eq!(r[0].name, "Bengaluru, Karnataka");
-        assert_eq!(r.iter().filter(|p| p.name.starts_with("Bengaluru")).count(), 1, "deduped: {r:?}");
+        assert_eq!(
+            r.iter().filter(|p| p.name.starts_with("Bengaluru")).count(),
+            1,
+            "deduped: {r:?}"
+        );
     }
 
     #[test]
@@ -579,8 +767,22 @@ mod tests {
     fn airports_and_campuses_sink() {
         let q = parse("Trivandrum");
         let hits = vec![
-            om("Trivandrum International Airport", "Kerala", "IN", 8.48, 76.92, None),
-            ph("Thiruvananthapuram", "Kerala", "IN", 8.5241, 76.9366, "city"),
+            om(
+                "Trivandrum International Airport",
+                "Kerala",
+                "IN",
+                8.48,
+                76.92,
+                None,
+            ),
+            ph(
+                "Thiruvananthapuram",
+                "Kerala",
+                "IN",
+                8.5241,
+                76.9366,
+                "city",
+            ),
         ];
         assert_eq!(rank(&q, hits)[0].name, "Thiruvananthapuram, Kerala");
     }
@@ -590,7 +792,14 @@ mod tests {
         let q = parse("Hyderabad");
         let hits = vec![
             om("Hyderābād", "Sindh", "PK", 25.39, 68.37, Some(1_921_275)),
-            om("Hyderabad", "Telangana", "IN", 17.38, 78.46, Some(6_993_262)),
+            om(
+                "Hyderabad",
+                "Telangana",
+                "IN",
+                17.38,
+                78.46,
+                Some(6_993_262),
+            ),
         ];
         assert_eq!(rank(&q, hits)[0].name, "Hyderabad, Telangana");
     }
@@ -599,7 +808,10 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn real_cities() {
-        let http = reqwest::Client::builder().user_agent("Aru/0.2 (desktop)").build().unwrap();
+        let http = reqwest::Client::builder()
+            .user_agent("Aru/0.2 (desktop)")
+            .build()
+            .unwrap();
         let cases: &[(&str, &str)] = &[
             ("Bengaluru", "Bengaluru, Karnataka"),
             ("bengaluru", "Bengaluru, Karnataka"),
@@ -660,9 +872,19 @@ mod tests {
         for (q, want) in cases {
             let t = std::time::Instant::now();
             let r = search(&http, q).await;
-            let top = r.as_ref().ok().and_then(|v| v.first()).map(|p| p.name.clone()).unwrap_or_default();
+            let top = r
+                .as_ref()
+                .ok()
+                .and_then(|v| v.first())
+                .map(|p| p.name.clone())
+                .unwrap_or_default();
             let ok = top.starts_with(want);
-            println!("{} {q:?} -> {top:?} ({} results, {} ms)", if ok { "ok  " } else { "FAIL" }, r.as_ref().map(|v| v.len()).unwrap_or(0), t.elapsed().as_millis());
+            println!(
+                "{} {q:?} -> {top:?} ({} results, {} ms)",
+                if ok { "ok  " } else { "FAIL" },
+                r.as_ref().map(|v| v.len()).unwrap_or(0),
+                t.elapsed().as_millis()
+            );
             if !ok {
                 bad.push(*q);
             }

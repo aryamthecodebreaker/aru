@@ -43,10 +43,23 @@ pub fn skip_program(path: &str) -> bool {
     let p = path.to_lowercase().replace('/', "\\");
     let name = p.rsplit('\\').next().unwrap_or(&p).to_string();
     let skip = [
-        "aru.exe", "explorer.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe",
-        "lockapp.exe", "systemsettingsbroker.exe", "applicationframehost.exe_", "dwm.exe", "widgets.exe", "peopleapp.exe",
+        "aru.exe",
+        "explorer.exe",
+        "searchhost.exe",
+        "startmenuexperiencehost.exe",
+        "shellexperiencehost.exe",
+        "textinputhost.exe",
+        "lockapp.exe",
+        "systemsettingsbroker.exe",
+        "applicationframehost.exe_",
+        "dwm.exe",
+        "widgets.exe",
+        "peopleapp.exe",
     ];
-    skip.contains(&name.as_str()) || p.ends_with("/aru.app") || p.ends_with("\\aru.app") || p.contains("\\windows\\systemapps\\")
+    skip.contains(&name.as_str())
+        || p.ends_with("/aru.app")
+        || p.ends_with("\\aru.app")
+        || p.contains("\\windows\\systemapps\\")
 }
 
 /// Which saved entry a running window should fill: the first entry not yet
@@ -62,7 +75,11 @@ pub fn matches(entry: &AppWin, path: &str, aumid: Option<&str>) -> bool {
 
 /// Clean a set from the UI: drop entries with nothing to launch, cap at 30.
 pub fn clean(list: Vec<AppWin>) -> Vec<AppWin> {
-    list.into_iter().filter(|a| !a.path.is_empty() || a.aumid.is_some()).filter(|a| a.rect.w > 0 && a.rect.h > 0).take(30).collect()
+    list.into_iter()
+        .filter(|a| !a.path.is_empty() || a.aumid.is_some())
+        .filter(|a| a.rect.w > 0 && a.rect.h > 0)
+        .take(30)
+        .collect()
 }
 
 pub fn capture() -> Vec<AppWin> {
@@ -109,7 +126,12 @@ mod imp {
         running()
             .into_iter()
             .filter(|r| !skip_program(&r.path) || r.aumid.is_some())
-            .filter(|r| !(r.path.to_lowercase().ends_with("\\applicationframehost.exe") && r.aumid.is_none()))
+            .filter(|r| {
+                !(r.path
+                    .to_lowercase()
+                    .ends_with("\\applicationframehost.exe")
+                    && r.aumid.is_none())
+            })
             .filter_map(|r| {
                 let rect = win::normal_rect(r.h)?;
                 let title = win::title_of(r.h);
@@ -120,7 +142,15 @@ mod imp {
                         n.strip_suffix(".exe").unwrap_or(&n).to_string()
                     }
                 };
-                Some(AppWin { name, path: r.path, aumid: r.aumid, args: String::new(), title, rect, state: win::state_of(r.h).to_string() })
+                Some(AppWin {
+                    name,
+                    path: r.path,
+                    aumid: r.aumid,
+                    args: String::new(),
+                    title,
+                    rect,
+                    state: win::state_of(r.h).to_string(),
+                })
             })
             .collect()
     }
@@ -172,7 +202,10 @@ mod imp {
         let mut asked: HashSet<String> = HashSet::new();
 
         for a in &list {
-            if let Some(r) = before.iter().find(|r| !used.contains(&r.h) && matches(a, &r.path, r.aumid.as_deref())) {
+            if let Some(r) = before
+                .iter()
+                .find(|r| !used.contains(&r.h) && matches(a, &r.path, r.aumid.as_deref()))
+            {
                 used.insert(r.h);
                 place(r.h, a, &screens);
                 report.moved += 1;
@@ -194,7 +227,11 @@ mod imp {
             std::thread::sleep(Duration::from_millis(300));
             let now = running();
             waiting.retain(|a| {
-                let fresh = now.iter().find(|r| !known.contains(&r.h) && !used.contains(&r.h) && matches(a, &r.path, r.aumid.as_deref()));
+                let fresh = now.iter().find(|r| {
+                    !known.contains(&r.h)
+                        && !used.contains(&r.h)
+                        && matches(a, &r.path, r.aumid.as_deref())
+                });
                 match fresh {
                     Some(r) => {
                         // A just-opened window can still be laying itself out.
@@ -208,7 +245,9 @@ mod imp {
             });
         }
         for a in waiting {
-            report.failed.push(format!("{}: no window showed up within 20 seconds", a.name));
+            report
+                .failed
+                .push(format!("{}: no window showed up within 20 seconds", a.name));
         }
         report
     }
@@ -225,7 +264,15 @@ mod imp {
         mac::app_windows()
             .into_iter()
             .filter(|w| !skip_program(&w.path))
-            .map(|w| AppWin { name: w.name, path: w.path, aumid: None, args: String::new(), title: w.title, rect: w.rect, state: "normal".into() })
+            .map(|w| AppWin {
+                name: w.name,
+                path: w.path,
+                aumid: None,
+                args: String::new(),
+                title: w.title,
+                rect: w.rect,
+                state: "normal".into(),
+            })
             .collect()
     }
 
@@ -270,13 +317,19 @@ mod imp {
                     match got {
                         Some(p) => p,
                         None => {
-                            report.failed.push(format!("{}: no window showed up within 20 seconds", first.name));
+                            report.failed.push(format!(
+                                "{}: no window showed up within 20 seconds",
+                                first.name
+                            ));
                             continue;
                         }
                     }
                 }
             };
-            let rects: Vec<Rect> = wins.iter().map(|w| geom::fit_rect(&w.rect, &screens)).collect();
+            let rects: Vec<Rect> = wins
+                .iter()
+                .map(|w| geom::fit_rect(&w.rect, &screens))
+                .collect();
             mac::place_windows(pid, &rects);
         }
         report
@@ -305,19 +358,42 @@ mod tests {
             aumid: aumid.map(String::from),
             args: String::new(),
             title: String::new(),
-            rect: Rect { x: 0, y: 0, w: 100, h: 100 },
+            rect: Rect {
+                x: 0,
+                y: 0,
+                w: 100,
+                h: 100,
+            },
             state: "normal".into(),
         }
     }
 
     #[test]
     fn matches_by_path_or_store_id() {
-        let chrome = w(r"C:\Program Files\Google\Chrome\Application\chrome.exe", None);
-        assert!(matches(&chrome, r"c:\program files\google\chrome\application\CHROME.EXE", None));
+        let chrome = w(
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            None,
+        );
+        assert!(matches(
+            &chrome,
+            r"c:\program files\google\chrome\application\CHROME.EXE",
+            None
+        ));
         assert!(!matches(&chrome, r"C:\Windows\notepad.exe", None));
-        let calc = w(r"C:\Windows\System32\ApplicationFrameHost.exe", Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
-        assert!(matches(&calc, "whatever", Some("microsoft.windowscalculator_8wekyb3d8bbwe!app")));
-        assert!(!matches(&calc, r"C:\Windows\System32\ApplicationFrameHost.exe", None));
+        let calc = w(
+            r"C:\Windows\System32\ApplicationFrameHost.exe",
+            Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+        );
+        assert!(matches(
+            &calc,
+            "whatever",
+            Some("microsoft.windowscalculator_8wekyb3d8bbwe!app")
+        ));
+        assert!(!matches(
+            &calc,
+            r"C:\Windows\System32\ApplicationFrameHost.exe",
+            None
+        ));
     }
 
     #[test]
@@ -335,7 +411,10 @@ mod tests {
         bad.rect.w = 0;
         let list = clean(vec![w("a.exe", None), bad, w("", Some("id"))]);
         assert_eq!(list.len(), 2);
-        let set: Vec<AppWin> = serde_json::from_str(r#"[{"name":"n","path":"p.exe","rect":{"x":1,"y":2,"w":3,"h":4}}]"#).unwrap();
+        let set: Vec<AppWin> = serde_json::from_str(
+            r#"[{"name":"n","path":"p.exe","rect":{"x":1,"y":2,"w":3,"h":4}}]"#,
+        )
+        .unwrap();
         assert_eq!(set[0].state, "normal");
         assert_eq!(set[0].aumid, None);
     }

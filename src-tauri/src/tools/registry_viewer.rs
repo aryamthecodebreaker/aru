@@ -67,7 +67,10 @@ pub fn normalise_key(path: &str) -> Option<String> {
         None => (path, ""),
     };
     let up = root.to_ascii_uppercase();
-    ROOTS.iter().find(|(a, _)| *a == up).map(|(_, full)| format!("{full}{rest}"))
+    ROOTS
+        .iter()
+        .find(|(a, _)| *a == up)
+        .map(|(_, full)| format!("{full}{rest}"))
 }
 
 /// Read a quoted .reg string starting after the opening quote. Returns the
@@ -106,7 +109,10 @@ fn hex_bytes(s: &str) -> Result<Vec<u8>, String> {
 }
 
 pub fn utf16_text(b: &[u8]) -> String {
-    let words: Vec<u16> = b.chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect();
+    let words: Vec<u16> = b
+        .chunks(2)
+        .map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)]))
+        .collect();
     String::from_utf16_lossy(&words)
 }
 
@@ -126,7 +132,8 @@ fn bytes_preview(b: &[u8]) -> String {
 pub fn decode(data: &str, wide: bool) -> Result<(String, String), String> {
     let d = data.trim();
     if let Some(rest) = d.strip_prefix('"') {
-        let (text, after) = read_quoted(rest).ok_or("A string value is missing its closing quote")?;
+        let (text, after) =
+            read_quoted(rest).ok_or("A string value is missing its closing quote")?;
         if !after.trim().is_empty() && !after.trim().starts_with(';') {
             return Err("Unexpected text after a string value".into());
         }
@@ -134,7 +141,8 @@ pub fn decode(data: &str, wide: bool) -> Result<(String, String), String> {
     }
     let lower = d.to_ascii_lowercase();
     if let Some(v) = lower.strip_prefix("dword:") {
-        let n = u32::from_str_radix(v.trim(), 16).map_err(|_| "A dword must be 8 hex digits, like dword:0000000a")?;
+        let n = u32::from_str_radix(v.trim(), 16)
+            .map_err(|_| "A dword must be 8 hex digits, like dword:0000000a")?;
         return Ok(("REG_DWORD".into(), format!("{n} (0x{n:08x})")));
     }
     if let Some(rest) = lower.strip_prefix("hex") {
@@ -143,7 +151,9 @@ pub fn decode(data: &str, wide: bool) -> Result<(String, String), String> {
         } else if let Some(r) = rest.strip_prefix('(') {
             let close = r.find(')').ok_or("hex( needs a closing )")?;
             let n = u32::from_str_radix(&r[..close], 16).map_err(|_| "Unknown hex(...) type")?;
-            let r = r[close + 1..].strip_prefix(':').ok_or("Missing : after hex(...)")?;
+            let r = r[close + 1..]
+                .strip_prefix(':')
+                .ok_or("Missing : after hex(...)")?;
             (n, r)
         } else {
             return Err("Couldn't read this value".into());
@@ -152,15 +162,33 @@ pub fn decode(data: &str, wide: bool) -> Result<(String, String), String> {
         let trim_nul = |s: String| s.trim_end_matches('\0').to_string();
         return Ok(match kind_no {
             0 => ("REG_NONE".into(), bytes_preview(&b)),
-            1 => ("REG_SZ".into(), trim_nul(if wide { utf16_text(&b) } else { String::from_utf8_lossy(&b).into_owned() })),
-            2 => ("REG_EXPAND_SZ".into(), trim_nul(if wide { utf16_text(&b) } else { String::from_utf8_lossy(&b).into_owned() })),
+            1 => (
+                "REG_SZ".into(),
+                trim_nul(if wide {
+                    utf16_text(&b)
+                } else {
+                    String::from_utf8_lossy(&b).into_owned()
+                }),
+            ),
+            2 => (
+                "REG_EXPAND_SZ".into(),
+                trim_nul(if wide {
+                    utf16_text(&b)
+                } else {
+                    String::from_utf8_lossy(&b).into_owned()
+                }),
+            ),
             3 => ("REG_BINARY".into(), bytes_preview(&b)),
             4 if b.len() == 4 => {
                 let n = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
                 ("REG_DWORD".into(), format!("{n} (0x{n:08x})"))
             }
             7 => {
-                let t = if wide { utf16_text(&b) } else { String::from_utf8_lossy(&b).into_owned() };
+                let t = if wide {
+                    utf16_text(&b)
+                } else {
+                    String::from_utf8_lossy(&b).into_owned()
+                };
                 let parts: Vec<&str> = t.split('\0').filter(|s| !s.is_empty()).collect();
                 ("REG_MULTI_SZ".into(), parts.join("\n"))
             }
@@ -184,7 +212,11 @@ pub fn parse(text: &str) -> Parsed {
     for (i, raw) in text.lines().enumerate() {
         let line = raw.trim_end();
         let (start, mut buf) = pending.take().unwrap_or((i + 1, String::new()));
-        let piece = if buf.is_empty() { line } else { line.trim_start() };
+        let piece = if buf.is_empty() {
+            line
+        } else {
+            line.trim_start()
+        };
         if let Some(stripped) = piece.strip_suffix('\\') {
             // A backslash at the end of a [key] or "string" isn't a continuation.
             let in_hex = buf.contains("=hex") || stripped.contains("=hex");
@@ -217,12 +249,18 @@ pub fn parse(text: &str) -> Parsed {
                 wide = false;
                 continue;
             }
-            p.problems.push(Problem { line: no, message: "The first line should be \"Windows Registry Editor Version 5.00\"".into() });
+            p.problems.push(Problem {
+                line: no,
+                message: "The first line should be \"Windows Registry Editor Version 5.00\"".into(),
+            });
             p.version = "?".into();
         }
         if let Some(inner) = t.strip_prefix('[') {
             let Some(inner) = inner.strip_suffix(']') else {
-                p.problems.push(Problem { line: no, message: "A key line must end with ]".into() });
+                p.problems.push(Problem {
+                    line: no,
+                    message: "A key line must end with ]".into(),
+                });
                 continue;
             };
             let (delete, path) = match inner.strip_prefix('-') {
@@ -234,14 +272,27 @@ pub fn parse(text: &str) -> Parsed {
                     if !full.starts_with("HKEY_CURRENT_USER") {
                         p.needs_admin = true;
                     }
-                    p.keys.push(Key { path: full, delete, values: vec![], exists: None });
+                    p.keys.push(Key {
+                        path: full,
+                        delete,
+                        values: vec![],
+                        exists: None,
+                    });
                 }
-                None => p.problems.push(Problem { line: no, message: format!("\"{path}\" doesn't start with a registry root like HKEY_CURRENT_USER") }),
+                None => p.problems.push(Problem {
+                    line: no,
+                    message: format!(
+                        "\"{path}\" doesn't start with a registry root like HKEY_CURRENT_USER"
+                    ),
+                }),
             }
             continue;
         }
         let Some(key) = p.keys.last_mut() else {
-            p.problems.push(Problem { line: no, message: "A value before any [key] line".into() });
+            p.problems.push(Problem {
+                line: no,
+                message: "A value before any [key] line".into(),
+            });
             continue;
         };
         let (name, rest) = if let Some(r) = t.strip_prefix('@') {
@@ -250,25 +301,51 @@ pub fn parse(text: &str) -> Parsed {
             match read_quoted(r) {
                 Some((n, after)) => (n, after),
                 None => {
-                    p.problems.push(Problem { line: no, message: "A value name is missing its closing quote".into() });
+                    p.problems.push(Problem {
+                        line: no,
+                        message: "A value name is missing its closing quote".into(),
+                    });
                     continue;
                 }
             }
         } else {
-            p.problems.push(Problem { line: no, message: "Couldn't read this line".into() });
+            p.problems.push(Problem {
+                line: no,
+                message: "Couldn't read this line".into(),
+            });
             continue;
         };
         let Some(data) = rest.trim_start().strip_prefix('=') else {
-            p.problems.push(Problem { line: no, message: "Missing = after the value name".into() });
+            p.problems.push(Problem {
+                line: no,
+                message: "Missing = after the value name".into(),
+            });
             continue;
         };
         if data.trim() == "-" {
-            key.values.push(Value { name, kind: String::new(), data: String::new(), delete: true, current: None, same: None });
+            key.values.push(Value {
+                name,
+                kind: String::new(),
+                data: String::new(),
+                delete: true,
+                current: None,
+                same: None,
+            });
             continue;
         }
         match decode(data, wide) {
-            Ok((kind, d)) => key.values.push(Value { name, kind, data: d, delete: false, current: None, same: None }),
-            Err(m) => p.problems.push(Problem { line: no, message: m }),
+            Ok((kind, d)) => key.values.push(Value {
+                name,
+                kind,
+                data: d,
+                delete: false,
+                current: None,
+                same: None,
+            }),
+            Err(m) => p.problems.push(Problem {
+                line: no,
+                message: m,
+            }),
         }
     }
     p
@@ -287,7 +364,11 @@ fn hex_line(prefix: &str, bytes: &[u8]) -> String {
 
 /// One value line for a .reg file. `expand` writes REG_EXPAND_SZ; None deletes.
 pub fn value_line(name: &str, value: Option<&str>, expand: bool) -> String {
-    let lhs = if name.is_empty() { "@".to_string() } else { format!("\"{}\"", esc(name)) };
+    let lhs = if name.is_empty() {
+        "@".to_string()
+    } else {
+        format!("\"{}\"", esc(name))
+    };
     match value {
         None => format!("{lhs}=-"),
         Some(v) if expand => {
@@ -319,7 +400,9 @@ pub fn compare(p: &mut Parsed) {
         k.exists = Some(live.is_some());
         if let Some(values) = live {
             for v in &mut k.values {
-                let cur = values.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(&v.name));
+                let cur = values
+                    .iter()
+                    .find(|(n, _, _)| n.eq_ignore_ascii_case(&v.name));
                 v.current = cur.map(|(_, _, d)| d.clone());
                 v.same = Some(match cur {
                     None => v.delete,
@@ -347,9 +430,16 @@ pub fn import(path: &str, needs_admin: bool) -> Result<(), String> {
             return Ok(());
         }
         let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if msg.is_empty() { "reg import failed".into() } else { msg });
+        return Err(if msg.is_empty() {
+            "reg import failed".into()
+        } else {
+            msg
+        });
     }
-    super::hosts_file::elevate::run("reg.exe", &format!("import {}", super::hosts_file::elevate::quote_win(path)))
+    super::hosts_file::elevate::run(
+        "reg.exe",
+        &format!("import {}", super::hosts_file::elevate::quote_win(path)),
+    )
 }
 
 #[cfg(not(windows))]
@@ -388,7 +478,14 @@ pub mod win {
         match kind {
             REG_SZ => ("REG_SZ".into(), text(data)),
             REG_EXPAND_SZ => ("REG_EXPAND_SZ".into(), text(data)),
-            REG_MULTI_SZ => ("REG_MULTI_SZ".into(), super::utf16_text(data).split('\0').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n")),
+            REG_MULTI_SZ => (
+                "REG_MULTI_SZ".into(),
+                super::utf16_text(data)
+                    .split('\0')
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
             REG_DWORD if data.len() >= 4 => {
                 let n = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
                 ("REG_DWORD".into(), format!("{n} (0x{n:08x})"))
@@ -420,7 +517,9 @@ pub mod win {
         let sub_w = wide(sub);
         let mut key = HKEY::default();
         unsafe {
-            if RegOpenKeyExW(h, PCWSTR(sub_w.as_ptr()), Some(0), KEY_READ, &mut key) != ERROR_SUCCESS {
+            if RegOpenKeyExW(h, PCWSTR(sub_w.as_ptr()), Some(0), KEY_READ, &mut key)
+                != ERROR_SUCCESS
+            {
                 return None;
             }
             let mut out = Vec::new();
@@ -430,17 +529,39 @@ pub mod win {
                 let mut name_len = name.len() as u32;
                 let mut kind = REG_VALUE_TYPE(0);
                 let mut size = 0u32;
-                let r = RegEnumValueW(key, i, Some(windows::core::PWSTR(name.as_mut_ptr())), &mut name_len, None, Some(&mut kind.0), None, Some(&mut size));
+                let r = RegEnumValueW(
+                    key,
+                    i,
+                    Some(windows::core::PWSTR(name.as_mut_ptr())),
+                    &mut name_len,
+                    None,
+                    Some(&mut kind.0),
+                    None,
+                    Some(&mut size),
+                );
                 if r != ERROR_SUCCESS {
                     break;
                 }
                 let mut data = vec![0u8; size as usize + 2];
                 let mut name_len2 = name.len() as u32;
                 let mut size2 = data.len() as u32;
-                let r = RegEnumValueW(key, i, Some(windows::core::PWSTR(name.as_mut_ptr())), &mut name_len2, None, Some(&mut kind.0), Some(data.as_mut_ptr()), Some(&mut size2));
+                let r = RegEnumValueW(
+                    key,
+                    i,
+                    Some(windows::core::PWSTR(name.as_mut_ptr())),
+                    &mut name_len2,
+                    None,
+                    Some(&mut kind.0),
+                    Some(data.as_mut_ptr()),
+                    Some(&mut size2),
+                );
                 if r == ERROR_SUCCESS {
                     data.truncate(size2 as usize);
-                    out.push((String::from_utf16_lossy(&name[..name_len2 as usize]), kind, data));
+                    out.push((
+                        String::from_utf16_lossy(&name[..name_len2 as usize]),
+                        kind,
+                        data,
+                    ));
                 }
                 i += 1;
                 if i > 100_000 {
@@ -456,7 +577,8 @@ pub mod win {
 // ------------------------------------------------------------------ UI calls
 
 fn arg<T: serde::de::DeserializeOwned>(args: &serde_json::Value, key: &str) -> Result<T, String> {
-    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null)).map_err(|e| format!("{key}: {e}"))
+    serde_json::from_value(args.get(key).cloned().unwrap_or(serde_json::Value::Null))
+        .map_err(|e| format!("{key}: {e}"))
 }
 
 fn json<T: serde::Serialize>(v: T) -> Result<serde_json::Value, String> {
@@ -476,7 +598,11 @@ struct RegOpen {
     parsed: Parsed,
 }
 
-pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
+pub fn call(
+    _app: &tauri::AppHandle,
+    action: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
     match action {
         "parse" => {
             let mut p = parse(&arg::<String>(&args, "text")?);
@@ -491,7 +617,11 @@ pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> R
             }
             let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
             // regedit writes UTF-16 LE with a BOM; REGEDIT4 files are ANSI.
-            let text = if bytes.starts_with(&[0xFF, 0xFE]) { utf16_text(&bytes[2..]) } else { String::from_utf8_lossy(&bytes).into_owned() };
+            let text = if bytes.starts_with(&[0xFF, 0xFE]) {
+                utf16_text(&bytes[2..])
+            } else {
+                String::from_utf8_lossy(&bytes).into_owned()
+            };
             let mut parsed = parse(&text);
             compare(&mut parsed);
             json(RegOpen { path, text, parsed })
@@ -529,7 +659,10 @@ fn import_text(text: &str) -> Result<(), String> {
 fn jump(key: &str) -> Result<(), String> {
     let full = normalise_key(key).ok_or("That isn't a registry key")?;
     let line = value_line("LastKey", Some(&format!("Computer\\{full}")), false);
-    let text = file("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Applets\\Regedit", &[line]);
+    let text = file(
+        "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Applets\\Regedit",
+        &[line],
+    );
     let tmp = std::env::temp_dir().join("aru-regjump.reg");
     write_utf16(&tmp, &text)?;
     let r = import(&tmp.to_string_lossy(), false);
@@ -586,13 +719,20 @@ mod tests {
     fn writer_round_trips_through_parser() {
         let text = file(
             "HKEY_CURRENT_USER\\Environment",
-            &[value_line("A", Some("C:\\x \"y\""), false), value_line("P", Some("%HOME%\\bin"), true), value_line("Z", None, false)],
+            &[
+                value_line("A", Some("C:\\x \"y\""), false),
+                value_line("P", Some("%HOME%\\bin"), true),
+                value_line("Z", None, false),
+            ],
         );
         let p = parse(&text);
         assert!(p.problems.is_empty(), "{:?}", p.problems);
         let vals = &p.keys[0].values;
         assert_eq!(vals[0].data, "C:\\x \"y\"");
-        assert_eq!((vals[1].kind.as_str(), vals[1].data.as_str()), ("REG_EXPAND_SZ", "%HOME%\\bin"));
+        assert_eq!(
+            (vals[1].kind.as_str(), vals[1].data.as_str()),
+            ("REG_EXPAND_SZ", "%HOME%\\bin")
+        );
         assert!(vals[2].delete);
         assert!(!p.needs_admin);
     }

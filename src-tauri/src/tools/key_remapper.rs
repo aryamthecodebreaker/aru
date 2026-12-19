@@ -14,7 +14,11 @@ use super::wk::{self, keys};
 /// Hand the saved rules and the hold setting to the keyboard hook.
 pub fn apply(app: &AppHandle) -> Result<(), String> {
     let on = wk::setting(app, "tool.key-remapper.on").as_deref() != Some("0");
-    let rules = if on { keys::parse_rules(wk::setting(app, "tool.key-remapper.rules").as_deref()) } else { Vec::new() };
+    let rules = if on {
+        keys::parse_rules(wk::setting(app, "tool.key-remapper.rules").as_deref())
+    } else {
+        Vec::new()
+    };
     let hold_ms = super::shortcut_sheet::hold_ms(app);
     keys::configure(keys::HookConfig { rules, hold_ms })
 }
@@ -34,7 +38,11 @@ pub fn call(app: &AppHandle, action: &str, _args: Value) -> Result<Value, String
 #[cfg(windows)]
 fn running_apps() -> Vec<String> {
     use super::wk::win;
-    let mut out: Vec<String> = win::app_windows().into_iter().filter_map(|h| win::exe_of_pid(win::pid_of(h))).map(|p| win::exe_name(&p)).collect();
+    let mut out: Vec<String> = win::app_windows()
+        .into_iter()
+        .filter_map(|h| win::exe_of_pid(win::pid_of(h)))
+        .map(|p| win::exe_name(&p))
+        .collect();
     out.sort();
     out.dedup();
     out

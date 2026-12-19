@@ -12,7 +12,10 @@ use serde::Serialize;
 static AWAKE_UNTIL: AtomicI64 = AtomicI64::new(0);
 
 fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 /// `minutes`: 0 turns it off, negative means until turned off.
@@ -69,20 +72,29 @@ pub fn downloads_dir() -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
     return crate::system::linux::downloads_dir();
     #[cfg(not(target_os = "linux"))]
-    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join("Downloads"))
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(|h| PathBuf::from(h).join("Downloads"))
 }
 
 /// Files in `dir` changed in the last `days`, newest first. Partial browser
 /// downloads are skipped.
 pub fn recent_files(dir: &Path, days: u64) -> Vec<Download> {
     let cutoff = SystemTime::now() - Duration::from_secs(days * 86_400);
-    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return vec![];
+    };
     let mut out: Vec<Download> = rd
         .filter_map(Result::ok)
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().to_string();
             let lower = name.to_lowercase();
-            if name.starts_with('.') || lower.ends_with(".crdownload") || lower.ends_with(".part") || lower.ends_with(".tmp") || lower == "desktop.ini" {
+            if name.starts_with('.')
+                || lower.ends_with(".crdownload")
+                || lower.ends_with(".part")
+                || lower.ends_with(".tmp")
+                || lower == "desktop.ini"
+            {
                 return None;
             }
             let meta = e.metadata().ok()?;
@@ -94,7 +106,10 @@ pub fn recent_files(dir: &Path, days: u64) -> Vec<Download> {
                 name,
                 path: e.path().to_string_lossy().to_string(),
                 size: if meta.is_dir() { 0 } else { meta.len() },
-                modified: modified.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0),
+                modified: modified
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0),
                 is_dir: meta.is_dir(),
             })
         })
@@ -114,9 +129,14 @@ pub fn show_in_folder(path: &str) -> Result<(), String> {
     #[cfg(not(target_os = "linux"))]
     {
         #[cfg(target_os = "macos")]
-        let child = std::process::Command::new("/usr/bin/open").arg("-R").arg(path).spawn();
+        let child = std::process::Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(path)
+            .spawn();
         #[cfg(not(target_os = "macos"))]
-        let child = std::process::Command::new("explorer.exe").arg(format!("/select,{path}")).spawn();
+        let child = std::process::Command::new("explorer.exe")
+            .arg(format!("/select,{path}"))
+            .spawn();
         child.map(|_| ()).map_err(|e| e.to_string())
     }
 }
@@ -127,10 +147,16 @@ pub use imp::{dark_mode, lock_pc, set_dark_mode};
 mod imp {
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED};
-    use windows::Win32::System::Registry::{RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD};
+    use windows::Win32::System::Power::{
+        SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
+    };
+    use windows::Win32::System::Registry::{
+        RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD,
+    };
     use windows::Win32::System::Shutdown::LockWorkStation;
-    use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
+    };
 
     const KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
 
@@ -148,7 +174,15 @@ mod imp {
         let mut v: u32 = 0;
         let mut len = std::mem::size_of::<u32>() as u32;
         let r = unsafe {
-            RegGetValueW(HKEY_CURRENT_USER, KEY, name, RRF_RT_REG_DWORD, None, Some(&mut v as *mut u32 as *mut _), Some(&mut len))
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                KEY,
+                name,
+                RRF_RT_REG_DWORD,
+                None,
+                Some(&mut v as *mut u32 as *mut _),
+                Some(&mut len),
+            )
         };
         r.is_ok().then_some(v)
     }
@@ -161,7 +195,14 @@ mod imp {
         let v: u32 = if dark { 0 } else { 1 };
         for name in [w!("AppsUseLightTheme"), w!("SystemUsesLightTheme")] {
             let r = unsafe {
-                RegSetKeyValueW(HKEY_CURRENT_USER, KEY, name, REG_DWORD.0, Some(&v as *const u32 as *const _), 4)
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    KEY,
+                    name,
+                    REG_DWORD.0,
+                    Some(&v as *const u32 as *const _),
+                    4,
+                )
             };
             if r.is_err() {
                 return Err(format!("Windows refused the theme change ({})", r.0));
@@ -201,9 +242,14 @@ mod imp {
     pub fn set_awake(on: bool) {
         let mut c = CAFFEINATE.lock().unwrap_or_else(|e| e.into_inner());
         if on {
-            let running = c.as_mut().is_some_and(|ch| matches!(ch.try_wait(), Ok(None)));
+            let running = c
+                .as_mut()
+                .is_some_and(|ch| matches!(ch.try_wait(), Ok(None)));
             if !running {
-                *c = Command::new("/usr/bin/caffeinate").args(["-di", "-w", &std::process::id().to_string()]).spawn().ok();
+                *c = Command::new("/usr/bin/caffeinate")
+                    .args(["-di", "-w", &std::process::id().to_string()])
+                    .spawn()
+                    .ok();
             }
         } else if let Some(mut ch) = c.take() {
             let _ = ch.kill();
@@ -215,7 +261,11 @@ mod imp {
         Command::new("/usr/bin/defaults")
             .args(["read", "-g", "AppleInterfaceStyle"])
             .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().eq_ignore_ascii_case("dark"))
+            .map(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .trim()
+                    .eq_ignore_ascii_case("dark")
+            })
             .unwrap_or(false)
     }
 
@@ -230,7 +280,11 @@ mod imp {
     /// after screen saver begins or display is turned off" is immediate
     /// (the default).
     pub fn lock_pc() -> Result<(), String> {
-        Command::new("/usr/bin/pmset").arg("displaysleepnow").status().map(|_| ()).map_err(|e| e.to_string())
+        Command::new("/usr/bin/pmset")
+            .arg("displaysleepnow")
+            .status()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -247,11 +301,20 @@ mod imp {
     pub fn set_awake(on: bool) {
         let mut c = INHIBIT.lock().unwrap_or_else(|e| e.into_inner());
         if on {
-            let running = c.as_mut().is_some_and(|ch| matches!(ch.try_wait(), Ok(None)));
+            let running = c
+                .as_mut()
+                .is_some_and(|ch| matches!(ch.try_wait(), Ok(None)));
             if !running {
                 use std::os::unix::process::CommandExt;
                 let mut cmd = Command::new("systemd-inhibit");
-                cmd.args(["--what=idle:sleep", "--who=Aru", "--why=Keep awake is on", "--mode=block", "sleep", "infinity"]);
+                cmd.args([
+                    "--what=idle:sleep",
+                    "--who=Aru",
+                    "--why=Keep awake is on",
+                    "--mode=block",
+                    "sleep",
+                    "infinity",
+                ]);
                 // SAFETY: prctl only sets a flag on the child before exec.
                 unsafe {
                     cmd.pre_exec(|| {
@@ -280,29 +343,61 @@ mod imp {
                 }
             }
         }
-        if let Ok(v) = run("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"]) {
+        if let Ok(v) = run(
+            "gsettings",
+            &["get", "org.gnome.desktop.interface", "color-scheme"],
+        ) {
             if v.contains("prefer-dark") {
                 return true;
             }
         }
-        run("gsettings", &["get", "org.gnome.desktop.interface", "gtk-theme"]).is_ok_and(|v| v.to_lowercase().contains("dark"))
+        run(
+            "gsettings",
+            &["get", "org.gnome.desktop.interface", "gtk-theme"],
+        )
+        .is_ok_and(|v| v.to_lowercase().contains("dark"))
     }
 
     pub fn set_dark_mode(dark: bool) -> Result<(), String> {
         if kde() && has("plasma-apply-colorscheme") {
-            return run("plasma-apply-colorscheme", &[if dark { "BreezeDark" } else { "BreezeLight" }]).map(|_| ());
+            return run(
+                "plasma-apply-colorscheme",
+                &[if dark { "BreezeDark" } else { "BreezeLight" }],
+            )
+            .map(|_| ());
         }
-        run("gsettings", &["set", "org.gnome.desktop.interface", "color-scheme", if dark { "prefer-dark" } else { "default" }])
-            .map(|_| ())
-            .map_err(|_| "This desktop doesn't let Aru switch dark mode. Change it in your system settings.".to_string())?;
+        run(
+            "gsettings",
+            &[
+                "set",
+                "org.gnome.desktop.interface",
+                "color-scheme",
+                if dark { "prefer-dark" } else { "default" },
+            ],
+        )
+        .map(|_| ())
+        .map_err(|_| {
+            "This desktop doesn't let Aru switch dark mode. Change it in your system settings."
+                .to_string()
+        })?;
         // Ubuntu's Yaru and plain Adwaita also have a -dark GTK theme for older apps.
-        if let Ok(theme) = run("gsettings", &["get", "org.gnome.desktop.interface", "gtk-theme"]) {
+        if let Ok(theme) = run(
+            "gsettings",
+            &["get", "org.gnome.desktop.interface", "gtk-theme"],
+        ) {
             let t = theme.trim().trim_matches('\'').to_string();
             let base = t.trim_end_matches("-dark");
             if base.starts_with("Yaru") || base == "Adwaita" {
-                let want = if dark { format!("{base}-dark") } else { base.to_string() };
+                let want = if dark {
+                    format!("{base}-dark")
+                } else {
+                    base.to_string()
+                };
                 if want != t {
-                    let _ = run("gsettings", &["set", "org.gnome.desktop.interface", "gtk-theme", &want]);
+                    let _ = run(
+                        "gsettings",
+                        &["set", "org.gnome.desktop.interface", "gtk-theme", &want],
+                    );
                 }
             }
         }
@@ -313,24 +408,41 @@ mod imp {
         if run("loginctl", &["lock-session"]).is_ok() {
             return Ok(());
         }
-        run("xdg-screensaver", &["lock"]).map(|_| ()).map_err(|_| "Couldn't lock the screen.".to_string())
+        run("xdg-screensaver", &["lock"])
+            .map(|_| ())
+            .map_err(|_| "Couldn't lock the screen.".to_string())
     }
 
     /// The file manager with the file selected (FileManager1, which Files,
     /// Dolphin, Nemo and Thunar answer), else its folder.
     pub fn show_in_folder(path: &str) -> Result<(), String> {
-        let uri = url::Url::from_file_path(path).map(|u| u.to_string()).unwrap_or_default();
+        let uri = url::Url::from_file_path(path)
+            .map(|u| u.to_string())
+            .unwrap_or_default();
         let shown = run(
             "gdbus",
             &[
-                "call", "--session", "--timeout", "3", "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1",
-                "--method", "org.freedesktop.FileManager1.ShowItems", &format!("['{}']", uri.replace('\'', "%27")), "",
+                "call",
+                "--session",
+                "--timeout",
+                "3",
+                "--dest",
+                "org.freedesktop.FileManager1",
+                "--object-path",
+                "/org/freedesktop/FileManager1",
+                "--method",
+                "org.freedesktop.FileManager1.ShowItems",
+                &format!("['{}']", uri.replace('\'', "%27")),
+                "",
             ],
         );
         if shown.is_ok() {
             return Ok(());
         }
-        let dir = std::path::Path::new(path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
+        let dir = std::path::Path::new(path)
+            .parent()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.to_string());
         crate::system::linux::xdg_open(&dir)
     }
 }

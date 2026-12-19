@@ -65,7 +65,11 @@ pub fn clean(mut e: MyEvent) -> Result<MyEvent, String> {
     if e.title.is_empty() {
         return Err("Give the event a name.".into());
     }
-    if e.title.chars().count() > 300 || e.location.len() > 1000 || e.notes.len() > 20_000 || e.link.len() > 2000 {
+    if e.title.chars().count() > 300
+        || e.location.len() > 1000
+        || e.notes.len() > 20_000
+        || e.link.len() > 2000
+    {
         return Err("That's too long to save.".into());
     }
     if e.end <= e.start {
@@ -78,12 +82,21 @@ pub fn clean(mut e: MyEvent) -> Result<MyEvent, String> {
         if !e.link.contains("://") {
             e.link = format!("https://{}", e.link);
         }
-        let ok = url::Url::parse(&e.link).map(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some()).unwrap_or(false);
+        let ok = url::Url::parse(&e.link)
+            .map(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
+            .unwrap_or(false);
         if !ok {
-            return Err("The link should be a web address, like https://meet.google.com/abc-defg-hij.".into());
+            return Err(
+                "The link should be a web address, like https://meet.google.com/abc-defg-hij."
+                    .into(),
+            );
         }
     }
-    if !e.color.is_empty() && !(e.color.len() == 7 && e.color.starts_with('#') && e.color[1..].chars().all(|c| c.is_ascii_hexdigit())) {
+    if !e.color.is_empty()
+        && !(e.color.len() == 7
+            && e.color.starts_with('#')
+            && e.color[1..].chars().all(|c| c.is_ascii_hexdigit()))
+    {
         e.color = String::new();
     }
     if !REPEATS.contains(&e.repeat.as_str()) {
@@ -135,7 +148,12 @@ pub fn save(db: &Connection, e: MyEvent) -> Result<i64, String> {
 }
 
 pub fn get(db: &Connection, id: i64) -> rusqlite::Result<Option<MyEvent>> {
-    db.query_row(&format!("SELECT {COLS} FROM my_events WHERE id = ?1"), [id], row).optional()
+    db.query_row(
+        &format!("SELECT {COLS} FROM my_events WHERE id = ?1"),
+        [id],
+        row,
+    )
+    .optional()
 }
 
 pub fn delete(db: &Connection, id: i64) -> rusqlite::Result<()> {
@@ -144,12 +162,20 @@ pub fn delete(db: &Connection, id: i64) -> rusqlite::Result<()> {
 }
 
 fn local_naive(ts: i64) -> NaiveDateTime {
-    Local.timestamp_opt(ts, 0).single().map(|d| d.naive_local()).unwrap_or_default()
+    Local
+        .timestamp_opt(ts, 0)
+        .single()
+        .map(|d| d.naive_local())
+        .unwrap_or_default()
 }
 
 fn to_ts(n: NaiveDateTime) -> i64 {
     // A wall time skipped by a DST change: use the earliest valid reading.
-    Local.from_local_datetime(&n).earliest().map(|d| d.timestamp()).unwrap_or_else(|| n.and_utc().timestamp())
+    Local
+        .from_local_datetime(&n)
+        .earliest()
+        .map(|d| d.timestamp())
+        .unwrap_or_else(|| n.and_utc().timestamp())
 }
 
 fn add_months(n: NaiveDateTime, months: u32) -> Option<NaiveDateTime> {
@@ -160,7 +186,11 @@ fn add_months(n: NaiveDateTime, months: u32) -> Option<NaiveDateTime> {
 pub fn occurrence_starts(e: &MyEvent, from: i64, to: i64) -> Vec<i64> {
     let len = e.end - e.start;
     if e.repeat.is_empty() {
-        return if e.start < to && e.end > from { vec![e.start] } else { vec![] };
+        return if e.start < to && e.end > from {
+            vec![e.start]
+        } else {
+            vec![]
+        };
     }
     let first = local_naive(e.start);
     let mut out = vec![];
@@ -195,7 +225,11 @@ fn to_event(e: &MyEvent, start: i64) -> Event {
     Event {
         account: ACCOUNT.into(),
         calendar: CALENDAR.into(),
-        color: if e.color.is_empty() { DEFAULT_COLOR.into() } else { e.color.clone() },
+        color: if e.color.is_empty() {
+            DEFAULT_COLOR.into()
+        } else {
+            e.color.clone()
+        },
         id: format!("local:{}@{}", e.id, start),
         title: e.title.clone(),
         location: e.location.clone(),
@@ -210,8 +244,12 @@ fn to_event(e: &MyEvent, start: i64) -> Event {
 
 /// Every occurrence of the saved events within [from, to).
 pub fn events(db: &Connection, from: i64, to: i64) -> rusqlite::Result<Vec<Event>> {
-    let mut s = db.prepare(&format!("SELECT {COLS} FROM my_events WHERE start < ?1 AND (repeat != '' OR end > ?2)"))?;
-    let all: Vec<MyEvent> = s.query_map(params![to, from], row)?.collect::<Result<_, _>>()?;
+    let mut s = db.prepare(&format!(
+        "SELECT {COLS} FROM my_events WHERE start < ?1 AND (repeat != '' OR end > ?2)"
+    ))?;
+    let all: Vec<MyEvent> = s
+        .query_map(params![to, from], row)?
+        .collect::<Result<_, _>>()?;
     let mut out = vec![];
     for e in &all {
         for st in occurrence_starts(e, from, to) {
@@ -233,7 +271,18 @@ mod tests {
     }
 
     fn ev(title: &str, start: i64, end: i64) -> MyEvent {
-        MyEvent { id: 0, title: title.into(), start, end, all_day: false, link: String::new(), location: String::new(), notes: String::new(), color: String::new(), repeat: String::new() }
+        MyEvent {
+            id: 0,
+            title: title.into(),
+            start,
+            end,
+            all_day: false,
+            link: String::new(),
+            location: String::new(),
+            notes: String::new(),
+            color: String::new(),
+            repeat: String::new(),
+        }
     }
 
     #[test]
@@ -278,7 +327,12 @@ mod tests {
     #[test]
     fn repeats() {
         // A Monday 16:00 local, one hour.
-        let mon = to_ts(chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(16, 0, 0).unwrap());
+        let mon = to_ts(
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 7)
+                .unwrap()
+                .and_hms_opt(16, 0, 0)
+                .unwrap(),
+        );
         let mut e = ev("Gym", mon, mon + 3600);
         let week = (mon, mon + 7 * 86_400);
         e.repeat = "daily".into();
@@ -292,7 +346,12 @@ mod tests {
         e.repeat = "monthly".into();
         assert_eq!(occurrence_starts(&e, mon, mon + 95 * 86_400).len(), 4);
         // Monthly on the 31st only lands on months that have one.
-        let d31 = to_ts(chrono::NaiveDate::from_ymd_opt(2027, 1, 31).unwrap().and_hms_opt(9, 0, 0).unwrap());
+        let d31 = to_ts(
+            chrono::NaiveDate::from_ymd_opt(2027, 1, 31)
+                .unwrap()
+                .and_hms_opt(9, 0, 0)
+                .unwrap(),
+        );
         let mut m = ev("Rent", d31, d31 + 600);
         m.repeat = "monthly".into();
         let n = occurrence_starts(&m, d31, d31 + 100 * 86_400);

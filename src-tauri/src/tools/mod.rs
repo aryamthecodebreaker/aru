@@ -6,37 +6,37 @@
 use serde_json::Value;
 use tauri::AppHandle;
 
-pub mod text_grab;
-pub mod paste_as;
+pub mod accent_picker;
+pub mod app_launcher;
+pub mod app_sets;
 pub mod auto_dark;
-pub mod pin_on_top;
-pub mod keep_awake;
+pub mod bulk_rename;
 pub mod colour_picker;
 pub mod command_bar;
-pub mod app_launcher;
-pub mod image_resizer;
-pub mod screen_ruler;
-pub mod mouse_helpers;
-pub mod window_crop;
-pub mod zoom_draw;
-pub mod drag_windows;
-pub mod accent_picker;
-pub mod bulk_rename;
-pub mod file_in_use;
-pub mod quick_look;
-pub mod file_templates;
-pub mod file_previews;
-pub mod registry_viewer;
-pub mod hosts_file;
-pub mod env_vars;
-pub mod window_layouts;
-pub mod app_sets;
-pub mod key_remapper;
-pub mod shortcut_sheet;
-pub mod share_mouse;
 pub mod command_helper;
+pub mod drag_windows;
+pub mod env_vars;
+pub mod file_in_use;
+pub mod file_previews;
+pub mod file_templates;
+pub mod hosts_file;
+pub mod image_resizer;
+pub mod keep_awake;
+pub mod key_remapper;
 pub mod monitor_controls;
+pub mod mouse_helpers;
+pub mod paste_as;
+pub mod pin_on_top;
+pub mod quick_look;
+pub mod registry_viewer;
+pub mod screen_ruler;
+pub mod share_mouse;
+pub mod shortcut_sheet;
+pub mod text_grab;
+pub mod window_crop;
 pub mod window_hopper;
+pub mod window_layouts;
+pub mod zoom_draw;
 // Shared by the window and keyboard tools (window-layouts, app-sets, key-remapper...).
 pub mod wk;
 
@@ -118,7 +118,12 @@ pub fn start(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub async fn tool_call(app: AppHandle, tool: String, action: String, args: Option<Value>) -> Result<Value, String> {
+pub async fn tool_call(
+    app: AppHandle,
+    tool: String,
+    action: String,
+    args: Option<Value>,
+) -> Result<Value, String> {
     tokio::task::spawn_blocking(move || call(&app, &tool, &action, args.unwrap_or(Value::Null)))
         .await
         .map_err(|e| e.to_string())?

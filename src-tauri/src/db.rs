@@ -99,7 +99,10 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
 /// `ALTER TABLE .. ADD COLUMN` once; SQLite has no IF NOT EXISTS for it.
 fn add_column(conn: &Connection, table: &str, column: &str, decl: &str) -> rusqlite::Result<()> {
     let mut s = conn.prepare(&format!("PRAGMA table_info({table})"))?;
-    let has = s.query_map([], |r| r.get::<_, String>(1))?.filter_map(Result::ok).any(|c| c == column);
+    let has = s
+        .query_map([], |r| r.get::<_, String>(1))?
+        .filter_map(Result::ok)
+        .any(|c| c == column);
     if !has {
         conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
     }
@@ -107,10 +110,12 @@ fn add_column(conn: &Connection, table: &str, column: &str, decl: &str) -> rusql
 }
 
 pub fn get_setting(conn: &Connection, key: &str) -> Option<String> {
-    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
-        .optional()
-        .ok()
-        .flatten()
+    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+        r.get(0)
+    })
+    .optional()
+    .ok()
+    .flatten()
 }
 
 pub fn set_setting(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
@@ -151,7 +156,9 @@ mod tests {
         conn.execute_batch("CREATE TABLE accounts (email TEXT PRIMARY KEY, added_at INTEGER NOT NULL, color TEXT NOT NULL, needs_auth INTEGER NOT NULL DEFAULT 0); INSERT INTO accounts VALUES ('a@b.c', 1, '#fff', 0);").unwrap();
         migrate(&conn).unwrap();
         migrate(&conn).unwrap();
-        let k: String = conn.query_row("SELECT kind FROM accounts", [], |r| r.get(0)).unwrap();
+        let k: String = conn
+            .query_row("SELECT kind FROM accounts", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(k, "google");
     }
 }

@@ -16,34 +16,117 @@ use super::wk;
 /// (command, winget id, Homebrew formula). "npm:pkg" = an npm global
 /// package on both; "-" = none there; "cask:x" = a Homebrew cask.
 pub const KNOWN: &[(&str, &str, &str)] = &[
-    ("git", "Git.Git", "git"), ("gh", "GitHub.cli", "gh"), ("node", "OpenJS.NodeJS.LTS", "node"), ("npm", "OpenJS.NodeJS.LTS", "node"),
-    ("npx", "OpenJS.NodeJS.LTS", "node"), ("python", "Python.Python.3.13", "python"), ("python3", "Python.Python.3.13", "python"),
-    ("pip", "Python.Python.3.13", "python"), ("pip3", "Python.Python.3.13", "python"), ("uv", "astral-sh.uv", "uv"), ("ruff", "astral-sh.ruff", "ruff"),
-    ("rg", "BurntSushi.ripgrep.MSVC", "ripgrep"), ("fd", "sharkdp.fd", "fd"), ("bat", "sharkdp.bat", "bat"), ("jq", "jqlang.jq", "jq"),
-    ("yq", "MikeFarah.yq", "yq"), ("fzf", "junegunn.fzf", "fzf"), ("eza", "eza-community.eza", "eza"), ("zoxide", "ajeetdsouza.zoxide", "zoxide"),
-    ("delta", "dandavison.delta", "git-delta"), ("lazygit", "JesseDuffield.lazygit", "lazygit"), ("starship", "Starship.Starship", "starship"),
-    ("tldr", "tldr-pages.tlrc", "tlrc"), ("btop", "aristocratos.btop4win", "btop"), ("htop", "-", "htop"), ("nvim", "Neovim.Neovim", "neovim"),
-    ("vim", "vim.vim", "vim"), ("hx", "Helix.Helix", "helix"), ("code", "Microsoft.VisualStudioCode", "cask:visual-studio-code"),
-    ("cursor", "Anysphere.Cursor", "cask:cursor"), ("docker", "Docker.DockerDesktop", "cask:docker"), ("kubectl", "Kubernetes.kubectl", "kubectl"),
-    ("helm", "Helm.Helm", "helm"), ("k9s", "Derailed.k9s", "k9s"), ("minikube", "Kubernetes.minikube", "minikube"), ("terraform", "Hashicorp.Terraform", "terraform"),
-    ("go", "GoLang.Go", "go"), ("cargo", "Rustlang.Rustup", "rustup"), ("rustc", "Rustlang.Rustup", "rustup"), ("rustup", "Rustlang.Rustup", "rustup"),
-    ("java", "EclipseAdoptium.Temurin.21.JDK", "openjdk"), ("javac", "EclipseAdoptium.Temurin.21.JDK", "openjdk"), ("mvn", "Apache.Maven", "maven"),
-    ("gradle", "Gradle.Gradle", "gradle"), ("kotlin", "JetBrains.Kotlin.Compiler", "kotlin"), ("dotnet", "Microsoft.DotNet.SDK.9", "cask:dotnet-sdk"),
-    ("ffmpeg", "Gyan.FFmpeg", "ffmpeg"), ("ffprobe", "Gyan.FFmpeg", "ffmpeg"), ("magick", "ImageMagick.ImageMagick", "imagemagick"),
-    ("7z", "7zip.7zip", "sevenzip"), ("curl", "cURL.cURL", "curl"), ("wget", "JernejSimoncic.Wget", "wget"), ("deno", "DenoLand.Deno", "deno"),
-    ("bun", "Oven-sh.Bun", "oven-sh/bun/bun"), ("pnpm", "pnpm.pnpm", "pnpm"), ("yarn", "Yarn.Yarn", "yarn"), ("nvm", "CoreyButler.NVMforWindows", "nvm"),
-    ("az", "Microsoft.AzureCLI", "azure-cli"), ("aws", "Amazon.AWSCLI", "awscli"), ("gcloud", "Google.CloudSDK", "cask:google-cloud-sdk"),
-    ("php", "PHP.PHP.8.4", "php"), ("composer", "-", "composer"), ("ruby", "RubyInstallerTeam.Ruby.3.4", "ruby"), ("perl", "StrawberryPerl.StrawberryPerl", "perl"),
-    ("lua", "DEVCOM.Lua", "lua"), ("zig", "zig.zig", "zig"), ("cmake", "Kitware.CMake", "cmake"), ("ninja", "Ninja-build.Ninja", "ninja"),
-    ("make", "ezwinports.make", "make"), ("gcc", "BrechtSanders.WinLibs.POSIX.UCRT", "gcc"), ("clang", "LLVM.LLVM", "llvm"), ("nmap", "Insecure.Nmap", "nmap"),
-    ("sqlite3", "SQLite.SQLite", "sqlite"), ("psql", "PostgreSQL.PostgreSQL.17", "libpq"), ("mysql", "Oracle.MySQL", "mysql"), ("mongosh", "MongoDB.Shell", "mongosh"),
-    ("redis-cli", "-", "redis"), ("ollama", "Ollama.Ollama", "ollama"), ("pwsh", "Microsoft.PowerShell", "cask:powershell"), ("yt-dlp", "yt-dlp.yt-dlp", "yt-dlp"),
-    ("hugo", "Hugo.Hugo.Extended", "hugo"), ("ngrok", "Ngrok.Ngrok", "ngrok"), ("flutter", "-", "cask:flutter"), ("pandoc", "JohnMacFarlane.Pandoc", "pandoc"),
-    ("tree", "-", "tree"), ("watch", "-", "watch"), ("gpg", "GnuPG.GnuPG", "gnupg"), ("ssh-copy-id", "-", "ssh-copy-id"), ("rsync", "-", "rsync"),
-    ("tmux", "-", "tmux"), ("http", "httpie.cli", "httpie"), ("micro", "zyedidia.micro", "micro"), ("nano", "GNU.Nano", "nano"), ("just", "Casey.Just", "just"),
-    ("act", "nektos.act", "act"), ("tsc", "npm:typescript", "npm:typescript"), ("vercel", "npm:vercel", "npm:vercel"), ("netlify", "npm:netlify-cli", "npm:netlify-cli"),
-    ("firebase", "npm:firebase-tools", "npm:firebase-tools"), ("claude", "npm:@anthropic-ai/claude-code", "npm:@anthropic-ai/claude-code"),
-    ("codex", "npm:@openai/codex", "npm:@openai/codex"), ("supabase", "Supabase.CLI", "supabase/tap/supabase"), ("wrangler", "npm:wrangler", "npm:wrangler"),
+    ("git", "Git.Git", "git"),
+    ("gh", "GitHub.cli", "gh"),
+    ("node", "OpenJS.NodeJS.LTS", "node"),
+    ("npm", "OpenJS.NodeJS.LTS", "node"),
+    ("npx", "OpenJS.NodeJS.LTS", "node"),
+    ("python", "Python.Python.3.13", "python"),
+    ("python3", "Python.Python.3.13", "python"),
+    ("pip", "Python.Python.3.13", "python"),
+    ("pip3", "Python.Python.3.13", "python"),
+    ("uv", "astral-sh.uv", "uv"),
+    ("ruff", "astral-sh.ruff", "ruff"),
+    ("rg", "BurntSushi.ripgrep.MSVC", "ripgrep"),
+    ("fd", "sharkdp.fd", "fd"),
+    ("bat", "sharkdp.bat", "bat"),
+    ("jq", "jqlang.jq", "jq"),
+    ("yq", "MikeFarah.yq", "yq"),
+    ("fzf", "junegunn.fzf", "fzf"),
+    ("eza", "eza-community.eza", "eza"),
+    ("zoxide", "ajeetdsouza.zoxide", "zoxide"),
+    ("delta", "dandavison.delta", "git-delta"),
+    ("lazygit", "JesseDuffield.lazygit", "lazygit"),
+    ("starship", "Starship.Starship", "starship"),
+    ("tldr", "tldr-pages.tlrc", "tlrc"),
+    ("btop", "aristocratos.btop4win", "btop"),
+    ("htop", "-", "htop"),
+    ("nvim", "Neovim.Neovim", "neovim"),
+    ("vim", "vim.vim", "vim"),
+    ("hx", "Helix.Helix", "helix"),
+    (
+        "code",
+        "Microsoft.VisualStudioCode",
+        "cask:visual-studio-code",
+    ),
+    ("cursor", "Anysphere.Cursor", "cask:cursor"),
+    ("docker", "Docker.DockerDesktop", "cask:docker"),
+    ("kubectl", "Kubernetes.kubectl", "kubectl"),
+    ("helm", "Helm.Helm", "helm"),
+    ("k9s", "Derailed.k9s", "k9s"),
+    ("minikube", "Kubernetes.minikube", "minikube"),
+    ("terraform", "Hashicorp.Terraform", "terraform"),
+    ("go", "GoLang.Go", "go"),
+    ("cargo", "Rustlang.Rustup", "rustup"),
+    ("rustc", "Rustlang.Rustup", "rustup"),
+    ("rustup", "Rustlang.Rustup", "rustup"),
+    ("java", "EclipseAdoptium.Temurin.21.JDK", "openjdk"),
+    ("javac", "EclipseAdoptium.Temurin.21.JDK", "openjdk"),
+    ("mvn", "Apache.Maven", "maven"),
+    ("gradle", "Gradle.Gradle", "gradle"),
+    ("kotlin", "JetBrains.Kotlin.Compiler", "kotlin"),
+    ("dotnet", "Microsoft.DotNet.SDK.9", "cask:dotnet-sdk"),
+    ("ffmpeg", "Gyan.FFmpeg", "ffmpeg"),
+    ("ffprobe", "Gyan.FFmpeg", "ffmpeg"),
+    ("magick", "ImageMagick.ImageMagick", "imagemagick"),
+    ("7z", "7zip.7zip", "sevenzip"),
+    ("curl", "cURL.cURL", "curl"),
+    ("wget", "JernejSimoncic.Wget", "wget"),
+    ("deno", "DenoLand.Deno", "deno"),
+    ("bun", "Oven-sh.Bun", "oven-sh/bun/bun"),
+    ("pnpm", "pnpm.pnpm", "pnpm"),
+    ("yarn", "Yarn.Yarn", "yarn"),
+    ("nvm", "CoreyButler.NVMforWindows", "nvm"),
+    ("az", "Microsoft.AzureCLI", "azure-cli"),
+    ("aws", "Amazon.AWSCLI", "awscli"),
+    ("gcloud", "Google.CloudSDK", "cask:google-cloud-sdk"),
+    ("php", "PHP.PHP.8.4", "php"),
+    ("composer", "-", "composer"),
+    ("ruby", "RubyInstallerTeam.Ruby.3.4", "ruby"),
+    ("perl", "StrawberryPerl.StrawberryPerl", "perl"),
+    ("lua", "DEVCOM.Lua", "lua"),
+    ("zig", "zig.zig", "zig"),
+    ("cmake", "Kitware.CMake", "cmake"),
+    ("ninja", "Ninja-build.Ninja", "ninja"),
+    ("make", "ezwinports.make", "make"),
+    ("gcc", "BrechtSanders.WinLibs.POSIX.UCRT", "gcc"),
+    ("clang", "LLVM.LLVM", "llvm"),
+    ("nmap", "Insecure.Nmap", "nmap"),
+    ("sqlite3", "SQLite.SQLite", "sqlite"),
+    ("psql", "PostgreSQL.PostgreSQL.17", "libpq"),
+    ("mysql", "Oracle.MySQL", "mysql"),
+    ("mongosh", "MongoDB.Shell", "mongosh"),
+    ("redis-cli", "-", "redis"),
+    ("ollama", "Ollama.Ollama", "ollama"),
+    ("pwsh", "Microsoft.PowerShell", "cask:powershell"),
+    ("yt-dlp", "yt-dlp.yt-dlp", "yt-dlp"),
+    ("hugo", "Hugo.Hugo.Extended", "hugo"),
+    ("ngrok", "Ngrok.Ngrok", "ngrok"),
+    ("flutter", "-", "cask:flutter"),
+    ("pandoc", "JohnMacFarlane.Pandoc", "pandoc"),
+    ("tree", "-", "tree"),
+    ("watch", "-", "watch"),
+    ("gpg", "GnuPG.GnuPG", "gnupg"),
+    ("ssh-copy-id", "-", "ssh-copy-id"),
+    ("rsync", "-", "rsync"),
+    ("tmux", "-", "tmux"),
+    ("http", "httpie.cli", "httpie"),
+    ("micro", "zyedidia.micro", "micro"),
+    ("nano", "GNU.Nano", "nano"),
+    ("just", "Casey.Just", "just"),
+    ("act", "nektos.act", "act"),
+    ("tsc", "npm:typescript", "npm:typescript"),
+    ("vercel", "npm:vercel", "npm:vercel"),
+    ("netlify", "npm:netlify-cli", "npm:netlify-cli"),
+    ("firebase", "npm:firebase-tools", "npm:firebase-tools"),
+    (
+        "claude",
+        "npm:@anthropic-ai/claude-code",
+        "npm:@anthropic-ai/claude-code",
+    ),
+    ("codex", "npm:@openai/codex", "npm:@openai/codex"),
+    ("supabase", "Supabase.CLI", "supabase/tap/supabase"),
+    ("wrangler", "npm:wrangler", "npm:wrangler"),
 ];
 
 /// The install line for a command on this platform ("windows" / "mac").
@@ -71,8 +154,12 @@ pub const END: &str = "# <<< Aru command helper <<<";
 
 /// The PowerShell block: a CommandNotFoundAction with the known list.
 pub fn powershell_block() -> String {
-    let map: Vec<String> =
-        KNOWN.iter().filter_map(|(c, _, _)| suggestion(c, "windows").map(|s| format!("'{c}'='{}'", s.replace('\'', "''")))).collect();
+    let map: Vec<String> = KNOWN
+        .iter()
+        .filter_map(|(c, _, _)| {
+            suggestion(c, "windows").map(|s| format!("'{c}'='{}'", s.replace('\'', "''")))
+        })
+        .collect();
     format!(
         r#"{BEGIN}
 # Added by Aru (Tools > Command helper). Switch it off there to remove it.
@@ -94,7 +181,10 @@ $ExecutionContext.InvokeCommand.CommandNotFoundAction = {{
 
 /// The zsh block: a command_not_found_handler with the known list.
 pub fn zsh_block() -> String {
-    let cases: Vec<String> = KNOWN.iter().filter_map(|(c, _, _)| suggestion(c, "mac").map(|s| format!("    {c}) tip='{s}' ;;"))).collect();
+    let cases: Vec<String> = KNOWN
+        .iter()
+        .filter_map(|(c, _, _)| suggestion(c, "mac").map(|s| format!("    {c}) tip='{s}' ;;")))
+        .collect();
     format!(
         r#"{BEGIN}
 # Added by Aru (Tools > Command helper). Switch it off there to remove it.
@@ -117,7 +207,9 @@ command_not_found_handler() {{
 
 /// `text` with Aru's block removed (and the blank line before it).
 pub fn without_block(text: &str) -> String {
-    let (Some(a), Some(b)) = (text.find(BEGIN), text.find(END)) else { return text.to_string() };
+    let (Some(a), Some(b)) = (text.find(BEGIN), text.find(END)) else {
+        return text.to_string();
+    };
     if b < a {
         return text.to_string();
     }
@@ -159,11 +251,20 @@ fn status() -> Status {
     let shells = imp::profiles()
         .into_iter()
         .map(|(name, path)| {
-            let on = std::fs::read_to_string(&path).map(|t| t.contains(BEGIN)).unwrap_or(false);
-            Shell { name, path: path.to_string_lossy().into(), on }
+            let on = std::fs::read_to_string(&path)
+                .map(|t| t.contains(BEGIN))
+                .unwrap_or(false);
+            Shell {
+                name,
+                path: path.to_string_lossy().into(),
+                on,
+            }
         })
         .collect();
-    Status { shells, blocked: imp::blocked() }
+    Status {
+        shells,
+        blocked: imp::blocked(),
+    }
 }
 
 fn set(on: bool) -> Result<(), String> {
@@ -171,7 +272,11 @@ fn set(on: bool) -> Result<(), String> {
     let mut errors = Vec::new();
     for (name, path) in imp::profiles() {
         let old = std::fs::read_to_string(&path).unwrap_or_default();
-        let new = if on { with_block(&old, &block) } else { without_block(&old) };
+        let new = if on {
+            with_block(&old, &block)
+        } else {
+            without_block(&old)
+        };
         if new == old {
             continue;
         }
@@ -206,7 +311,9 @@ pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String
         }
         "lookup" => {
             let cmd: String = wk::arg(&args, "command")?;
-            Ok(json!({ "tip": suggestion(&cmd, if cfg!(target_os = "macos") { "mac" } else { "windows" }) }))
+            Ok(
+                json!({ "tip": suggestion(&cmd, if cfg!(target_os = "macos") { "mac" } else { "windows" }) }),
+            )
         }
         _ => Err(super::unknown("command-helper", action)),
     }
@@ -222,7 +329,9 @@ mod imp {
 
     fn documents() -> Option<PathBuf> {
         use windows::Win32::System::Com::CoTaskMemFree;
-        use windows::Win32::UI::Shell::{SHGetKnownFolderPath, FOLDERID_Documents, KNOWN_FOLDER_FLAG};
+        use windows::Win32::UI::Shell::{
+            FOLDERID_Documents, SHGetKnownFolderPath, KNOWN_FOLDER_FLAG,
+        };
         unsafe {
             let p = SHGetKnownFolderPath(&FOLDERID_Documents, KNOWN_FOLDER_FLAG(0), None).ok()?;
             let s = p.to_string().ok();
@@ -234,10 +343,20 @@ mod imp {
     /// Windows PowerShell 5 and PowerShell 7 profiles (OneDrive-moved
     /// Documents folders included).
     pub fn profiles() -> Vec<(String, PathBuf)> {
-        let Some(docs) = documents() else { return Vec::new() };
+        let Some(docs) = documents() else {
+            return Vec::new();
+        };
         vec![
-            ("Windows PowerShell".into(), docs.join("WindowsPowerShell").join("Microsoft.PowerShell_profile.ps1")),
-            ("PowerShell 7".into(), docs.join("PowerShell").join("Microsoft.PowerShell_profile.ps1")),
+            (
+                "Windows PowerShell".into(),
+                docs.join("WindowsPowerShell")
+                    .join("Microsoft.PowerShell_profile.ps1"),
+            ),
+            (
+                "PowerShell 7".into(),
+                docs.join("PowerShell")
+                    .join("Microsoft.PowerShell_profile.ps1"),
+            ),
         ]
     }
 
@@ -263,7 +382,8 @@ mod imp {
     }
 
     pub fn allow_scripts() -> Result<(), String> {
-        ps("Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force").ok_or("PowerShell didn't start")?;
+        ps("Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force")
+            .ok_or("PowerShell didn't start")?;
         match blocked() {
             None => Ok(()),
             Some(_) => Err("A policy set by your organisation keeps scripts off on this PC".into()),
@@ -299,11 +419,26 @@ mod tests {
 
     #[test]
     fn suggests_per_platform() {
-        assert_eq!(suggestion("rg", "windows").as_deref(), Some("winget install --id BurntSushi.ripgrep.MSVC -e"));
-        assert_eq!(suggestion("RG.exe", "windows").as_deref(), Some("winget install --id BurntSushi.ripgrep.MSVC -e"));
-        assert_eq!(suggestion("rg", "mac").as_deref(), Some("brew install ripgrep"));
-        assert_eq!(suggestion("code", "mac").as_deref(), Some("brew install --cask visual-studio-code"));
-        assert_eq!(suggestion("vercel", "windows").as_deref(), Some("npm install -g vercel"));
+        assert_eq!(
+            suggestion("rg", "windows").as_deref(),
+            Some("winget install --id BurntSushi.ripgrep.MSVC -e")
+        );
+        assert_eq!(
+            suggestion("RG.exe", "windows").as_deref(),
+            Some("winget install --id BurntSushi.ripgrep.MSVC -e")
+        );
+        assert_eq!(
+            suggestion("rg", "mac").as_deref(),
+            Some("brew install ripgrep")
+        );
+        assert_eq!(
+            suggestion("code", "mac").as_deref(),
+            Some("brew install --cask visual-studio-code")
+        );
+        assert_eq!(
+            suggestion("vercel", "windows").as_deref(),
+            Some("npm install -g vercel")
+        );
         assert_eq!(suggestion("htop", "windows"), None);
         assert_eq!(suggestion("nonsense", "mac"), None);
     }
@@ -321,9 +456,19 @@ mod tests {
     #[test]
     fn adds_and_removes_the_block_cleanly() {
         let mine = "Set-Alias ll ls\n";
-        let on = with_block(mine, "# >>> Aru command helper >>>\nX\n# <<< Aru command helper <<<");
+        let on = with_block(
+            mine,
+            "# >>> Aru command helper >>>\nX\n# <<< Aru command helper <<<",
+        );
         assert!(on.starts_with("Set-Alias ll ls\n\n# >>> Aru"));
-        assert_eq!(with_block(&on, "# >>> Aru command helper >>>\nX\n# <<< Aru command helper <<<"), on, "adding twice changes nothing");
+        assert_eq!(
+            with_block(
+                &on,
+                "# >>> Aru command helper >>>\nX\n# <<< Aru command helper <<<"
+            ),
+            on,
+            "adding twice changes nothing"
+        );
         assert_eq!(without_block(&on), mine);
         let middle = format!("a\n{BEGIN}\nold\n{END}\nb\n");
         assert_eq!(without_block(&middle), "a\nb\n");

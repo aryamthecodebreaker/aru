@@ -18,7 +18,12 @@ pub fn png(img: &RgbaImage) -> Result<Vec<u8>, String> {
     use image::ImageEncoder;
     let mut out = Vec::with_capacity(img.as_raw().len() / 4);
     PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Sub)
-        .write_image(img.as_raw(), img.width(), img.height(), image::ExtendedColorType::Rgba8)
+        .write_image(
+            img.as_raw(),
+            img.width(),
+            img.height(),
+            image::ExtendedColorType::Rgba8,
+        )
         .map_err(|e| e.to_string())?;
     Ok(out)
 }
@@ -27,8 +32,9 @@ pub fn png(img: &RgbaImage) -> Result<Vec<u8>, String> {
 mod imp {
     use super::*;
     use windows::Win32::Graphics::Gdi::{
-        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO,
-        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, SRCCOPY,
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
+        GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        SRCCOPY,
     };
 
     pub fn grab(x: i32, y: i32, w: i32, h: i32) -> Result<RgbaImage, String> {
@@ -56,7 +62,15 @@ mod imp {
                 ..Default::default()
             };
             let mut buf = vec![0u8; (w * h * 4) as usize];
-            let lines = GetDIBits(mem, bmp, 0, h as u32, Some(buf.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
+            let lines = GetDIBits(
+                mem,
+                bmp,
+                0,
+                h as u32,
+                Some(buf.as_mut_ptr().cast()),
+                &mut info,
+                DIB_RGB_COLORS,
+            );
             let _ = SelectObject(mem, old);
             let _ = DeleteObject(bmp.into());
             let _ = DeleteDC(mem);
@@ -70,7 +84,8 @@ mod imp {
                 px.swap(0, 2);
                 px[3] = 255;
             }
-            RgbaImage::from_raw(w as u32, h as u32, buf).ok_or_else(|| "screen capture failed".into())
+            RgbaImage::from_raw(w as u32, h as u32, buf)
+                .ok_or_else(|| "screen capture failed".into())
         }
     }
 }
@@ -89,13 +104,16 @@ mod imp {
         let bytes = std::fs::read(&path).map_err(|_| {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
             if err.is_empty() {
-                "Aru needs Screen Recording permission (System Settings → Privacy & Security)".to_string()
+                "Aru needs Screen Recording permission (System Settings → Privacy & Security)"
+                    .to_string()
             } else {
                 err
             }
         })?;
         let _ = std::fs::remove_file(&path);
-        image::load_from_memory(&bytes).map(|i| i.to_rgba8()).map_err(|e| e.to_string())
+        image::load_from_memory(&bytes)
+            .map(|i| i.to_rgba8())
+            .map_err(|e| e.to_string())
     }
 }
 

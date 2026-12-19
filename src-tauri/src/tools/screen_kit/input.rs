@@ -6,7 +6,9 @@ pub use imp::*;
 #[cfg(windows)]
 mod imp {
     use windows::Win32::Foundation::POINT;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
 
     fn down(vk: i32) -> bool {
@@ -38,12 +40,17 @@ mod imp {
 
     /// Any key or button held other than the Ctrl keys.
     pub fn other_down() -> bool {
-        (0x01..=0xFE).filter(|vk| !matches!(vk, 0x11 | 0xA2 | 0xA3)).any(down)
+        (0x01..=0xFE)
+            .filter(|vk| !matches!(vk, 0x11 | 0xA2 | 0xA3))
+            .any(down)
     }
 
     /// Tick count (ms) of the last keyboard or mouse input.
     pub fn last_input() -> u32 {
-        let mut li = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        let mut li = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
         // SAFETY: writes into a local struct.
         let _ = unsafe { GetLastInputInfo(&mut li) };
         li.dwTime
@@ -95,14 +102,22 @@ mod imp {
     pub fn set_cursor(x: i32, y: i32) {
         // SAFETY: moves the pointer; re-associating avoids a short freeze.
         unsafe {
-            CGWarpMouseCursorPosition(CGPoint { x: x as f64, y: y as f64 });
+            CGWarpMouseCursorPosition(CGPoint {
+                x: x as f64,
+                y: y as f64,
+            });
             CGAssociateMouseAndMouseCursorPosition(1);
         }
     }
 
     pub fn buttons() -> (bool, bool) {
         // SAFETY: reads button state.
-        unsafe { (CGEventSourceButtonState(COMBINED, 0), CGEventSourceButtonState(COMBINED, 1)) }
+        unsafe {
+            (
+                CGEventSourceButtonState(COMBINED, 0),
+                CGEventSourceButtonState(COMBINED, 1),
+            )
+        }
     }
 
     pub fn ctrl_down() -> bool {
@@ -119,7 +134,9 @@ mod imp {
             if flags & (0x20000 | 0x80000 | 0x100000) != 0 {
                 return true;
             }
-            (0u16..=50).any(|k| CGEventSourceKeyState(COMBINED, k)) || CGEventSourceButtonState(COMBINED, 0) || CGEventSourceButtonState(COMBINED, 1)
+            (0u16..=50).any(|k| CGEventSourceKeyState(COMBINED, k))
+                || CGEventSourceButtonState(COMBINED, 0)
+                || CGEventSourceButtonState(COMBINED, 1)
         }
     }
 

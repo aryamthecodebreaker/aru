@@ -31,7 +31,10 @@ struct Prop {
 
 impl Prop {
     fn param(&self, k: &str) -> Option<&str> {
-        self.params.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.as_str())
+        self.params
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(k))
+            .map(|(_, v)| v.as_str())
     }
 }
 
@@ -73,9 +76,18 @@ fn parse_prop(line: &str) -> Option<Prop> {
     let name = parts.next()?.trim().to_ascii_uppercase();
     let params = parts
         .filter_map(|p| p.split_once('='))
-        .map(|(k, v)| (k.trim().to_ascii_uppercase(), v.trim().trim_matches('"').to_string()))
+        .map(|(k, v)| {
+            (
+                k.trim().to_ascii_uppercase(),
+                v.trim().trim_matches('"').to_string(),
+            )
+        })
         .collect();
-    Some(Prop { name, params, value: value.to_string() })
+    Some(Prop {
+        name,
+        params,
+        value: value.to_string(),
+    })
 }
 
 fn unescape(s: &str) -> String {
@@ -109,19 +121,31 @@ struct When {
 }
 
 fn local_ts(n: NaiveDateTime) -> Option<i64> {
-    Local.from_local_datetime(&n).earliest().map(|d| d.timestamp())
+    Local
+        .from_local_datetime(&n)
+        .earliest()
+        .map(|d| d.timestamp())
 }
 
 fn parse_when(p: &Prop) -> Option<When> {
     let v = p.value.trim();
-    if p.param("VALUE").is_some_and(|x| x.eq_ignore_ascii_case("DATE")) || v.len() == 8 {
+    if p.param("VALUE")
+        .is_some_and(|x| x.eq_ignore_ascii_case("DATE"))
+        || v.len() == 8
+    {
         // get(): a stray non-ASCII byte must not panic the slice.
         let d = NaiveDate::parse_from_str(v.get(..8).unwrap_or(v), "%Y%m%d").ok()?;
-        return Some(When { ts: local_ts(d.and_hms_opt(0, 0, 0)?)?, all_day: true });
+        return Some(When {
+            ts: local_ts(d.and_hms_opt(0, 0, 0)?)?,
+            all_day: true,
+        });
     }
     if let Some(u) = v.strip_suffix('Z') {
         let n = NaiveDateTime::parse_from_str(u, "%Y%m%dT%H%M%S").ok()?;
-        return Some(When { ts: Utc.from_utc_datetime(&n).timestamp(), all_day: false });
+        return Some(When {
+            ts: Utc.from_utc_datetime(&n).timestamp(),
+            all_day: false,
+        });
     }
     let n = NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%S").ok()?;
     let ts = match zone(p.param("TZID")) {
@@ -177,7 +201,9 @@ impl VEvent {
         self.props.iter().filter(move |p| p.name == n)
     }
     fn text(&self, name: &str) -> String {
-        self.get(name).map(|p| unescape(&p.value)).unwrap_or_default()
+        self.get(name)
+            .map(|p| unescape(&p.value))
+            .unwrap_or_default()
     }
 }
 
@@ -188,7 +214,10 @@ fn events(ics: &str) -> Vec<VEvent> {
     let mut nested = 0;
     for line in unfold(ics) {
         let Some(p) = parse_prop(&line) else { continue };
-        match (p.name.as_str(), p.value.trim().to_ascii_uppercase().as_str()) {
+        match (
+            p.name.as_str(),
+            p.value.trim().to_ascii_uppercase().as_str(),
+        ) {
             ("BEGIN", "VEVENT") => {
                 cur = Some(VEvent::default());
                 nested = 0;
@@ -224,7 +253,9 @@ fn rrule_dtstart(p: &Prop, w: When) -> String {
             return format!("DTSTART;TZID={}:{v}", tz.name());
         }
     }
-    let local = DateTime::from_timestamp(w.ts, 0).unwrap_or_default().with_timezone(&Local);
+    let local = DateTime::from_timestamp(w.ts, 0)
+        .unwrap_or_default()
+        .with_timezone(&Local);
     format!("DTSTART:{}", local.format("%Y%m%dT%H%M%S"))
 }
 
@@ -235,14 +266,22 @@ fn rrule_line(rule: &str, dtstart_line: &str) -> String {
     let parts: Vec<String> = rule
         .split(';')
         .map(|kv| {
-            let Some(until) = kv.strip_prefix("UNTIL=") else { return kv.to_string() };
+            let Some(until) = kv.strip_prefix("UNTIL=") else {
+                return kv.to_string();
+            };
             let ts = if until.len() == 8 {
                 // A date: the whole day counts.
-                NaiveDate::parse_from_str(until, "%Y%m%d").ok().and_then(|d| local_ts(d.and_hms_opt(23, 59, 59)?))
+                NaiveDate::parse_from_str(until, "%Y%m%d")
+                    .ok()
+                    .and_then(|d| local_ts(d.and_hms_opt(23, 59, 59)?))
             } else if let Some(u) = until.strip_suffix('Z') {
-                NaiveDateTime::parse_from_str(u, "%Y%m%dT%H%M%S").ok().map(|n| Utc.from_utc_datetime(&n).timestamp())
+                NaiveDateTime::parse_from_str(u, "%Y%m%dT%H%M%S")
+                    .ok()
+                    .map(|n| Utc.from_utc_datetime(&n).timestamp())
             } else {
-                NaiveDateTime::parse_from_str(until, "%Y%m%dT%H%M%S").ok().and_then(local_ts)
+                NaiveDateTime::parse_from_str(until, "%Y%m%dT%H%M%S")
+                    .ok()
+                    .and_then(local_ts)
             };
             let Some(ts) = ts else { return kv.to_string() };
             let dt = DateTime::from_timestamp(ts, 0).unwrap_or_default();
@@ -262,7 +301,9 @@ fn expand(dtstart_line: &str, rules: &[String], from: i64, to: i64, dur: i64) ->
         spec.push('\n');
         spec.push_str(&rrule_line(r, dtstart_line));
     }
-    let Ok(set) = rrule::RRuleSet::from_str(&spec) else { return vec![] };
+    let Ok(set) = rrule::RRuleSet::from_str(&spec) else {
+        return vec![];
+    };
     let tz = rrule::Tz::UTC;
     let (Some(a), Some(b)) = (
         tz.timestamp_opt(from - dur.max(0) - 1, 0).single(),
@@ -270,7 +311,13 @@ fn expand(dtstart_line: &str, rules: &[String], from: i64, to: i64, dur: i64) ->
     ) else {
         return vec![];
     };
-    set.after(a).before(b).all(1000).dates.into_iter().map(|d| d.timestamp()).collect()
+    set.after(a)
+        .before(b)
+        .all(1000)
+        .dates
+        .into_iter()
+        .map(|d| d.timestamp())
+        .collect()
 }
 
 /// Every occurrence that overlaps [from, to).
@@ -286,12 +333,19 @@ pub fn occurrences(ics: &str, from: i64, to: i64) -> Vec<Occurrence> {
     }
     let mut out = vec![];
     for e in &evs {
-        if e.get("STATUS").is_some_and(|s| s.value.trim().eq_ignore_ascii_case("CANCELLED")) {
+        if e.get("STATUS")
+            .is_some_and(|s| s.value.trim().eq_ignore_ascii_case("CANCELLED"))
+        {
             continue;
         }
         let Some(sp) = e.get("DTSTART") else { continue };
-        let Some(start) = parse_when(sp) else { continue };
-        let dur = match (e.get("DTEND").and_then(parse_when), e.get("DURATION").and_then(|d| parse_duration(&d.value))) {
+        let Some(start) = parse_when(sp) else {
+            continue;
+        };
+        let dur = match (
+            e.get("DTEND").and_then(parse_when),
+            e.get("DURATION").and_then(|d| parse_duration(&d.value)),
+        ) {
             (Some(end), _) if end.ts > start.ts => end.ts - start.ts,
             (_, Some(d)) if d > 0 => d,
             _ if start.all_day => 86_400,
@@ -307,7 +361,12 @@ pub fn occurrences(ics: &str, from: i64, to: i64) -> Vec<Occurrence> {
                 .flat_map(|p| {
                     p.value
                         .split(',')
-                        .filter_map(|v| parse_when(&Prop { value: v.to_string(), ..p.clone() }))
+                        .filter_map(|v| {
+                            parse_when(&Prop {
+                                value: v.to_string(),
+                                ..p.clone()
+                            })
+                        })
                         .map(|w| w.ts)
                         .collect::<Vec<_>>()
                 })
@@ -322,7 +381,9 @@ pub fn occurrences(ics: &str, from: i64, to: i64) -> Vec<Occurrence> {
             if s < to && s + dur > from {
                 out.push(Occurrence {
                     uid: uid.clone(),
-                    title: Some(e.text("SUMMARY")).filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "(no title)".into()),
+                    title: Some(e.text("SUMMARY"))
+                        .filter(|t| !t.trim().is_empty())
+                        .unwrap_or_else(|| "(no title)".into()),
                     location: e.text("LOCATION"),
                     description: e.text("DESCRIPTION"),
                     link: e.text("URL"),
@@ -344,7 +405,8 @@ pub fn normalize_url(input: &str) -> Result<String, String> {
         Some(rest) => format!("https://{rest}"),
         None => t.to_string(),
     };
-    let u = url::Url::parse(&t).map_err(|_| "That doesn't look like a calendar link.".to_string())?;
+    let u =
+        url::Url::parse(&t).map_err(|_| "That doesn't look like a calendar link.".to_string())?;
     if u.scheme() != "https" && u.scheme() != "http" {
         return Err("Calendar links start with https:// or webcal://".into());
     }
@@ -376,7 +438,10 @@ pub fn looks_like_calendar_link(text: &str) -> bool {
 
 /// Quick check that a download really is a calendar.
 pub fn looks_like_ics(body: &str) -> bool {
-    body.trim_start_matches('\u{feff}').trim_start().to_ascii_uppercase().starts_with("BEGIN:VCALENDAR")
+    body.trim_start_matches('\u{feff}')
+        .trim_start()
+        .to_ascii_uppercase()
+        .starts_with("BEGIN:VCALENDAR")
 }
 
 #[cfg(test)]
@@ -424,7 +489,10 @@ mod tests {
         let o = occurrences(SAMPLE, utc(2026, 12, 3, 0, 0), utc(2026, 12, 4, 0, 0));
         assert_eq!(o.len(), 1);
         assert_eq!(o[0].title, "Stand, up");
-        assert_eq!(o[0].description, "line one\nline two that is folded across lines");
+        assert_eq!(
+            o[0].description,
+            "line one\nline two that is folded across lines"
+        );
         assert_eq!(o[0].start, utc(2026, 12, 3, 10, 0));
         assert_eq!(o[0].end, utc(2026, 12, 3, 11, 0));
     }
@@ -439,7 +507,12 @@ mod tests {
         // 09:30 IST = 04:00 UTC. Tuesdays: 1, 8 (moved to 12:00 IST), 15 (deleted), 22, 29. UNTIL stops January.
         assert_eq!(
             starts,
-            vec![utc(2026, 12, 1, 4, 0), utc(2026, 12, 8, 6, 30), utc(2026, 12, 22, 4, 0), utc(2026, 12, 29, 4, 0)]
+            vec![
+                utc(2026, 12, 1, 4, 0),
+                utc(2026, 12, 8, 6, 30),
+                utc(2026, 12, 22, 4, 0),
+                utc(2026, 12, 29, 4, 0)
+            ]
         );
         assert_eq!(o[1].title, "Weekly (moved)");
         assert_eq!(o[0].end - o[0].start, 1800);
@@ -449,7 +522,10 @@ mod tests {
     fn cancelled_skipped_and_all_day_kept() {
         let o = occurrences(SAMPLE, utc(2026, 12, 4, 0, 0), utc(2026, 12, 7, 0, 0));
         assert!(o.iter().all(|e| e.title != "Cancelled"));
-        let day = o.iter().find(|e| e.title == "Holiday").expect("all-day event");
+        let day = o
+            .iter()
+            .find(|e| e.title == "Holiday")
+            .expect("all-day event");
         assert!(day.all_day);
         assert_eq!(day.end - day.start, 86_400);
     }
@@ -482,7 +558,10 @@ mod tests {
 
     #[test]
     fn urls() {
-        assert_eq!(normalize_url(" webcal://p01-caldav.icloud.com/x.ics ").unwrap(), "https://p01-caldav.icloud.com/x.ics");
+        assert_eq!(
+            normalize_url(" webcal://p01-caldav.icloud.com/x.ics ").unwrap(),
+            "https://p01-caldav.icloud.com/x.ics"
+        );
         assert!(normalize_url("file:///etc/passwd").is_err());
         assert!(normalize_url("hello").is_err());
         assert!(looks_like_ics("\u{feff}BEGIN:VCALENDAR\r\n"));
@@ -491,7 +570,12 @@ mod tests {
 
     #[test]
     fn garbage_never_panics() {
-        for s in ["", "BEGIN:VEVENT", "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:zzz\nRRULE:FREQ=NOPE\nEND:VEVENT", "END:VEVENT\nEND:VEVENT"] {
+        for s in [
+            "",
+            "BEGIN:VEVENT",
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:zzz\nRRULE:FREQ=NOPE\nEND:VEVENT",
+            "END:VEVENT\nEND:VEVENT",
+        ] {
             let _ = occurrences(s, 0, i32::MAX as i64);
         }
     }

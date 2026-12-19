@@ -24,7 +24,10 @@ struct Resp {
     rates: HashMap<String, f64>,
 }
 
-const URLS: [&str; 2] = ["https://api.frankfurter.dev/v1/latest", "https://api.frankfurter.app/latest"];
+const URLS: [&str; 2] = [
+    "https://api.frankfurter.dev/v1/latest",
+    "https://api.frankfurter.app/latest",
+];
 
 pub fn parse(body: &str, now: i64) -> Result<Rates, String> {
     let r: Resp = serde_json::from_str(body).map_err(|e| format!("bad rates: {e}"))?;
@@ -35,13 +38,23 @@ pub fn parse(body: &str, now: i64) -> Result<Rates, String> {
     if rates.len() < 2 {
         return Err("no rates".into());
     }
-    Ok(Rates { base: r.base, date: r.date, rates, fetched_at: now })
+    Ok(Rates {
+        base: r.base,
+        date: r.date,
+        rates,
+        fetched_at: now,
+    })
 }
 
 pub async fn fetch(http: &reqwest::Client) -> Result<Rates, String> {
     let mut last = String::from("offline");
     for url in URLS {
-        match http.get(url).timeout(std::time::Duration::from_secs(8)).send().await {
+        match http
+            .get(url)
+            .timeout(std::time::Duration::from_secs(8))
+            .send()
+            .await
+        {
             Ok(r) if r.status().is_success() => match r.text().await {
                 Ok(body) => match parse(&body, chrono::Utc::now().timestamp()) {
                     Ok(rates) => return Ok(rates),

@@ -32,7 +32,11 @@ fn now_ms() -> i64 {
 
 /// Clipboard history / screen time may collect now (Off and Pause honoured).
 fn collecting(app: &AppHandle, mode_key: &str, pause_key: &str) -> bool {
-    clipboard::collecting(setting(app, mode_key).as_deref(), setting(app, pause_key).as_deref(), now_ms())
+    clipboard::collecting(
+        setting(app, mode_key).as_deref(),
+        setting(app, pause_key).as_deref(),
+        now_ms(),
+    )
 }
 
 fn spawn_loop(name: &'static str, every: Duration, mut f: impl FnMut() + Send + 'static) {
@@ -81,12 +85,20 @@ pub fn start(app: &AppHandle) {
                 if !collecting(&app, "clipboard_history", "clipboard_pause_until") {
                     return;
                 }
-                let Some(text) = clipboard::native::read_text() else { return };
+                let Some(text) = clipboard::native::read_text() else {
+                    return;
+                };
                 if flag(&app, "clean_links", false) {
                     if let Some(clean) = clipboard::clean_url(&text) {
                         if clipboard::native::write_text(&clean).is_ok() {
                             last_seq = clipboard::native::sequence();
-                            alert(&app, "links", "Link cleaned", "Tracking removed from the copied link", None);
+                            alert(
+                                &app,
+                                "links",
+                                "Link cleaned",
+                                "Tracking removed from the copied link",
+                                None,
+                            );
                         }
                         let st = app.state::<AppState>();
                         if let Ok(db) = st.db.lock() {
@@ -110,35 +122,28 @@ pub fn start(app: &AppHandle) {
     // Now playing: emit every change, pop the pill when the track changes.
     {
         let app = app.clone();
-        let mut last_key = String::new();
-        let mut last_art: Option<String> = None;
+        let mut tracker = media::Tracker::default();
         spawn_loop("aru-media", Duration::from_millis(1000), move || {
             let probe = media::now_playing(false);
-            let key = probe.as_ref().map(|n| n.track_key()).unwrap_or_default();
-            let changed_track = key != last_key;
-            let np = if changed_track && probe.is_some() {
-                media::now_playing(true)
-            } else {
-                probe.map(|mut n| {
-                    n.art = last_art.clone();
-                    n
-                })
-            };
-            let st = app.state::<AppState>();
-            let prev = st.media.lock().ok().and_then(|m| m.clone());
-            if np != prev {
+            let step = tracker.step(
+                probe,
+                || media::now_playing(true).and_then(|n| n.art),
+                Instant::now(),
+            );
+            if let Some(np) = step.emit {
+                let st = app.state::<AppState>();
                 if let Ok(mut m) = st.media.lock() {
                     *m = np.clone();
                 }
                 let _ = app.emit("media:changed", &np);
             }
-            if changed_track {
-                last_key = key;
-                last_art = np.as_ref().and_then(|n| n.art.clone());
-                if let Some(n) = np.as_ref().filter(|n| n.playing) {
-                    let body = if n.artist.is_empty() { n.app.clone() } else { n.artist.clone() };
-                    alert(&app, "media", n.title.clone(), body, n.art.clone());
-                }
+            if let Some(n) = step.alert {
+                let body = if n.artist.is_empty() {
+                    n.app.clone()
+                } else {
+                    n.artist.clone()
+                };
+                alert(&app, "media", n.title.clone(), body, n.art.clone());
             }
         });
     }
@@ -146,17 +151,25 @@ pub fn start(app: &AppHandle) {
     // Screen time.
     {
         let app = app.clone();
-        spawn_loop("aru-screentime", Duration::from_secs(screentime::TICK_SECS as u64), move || {
-            if !collecting(&app, "screentime", "screentime_pause_until") || screentime::idle_secs() > 120 {
-                return;
-            }
-            let Some(exe) = screentime::foreground_app() else { return };
-            let day = chrono::Local::now().format("%Y-%m-%d").to_string();
-            let st = app.state::<AppState>();
-            if let Ok(db) = st.db.lock() {
-                let _ = screentime::add(&db, &day, &exe, screentime::TICK_SECS);
-            };
-        });
+        spawn_loop(
+            "aru-screentime",
+            Duration::from_secs(screentime::TICK_SECS as u64),
+            move || {
+                if !collecting(&app, "screentime", "screentime_pause_until")
+                    || screentime::idle_secs() > 120
+                {
+                    return;
+                }
+                let Some(exe) = screentime::foreground_app() else {
+                    return;
+                };
+                let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+                let st = app.state::<AppState>();
+                if let Ok(db) = st.db.lock() {
+                    let _ = screentime::add(&db, &day, &exe, screentime::TICK_SECS);
+                };
+            },
+        );
     }
 
     // Timers + hydration.
@@ -179,17 +192,35 @@ pub fn start(app: &AppHandle) {
                 alert(&app, "timer", "Ended while Aru was closed", body, None);
             });
         }
-        if !missed.is_empty() || app.state::<AppState>().timers.lock().is_ok_and(|t| !t.list.is_empty()) {
-            let list = app.state::<AppState>().timers.lock().map(|t| t.list.clone()).unwrap_or_default();
+        if !missed.is_empty()
+            || app
+                .state::<AppState>()
+                .timers
+                .lock()
+                .is_ok_and(|t| !t.list.is_empty())
+        {
+            let list = app
+                .state::<AppState>()
+                .timers
+                .lock()
+                .map(|t| t.list.clone())
+                .unwrap_or_default();
             let _ = app.emit("timers:changed", &list);
         }
         spawn_loop("aru-timers", Duration::from_millis(500), move || {
             let st = app.state::<AppState>();
-            let done = st.timers.lock().map(|mut t| t.tick(chrono::Utc::now().timestamp_millis())).unwrap_or_default();
+            let done = st
+                .timers
+                .lock()
+                .map(|mut t| t.tick(chrono::Utc::now().timestamp_millis()))
+                .unwrap_or_default();
             if !done.is_empty() {
                 for t in &done {
                     let (title, body) = match t.kind.as_str() {
-                        "focus" => ("Focus done".to_string(), "Take a 5 minute break".to_string()),
+                        "focus" => (
+                            "Focus done".to_string(),
+                            "Take a 5 minute break".to_string(),
+                        ),
                         "break" => ("Break over".to_string(), "Back to focus".to_string()),
                         _ => ("Timer done".to_string(), t.label.clone()),
                     };
@@ -207,10 +238,19 @@ pub fn start(app: &AppHandle) {
                 let _ = app.emit("timers:changed", &list);
             }
             if flag(&app, "hydration.on", false) {
-                let mins: u64 = setting(&app, "hydration.minutes").and_then(|s| s.parse().ok()).unwrap_or(45).max(5);
+                let mins: u64 = setting(&app, "hydration.minutes")
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(45)
+                    .max(5);
                 if last_water.elapsed() >= Duration::from_secs(mins * 60) {
                     last_water = Instant::now();
-                    alert(&app, "hydration", "Drink some water", "Log it in the notch: Timers, then I drank", None);
+                    alert(
+                        &app,
+                        "hydration",
+                        "Drink some water",
+                        "Log it in the notch: Timers, then I drank",
+                        None,
+                    );
                 }
             } else {
                 last_water = Instant::now();
@@ -226,7 +266,13 @@ pub fn start(app: &AppHandle) {
             let codex = usage::codex_completions_since(codex_since, chrono::Utc::now().timestamp());
             if let Some(&t) = codex.first() {
                 codex_since = codex_since.max(t);
-                alert(&app, "agent", "Codex finished", "Your Codex task is done", None);
+                alert(
+                    &app,
+                    "agent",
+                    "Codex finished",
+                    "Your Codex task is done",
+                    None,
+                );
             }
         });
     }
@@ -264,7 +310,8 @@ pub fn start(app: &AppHandle) {
             let alerted: Arc<Mutex<HashSet<String>>> = Arc::default();
             let mut tick: u64 = 0;
             loop {
-                let task = tauri::async_runtime::spawn(google_tick(app.clone(), tick, alerted.clone()));
+                let task =
+                    tauri::async_runtime::spawn(google_tick(app.clone(), tick, alerted.clone()));
                 if task.await.is_err() {
                     crate::life::log("google background tick failed; continuing");
                 }
@@ -290,11 +337,28 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
         // isn't a calendar that failed.
         let with_cal = |a: &&commands::Account| a.kind == "google" || a.has_calendar;
         let visible_now = |app: &AppHandle| {
-            let hidden: Vec<String> = setting(app, "calendar.hidden").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+            let hidden: Vec<String> = setting(app, "calendar.hidden")
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
             let accounts = commands::list_accounts(&app.state::<AppState>()).unwrap_or_default();
-            let mut visible: Vec<String> = accounts.iter().filter(with_cal).filter(|a| !hidden.contains(&a.email) && !a.needs_auth).map(|a| a.email.clone()).collect();
-            let signed_out: Vec<String> = accounts.iter().filter(with_cal).filter(|a| !hidden.contains(&a.email) && a.needs_auth).map(|a| a.email.clone()).collect();
-            let hidden_n = accounts.iter().filter(with_cal).filter(|a| hidden.contains(&a.email)).count() + usize::from(hidden.iter().any(|h| h == crate::mycal::ACCOUNT));
+            let mut visible: Vec<String> = accounts
+                .iter()
+                .filter(with_cal)
+                .filter(|a| !hidden.contains(&a.email) && !a.needs_auth)
+                .map(|a| a.email.clone())
+                .collect();
+            let signed_out: Vec<String> = accounts
+                .iter()
+                .filter(with_cal)
+                .filter(|a| !hidden.contains(&a.email) && a.needs_auth)
+                .map(|a| a.email.clone())
+                .collect();
+            let hidden_n = accounts
+                .iter()
+                .filter(with_cal)
+                .filter(|a| hidden.contains(&a.email))
+                .count()
+                + usize::from(hidden.iter().any(|h| h == crate::mycal::ACCOUNT));
             if !hidden.iter().any(|h| h == crate::mycal::ACCOUNT) {
                 visible.push(crate::mycal::ACCOUNT.to_string());
             }
@@ -310,13 +374,22 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
         // calendar doesn't just go quiet. The notch Calendar has the
         // one-click Sign in again.
         for a in &signed_out {
-            let fresh = alerted.lock().is_ok_and(|mut s| s.insert(format!("signout:{a}")));
+            let fresh = alerted
+                .lock()
+                .is_ok_and(|mut s| s.insert(format!("signout:{a}")));
             if fresh {
-                alert(&app, "meeting", "Google signed you out", format!("{a}: open Calendar on the notch and click Sign in again"), None);
+                alert(
+                    &app,
+                    "meeting",
+                    "Google signed you out",
+                    format!("{a}: open Calendar on the notch and click Sign in again"),
+                    None,
+                );
             }
         }
         if let Ok(mut c) = st.cache.lock() {
-            let (events, status) = commands::merge_refresh(&c.events, page, &still, &signed_out, hidden_n, now);
+            let (events, status) =
+                commands::merge_refresh(&c.events, page, &still, &signed_out, hidden_n, now);
             c.events = events;
             c.cal_status = status;
         }
@@ -330,18 +403,32 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
             if let Ok(r) = money::sync(&st, &a).await {
                 let _ = app.emit("money:changed", ());
                 for t in money::alert_worthy(&r.new_in, r.backfill, now) {
-                    alert(&app, "money", format!("{} received", rupees(t.amount_minor, &t.currency)), format!("from {}", t.counterparty), None);
+                    alert(
+                        &app,
+                        "money",
+                        format!("{} received", rupees(t.amount_minor, &t.currency)),
+                        format!("from {}", t.counterparty),
+                        None,
+                    );
                 }
             }
         }
     }
     // Meeting alerts.
-    let lead: i64 = setting(&app, "meeting.minutes").and_then(|s| s.parse().ok()).unwrap_or(5);
+    let lead: i64 = setting(&app, "meeting.minutes")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(5);
     let now = chrono::Utc::now().timestamp();
     let soon: Vec<_> = st
         .cache
         .lock()
-        .map(|c| c.events.iter().filter(|e| !e.all_day && e.start > now && e.start - now <= lead * 60).cloned().collect())
+        .map(|c| {
+            c.events
+                .iter()
+                .filter(|e| !e.all_day && e.start > now && e.start - now <= lead * 60)
+                .cloned()
+                .collect()
+        })
         .unwrap_or_default();
     for e in soon {
         let fresh = alerted.lock().map(|mut a| {
@@ -353,7 +440,13 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
         });
         if fresh.unwrap_or(false) {
             let mins = ((e.start - now) as f64 / 60.0).ceil() as i64;
-            alert(&app, "meeting", e.title.clone(), format!("Starts in {mins} min"), None);
+            alert(
+                &app,
+                "meeting",
+                e.title.clone(),
+                format!("Starts in {mins} min"),
+                None,
+            );
         }
     }
 }

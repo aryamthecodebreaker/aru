@@ -46,7 +46,10 @@ pub fn approved_off(bytes: Option<&[u8]>) -> bool {
 }
 
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// The scheduled task: sign-in (after a short pause so the taskbar exists
@@ -86,7 +89,9 @@ pub fn task_xml(exe: &str, user: &str) -> String {
 }
 
 fn exe_path() -> Option<String> {
-    std::env::current_exe().ok().map(|p| p.display().to_string())
+    std::env::current_exe()
+        .ok()
+        .map(|p| p.display().to_string())
 }
 
 /// On macOS, a copy run straight from the .dmg (or one Gatekeeper moved to
@@ -94,7 +99,8 @@ fn exe_path() -> Option<String> {
 /// a path that's gone after the next restart. Only add it from a real
 /// install. Everywhere else every path counts.
 pub fn installed_location(exe: &str) -> bool {
-    !cfg!(target_os = "macos") || !(exe.starts_with("/Volumes/") || exe.contains("/AppTranslocation/"))
+    !cfg!(target_os = "macos")
+        || !(exe.starts_with("/Volumes/") || exe.contains("/AppTranslocation/"))
 }
 
 /// Linux: the autostart plugin writes ~/.config/autostart/Aru.desktop but
@@ -105,7 +111,9 @@ fn ensure_autostart_dir() {
         let cfg = std::env::var_os("XDG_CONFIG_HOME")
             .filter(|d| !d.is_empty())
             .map(std::path::PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+            });
         if let Some(c) = cfg {
             let _ = std::fs::create_dir_all(c.join("autostart"));
         }
@@ -198,31 +206,66 @@ mod imp {
     use std::process::Command;
 
     use windows::core::{w, PCWSTR};
-    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RRF_RT_REG_SZ};
+    use windows::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RRF_RT_REG_SZ,
+    };
 
     const NO_WINDOW: u32 = 0x0800_0000;
 
-    fn read(key: PCWSTR, flags: windows::Win32::System::Registry::REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
+    fn read(
+        key: PCWSTR,
+        flags: windows::Win32::System::Registry::REG_ROUTINE_FLAGS,
+    ) -> Option<Vec<u8>> {
         let mut len = 0u32;
         unsafe {
-            RegGetValueW(HKEY_CURRENT_USER, key, w!("Aru"), flags, None, None, Some(&mut len)).ok().ok()?;
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key,
+                w!("Aru"),
+                flags,
+                None,
+                None,
+                Some(&mut len),
+            )
+            .ok()
+            .ok()?;
             let mut buf = vec![0u8; len as usize];
-            RegGetValueW(HKEY_CURRENT_USER, key, w!("Aru"), flags, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut len))
-                .ok()
-                .ok()?;
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key,
+                w!("Aru"),
+                flags,
+                None,
+                Some(buf.as_mut_ptr() as *mut _),
+                Some(&mut len),
+            )
+            .ok()
+            .ok()?;
             buf.truncate(len as usize);
             Some(buf)
         }
     }
 
     pub fn run_value() -> Option<String> {
-        let b = read(w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"), RRF_RT_REG_SZ)?;
-        let wide: Vec<u16> = b.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).take_while(|&c| c != 0).collect();
+        let b = read(
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+            RRF_RT_REG_SZ,
+        )?;
+        let wide: Vec<u16> = b
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| u16::from_le_bytes(c))
+            .take_while(|&c| c != 0)
+            .collect();
         Some(String::from_utf16_lossy(&wide))
     }
 
     pub fn approved_bytes() -> Option<Vec<u8>> {
-        read(w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"), RRF_RT_REG_BINARY)
+        read(
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"),
+            RRF_RT_REG_BINARY,
+        )
     }
 
     pub fn user() -> String {
@@ -256,7 +299,10 @@ mod imp {
     }
 
     pub fn delete_task() {
-        let _ = Command::new("schtasks.exe").args(["/Delete", "/TN", super::TASK, "/F"]).creation_flags(NO_WINDOW).output();
+        let _ = Command::new("schtasks.exe")
+            .args(["/Delete", "/TN", super::TASK, "/F"])
+            .creation_flags(NO_WINDOW)
+            .output();
     }
 
     /// True when this process has package identity (the Store build).
@@ -275,12 +321,16 @@ mod imp {
 
     pub fn store_task_activation() -> bool {
         use windows::ApplicationModel::Activation::ActivationKind;
-        windows::ApplicationModel::AppInstance::GetActivatedEventArgs().and_then(|a| a.Kind()).is_ok_and(|k| k == ActivationKind::StartupTask)
+        windows::ApplicationModel::AppInstance::GetActivatedEventArgs()
+            .and_then(|a| a.Kind())
+            .is_ok_and(|k| k == ActivationKind::StartupTask)
     }
 
     pub fn store_task_enabled() -> bool {
         use windows::ApplicationModel::StartupTaskState;
-        store_task().and_then(|t| t.State()).is_ok_and(|s| s == StartupTaskState::Enabled || s == StartupTaskState::EnabledByPolicy)
+        store_task()
+            .and_then(|t| t.State())
+            .is_ok_and(|s| s == StartupTaskState::Enabled || s == StartupTaskState::EnabledByPolicy)
     }
 
     pub fn store_task_set(on: bool) -> Result<(), String> {
@@ -289,9 +339,16 @@ mod imp {
         if !on {
             return t.Disable().map_err(|e| e.to_string());
         }
-        match t.RequestEnableAsync().and_then(|op| op.get()).map_err(|e| e.to_string())? {
+        match t
+            .RequestEnableAsync()
+            .and_then(|op| op.get())
+            .map_err(|e| e.to_string())?
+        {
             StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy => Ok(()),
-            StartupTaskState::DisabledByUser => Err("Startup is switched off in Windows Settings > Apps > Startup. Turn Aru on there.".into()),
+            StartupTaskState::DisabledByUser => Err(
+                "Startup is switched off in Windows Settings > Apps > Startup. Turn Aru on there."
+                    .into(),
+            ),
             _ => Err("Windows didn't allow Aru to start with it.".into()),
         }
     }
@@ -332,9 +389,13 @@ mod tests {
 
     #[test]
     fn login_item_only_from_a_real_install() {
-        assert!(installed_location("/Applications/Aru.app/Contents/MacOS/aru"));
+        assert!(installed_location(
+            "/Applications/Aru.app/Contents/MacOS/aru"
+        ));
         let from_dmg = installed_location("/Volumes/Aru/Aru.app/Contents/MacOS/aru");
-        let translocated = installed_location("/private/var/folders/x/T/AppTranslocation/1/d/Aru.app/Contents/MacOS/aru");
+        let translocated = installed_location(
+            "/private/var/folders/x/T/AppTranslocation/1/d/Aru.app/Contents/MacOS/aru",
+        );
         assert_eq!(from_dmg, !cfg!(target_os = "macos"));
         assert_eq!(translocated, !cfg!(target_os = "macos"));
     }
@@ -343,10 +404,19 @@ mod tests {
 
     #[test]
     fn run_value_matches_only_this_exe_in_background() {
-        assert!(run_value_ok(Some(r"C:\Users\me\AppData\Local\Aru\aru.exe --background"), EXE));
-        assert!(run_value_ok(Some(r"c:\users\me\appdata\local\aru\aru.exe --background "), EXE));
+        assert!(run_value_ok(
+            Some(r"C:\Users\me\AppData\Local\Aru\aru.exe --background"),
+            EXE
+        ));
+        assert!(run_value_ok(
+            Some(r"c:\users\me\appdata\local\aru\aru.exe --background "),
+            EXE
+        ));
         assert!(!run_value_ok(None, EXE));
-        assert!(!run_value_ok(Some(r"C:\dev\target\release\aru.exe --background"), EXE));
+        assert!(!run_value_ok(
+            Some(r"C:\dev\target\release\aru.exe --background"),
+            EXE
+        ));
         assert!(!run_value_ok(Some(EXE), EXE));
     }
 
@@ -365,6 +435,9 @@ mod tests {
         assert!(x.contains(r"<UserId>LAPTOP\me</UserId>"));
         assert!(x.contains("SessionUnlock"));
         assert!(x.contains("Power-Troubleshooter&apos;]") || x.contains("Power-Troubleshooter']"));
-        assert!(!x.contains("<Select Path"), "the event query must be escaped inside Subscription");
+        assert!(
+            !x.contains("<Select Path"),
+            "the event query must be escaped inside Subscription"
+        );
     }
 }

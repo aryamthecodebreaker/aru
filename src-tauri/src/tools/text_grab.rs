@@ -23,7 +23,10 @@ pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String
             }
         },
         "file" => {
-            let path = args.get("path").and_then(Value::as_str).ok_or("Which image?")?;
+            let path = args
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or("Which image?")?;
             Ok(json!({ "text": tidy(&imp::ocr_file(std::path::Path::new(path))?) }))
         }
         _ => Err(super::unknown("text-grab", action)),
@@ -42,7 +45,12 @@ pub fn cli(path: &str) {
 
 /// Trim each line and drop empty ones at the ends.
 pub fn tidy(s: &str) -> String {
-    s.lines().map(str::trim_end).collect::<Vec<_>>().join("\n").trim().to_string()
+    s.lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
 }
 
 /// A clipboard CF_DIB (BITMAPINFO + pixels) as a .bmp file, so the image
@@ -57,9 +65,19 @@ pub fn dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> {
     let bits = u16::from_le_bytes([dib[14], dib[15]]) as u32;
     let compression = u32_at(16);
     let used = u32_at(32);
-    let colors = if used > 0 { used } else if bits <= 8 { 1 << bits } else { 0 } as usize;
+    let colors = if used > 0 {
+        used
+    } else if bits <= 8 {
+        1 << bits
+    } else {
+        0
+    } as usize;
     // BI_BITFIELDS with a plain 40-byte header: three masks follow it.
-    let masks = if compression == 3 && header == 40 { 12 } else { 0 };
+    let masks = if compression == 3 && header == 40 {
+        12
+    } else {
+        0
+    };
     let offset = 14 + header + masks + colors * 4;
     let mut out = Vec::with_capacity(14 + dib.len());
     out.extend_from_slice(b"BM");
@@ -81,7 +99,8 @@ mod imp {
     use windows::Storage::Streams::DataWriter;
     use windows::Win32::Foundation::HGLOBAL;
     use windows::Win32::System::DataExchange::{
-        CloseClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+        CloseClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
+        OpenClipboard,
     };
     use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
@@ -113,7 +132,10 @@ mod imp {
         let img = if scale == 1.0 {
             img.clone()
         } else {
-            let (nw, nh) = (((w as f32) * scale).max(1.0) as u32, ((h as f32) * scale).max(1.0) as u32);
+            let (nw, nh) = (
+                ((w as f32) * scale).max(1.0) as u32,
+                ((h as f32) * scale).max(1.0) as u32,
+            );
             image::imageops::resize(img, nw, nh, image::imageops::FilterType::Triangle)
         };
         let (w, h) = img.dimensions();
@@ -125,7 +147,13 @@ mod imp {
             let writer = DataWriter::new()?;
             writer.WriteBytes(&bgra)?;
             let buf = writer.DetachBuffer()?;
-            let bmp = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&buf, BitmapPixelFormat::Bgra8, w as i32, h as i32, BitmapAlphaMode::Premultiplied)?;
+            let bmp = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(
+                &buf,
+                BitmapPixelFormat::Bgra8,
+                w as i32,
+                h as i32,
+                BitmapAlphaMode::Premultiplied,
+            )?;
             let result = engine.RecognizeAsync(&bmp)?.get()?;
             let mut lines = Vec::new();
             for line in result.Lines()? {
@@ -137,7 +165,9 @@ mod imp {
     }
 
     pub fn ocr_file(path: &Path) -> Result<String, String> {
-        let img = image::open(path).map_err(|e| format!("Can't open that image ({e})"))?.to_rgba8();
+        let img = image::open(path)
+            .map_err(|e| format!("Can't open that image ({e})"))?
+            .to_rgba8();
         ocr(&img)
     }
 
@@ -171,7 +201,11 @@ mod imp {
             bytes?
         };
         let bmp = super::dib_to_bmp(&dib)?;
-        Some(image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).ok()?.to_rgba8())
+        Some(
+            image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp)
+                .ok()?
+                .to_rgba8(),
+        )
     }
 
     /// Opens Windows' snip overlay and waits for the snip to land on the
@@ -241,7 +275,10 @@ function run(argv) {
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
         } else {
-            Err(format!("macOS couldn't read the text ({})", String::from_utf8_lossy(&out.stderr).trim()))
+            Err(format!(
+                "macOS couldn't read the text ({})",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))
         }
     }
 
@@ -290,7 +327,9 @@ mod tests {
         dib.extend_from_slice(&[0u8; 24]);
         dib.extend_from_slice(&[255, 0, 0, 0, 0, 255, 0, 0]);
         let bmp = dib_to_bmp(&dib).unwrap();
-        let img = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).unwrap().to_rgba8();
+        let img = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp)
+            .unwrap()
+            .to_rgba8();
         assert_eq!(img.get_pixel(0, 0).0, [0, 0, 255, 255]);
         assert_eq!(img.get_pixel(1, 0).0, [255, 0, 0, 255]);
     }

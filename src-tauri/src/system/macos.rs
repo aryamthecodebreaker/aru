@@ -16,7 +16,11 @@ use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSScre
 
 /// Run an AppleScript and return what it printed.
 pub fn osascript(script: &str) -> Result<String, String> {
-    let out = Command::new("/usr/bin/osascript").arg("-e").arg(script).output().map_err(|e| e.to_string())?;
+    let out = Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(script)
+        .output()
+        .map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
@@ -29,7 +33,10 @@ pub fn osascript(script: &str) -> Result<String, String> {
 pub fn running(bundle_id: &str) -> bool {
     autoreleasepool(|_| {
         let apps = NSWorkspace::sharedWorkspace().runningApplications();
-        apps.iter().any(|a| a.bundleIdentifier().is_some_and(|b| b.to_string() == bundle_id))
+        apps.iter().any(|a| {
+            a.bundleIdentifier()
+                .is_some_and(|b| b.to_string() == bundle_id)
+        })
     })
 }
 
@@ -68,12 +75,18 @@ pub fn unconstrain(window: &objc2_app_kit::NSWindow) {
     use objc2_foundation::NSRect;
     use std::sync::OnceLock;
 
-    type Constrain = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, NSRect, *mut AnyObject) -> NSRect;
+    type Constrain =
+        unsafe extern "C-unwind" fn(*mut AnyObject, Sel, NSRect, *mut AnyObject) -> NSRect;
     // NSWindow's own implementation, for every other window.
     static ORIGINAL: OnceLock<usize> = OnceLock::new();
     static ADDED: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
 
-    unsafe extern "C-unwind" fn keep(this: *mut AnyObject, cmd: Sel, rect: NSRect, screen: *mut AnyObject) -> NSRect {
+    unsafe extern "C-unwind" fn keep(
+        this: *mut AnyObject,
+        cmd: Sel,
+        rect: NSRect,
+        screen: *mut AnyObject,
+    ) -> NSRect {
         // SAFETY: `this` is a live NSWindow; AppKit is calling one of its methods.
         let level: isize = unsafe { objc2::msg_send![&*this, level] };
         if level >= 25 {
@@ -81,7 +94,9 @@ pub fn unconstrain(window: &objc2_app_kit::NSWindow) {
         }
         match ORIGINAL.get() {
             // SAFETY: the stored pointer is NSWindow's own constrainFrameRect:toScreen:.
-            Some(&imp) => unsafe { std::mem::transmute::<usize, Constrain>(imp)(this, cmd, rect, screen) },
+            Some(&imp) => unsafe {
+                std::mem::transmute::<usize, Constrain>(imp)(this, cmd, rect, screen)
+            },
             None => rect,
         }
     }
@@ -100,13 +115,18 @@ pub fn unconstrain(window: &objc2_app_kit::NSWindow) {
         if base.is_null() {
             return;
         }
-        let Some(orig) = ffi::method_getImplementation(base) else { return };
+        let Some(orig) = ffi::method_getImplementation(base) else {
+            return;
+        };
         let _ = ORIGINAL.set(orig as usize);
         let types = ffi::method_getTypeEncoding(base);
         let imp: Imp = std::mem::transmute::<Constrain, Imp>(keep as Constrain);
         // Adds the override only if this class doesn't define one itself.
         if ffi::class_addMethod(key as *mut AnyClass, sel, imp, types).as_bool() {
-            crate::life::log(&format!("notch: {} keeps windows at status level where they are", cls.name().to_string_lossy()));
+            crate::life::log(&format!(
+                "notch: {} keeps windows at status level where they are",
+                cls.name().to_string_lossy()
+            ));
         }
     }
     added.push(key);
@@ -114,7 +134,12 @@ pub fn unconstrain(window: &objc2_app_kit::NSWindow) {
 
 /// Process id of the app in front (0 if none).
 pub fn frontmost_pid() -> i32 {
-    autoreleasepool(|_| NSWorkspace::sharedWorkspace().frontmostApplication().map(|a| a.processIdentifier()).unwrap_or(0))
+    autoreleasepool(|_| {
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .map(|a| a.processIdentifier())
+            .unwrap_or(0)
+    })
 }
 
 /// Bring the app with this process id back to the front.
@@ -137,28 +162,40 @@ pub fn icon_png(path: &str, px: u32) -> Option<Vec<u8>> {
     use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
     use objc2_foundation::NSDictionary;
     let png = autoreleasepool(|_| {
-        let img = NSWorkspace::sharedWorkspace().iconForFile(&objc2_foundation::NSString::from_str(path));
+        let img =
+            NSWorkspace::sharedWorkspace().iconForFile(&objc2_foundation::NSString::from_str(path));
         let tiff = img.TIFFRepresentation()?;
         let reps = NSBitmapImageRep::imageRepsWithData(&tiff);
         let mut best: Option<(isize, objc2::rc::Retained<NSBitmapImageRep>)> = None;
         for rep in reps.iter() {
             let any: &AnyObject = rep.as_ref();
-            let Some(bmp) = any.downcast_ref::<NSBitmapImageRep>() else { continue };
+            let Some(bmp) = any.downcast_ref::<NSBitmapImageRep>() else {
+                continue;
+            };
             let w = bmp.pixelsWide();
             let better = match &best {
                 None => true,
-                Some((bw, _)) => (w >= px as isize && (*bw < px as isize || w < *bw)) || (*bw < px as isize && w > *bw),
+                Some((bw, _)) => {
+                    (w >= px as isize && (*bw < px as isize || w < *bw))
+                        || (*bw < px as isize && w > *bw)
+                }
             };
             if better {
                 best = Some((w, objc2::rc::Retained::from(bmp)));
             }
         }
         let (_, bmp) = best?;
-        let data = unsafe { bmp.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }?;
+        let data = unsafe {
+            bmp.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+        }?;
         Some(data.to_vec())
     })?;
     let img = image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()?;
-    let img = if img.width() != px { img.resize(px, px, image::imageops::FilterType::Lanczos3) } else { img };
+    let img = if img.width() != px {
+        img.resize(px, px, image::imageops::FilterType::Lanczos3)
+    } else {
+        img
+    };
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, image::ImageFormat::Png).ok()?;
     Some(out.into_inner())
@@ -201,7 +238,9 @@ static NOTCH: OnceLock<Option<Notch>> = OnceLock::new();
 
 /// Measure the notch on the menu-bar screen. Call from the main thread.
 pub fn measure_notch() {
-    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
     let found = autoreleasepool(|_| {
         let screens = NSScreen::screens(mtm);
         // The first screen is the one with the menu bar.
@@ -246,8 +285,13 @@ pub fn keep_running_on_quit(app: &tauri::AppHandle) {
     const TERMINATE_CANCEL: usize = 0;
     const TERMINATE_NOW: usize = 1;
 
-    type ShouldTerminate = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize;
-    unsafe extern "C-unwind" fn should_terminate(_this: *mut AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> usize {
+    type ShouldTerminate =
+        unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize;
+    unsafe extern "C-unwind" fn should_terminate(
+        _this: *mut AnyObject,
+        _cmd: Sel,
+        _sender: *mut AnyObject,
+    ) -> usize {
         if POWERING_OFF.load(Ordering::SeqCst) {
             crate::life::log("macOS is logging out or shutting down; quitting");
             return TERMINATE_NOW;
@@ -262,7 +306,9 @@ pub fn keep_running_on_quit(app: &tauri::AppHandle) {
     if APP.set(app.clone()).is_err() {
         return;
     }
-    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
     let nsapp = objc2_app_kit::NSApplication::sharedApplication(mtm);
     // SAFETY: plain runtime calls on the live shared application and its delegate.
     unsafe {
@@ -272,11 +318,23 @@ pub fn keep_running_on_quit(app: &tauri::AppHandle) {
             return;
         }
         let cls: &AnyClass = (*delegate).class();
-        let imp: Imp = std::mem::transmute::<ShouldTerminate, Imp>(should_terminate as ShouldTerminate);
-        let added = ffi::class_addMethod(cls as *const AnyClass as *mut AnyClass, objc2::sel!(applicationShouldTerminate:), imp, c"Q@:@".as_ptr()).as_bool();
-        crate::life::log(&format!("quit guard on {}: {}", cls.name().to_string_lossy(), if added { "on" } else { "class already had one" }));
+        let imp: Imp =
+            std::mem::transmute::<ShouldTerminate, Imp>(should_terminate as ShouldTerminate);
+        let added = ffi::class_addMethod(
+            cls as *const AnyClass as *mut AnyClass,
+            objc2::sel!(applicationShouldTerminate:),
+            imp,
+            c"Q@:@".as_ptr(),
+        )
+        .as_bool();
+        crate::life::log(&format!(
+            "quit guard on {}: {}",
+            cls.name().to_string_lossy(),
+            if added { "on" } else { "class already had one" }
+        ));
 
-        let center: *mut AnyObject = objc2::msg_send![&*NSWorkspace::sharedWorkspace(), notificationCenter];
+        let center: *mut AnyObject =
+            objc2::msg_send![&*NSWorkspace::sharedWorkspace(), notificationCenter];
         let name = objc2_foundation::NSString::from_str("NSWorkspaceWillPowerOffNotification");
         let block = block2::RcBlock::new(|_note: *mut AnyObject| {
             POWERING_OFF.store(true, Ordering::SeqCst);
