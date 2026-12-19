@@ -32,7 +32,10 @@ for ($i = 0; $i -lt $n; $i++) { $w.Write([int16](800 * [math]::Sin(2 * [math]::P
 <!doctype html><title>Aru soak</title>
 <audio id=a src="tone.wav" loop autoplay></audio>
 <script>
-navigator.mediaSession.metadata = new MediaMetadata({ title: 'Soak track', artist: 'Aru CI', album: 'Long run', artwork: [{ src: 'cover.png', sizes: '400x400', type: 'image/png' }] });
+// A new track every 5 s, so Aru re-reads the cover and pops the pill often.
+let n = 0;
+const next = () => navigator.mediaSession.metadata = new MediaMetadata({ title: 'Soak track ' + (++n), artist: 'Aru CI', album: 'Long run', artwork: [{ src: 'cover.png', sizes: '400x400', type: 'image/png' }] });
+next(); setInterval(next, 5000);
 document.getElementById('a').play().catch(e => document.title = 'blocked ' + e);
 </script>
 "@ | Set-Content -Encoding UTF8 (Join-Path $dir "play.html")
