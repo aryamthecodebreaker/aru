@@ -1,0 +1,71 @@
+# Drags the notch along the top edge on a real Windows desktop, with the
+# released app at several versions and with this commit's build, so a
+# regression shows which release brought it. See scripts/notch_drag_smoke.py.
+name: Notch drag smoke test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/notch-drag-smoke.yml
+      - scripts/notch_drag_smoke.py
+      - src/notch/hang.ts
+      - src/notch/Notch.tsx
+      - src-tauri/src/notch.rs
+
+permissions:
+  contents: read
+
+jobs:
+  released:
+    name: Drag on v${{ matrix.version }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["0.2.13", "0.3.2", "0.3.5", "0.3.6"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install Aru ${{ matrix.version }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v${{ matrix.version }}" --repo ${{ github.repository }} --pattern "*x64-setup.exe" --dir "$env:RUNNER_TEMP"
+          $setup = Get-ChildItem "$env:RUNNER_TEMP\*x64-setup.exe" | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          Start-Sleep 3
+          taskkill /F /IM aru.exe 2>$null
+          $exe = @("$env:LOCALAPPDATA\Aru\aru.exe", "$env:LOCALAPPDATA\Programs\Aru\aru.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) { throw "aru.exe not found after install" }
+          "ARU_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Drag the notch
+        run: python scripts/notch_drag_smoke.py "${{ env.ARU_EXE }}"
+
+  build:
+    name: Drag on this commit
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build aru.exe (debug, bundled interface)
+        run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Drag the notch
+        run: python scripts/notch_drag_smoke.py src-tauri/target/debug/aru.exe
