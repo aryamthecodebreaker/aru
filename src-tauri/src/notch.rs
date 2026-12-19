@@ -96,9 +96,77 @@ impl Default for NotchState {
 /// the screen width (about 8 pt on a 14" MacBook Pro).
 const NOTCH_GAP: f64 = 0.005;
 
-/// How long the pointer must rest on the pill before the board opens, so
+/// How long the pointer must be on the pill before the board opens, so
 /// passing over it on the way to a browser tab doesn't open it.
-const DWELL: Duration = Duration::from_millis(180);
+const DWELL: Duration = Duration::from_millis(300);
+/// ...and of that, how long it must have stayed put (within `REST_RADIUS`).
+/// A pointer sweeping across the top of the screen keeps moving, so it never
+/// opens the board; one that stops on the pill does.
+const REST: Duration = Duration::from_millis(200);
+/// How far (CSS px) the pointer may drift and still count as resting.
+const REST_RADIUS: f64 = 8.0;
+/// After the board folds away, it won't open again by hover this soon, so
+/// the pointer wandering back over the pill doesn't bounce it open.
+const REOPEN_GAP: Duration = Duration::from_millis(800);
+
+/// Hover intent: decides when the pointer over the pill means "open".
+#[derive(Default, Debug)]
+struct Intent {
+    entered: Option<Instant>,
+    /// Where the pointer last settled (CSS px) and since when.
+    rest: Option<(f64, f64, Instant)>,
+    /// The pill grew under a still pointer (an alert dropped down): that's
+    /// not the person reaching for it, so wait until the pointer moves.
+    wait_for_move: bool,
+    closed_at: Option<Instant>,
+}
+
+impl Intent {
+    /// The pointer came over the visible area. `moved`: it moved since the
+    /// last look (false when the area grew under it).
+    fn enter(&mut self, now: Instant, x: f64, y: f64, moved: bool) {
+        self.entered = Some(now);
+        self.rest = Some((x, y, now));
+        self.wait_for_move = !moved;
+    }
+
+    /// The pointer is still over the area, at (x, y).
+    fn at(&mut self, now: Instant, x: f64, y: f64) {
+        if let Some((rx, ry, _)) = self.rest {
+            if (x - rx).hypot(y - ry) > REST_RADIUS {
+                self.rest = Some((x, y, now));
+                self.wait_for_move = false;
+            }
+        }
+    }
+
+    /// A button is held (maybe the start of a drag): the wait starts over.
+    fn press(&mut self, now: Instant) {
+        self.entered = Some(now);
+        if let Some(r) = self.rest.as_mut() {
+            r.2 = now;
+        }
+    }
+
+    fn leave(&mut self) {
+        self.entered = None;
+        self.rest = None;
+        self.wait_for_move = false;
+    }
+
+    /// The board folded away.
+    fn closed(&mut self, now: Instant) {
+        self.closed_at = Some(now);
+    }
+
+    fn should_open(&self, now: Instant) -> bool {
+        let since = |t: Instant| now.saturating_duration_since(t);
+        !self.wait_for_move
+            && self.entered.is_some_and(|t| since(t) >= DWELL)
+            && self.rest.is_some_and(|(_, _, t)| since(t) >= REST)
+            && self.closed_at.is_none_or(|t| since(t) >= REOPEN_GAP)
+    }
+}
 
 #[cfg(windows)]
 fn primary_button_down() -> bool {
@@ -783,8 +851,10 @@ pub fn start_hover_loop(app: AppHandle) {
         let st = app.state::<NotchState>();
         // The pointer is over the visible area (window takes clicks).
         let mut inside = false;
-        let mut entered: Option<Instant> = None;
+        let mut intent = Intent::default();
         let mut left_at: Option<Instant> = None;
+        // Where the cursor was on the last tick (physical px).
+        let mut last_cur: Option<(f64, f64)> = None;
         // After a drop, don't open until the pointer leaves and comes back.
         let mut hold = false;
         // The pointer is nowhere near the notch: look less often.
@@ -854,9 +924,12 @@ pub fn start_hover_loop(app: AppHandle) {
                     }
                     return;
                 }
+                let moved = last_cur.is_none_or(|(x, y)| (x - cur.x).abs() + (y - cur.y).abs() >= 1.0);
+                last_cur = Some((cur.x, cur.y));
                 if st.reset.swap(false, Ordering::SeqCst) {
                     inside = false;
-                    entered = None;
+                    intent.leave();
+                    intent.closed(Instant::now());
                     left_at = None;
                 }
                 // The command bar keeps the board open and clickable until
@@ -879,32 +952,36 @@ pub fn start_hover_loop(app: AppHandle) {
                 // 120 px around the visible area counts as near: from there
                 // the pointer can't reach it within one slow tick.
                 far = !inside && !rect.contains(lx, ly, 120.0);
+                let now = Instant::now();
                 if now_in {
                     left_at = None;
                     if !inside {
                         inside = true;
-                        entered = Some(Instant::now());
+                        intent.enter(now, lx, ly, moved);
                         let _ = w.set_ignore_cursor_events(false);
                         keep_out_of_alt_tab(&w);
                         raise(&w);
+                    } else {
+                        intent.at(now, lx, ly);
                     }
                     if primary_button_down() {
                         // A press (maybe the start of a drag) restarts the wait.
-                        entered = Some(Instant::now());
-                    } else if !hold && !st.open.load(Ordering::SeqCst) && entered.is_some_and(|t| t.elapsed() >= DWELL) {
+                        intent.press(now);
+                    } else if !hold && !st.open.load(Ordering::SeqCst) && intent.should_open(now) {
                         st.open.store(true, Ordering::SeqCst);
                         let _ = app.emit_to(LABEL, "notch:hover", true);
                     }
                 } else if inside {
-                    let t = *left_at.get_or_insert_with(Instant::now);
+                    let t = *left_at.get_or_insert(now);
                     if t.elapsed() >= Duration::from_millis(280) {
                         inside = false;
                         hold = false;
-                        entered = None;
+                        intent.leave();
                         left_at = None;
                         pass_through(&app, &w);
                         keep_out_of_alt_tab(&w);
                         if st.open.swap(false, Ordering::SeqCst) {
+                            intent.closed(now);
                             let _ = app.emit_to(LABEL, "notch:hover", false);
                         }
                     }
@@ -966,6 +1043,57 @@ pub fn alert(app: &AppHandle, kind: &str, title: impl Into<String>, body: impl I
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hover_intent_needs_a_rest() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        // Sweeping across the pill (moving 10 px a tick) never opens.
+        let mut i = Intent::default();
+        i.enter(t0, 0.0, 10.0, true);
+        for k in 1..40u64 {
+            i.at(ms(k * 30), k as f64 * 10.0, 10.0);
+            assert!(!i.should_open(ms(k * 30)), "opened while sweeping at tick {k}");
+        }
+        // Stopping on it opens once DWELL and REST have both passed.
+        let mut i = Intent::default();
+        i.enter(t0, 50.0, 10.0, true);
+        i.at(ms(150), 52.0, 11.0);
+        assert!(!i.should_open(ms(150)));
+        assert!(!i.should_open(ms(299)));
+        assert!(i.should_open(ms(300)));
+        // Moving on resets the rest clock.
+        i.at(ms(310), 90.0, 10.0);
+        assert!(!i.should_open(ms(400)));
+        assert!(i.should_open(ms(510)));
+    }
+
+    #[test]
+    fn hover_intent_ignores_the_notch_growing_under_a_still_pointer() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut i = Intent::default();
+        // An alert dropped down under the pointer: no open, however long.
+        i.enter(t0, 100.0, 40.0, false);
+        i.at(ms(2000), 101.0, 40.0);
+        assert!(!i.should_open(ms(2000)));
+        // Once the person moves to it and stops, it opens.
+        i.at(ms(2010), 120.0, 30.0);
+        assert!(!i.should_open(ms(2100)));
+        assert!(i.should_open(ms(2210)));
+    }
+
+    #[test]
+    fn hover_intent_waits_after_closing() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut i = Intent::default();
+        i.closed(t0);
+        i.leave();
+        i.enter(ms(10), 50.0, 10.0, true);
+        assert!(!i.should_open(ms(500)));
+        assert!(i.should_open(ms(800)));
+    }
 
     #[test]
     fn hit_test_with_padding() {
