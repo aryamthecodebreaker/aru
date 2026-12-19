@@ -337,16 +337,16 @@ pub fn occurrences(ics: &str, from: i64, to: i64) -> Vec<Occurrence> {
     out
 }
 
-/// Accept what people paste: https, http or webcal links.
+/// Accept HTTP, HTTPS, webcal and webcals calendar links.
 pub fn normalize_url(input: &str) -> Result<String, String> {
     let t = input.trim();
-    let t = match t.strip_prefix("webcal://") {
-        Some(rest) => format!("https://{rest}"),
-        None => t.to_string(),
+    let t = match t.split_once("://") {
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case("webcal") || scheme.eq_ignore_ascii_case("webcals") => format!("https://{rest}"),
+        _ => t.to_string(),
     };
     let u = url::Url::parse(&t).map_err(|_| "That doesn't look like a calendar link.".to_string())?;
     if u.scheme() != "https" && u.scheme() != "http" {
-        return Err("Calendar links start with https:// or webcal://".into());
+        return Err("Calendar links start with https://, http://, webcal:// or webcals://".into());
     }
     if u.host_str().is_none() {
         return Err("That doesn't look like a calendar link.".into());
@@ -483,6 +483,13 @@ mod tests {
     #[test]
     fn urls() {
         assert_eq!(normalize_url(" webcal://p01-caldav.icloud.com/x.ics ").unwrap(), "https://p01-caldav.icloud.com/x.ics");
+        for scheme in ["webcals", "WEBCAL", "WebCalS"] {
+            let link = format!(" {scheme}://example.org/Work.ics?view=MyTeam ");
+            assert!(looks_like_calendar_link(&link));
+            assert_eq!(normalize_url(&link).unwrap(), "https://example.org/Work.ics?view=MyTeam");
+        }
+        assert_eq!(normalize_url("http://example.org/Work.ics").unwrap(), "http://example.org/Work.ics");
+        assert!(normalize_url("webcalendar://example.org/Work.ics").is_err());
         assert!(normalize_url("file:///etc/passwd").is_err());
         assert!(normalize_url("hello").is_err());
         assert!(looks_like_ics("\u{feff}BEGIN:VCALENDAR\r\n"));
