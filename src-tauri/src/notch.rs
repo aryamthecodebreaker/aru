@@ -66,6 +66,9 @@ pub struct NotchState {
     /// The command bar is open (the global shortcut): the board stays open
     /// and takes keys until it's closed, wherever the pointer goes.
     pub command: AtomicBool,
+    /// When the page was last told to open or close and hasn't said it got
+    /// it yet (`notch_hover_ack`). A page that never answers is stuck.
+    pub ack_wait: Mutex<Option<Instant>>,
     /// The shortcut sheet holds the board open while the Windows key is down.
     pub held: AtomicBool,
     /// Tells the hover loop to forget whether the pointer was inside.
@@ -88,6 +91,7 @@ impl Default for NotchState {
             drag: Mutex::new(None),
             command: AtomicBool::new(false),
             held: AtomicBool::new(false),
+            ack_wait: Mutex::new(None),
             reset: AtomicBool::new(false),
             prev_focus: Mutex::new(0),
             placed_on: Mutex::new(None),
@@ -673,7 +677,7 @@ pub fn drag_start(app: &AppHandle) -> Result<(), String> {
     let st = app.state::<NotchState>();
     *st.drag.lock().unwrap_or_else(|e| e.into_inner()) = Some(d);
     if st.open.swap(false, Ordering::SeqCst) {
-        let _ = app.emit_to(LABEL, "notch:hover", false);
+        emit_hover(app, false);
     }
     Ok(())
 }
@@ -705,6 +709,32 @@ fn drag_end(app: &AppHandle, d: Drag, cursor_x: i32) {
     let _ = app.emit_to(LABEL, "notch:land", side);
 }
 
+/// Where the closed pill can be hovered, in page px (the window is WIN_W
+/// wide and the pill hangs centred in it, with a few px extra below).
+const PILL_HIT: Rect = Rect { x: (WIN_W - PILL_W) / 2.0, y: 0.0, w: PILL_W, h: 36.0 };
+
+/// A page that hasn't answered an open/close this long is stuck: reload it.
+const ACK_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// Tell the page to open or fold the board. Folding also puts the hover area
+/// back to the pill right away: the page reports its own area once it has
+/// redrawn, but if that report never comes, the whole board's area stayed
+/// hoverable and clickable, opening the board out of nowhere and swallowing
+/// clicks on whatever was under it.
+pub fn emit_hover(app: &AppHandle, open: bool) {
+    let st = app.state::<NotchState>();
+    if !open {
+        *st.hit.lock().unwrap_or_else(|e| e.into_inner()) = PILL_HIT;
+    }
+    *st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    let _ = app.emit_to(LABEL, "notch:hover", open);
+}
+
+/// The page got an open/close.
+pub fn hover_ack(app: &AppHandle) {
+    *app.state::<NotchState>().ack_wait.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// Log why the board opened (first 200 times a run), so "it opens by
 /// itself" can be read from aru.log. Only screen coordinates, nothing else.
 fn log_open(why: &str) {
@@ -718,7 +748,7 @@ fn log_open(why: &str) {
 pub fn open_now(app: &AppHandle) {
     log_open("asked (click, file dragged on, or shortcut sheet)");
     app.state::<NotchState>().open.store(true, Ordering::SeqCst);
-    let _ = app.emit_to(LABEL, "notch:hover", true);
+    emit_hover(app, true);
 }
 
 #[cfg(windows)]
@@ -833,7 +863,7 @@ pub fn command_close(app: &AppHandle, refocus: bool) {
         pass_through(app, &w);
     }
     let _ = app.emit_to(LABEL, "notch:command", false);
-    let _ = app.emit_to(LABEL, "notch:hover", false);
+    emit_hover(app, false);
     let prev = std::mem::take(&mut *st.prev_focus.lock().unwrap_or_else(|e| e.into_inner()));
     if refocus {
         give_focus_back(prev);
@@ -1023,6 +1053,26 @@ pub fn start_hover_loop(app: AppHandle) {
                     intent.closed(Instant::now());
                     left_at = None;
                 }
+                // The page never answered an open/close: it's stuck (its
+                // board could be frozen on screen, it can't be dragged).
+                // Reload it; it comes back as the plain pill.
+                let stuck = st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() >= ACK_TIMEOUT);
+                if stuck {
+                    crate::life::log("notch: page didn't answer for 4 s, reloading it");
+                    *st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    *st.hit.lock().unwrap_or_else(|e| e.into_inner()) = PILL_HIT;
+                    st.open.store(false, Ordering::SeqCst);
+                    st.command.store(false, Ordering::SeqCst);
+                    inside = false;
+                    #[cfg(windows)]
+                    lift::INSIDE.store(false, Ordering::Relaxed);
+                    intent.leave();
+                    intent.closed(Instant::now());
+                    left_at = None;
+                    pass_through(&app, &w);
+                    let _ = w.reload();
+                    return;
+                }
                 // The command bar keeps the board open and clickable until
                 // it closes itself (Esc, a pick, or a click elsewhere).
                 if st.command.load(Ordering::SeqCst) {
@@ -1071,7 +1121,7 @@ pub fn start_hover_loop(app: AppHandle) {
                             "hover at {:.0},{:.0} (page {lx:.0},{ly:.0}), area {:.0},{:.0} {:.0}x{:.0}, window {},{} scale {scale} zoom {z}",
                             cur.x, cur.y, rect.x, rect.y, rect.w, rect.h, pos.x, pos.y
                         ));
-                        let _ = app.emit_to(LABEL, "notch:hover", true);
+                        emit_hover(&app, true);
                     }
                 } else if !inside {
                     // Opened without the pointer ever coming over it (a file
@@ -1087,7 +1137,7 @@ pub fn start_hover_loop(app: AppHandle) {
                             crate::life::log("notch: open with the pointer away, closing it");
                             intent.closed(now);
                             pass_through(&app, &w);
-                            let _ = app.emit_to(LABEL, "notch:hover", false);
+                            emit_hover(&app, false);
                         }
                     }
                 } else {
@@ -1103,7 +1153,7 @@ pub fn start_hover_loop(app: AppHandle) {
                         keep_out_of_alt_tab(&w);
                         if st.open.swap(false, Ordering::SeqCst) {
                             intent.closed(now);
-                            let _ = app.emit_to(LABEL, "notch:hover", false);
+                            emit_hover(&app, false);
                         }
                     }
                 }

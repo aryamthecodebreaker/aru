@@ -365,6 +365,7 @@ export const api = {
   waterAdd: (delta: number) => call<Water>("water_add", { delta }),
 
   notchSetHit: (rect: HitRect) => call<void>("notch_set_hit", { rect }),
+  notchHoverAck: () => call<void>("notch_hover_ack"),
   openMain: (view?: string) => call<void>("open_main", { view: view ?? null }),
   notchTestAlert: () => call<void>("notch_test_alert"),
   notchDragStart: () => call<void>("notch_drag_start"),
