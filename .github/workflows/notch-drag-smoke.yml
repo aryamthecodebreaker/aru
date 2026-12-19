@@ -1,6 +1,7 @@
-# Drags the notch along the top edge on a real Windows desktop, with the
-# released app at several versions and with this commit's build, so a
-# regression shows which release brought it. See scripts/notch_drag_smoke.py.
+# Drags the notch along the top edge on a real Windows desktop with this
+# commit's build: straight away, after the idle memory trim, and under another
+# always-on-top app that keeps raising itself (like Numa). 0.3.6 failed the
+# last case. See scripts/notch_drag_smoke.py.
 name: Notch drag smoke test
 
 on:
@@ -18,38 +19,6 @@ permissions:
   contents: read
 
 jobs:
-  released:
-    name: Drag on v${{ matrix.version }}
-    runs-on: windows-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        version: ["0.2.13", "0.3.2", "0.3.5", "0.3.6"]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - name: Install Aru ${{ matrix.version }}
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download "v${{ matrix.version }}" --repo ${{ github.repository }} --pattern "*x64-setup.exe" --dir "$env:RUNNER_TEMP"
-          $setup = Get-ChildItem "$env:RUNNER_TEMP\*x64-setup.exe" | Select-Object -First 1
-          Start-Process $setup.FullName -ArgumentList '/S' -Wait
-          Start-Sleep 3
-          taskkill /F /IM aru.exe 2>$null
-          $exe = @("$env:LOCALAPPDATA\Aru\aru.exe", "$env:LOCALAPPDATA\Programs\Aru\aru.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $exe) { throw "aru.exe not found after install" }
-          Write-Host "installed at $exe"
-          "ARU_EXE=$exe" >> $env:GITHUB_ENV
-          # taskkill's "no such process" must not fail the step.
-          $global:LASTEXITCODE = 0
-      - name: Drag the notch
-        run: python scripts/notch_drag_smoke.py "${{ env.ARU_EXE }}"
-
   build:
     name: Drag on this commit
     runs-on: windows-latest
