@@ -66,6 +66,8 @@ pub struct NotchState {
     /// The command bar is open (the global shortcut): the board stays open
     /// and takes keys until it's closed, wherever the pointer goes.
     pub command: AtomicBool,
+    /// The shortcut sheet holds the board open while the Windows key is down.
+    pub held: AtomicBool,
     /// Tells the hover loop to forget whether the pointer was inside.
     pub reset: AtomicBool,
     /// The window that had the keyboard before the command bar took it.
@@ -85,6 +87,7 @@ impl Default for NotchState {
             open: AtomicBool::new(false),
             drag: Mutex::new(None),
             command: AtomicBool::new(false),
+            held: AtomicBool::new(false),
             reset: AtomicBool::new(false),
             prev_focus: Mutex::new(0),
             placed_on: Mutex::new(None),
@@ -108,6 +111,9 @@ const REST_RADIUS: f64 = 8.0;
 /// After the board folds away, it won't open again by hover this soon, so
 /// the pointer wandering back over the pill doesn't bounce it open.
 const REOPEN_GAP: Duration = Duration::from_millis(800);
+
+/// The board open while the pointer has never been over it closes after this.
+const STRAY_CLOSE: Duration = Duration::from_millis(1500);
 
 /// Hover intent: decides when the pointer over the pill means "open".
 #[derive(Default, Debug)]
@@ -971,7 +977,24 @@ pub fn start_hover_loop(app: AppHandle) {
                         st.open.store(true, Ordering::SeqCst);
                         let _ = app.emit_to(LABEL, "notch:hover", true);
                     }
-                } else if inside {
+                } else if !inside {
+                    // Opened without the pointer ever coming over it (a file
+                    // dragged past, a click that landed as the board moved):
+                    // nothing would ever close it. Fold it away once the
+                    // pointer has stayed elsewhere for a moment.
+                    let stray = st.open.load(Ordering::SeqCst) && !st.held.load(Ordering::SeqCst);
+                    if !stray {
+                        left_at = None;
+                    } else if now.saturating_duration_since(*left_at.get_or_insert(now)) >= STRAY_CLOSE {
+                        left_at = None;
+                        if st.open.swap(false, Ordering::SeqCst) {
+                            crate::life::log("notch: open with the pointer away, closing it");
+                            intent.closed(now);
+                            pass_through(&app, &w);
+                            let _ = app.emit_to(LABEL, "notch:hover", false);
+                        }
+                    }
+                } else {
                     let t = *left_at.get_or_insert(now);
                     if t.elapsed() >= Duration::from_millis(280) {
                         inside = false;
