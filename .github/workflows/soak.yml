@@ -57,6 +57,7 @@ jobs:
       # Something playing, with cover art, as on a real PC: the media poller's
       # busy path (an idle runner has no media session at all).
       - name: Start a media session
+        timeout-minutes: 5
         shell: powershell
         run: |
           scripts/media-session.ps1
@@ -66,6 +67,7 @@ jobs:
           if ($d -notmatch '"now_playing": "playing"') { Write-Host "::warning::no media session visible to Aru; the media path is not soaked" }
 
       - name: Pollers (aru --soak)
+        timeout-minutes: 20
         shell: powershell
         run: |
           $p = Start-Process -FilePath src-tauri/target/release/aru.exe -ArgumentList "--soak","6000" -Wait -PassThru -RedirectStandardOutput soak.json -NoNewWindow
