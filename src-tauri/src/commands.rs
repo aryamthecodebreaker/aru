@@ -930,6 +930,12 @@ pub fn notch_set_hit(state: State<NotchState>, rect: Rect) {
     }
 }
 
+/// The notch page got an open/close (see notch::emit_hover).
+#[tauri::command]
+pub fn notch_hover_ack(app: AppHandle) {
+    crate::notch::hover_ack(&app);
+}
+
 #[tauri::command]
 pub fn open_main(app: AppHandle, view: Option<String>) -> R<()> {
     crate::show_main_at(&app, view.as_deref());

@@ -188,6 +188,8 @@ function Notch() {
   }, [set]);
 
   useEvent<boolean>("notch:hover", (h) => {
+    // Tell Rust the page is alive; one that never answers gets reloaded.
+    void api.notchHoverAck().catch(() => {});
     setHover(h);
     // Looking at the notch answers a ringing timer.
     if (h) stopRing();

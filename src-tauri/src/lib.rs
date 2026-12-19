@@ -400,6 +400,7 @@ pub fn run() {
             commands::water_get,
             commands::water_add,
             commands::notch_set_hit,
+            commands::notch_hover_ack,
             commands::open_main,
             commands::notch_test_alert,
             commands::notch_drag_start,
