@@ -5,7 +5,7 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [Unreleased]
 
 - **Open on click** (Home or Settings, off by default): hovering the pill no longer opens the board. The pill wiggles and its rim glows, and a click opens it.
-- **Colour wave** (Home or Settings, off by default): light flows around the notch in waves of colour while you use it, and sits still and dim around the idle pill.
+- **Colour wave** (Home or Settings, off by default): rivers of colour flow round the inside of the notch's rim while you use it, under everything on the board, and rest still on the idle pill.
 
 ## [0.3.11](docs/releases/v0.3.11.md)
 

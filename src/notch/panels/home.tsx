@@ -168,7 +168,7 @@ export function HomePanel({ go }: PanelProps) {
         <label>
           <Switch on={settings[WAVE_KEY] === "1"} onChange={(v) => void setSetting(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
           <span>Colour wave</span>
-          <span className="faint">light around the notch</span>
+          <span className="faint">colour round the rim</span>
         </label>
       </div>
     </div>

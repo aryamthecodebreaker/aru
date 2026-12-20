@@ -90,7 +90,7 @@ export function SettingsView() {
           <Row label="Open on click" hint="Hovering the pill makes it wiggle and glow; click it to open the board">
             <Switch on={s[CLICK_OPEN_KEY] === "1"} onChange={(v) => void set(CLICK_OPEN_KEY, v ? "1" : "0")} label="Open on click" />
           </Row>
-          <Row label="Colour wave" hint="A wave of colour flows around the notch while you use it">
+          <Row label="Colour wave" hint="Rivers of colour flow round the inside of the notch's rim while you use it">
             <Switch on={s[WAVE_KEY] === "1"} onChange={(v) => void set(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
           </Row>
           <Row label="Ticker" hint="What the pill cycles through when nothing else is happening">

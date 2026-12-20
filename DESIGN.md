@@ -258,7 +258,7 @@ Small, consistent corners: 6px on controls, rows and dock buttons; 10px on bays,
 - **Rail (main window):** 34px rows with 17px icons, Ink 2; hover on Panel, current on Panel 2 with Ink text and icon; unread counts in amber 12px/700 (live).
 
 ### Colour wave (opt-in exception)
-The one place colour beyond amber and red is allowed, because people asked for it and switch it on themselves (`notch.wave`, off by default). Light in amber, coral, pink, violet, blue, cyan and green spills out from behind the housing, never onto it: the housing, bays and controls stay matte and keep every rule above. Two conic layers turn against each other on the compositor, only while the notch is in use; the idle pill keeps a still, dimmer glow, and reduced motion holds it still. It stays outside the hover area and takes no pointer.
+The one place colour beyond amber and red is allowed, because people asked for it and switch it on themselves (`notch.wave`, off by default). Rivers of amber, coral, pink, violet, blue and cyan flow round the inside of the housing's rim, like water along a bank. The layer sits under every face, so readings, bays and controls always paint over it and keep every rule above; it shows only in the dark margins. Two conic layers turn against each other on the compositor, only while the notch is in use; the idle pill holds them still, reduced motion holds them still, and they fade out while the housing grows or folds.
 
 ### LED sign (signature)
 A canvas dot-matrix sign, 7 dots tall, every dot drawn (lit dots amber with a soft halo, unlit in Dark Lamp). Text that overflows crawls left one column at a time with a 1.2s pause per pass; with reduced motion it holds still. Effects beyond static and scroll (bounce, wave, sparkle, pulse, rainbow) belong to the user's own message sign in the Write panel, not to system readouts.
@@ -278,7 +278,7 @@ A row of short LED segments (8px tall, 2px gaps, default 20 segments): lit segme
 
 ### Don't:
 - **Don't** use dark glass, blur, or a purple or blue accent; the board is matte and amber.
-- **Don't** add a second accent hue; Signal Red is status only. (The opt-in Colour wave is the one exception, and only around the housing.)
+- **Don't** add a second accent hue; Signal Red is status only. (The opt-in Colour wave is the one exception, and only in the housing's margins.)
 - **Don't** colour static headings, decoration or resting icons amber.
 - **Don't** put prose, names or controls on the LED canvas.
 - **Don't** put a small uppercase label above a heading as a kicker; the Label role is the heading for its bay.
