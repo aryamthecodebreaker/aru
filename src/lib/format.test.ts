@@ -51,10 +51,10 @@ describe("numbers and time", () => {
     expect(bytes(1048575)).toBe("1 MB");
     expect(bytes(1023.4)).toBe("1023 B");
   });
-  it("shows a dash for a missing reading and covers trillions and email names", () => {
-    expect(bytes(NaN)).toBe("–");
-    expect(pct(NaN)).toBe("–");
-    expect(count(NaN)).toBe("–");
+  it("shows \"--\" for a missing reading, like the rest of Aru, and covers trillions and email names", () => {
+    expect(bytes(NaN)).toBe("--");
+    expect(pct(NaN)).toBe("--");
+    expect(count(NaN)).toBe("--");
     expect(count(2.5e12)).toBe("2.5T");
     expect(count(1e15)).toBe("1000T");
     expect(initials("x@y.com")).toBe("X");
