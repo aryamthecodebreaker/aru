@@ -170,8 +170,11 @@ export function calc(src: string): number | null {
 
 /** A result for display: up to 12 significant digits, no float noise. */
 export function formatCalc(v: number): string {
-  if (Number.isInteger(v) && Math.abs(v) < 1e15) return v.toLocaleString("en-US");
-  const r = Number(v.toPrecision(12));
+  if (!Number.isFinite(v)) return "--";
+  // Negative zero formats as "-0"; it is just zero here.
+  const n = v === 0 ? 0 : v;
+  if (Number.isInteger(n) && Math.abs(n) < 1e15) return n.toLocaleString("en-US");
+  const r = Number(n.toPrecision(12));
   if (Math.abs(r) >= 1e15 || (r !== 0 && Math.abs(r) < 1e-6)) return r.toExponential(6);
   return r.toLocaleString("en-US", { maximumFractionDigits: 10 });
 }
