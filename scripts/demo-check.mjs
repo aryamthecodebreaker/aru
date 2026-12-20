@@ -158,6 +158,26 @@ await scenario("M01-mail-offline", "w=notch&fixture=mail-offline", async (page) 
   return "";
 });
 
+// Auto must never start from a single click or include a Codex session.
+await scenario("Judge-opt-in", "w=notch", async (page) => {
+  await openBoard(page, "Agents");
+  const panel = page.locator(".judge");
+  const button = (name) => panel.getByRole("button", { name, exact: true });
+  await button("Manual").waitFor();
+  if (await button("Manual").getAttribute("aria-pressed") !== "true") return "Judge didn't start in Manual";
+  await button("Assisted").click();
+  await panel.locator('button[aria-pressed="true"]', { hasText: "Assisted" }).waitFor();
+  await button("Auto").click();
+  if (!(await button("Enable Auto").isDisabled())) return "Auto has a default selection";
+  const sessions = panel.getByLabel("Claude Code session");
+  if ((await sessions.innerText()).includes("C:/code/api")) return "Codex is selectable";
+  await sessions.selectOption({ index: 1 });
+  await button("Enable Auto").click();
+  await button("Stop Auto").click();
+  await panel.locator('button[aria-pressed="true"]', { hasText: "Manual" }).waitFor();
+  return "";
+});
+
 // P01: agent A asks, a song starts, agent B asks, A's wait runs out. The
 // pill never loses the way to a waiting request, and only B can be allowed.
 async function collision(page) {

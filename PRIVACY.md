@@ -36,6 +36,8 @@ You can turn each one off: remove the account in Settings, switch weather off, s
 - **Start with Windows:** a startup entry and a scheduled task named "Aru start" (in the Microsoft Store version, a startup task that Windows manages). Switch this off in Settings, or in Windows' Startup apps list. On a Mac, **Open at login** adds a LaunchAgent (`~/Library/LaunchAgents/Aru.plist`), listed under System Settings > General > Login Items.
 - **Connect Claude Code (only if you click it):** adds Aru's hooks and a small status-line command to Claude Code's settings (`~/.claude/settings.json`), leaving other hooks alone. Your old status line is saved and put back, and Aru's hooks are removed, when you disconnect. With hooks connected, Allow / Deny on the notch answers Claude Code's permission prompts.
 
+- **Aru Judge (optional):** evaluates supported Claude Code permission prompts locally using Rust rules and filesystem metadata. No model, account, telemetry or external service is involved. Auto holds the selected session and project in memory. Judge keeps up to 32 evaluations in memory with time, rule, verdict, reason and routing outcome. The history excludes paths, commands and prompts. Clear it in Agents or quit Aru. Files approved for Claude Code are then handled by Claude Code under its own settings.
+
 ## Uninstalling
 
 Use **Settings > Apps > Installed apps > Aru > Uninstall**. To remove your data too, delete `%APPDATA%\dev.aru.app` and the Aru entries in Credential Manager. On a Mac, quit Aru, drag it from Applications to the Bin, and to remove your data delete `~/Library/Application Support/dev.aru.app`, `~/Library/LaunchAgents/Aru.plist` and the `dev.aru.app/…` items in Keychain Access.

@@ -4,6 +4,7 @@ import { duration } from "../../lib/format";
 import { useNow, useSettings } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
+import { JudgeControls } from "./judge";
 import { ConnectClaude } from "./ai";
 
 const WORD: Record<Agent["state"], string> = {
@@ -21,18 +22,23 @@ export function AgentsPanel() {
   const now = useNow(1000);
   const asks = agents.filter((a) => a.ask);
 
+  const judge = <JudgeControls agents={agents} connected={!!usage?.claude_connected} />;
+
   if (agents.length === 0) {
     return (
-      <div className="agents-empty">
-        <Led text="NO AGENTS RUNNING" dot={3} color="var(--ink-3)" fit />
-        {usage?.claude_connected ? (
-          <p className="muted">Start Claude Code or Codex and each session shows up here: what it's doing, when it needs you, and when it's done.</p>
-        ) : (
-          <>
-            <p className="muted">Codex sessions show up by themselves. For Claude Code, connect it once: Aru adds a few small hooks to Claude Code's settings and keeps a backup.</p>
-            <ConnectClaude onDone={refreshUsage} />
-          </>
-        )}
+      <div className="agents">
+        {judge}
+        <div className="agents-empty">
+          <Led text="NO AGENTS RUNNING" dot={3} color="var(--ink-3)" fit />
+          {usage?.claude_connected ? (
+            <p className="muted">Start Claude Code or Codex and each session shows up here: what it's doing, when it needs you, and when it's done.</p>
+          ) : (
+            <>
+              <p className="muted">Codex sessions show up by themselves. For Claude Code, connect it once: Aru adds a few small hooks to Claude Code's settings and keeps a backup.</p>
+              <ConnectClaude onDone={refreshUsage} />
+            </>
+          )}
+        </div>
       </div>
     );
   }
@@ -42,6 +48,7 @@ export function AgentsPanel() {
       {asks.map((a) => (
         <AskCard key={a.ask!.id} a={a} />
       ))}
+      {judge}
       <ul className="list agents-board" aria-label="Coding agents">
         <li className="agents-row head" aria-hidden>
           <span>Status</span>
@@ -99,6 +106,11 @@ function AskCard({ a }: { a: Agent }) {
         {live && <span className="faint num">{left > 90 ? duration(left) : `${left}s`}</span>}
       </div>
       {(ask.full || ask.detail) && <code className="ask-detail">{ask.full || ask.detail}</code>}
+      {ask.judge && (
+        <div className="judge-advice" title={ask.judge.rule_id}>
+          <strong className={ask.judge.verdict}>Judge · {ask.judge.verdict}</strong> {ask.judge.reason}
+        </div>
+      )}
       {live ? (
         <div className="ask-btns">
           <button className="btn primary sm" disabled={busy} onClick={() => answer(true)}>

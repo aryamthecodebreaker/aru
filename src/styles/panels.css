@@ -3118,3 +3118,38 @@ button.bay:hover {
   flex-wrap: wrap;
   gap: 4px;
 }
+
+/* Local Judge lives in the same scrolling panel as the pending cards. */
+.agents { grid-template-columns: minmax(0, 1fr); }
+.judge, .judge-confirm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+.judge {
+  padding: 10px 12px;
+  border-radius: var(--r-2);
+  background: var(--panel-2);
+  border: 1px solid var(--rule-2);
+}
+.judge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.judge-row > :first-child { flex: 1; min-width: 85px; }
+.judge summary { cursor: pointer; color: var(--ink-2); }
+.judge small, .judge-log, .judge-advice { font-size: 12px; }
+.judge .Block, .judge-advice .Block, .judge [role="alert"] { color: var(--danger); }
+.judge .Ask, .judge-advice .Ask { color: var(--amber); }
+.judge-confirm select {
+  min-width: 0;
+  background: var(--housing);
+  padding: 6px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-1);
+}
+.judge-log { list-style: none; margin: 0; padding: 0; max-height: 150px; overflow: auto; }
+.judge-log li { display: grid; grid-template-columns: auto 46px 1fr; gap: 8px; border-top: 1px solid var(--rule); padding: 6px 0; }

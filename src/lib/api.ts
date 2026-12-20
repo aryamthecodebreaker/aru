@@ -220,7 +220,16 @@ export type Converted = { src: string; out: string | null; error: string | null 
 export type Picked = { hex: string; r: number; g: number; b: number; x: number; y: number };
 /** A font read from the app under the pointer (system/font.rs). */
 export type FontInfo = { family: string; px: number | null; weight: number | null; italic: boolean; sample: string };
+export type JudgeMode = "manual" | "assisted" | "auto";
+export type JudgeDecision = { verdict: "Allow" | "Ask" | "Block"; rule_id: string; reason: string };
+export type JudgeStatus = {
+  mode: JudgeMode;
+  session: string | null;
+  cwd: string | null;
+  history: { at: number; decision: JudgeDecision; outcome: string }[];
+};
 export type AgentAsk = {
+  judge?: JudgeDecision | null;
   id: number;
   tool: string;
   /** One line, for alerts and the board. */
@@ -323,6 +332,10 @@ export const api = {
   claudeConnect: () => call<void>("claude_connect"),
   claudeDisconnect: () => call<void>("claude_disconnect"),
   claudeStats: () => call<ClaudeStats>("claude_stats"),
+  judgeStatus: () => call<JudgeStatus>("judge_status"),
+  judgeConfigure: (mode: JudgeMode, agent?: Agent) =>
+    call<void>("judge_configure", { mode, session: agent?.id ?? null, cwd: agent?.cwd ?? null }),
+  judgeClear: () => call<void>("judge_clear"),
   agents: () => call<Agent[]>("agents_list"),
   agentsDecide: (id: number, allow: boolean) => call<boolean>("agents_decide", { id, allow }),
   agentsHandOff: (id: number) => call<void>("agents_hand_off", { id }),

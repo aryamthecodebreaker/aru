@@ -31,6 +31,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::notch::alert;
+use crate::judge::{self, Mode, Policy};
 use crate::AppState;
 
 /// Fixed so the hook URL in Claude Code's settings never needs rewriting.
@@ -58,6 +59,7 @@ pub struct Ask {
     pub can_answer: bool,
     /// Why the notch can't answer, in plain words. None while it can.
     pub why: Option<String>,
+    pub judge: Option<judge::Decision>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -86,6 +88,7 @@ struct Hub {
     codex: Mutex<Vec<Agent>>,
     waiting: Mutex<HashMap<u64, mpsc::Sender<Reply>>>,
     next: AtomicU64,
+    judge: Mutex<judge::State>,
 }
 
 fn hub() -> &'static Hub {
@@ -365,6 +368,72 @@ pub fn hold_secs(app: &AppHandle) -> u64 {
     setting(app, "agents.hold").and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_HOLD).clamp(10, 300)
 }
 
+#[derive(Serialize)]
+pub struct JudgeStatus {
+    mode: Mode,
+    session: Option<String>,
+    cwd: Option<String>,
+    history: Vec<judge::Entry>,
+}
+
+pub fn judge_status() -> JudgeStatus {
+    let state = lock(&hub().judge);
+    JudgeStatus {
+        mode: state.policy.mode,
+        session: state.policy.scope.as_ref().map(|s| s.session.clone()),
+        cwd: state.policy.scope.as_ref().map(|s| s.cwd.clone()),
+        history: state.history.iter().cloned().collect(),
+    }
+}
+
+fn judge_changed(app: &AppHandle) {
+    let _ = app.emit("judge:changed", ());
+}
+
+pub fn judge_clear(app: &AppHandle) {
+    lock(&hub().judge).history.clear();
+    judge_changed(app);
+}
+
+pub fn judge_reset(app: &AppHandle) {
+    lock(&hub().judge).policy = Policy::default();
+    judge_changed(app);
+}
+
+pub fn judge_configure(app: &AppHandle, mode: Mode, session: Option<String>, cwd: Option<String>) -> Result<(), String> {
+    if mode == Mode::Manual {
+        judge_reset(app);
+        return Ok(());
+    }
+    if !approve_on(app) {
+        return Err("Turn on Approve from the notch in Settings first.".into());
+    }
+    let scope = if mode == Mode::Auto {
+        let session = session.filter(|s| !s.trim().is_empty()).ok_or("Select a Claude Code session.")?;
+        let cwd = cwd.ok_or("Missing project folder.")?;
+        let root = judge::root_for(&cwd).ok_or("Choose a session in a local project folder.")?;
+        Some(judge::Scope { session, cwd, root })
+    } else {
+        None
+    };
+    {
+        let sessions = lock(&hub().claude);
+        if let Some(s) = &scope {
+            if !sessions.get(&s.session).is_some_and(|a| a.cwd == s.cwd && now() - a.updated < FORGET_AFTER) {
+                return Err("This session changed. Select it again.".into());
+            }
+        }
+        lock(&hub().judge).policy = Policy { mode, scope };
+    }
+    judge_changed(app);
+    Ok(())
+}
+
+fn record_judge(app: &AppHandle, at: i64, decision: judge::Decision, outcome: &'static str) {
+    lock(&hub().judge).record(judge::Entry { at, decision, outcome });
+    judge_changed(app);
+}
+
 /// How long the hook gets to confirm it received an answer.
 const ACK_WAIT: Duration = Duration::from_secs(4);
 
@@ -385,6 +454,20 @@ fn gone(stream: &TcpStream) -> bool {
         Ok(_) => false,
         Err(e) => !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted),
     }
+}
+
+fn still_selected(policy: &Policy, sid: &str, cwd: &str) -> bool {
+    let sessions = lock(&hub().claude);
+    sessions.get(sid).is_some_and(|a| a.cwd == cwd && now() - a.updated < FORGET_AFTER)
+        && lock(&hub().judge).policy == *policy
+}
+
+fn gone_now(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return true;
+    }
+    let closed = gone(stream);
+    stream.set_nonblocking(false).is_err() || closed
 }
 
 enum End {
@@ -415,6 +498,30 @@ fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) 
     let id = hub().next.fetch_add(1, Ordering::Relaxed) + 1;
     let at = now();
     let answerable = host_answers(entry);
+    let cwd = ev.get("cwd").and_then(Value::as_str).unwrap_or("");
+    let policy = lock(&hub().judge).policy.clone();
+    let started = Instant::now();
+    let advice = (answerable && policy.applies(&sid, cwd)).then(|| {
+        judge::evaluate(&tool, input, cwd, policy.scope.as_ref().map(|s| s.root.as_path()))
+    });
+    if let Some(d) = advice {
+        // Only automate explicitly identified CLI requests in the selected
+        // session. A slow check, stale scope or changed mode stays manual.
+        if entry == "cli" && policy.automatic(&sid, cwd, d.verdict)
+            && approve_on(app) && still_selected(&policy, &sid, cwd)
+            && started.elapsed() < Duration::from_millis(10)
+        {
+            if gone_now(stream) {
+                record_judge(app, at, d, "Disconnected");
+                return;
+            }
+            respond(stream, "200 OK", &decision_message(d.verdict == judge::Verdict::Allow, d.reason));
+            let outcome = if acked(stream) { "Auto · sent" } else { "Auto · unconfirmed" };
+            record_judge(app, at, d, outcome);
+            return;
+        }
+        record_judge(app, at, d, "For review");
+    }
     let hold = hold_secs(app);
     let (tx, rx) = mpsc::channel();
     if answerable {
@@ -439,6 +546,7 @@ fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) 
             until: at + hold as i64,
             can_answer: answerable,
             why: (!answerable).then(|| OTHER_APP.to_string()),
+            judge: advice,
         });
         a.project.clone()
     };
@@ -517,10 +625,14 @@ fn acked(stream: &mut TcpStream) -> bool {
 const ACK: &[u8] = b"ack";
 
 pub fn decision_json(allow: bool) -> String {
+    decision_message(allow, "Denied from the Aru notch.")
+}
+
+fn decision_message(allow: bool, reason: &str) -> String {
     let decision = if allow {
         serde_json::json!({ "behavior": "allow" })
     } else {
-        serde_json::json!({ "behavior": "deny", "message": "Denied from the Aru notch." })
+        serde_json::json!({ "behavior": "deny", "message": reason })
     };
     serde_json::json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } }).to_string()
 }
@@ -587,6 +699,21 @@ fn handle(app: &AppHandle, mut stream: TcpStream, token: &str) {
     // Answer first: Claude Code shouldn't wait on the notch.
     respond(&mut stream, "200 OK", "");
     let note = apply(&mut lock(&hub().claude), &ev, now());
+    let reset = {
+        let mut state = lock(&hub().judge);
+        let reset = state.policy.scope.as_ref().is_some_and(|s| {
+            ev["session_id"].as_str() == Some(s.session.as_str())
+                && (matches!(ev["hook_event_name"].as_str(), Some("SessionEnd" | "SessionStart"))
+                    || ev["cwd"].as_str().is_some_and(|cwd| !cwd.is_empty() && cwd != s.cwd))
+        });
+        if reset {
+            state.policy = Policy::default();
+        }
+        reset
+    };
+    if reset {
+        judge_changed(app);
+    }
     changed(app);
     if let Some((title, body)) = note {
         let kind = if title.starts_with("Claude needs") { "agent-ask" } else { "agent" };
@@ -959,6 +1086,27 @@ mod tests {
         respond(&mut srv, "200 OK", &decision_json(true));
         assert!(acked(&mut srv), "server must see the hook's ack");
         assert!(t.join().unwrap().contains("\"allow\""));
+    }
+
+    #[test]
+    fn judge_denial_carries_only_the_rule_reason() {
+        let input = serde_json::json!({"file_path": "/private/example/.env"});
+        let d = judge::evaluate("Read", &input, "/private/example", None);
+        assert_eq!(d.verdict, judge::Verdict::Block);
+        let (mut srv, cli) = pair();
+        let t = std::thread::spawn(move || {
+            let body = read_response(&mut &cli).unwrap();
+            (&cli).write_all(ACK).unwrap();
+            body
+        });
+        assert!(!gone_now(&srv));
+        respond(&mut srv, "200 OK", &decision_message(false, d.reason));
+        assert!(acked(&mut srv));
+        let body = t.join().unwrap();
+        assert!(!body.contains("/private/example"));
+        let v: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["decision"]["behavior"], "deny");
+        assert_eq!(v["hookSpecificOutput"]["decision"]["message"], d.reason);
     }
 
     #[test]
