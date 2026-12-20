@@ -53,11 +53,13 @@ html.notch #root {
 .shell.beside.open > .cmd {
   top: 36px;
 }
-.shell.edge.beside-left > * {
+/* The faces only: the colour wave fills the whole housing. Given `left: auto`
+   it shrank to nothing beside Numa, which hid it there. */
+.shell.edge.beside-left > :not(.wave) {
   left: 0;
   margin-left: 0;
 }
-.shell.edge.beside-right > * {
+.shell.edge.beside-right > :not(.wave) {
   left: auto;
   right: 0;
   margin-left: 0;

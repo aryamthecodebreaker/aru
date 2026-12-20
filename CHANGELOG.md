@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Colour wave shows beside Numa.** With the notch docked next to Numa, the wave layer shrank to zero width and never showed. It now fills the notch wherever it sits.
+
 ## [0.3.13](docs/releases/v0.3.13.md)
 
 - **Allow from the notch works with the Claude desktop app.** Requests from Claude Code in the desktop app now get Allow and Deny on the notch like terminal ones (the first answer, notch or app, applies).

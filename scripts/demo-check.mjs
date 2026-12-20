@@ -355,6 +355,20 @@ await scenario("N01-click-open-and-colour-wave", "w=notch", async (page) => {
   if (!open) return "no colour wave while the board is open";
   if (!open.live) return "colour wave still while the board is open";
   if (open.events !== "none") return "colour wave takes the pointer";
+  // Beside another notch app (Numa) the faces line up with the edge; the
+  // wave must still fill the housing on either side.
+  for (const side of ["right", "left"]) {
+    const fill = await page.evaluate((side) => {
+      const shell = document.querySelector(".shell");
+      const before = shell.className;
+      shell.classList.add("beside", `beside-${side}`, "edge");
+      const w = document.querySelector(".wave").getBoundingClientRect().width;
+      const s = shell.clientWidth; // inside the border, like the wave
+      shell.className = before;
+      return { w, s };
+    }, side);
+    if (Math.abs(fill.w - fill.s) > 1) return `colour wave is ${Math.round(fill.w)}px wide in a ${Math.round(fill.s)}px housing beside Numa (${side})`;
+  }
   await page.evaluate(() => window.__aruEmit("notch:hover", false));
   await page.waitForTimeout(400);
   if (await page.locator(".wave.live").count()) return "colour wave keeps moving on the idle pill";
