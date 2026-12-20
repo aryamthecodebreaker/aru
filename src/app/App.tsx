@@ -107,7 +107,9 @@ function routeFor(v: string | null): string {
 }
 
 function TitleBar() {
-  const w = getCurrentWindow();
+  // getCurrentWindow() builds a new object each call; keep one for this bar so
+  // the mount effect below runs once, not after every render.
+  const [w] = useState(getCurrentWindow);
   const [max, setMax] = useState(false);
   // The window can already be maximised when it opens, so read the state once
   // as well as on every resize. A failed read keeps the last known state.
