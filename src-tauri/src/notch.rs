@@ -69,6 +69,9 @@ pub struct NotchState {
     /// When the page was last told to open or close and hasn't said it got
     /// it yet (`notch_hover_ack`). A page that never answers is stuck.
     pub ack_wait: Mutex<Option<Instant>>,
+    /// The page answered an open/close since the hover loop last looked:
+    /// it's healthy, so reloads go back to the short gap.
+    pub answered: AtomicBool,
     /// The shortcut sheet holds the board open while the Windows key is down.
     pub held: AtomicBool,
     /// Tells the hover loop to forget whether the pointer was inside.
@@ -92,6 +95,7 @@ impl Default for NotchState {
             command: AtomicBool::new(false),
             held: AtomicBool::new(false),
             ack_wait: Mutex::new(None),
+            answered: AtomicBool::new(false),
             reset: AtomicBool::new(false),
             prev_focus: Mutex::new(0),
             placed_on: Mutex::new(None),
@@ -714,7 +718,20 @@ fn drag_end(app: &AppHandle, d: Drag, cursor_x: i32) {
 const PILL_HIT: Rect = Rect { x: (WIN_W - PILL_W) / 2.0, y: 0.0, w: PILL_W, h: 36.0 };
 
 /// A page that hasn't answered an open/close this long is stuck: reload it.
-const ACK_TIMEOUT: Duration = Duration::from_secs(4);
+/// Not much less: on a busy PC (a build using every core) a healthy page can
+/// take several seconds to answer, and reloading it then only makes it slower.
+const ACK_TIMEOUT: Duration = Duration::from_secs(12);
+/// After a reload, the next one waits at least this long, doubling each time
+/// (up to `RELOAD_GAP_MAX`) while the page keeps not answering, so a starved
+/// page can't be reloaded over and over.
+const RELOAD_GAP: Duration = Duration::from_secs(30);
+const RELOAD_GAP_MAX: Duration = Duration::from_secs(600);
+
+/// Whether a page that hasn't answered for `waited` should be reloaded now,
+/// given how long ago the last reload was and the current gap.
+pub fn should_reload(waited: Duration, since_reload: Option<Duration>, gap: Duration) -> bool {
+    waited >= ACK_TIMEOUT && since_reload.is_none_or(|s| s >= gap)
+}
 
 /// Tell the page to open or fold the board. Folding also puts the hover area
 /// back to the pill right away: the page reports its own area once it has
@@ -732,7 +749,9 @@ pub fn emit_hover(app: &AppHandle, open: bool) {
 
 /// The page got an open/close.
 pub fn hover_ack(app: &AppHandle) {
-    *app.state::<NotchState>().ack_wait.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let st = app.state::<NotchState>();
+    *st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    st.answered.store(true, Ordering::SeqCst);
 }
 
 /// Log why the board opened (first 200 times a run), so "it opens by
@@ -985,6 +1004,9 @@ pub fn start_hover_loop(app: AppHandle) {
         let mut last_active = Instant::now();
         let mut trimmed = false;
         let mut last_trim = Instant::now();
+        // Reloads of a page that stopped answering, spaced out (see RELOAD_GAP).
+        let mut last_reload: Option<Instant> = None;
+        let mut reload_gap = RELOAD_GAP;
         #[cfg(target_os = "linux")]
         let mut last_pass: Option<Rect> = None;
         loop {
@@ -1056,9 +1078,19 @@ pub fn start_hover_loop(app: AppHandle) {
                 // The page never answered an open/close: it's stuck (its
                 // board could be frozen on screen, it can't be dragged).
                 // Reload it; it comes back as the plain pill.
-                let stuck = st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() >= ACK_TIMEOUT);
+                let waited = st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed());
+                let stuck = waited.is_some_and(|w| should_reload(w, last_reload.map(|t| t.elapsed()), reload_gap));
+                if st.answered.swap(false, Ordering::SeqCst) {
+                    // The page answers again: back to the short gap.
+                    last_reload = None;
+                    reload_gap = RELOAD_GAP;
+                }
                 if stuck {
-                    crate::life::log("notch: page didn't answer for 4 s, reloading it");
+                    if last_reload.is_some() {
+                        reload_gap = (reload_gap * 2).min(RELOAD_GAP_MAX);
+                    }
+                    last_reload = Some(Instant::now());
+                    crate::life::log(&format!("notch: page didn't answer for {} s, reloading it (next reload no sooner than {} s)", waited.unwrap_or_default().as_secs(), reload_gap.as_secs()));
                     *st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     *st.hit.lock().unwrap_or_else(|e| e.into_inner()) = PILL_HIT;
                     st.open.store(false, Ordering::SeqCst);
@@ -1350,5 +1382,17 @@ mod tests {
         assert_eq!(drag_centre(1000, &d), 990);
         assert_eq!(drag_centre(-500, &d), 120);
         assert_eq!(drag_centre(5000, &d), 1800);
+    }
+
+    #[test]
+    fn a_slow_page_is_not_reloaded_over_and_over() {
+        let s = Duration::from_secs;
+        // A busy PC: a few seconds without an answer is not stuck.
+        assert!(!should_reload(s(4), None, RELOAD_GAP));
+        assert!(should_reload(s(12), None, RELOAD_GAP));
+        // Just reloaded: wait out the gap before the next one.
+        assert!(!should_reload(s(20), Some(s(10)), RELOAD_GAP));
+        assert!(should_reload(s(20), Some(s(30)), RELOAD_GAP));
+        assert!(!should_reload(s(20), Some(s(45)), s(60)));
     }
 }
