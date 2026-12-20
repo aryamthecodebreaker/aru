@@ -456,6 +456,12 @@ fn gone(stream: &TcpStream) -> bool {
     }
 }
 
+fn still_selected(policy: &Policy, sid: &str, cwd: &str) -> bool {
+    let sessions = lock(&hub().claude);
+    sessions.get(sid).is_some_and(|a| a.cwd == cwd && now() - a.updated < FORGET_AFTER)
+        && lock(&hub().judge).policy == *policy
+}
+
 fn gone_now(stream: &TcpStream) -> bool {
     if stream.set_nonblocking(true).is_err() {
         return true;
@@ -502,7 +508,7 @@ fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) 
         // Only automate explicitly identified CLI requests in the selected
         // session. A slow check, stale scope or changed mode stays manual.
         if entry == "cli" && policy.automatic(&sid, cwd, d.verdict)
-            && approve_on(app) && lock(&hub().judge).policy == policy
+            && approve_on(app) && still_selected(&policy, &sid, cwd)
             && started.elapsed() < Duration::from_millis(10)
         {
             if gone_now(stream) {
@@ -1080,6 +1086,27 @@ mod tests {
         respond(&mut srv, "200 OK", &decision_json(true));
         assert!(acked(&mut srv), "server must see the hook's ack");
         assert!(t.join().unwrap().contains("\"allow\""));
+    }
+
+    #[test]
+    fn judge_denial_carries_only_the_rule_reason() {
+        let input = serde_json::json!({"file_path": "/private/example/.env"});
+        let d = judge::evaluate("Read", &input, "/private/example", None);
+        assert_eq!(d.verdict, judge::Verdict::Block);
+        let (mut srv, cli) = pair();
+        let t = std::thread::spawn(move || {
+            let body = read_response(&mut &cli).unwrap();
+            (&cli).write_all(ACK).unwrap();
+            body
+        });
+        assert!(!gone_now(&srv));
+        respond(&mut srv, "200 OK", &decision_message(false, d.reason));
+        assert!(acked(&mut srv));
+        let body = t.join().unwrap();
+        assert!(!body.contains("/private/example"));
+        let v: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["decision"]["behavior"], "deny");
+        assert_eq!(v["hookSpecificOutput"]["decision"]["message"], d.reason);
     }
 
     #[test]
