@@ -190,7 +190,7 @@ function Hydration() {
   return (
     <section className="tp-cell">
       <h2 className="bay-h">Hydration</h2>
-      {(error || (water.error && !w)) && <Notice>{error || water.error}</Notice>
+      {(error || (water.error && !w)) && <Notice>{error || water.error}</Notice>}
       <div className="row">
         <Led text={w ? `${w.today}/${w.goal}` : "-"} dot={4} />
         <span className="faint">glasses today</span>

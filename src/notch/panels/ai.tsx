@@ -137,7 +137,7 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
 
       <div className="aip-today">
         <h2 className="bay-h">Claude Code today</h2>
-        {st.error && <p role="alert">Activity couldn’t load. <button className="btn sm" disabled={st.loading} onClick={() => void st.reload()}>Retry</button></p>
+        {st.error && <p role="alert">Activity couldn’t load. <button className="btn sm" disabled={st.loading} onClick={() => void st.reload()}>Retry</button></p>}
         <div className="aip-figs">
           <Fig label="Output tokens" v={s ? count(s.today.output) : "--"} />
           <Fig label="Input tokens" v={s ? count(s.today.input) : "--"} />
