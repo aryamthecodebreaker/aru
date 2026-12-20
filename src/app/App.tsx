@@ -68,7 +68,7 @@ export function App() {
   return (
     <div className="app">
       <TitleBar />
-      <nav className="rail" aria-label="Sections">
+      <nav className="rail" aria-label="Sections" inert={tour || setup}>
         {NAV.map((n) => (
           <button
             key={n.id}
@@ -82,7 +82,7 @@ export function App() {
           </button>
         ))}
       </nav>
-      <main className="view">
+      <main className="view" inert={tour || setup} aria-label={NAV.find((item) => item.id === section)?.label}>
         {section === "inbox" && <InboxView account={arg || "all"} unread={unread.data ?? []} onAccount={(a) => setRoute(`inbox:${a}`)} goSettings={() => setRoute("settings")} />}
         {section === "calendar" && <CalendarView goSettings={() => setRoute("settings")} />}
         {section === "money" && <MoneyView goSettings={() => setRoute("settings")} />}
@@ -102,7 +102,8 @@ function splitRoute(r: string): [string, string?] {
 }
 
 function routeFor(v: string | null): string {
-  return !v || v === "inbox" || v === "setup" ? "inbox:all" : v;
+  if (!v || v === "inbox" || !NAV.some((item) => item.id === splitRoute(v)[0])) return "inbox:all";
+  return v;
 }
 
 function TitleBar() {

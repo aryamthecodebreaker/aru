@@ -115,6 +115,6 @@ export const tool: ToolDef = {
   icon: Keyboard,
   platforms: ["windows", "mac"],
   status: "ready",
-  words: ["keyboard manager", "remap", "shortcut", "caps lock", "rebind"],
+  words: ["swap keys", "keyboard manager", "remap", "shortcut", "caps lock", "rebind"],
   Comp: KeyRemapper,
 };

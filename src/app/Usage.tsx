@@ -1,3 +1,4 @@
+import { Retry } from "../ui/Retry";
 import { RefreshCw } from "lucide-react";
 import { AiUsage } from "../notch/panels/ai";
 import { api } from "../lib/api";
@@ -19,12 +20,13 @@ export function UsageView() {
       <header className="view-head">
         <h1>AI usage</h1>
         <span className="grow" />
-        <button className="icon-btn" aria-label="Refresh" onClick={() => void usage.reload()}>
-          <RefreshCw className={usage.loading ? "spin" : ""} />
+        <button className="icon-btn" aria-label="Refresh" disabled={usage.loading || subs.loading} onClick={() => { void usage.reload(); void subs.reload(); }}>
+          <RefreshCw className={usage.loading || subs.loading ? "spin" : ""} />
         </button>
       </header>
       <div className="usage-body">
-        <AiUsage usage={usage.data} refreshUsage={() => void usage.reload()} />
+        <Retry label="usage or subscriptions" sources={[usage, subs]} />
+      <AiUsage usage={usage.data} refreshUsage={() => void usage.reload()} />
       </div>
       <section className="usage-subs">
         <div className="row section-head">

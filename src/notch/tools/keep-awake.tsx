@@ -10,5 +10,5 @@ export const tool: ToolDef = {
   platforms: ["windows", "mac", "linux"],
   status: "ready",
   panel: "controls",
-  words: ["awake", "caffeine", "no sleep"],
+  words: ["prevent sleep", "awake", "caffeine", "no sleep"],
 };

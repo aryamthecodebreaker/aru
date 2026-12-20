@@ -66,6 +66,6 @@ export const tool: ToolDef = {
   icon: SunMoon,
   platforms: ["windows", "mac", "linux"],
   status: "ready",
-  words: ["light switch", "theme schedule", "night mode", "dark mode schedule"],
+  words: ["schedule dark mode", "light switch", "theme schedule", "night mode", "dark mode schedule"],
   Comp: AutoDark,
 };

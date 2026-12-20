@@ -174,6 +174,6 @@ export const tool: ToolDef = {
   icon: FileSearch,
   platforms: ["windows", "mac", "linux"],
   status: "ready",
-  words: ["explorer add-ons", "preview pane", "thumbnails", "svg preview", "markdown preview", "gallery"],
+  words: ["browse folder thumbnails", "explorer add-ons", "preview pane", "thumbnails", "svg preview", "markdown preview", "gallery"],
   Comp: FilePreviews,
 };

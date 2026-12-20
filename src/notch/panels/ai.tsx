@@ -105,7 +105,7 @@ export function AiPanel() {
  *  Shared by the notch panel and the main window's AI usage view. */
 export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null | undefined; refreshUsage: () => unknown }) {
   const now = useNow(30_000);
-  const st = useAsync(() => api.claudeStats(), []);
+  const st = useAsync(() => api.claudeStats(), [usage]);
   const s = st.data;
   // 16 weeks of days, as columns of 7 (Monday at top).
   const days = s?.days ?? [];
@@ -137,6 +137,7 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
 
       <div className="aip-today">
         <h2 className="bay-h">Claude Code today</h2>
+        {st.error && <p role="alert">Activity couldn’t load. <button className="btn sm" disabled={st.loading} onClick={() => void st.reload()}>Retry</button></p>
         <div className="aip-figs">
           <Fig label="Output tokens" v={s ? count(s.today.output) : "--"} />
           <Fig label="Input tokens" v={s ? count(s.today.input) : "--"} />

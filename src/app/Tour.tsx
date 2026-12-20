@@ -253,7 +253,7 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]");
-      if (typing) return;
+      if (typing || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === "Escape") onClose(false);
       else if (e.key === "ArrowRight" && !last) setI((n) => n + 1);
       else if (e.key === "ArrowLeft" && i > 0) setI((n) => n - 1);

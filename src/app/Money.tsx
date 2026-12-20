@@ -1,3 +1,4 @@
+import { Retry } from "../ui/Retry";
 import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { subEvidence, subKey, subLine } from "../lib/subs";
@@ -104,6 +105,7 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
           {syncing ? <Spinner /> : <RefreshCw />} Check inbox now
         </button>
       </header>
+      <Retry label="money data" sources={[accounts, summary, txns, subs]} />
       {note && <Notice info={!note.err}>{note.text}</Notice>}
 
       <div className="money-top">
@@ -171,7 +173,7 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
           </section>
           <section>
             <h2 className="sec-h">Subscriptions</h2>
-            {upcoming.length === 0 && <p className="muted">No repeating charges spotted yet.</p>}
+            {subs.data && !subs.error && upcoming.length === 0 && <p className="muted">No repeating charges spotted yet.</p>}
             <ul className="list subs">
               {upcoming.map((x) => (
                 <li key={subKey(x)} title={subEvidence(x)}>

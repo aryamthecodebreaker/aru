@@ -70,6 +70,6 @@ export const tool: ToolDef = {
   icon: ClipboardType,
   platforms: ["windows", "mac", "linux"],
   status: "ready",
-  words: ["plain text", "advanced paste", "json", "uppercase", "lowercase", "title case", "base64", "url encode", "sort lines"],
+  words: ["format json", "plain text", "advanced paste", "json", "uppercase", "lowercase", "title case", "base64", "url encode", "sort lines"],
   Comp: PasteAs,
 };

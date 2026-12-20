@@ -198,7 +198,7 @@ function ProcessesView() {
   const sorted = sortGroups(shown, sort.key, sort.desc);
   const apps = sorted.filter((g) => g.app);
   const bg = sorted.filter((g) => !g.app);
-  const picked = snap.groups.find((g) => g.key === sel) ?? null;
+  const picked = shown.find((g) => g.key === sel) ?? null;
   const totCpu = stats?.cpu ?? snap.groups.reduce((n, g) => n + g.cpu, 0);
   const totMem = stats ? (stats.mem_used / stats.mem_total) * 100 : null;
   const totDisk = snap.groups.reduce((n, g) => n + g.disk, 0);
@@ -246,7 +246,12 @@ function ProcessesView() {
       <button
         className={`tm-row ${sel === g.key ? "on" : ""}`}
         onClick={() => setSel(sel === g.key ? null : g.key)}
-        onDoubleClick={() => endTask(g)}
+        aria-pressed={sel === g.key}
+        onKeyDown={(e) => {
+          if (e.key !== "Delete" || e.repeat || e.isComposing || e.defaultPrevented) return;
+          if (sel === g.key && !busy) endTask(g);
+        }}
+        onDoubleClick={() => { if (!busy) endTask(g); }}
         title={g.exe ?? g.name}
       >
         <span className="tm-name truncate">
@@ -269,12 +274,7 @@ function ProcessesView() {
   );
 
   return (
-    <div
-      className="tm-procs"
-      onKeyDown={(e) => {
-        if (e.key === "Delete" && picked) endTask(picked);
-      }}
-    >
+    <div className="tm-procs">
       <div className="tm-top">
         <div className="row">
           <label className="search grow">
@@ -283,7 +283,7 @@ function ProcessesView() {
               className="field"
               placeholder="Search by name, file or PID"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => { setQ(e.target.value); setSure(null); }}
               aria-label="Search processes"
             />
           </label>
@@ -545,6 +545,7 @@ export function ScreenTimePanel() {
   const today = isoDay();
   const [day, setDay] = useState(today);
   const [sureClear, setSureClear] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
   const week = useAsync(() => api.screentimeWeek(today), [today]);
   const apps = useAsync(() => api.screentimeDay(day), [day]);
   useEffect(() => {
@@ -608,14 +609,16 @@ export function ScreenTimePanel() {
           onClick={() => {
             if (!sureClear) return setSureClear(true);
             setSureClear(false);
-            void api.screentimeClear().then(() => Promise.all([week.reload(), apps.reload()]));
+            setClearError(null);
+            void api.screentimeClear().then(() => Promise.all([week.reload(), apps.reload()])).catch((e) => setClearError(errText(e)));
           }}
           onBlur={() => setSureClear(false)}
         >
           {sureClear ? "Sure? Delete all" : "Clear history"}
         </button>
       </div>
-      {list.length === 0 ? (
+      {clearError && <Notice>{clearError}</Notice>}
+      {week.error || apps.error ? <Notice>{week.error || apps.error}</Notice> : !apps.data ? <Spinner /> : list.length === 0 ? (
         <p className="muted">
           Nothing recorded {day === today ? "yet today" : "that day"}. Aru
           counts the app in front, and pauses after 2 minutes without input.
@@ -627,7 +630,7 @@ export function ScreenTimePanel() {
               <span className="truncate stp-name">{a.name}</span>
               <span className="stp-track">
                 <i
-                  style={{ width: `${(a.seconds / list[0].seconds) * 100}%` }}
+                  style={{ width: `${(a.seconds / Math.max(1, list[0].seconds)) * 100}%` }}
                 />
               </span>
               <span className="num">{duration(a.seconds)}</span>
@@ -647,13 +650,16 @@ export function ControlsPanel() {
   const dark = useAsync(() => api.darkModeGet(), []);
   const [err, setErr] = useState<string | null>(null);
   const [chosen, setChosen] = useState(15);
-  const a = awake.data ?? 0;
+  const a = awake.data && awake.data > 0 && awake.data * 1000 <= now ? 0 : awake.data ?? 0;
   const mode = a === 0 ? 0 : a === -1 ? -1 : chosen;
   const setAwake = (m: number) => {
-    if (m > 0) setChosen(m);
+    setErr(null);
     return api
       .awakeSet(m)
-      .then(awake.set)
+      .then((until) => {
+        if (m > 0) setChosen(m);
+        awake.set(until);
+      })
       .catch((e) => setErr(errText(e)));
   };
 
@@ -696,8 +702,12 @@ export function ControlsPanel() {
             on={dark.data}
             label="Dark mode"
             onChange={(v) => {
+              setErr(null);
               dark.set(v);
-              api.darkModeSet(v).catch((e) => setErr(errText(e)));
+              api.darkModeSet(v).catch((e) => {
+                setErr(errText(e));
+                void dark.reload();
+              });
             }}
           />
         )}
@@ -743,13 +753,13 @@ export function DownloadsPanel() {
           ]}
         />
         <span className="grow" />
-        <button className="btn ghost sm" onClick={() => void list.reload()}>
-          <RefreshCw /> Refresh
+        <button className="btn ghost sm" disabled={list.loading} onClick={() => { setErr(null); void list.reload(); }}>
+          <RefreshCw className={list.loading ? "spin" : ""} /> Refresh
         </button>
       </div>
       {err && <Notice>{err}</Notice>}
       {list.error && <Notice>{list.error}</Notice>}
-      {list.data?.length === 0 && (
+      {!list.loading && !list.error && list.data?.length === 0 && (
         <p className="muted">Nothing downloaded in this time.</p>
       )}
       <ul className="list">
@@ -760,7 +770,7 @@ export function DownloadsPanel() {
               onClick={() =>
                 api.fileOpen(d.path).catch((e) => setErr(errText(e)))
               }
-              title={`Open ${d.name}`}
+              title={d.path}
             >
               {d.is_dir ? (
                 <Folder width={16} className="faint" />
@@ -926,9 +936,10 @@ export function CitySearch({
 }) {
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim(), 350);
+  const current = dq === q.trim() && dq.length >= 2;
   const res = useAsync(
     () =>
-      dq.length >= 2 ? api.weatherSearch(dq) : Promise.resolve([] as Place[]),
+      dq.length >= 2 ? api.weatherSearch(dq).then((places) => ({ query: dq, places })) : Promise.resolve({ query: dq, places: [] as Place[] }),
     [dq],
   );
   const [err, setErr] = useState<string | null>(null);
@@ -951,13 +962,13 @@ export function CitySearch({
           </button>
         )}
       </div>
-      {res.loading && dq.length >= 2 && <Spinner />}
-      {(err || res.error) && <Notice>{err ?? res.error}</Notice>}
-      {!res.loading && !res.error && dq.length >= 2 && res.data?.length === 0 && (
+      {q.trim().length >= 2 && (!current || res.loading) && <Spinner />}
+      {(err || (current && res.error)) && <Notice>{err ?? res.error}</Notice>}
+      {current && !res.loading && !res.error && res.data?.query === dq && res.data.places.length === 0 && (
         <p className="faint">No city called “{dq}”. Try just the city's name, like Bengaluru or London.</p>
       )}
       <ul className="list">
-        {(res.data ?? []).map((p) => (
+        {current && !res.loading && !res.error && res.data?.query === dq && res.data.places.map((p) => (
           <li key={`${p.lat},${p.lon}`}>
             <button
               className="city-opt"

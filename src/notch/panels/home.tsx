@@ -182,7 +182,7 @@ function JoinCalls({ calls }: { calls: Call[] }) {
     const fresh = await api.calendarUpcoming().catch(() => null);
     const r = fresh ? revalidate(c, fresh, Date.now()) : { call: c };
     if ("gone" in r) setNote(`${r.gone} The Join button went away.`);
-    else void openUrl(r.call.url);
+    else await openUrl(r.call.url).catch(() => setNote("Couldn’t open the meeting. Try again or copy the link from Calendar."));
   };
 
   if (note) return <p className="home-join home-join-note" role="status">{note}</p>;

@@ -10,5 +10,5 @@ export const tool: ToolDef = {
   platforms: ["windows", "mac"],
   status: "ready",
   run: (ctx) => ctx.pickColor(),
-  words: ["color picker", "eyedropper", "hex"],
+  words: ["sample screen color", "color picker", "eyedropper", "hex"],
 };

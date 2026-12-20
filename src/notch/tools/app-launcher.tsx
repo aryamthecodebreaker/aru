@@ -11,5 +11,5 @@ export const tool: ToolDef = {
   platforms: ["windows", "mac", "linux"],
   status: "ready",
   run: () => api.commandOpen(),
-  words: ["run", "launcher", "open app"],
+  words: ["launch a program", "run", "launcher", "open app"],
 };

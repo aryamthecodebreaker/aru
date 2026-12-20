@@ -216,7 +216,9 @@ type Snippet = { trigger: string; text: string };
 /** Shortcut → phrase pairs. Rust's keyboard hook does the swapping (snippets.rs). */
 export function SnippetsPanel() {
   const { s, set } = useSettings();
-  const [list, setList] = useJsonSetting<Snippet[]>("snippets.items", []);
+  const [list] = useJsonSetting<Snippet[]>("snippets.items", []);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [trigger, setTrigger] = useState("");
   const [text, setText] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -231,18 +233,30 @@ export function SnippetsPanel() {
         : list.some((x) => x.trigger === t && x.trigger !== editing)
           ? "That shortcut is already used."
           : null;
-  const reset = () => (setTrigger(""), setText(""), setEditing(null));
+  const reset = () => (setTrigger(""), setText(""), setEditing(null), setError(null));
+  const save = async (items: Snippet[], clear: boolean) => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await saveSetting("snippets.items", JSON.stringify(items));
+      if (clear) reset();
+    } catch {
+      setError("Couldn’t save snippets. Check their total size and try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <div className="notesp">
+    <div className="notesp" inert={saving} aria-busy={saving}>
       <form
         className="notesp-new"
         onSubmit={(e) => {
           e.preventDefault();
           if (!t || problem || !text) return;
           const rest = list.filter((x) => x.trigger !== (editing ?? t));
-          void setList([{ trigger: t, text }, ...rest]);
-          reset();
+          void save([{ trigger: t, text }, ...rest], true);
         }}
       >
         <input className="field mono" value={trigger} onChange={(e) => setTrigger(e.target.value)} placeholder="Shortcut, e.g. ;addr" aria-label="Shortcut" spellCheck={false} autoComplete="off" />
@@ -258,6 +272,7 @@ export function SnippetsPanel() {
           placeholder={`The text it turns into. ${SAVE_KEYS} saves.`}
           aria-label="Snippet text"
         />
+        {error && <Notice>{error}</Notice>}
         {problem && <p className="err">{problem}</p>}
         <div className="row">
           <Switch on={on} onChange={(v) => void set("snippets.on", v ? "1" : "0")} label="Expand snippets while typing" />
@@ -289,7 +304,7 @@ export function SnippetsPanel() {
               <button className="icon-btn" aria-label={`Copy the text of ${x.trigger}`} onClick={() => void api.clipCopy(x.text)}>
                 <Copy />
               </button>
-              <button className="icon-btn" aria-label={`Delete ${x.trigger}`} onClick={() => void setList(list.filter((y) => y.trigger !== x.trigger))}>
+              <button className="icon-btn" aria-label={`Delete ${x.trigger}`} onClick={() => void save(list.filter((y) => y.trigger !== x.trigger), editing === x.trigger)}>
                 <Trash2 />
               </button>
             </div>

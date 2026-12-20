@@ -177,6 +177,6 @@ export const tool: ToolDef = {
   icon: Replace,
   platforms: ["windows", "mac", "linux"],
   status: "ready",
-  words: ["power rename", "rename files", "regex", "batch rename", "number files"],
+  words: ["rename multiple files", "power rename", "rename files", "regex", "batch rename", "number files"],
   Comp: BulkRename,
 };

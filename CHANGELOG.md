@@ -4,6 +4,11 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.11](docs/releases/v0.3.11.md)
+
+- Scratchpad, LED message, Notes and Snippets handle failed saves more carefully. Editing the process search no longer sends Delete to a selected program.
+- Improved search across the tool grid and command bar, keyboard navigation, countdown validation, sound fade settings and feedback on failed reads and actions. Aru Judge remains **Experimental**.
+
 ## [0.3.10](docs/releases/v0.3.10.md)
 
 - The hourly forecast follows your system’s 12- or 24-hour format and preserves the forecast location’s time across daylight-saving changes. Thanks to [jay23606](https://github.com/aryamthecodebreaker/aru/pull/151).

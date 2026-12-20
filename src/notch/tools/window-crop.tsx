@@ -29,6 +29,6 @@ export const tool: ToolDef = {
   icon: Crop,
   platforms: ["windows"],
   status: "ready",
-  words: ["crop", "picture in picture", "pip", "thumbnail", "lock"],
+  words: ["watch part of a window", "crop", "picture in picture", "pip", "thumbnail", "lock"],
   Comp: CropScreen,
 };

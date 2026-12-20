@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createStore } from "../lib/store";
 import { Led } from "../ui/Led";
 import { AddAccount } from "./AddAccount";
@@ -13,6 +13,8 @@ export const setupOpen = createStore(false);
  * Always reopenable, so closing it is never a dead end.
  */
 export function EmailSetup({ onClose, goInbox }: { onClose: () => void; goInbox: () => void }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { title.current?.focus(); }, []);
   const [connected, setConnected] = useState<string | null>(null);
 
   useEffect(() => {
@@ -32,7 +34,7 @@ export function EmailSetup({ onClose, goInbox }: { onClose: () => void; goInbox:
           <Led text={connected ? "CONNECTED" : "ADD EMAIL"} dot={3} label={connected ? "Connected" : "Add email"} className="grow" />
         </header>
         <div className="tour-body">
-          <h2 id="setup-title">{connected ? "You're all set" : "Add your Gmail"}</h2>
+          <h2 id="setup-title" tabIndex={-1} ref={title}>{connected ? "You're all set" : "Add your Gmail"}</h2>
           {connected ? (
             <div className="tour-status ok" role="status">
               <Check aria-hidden /> {connected} is connected. New mail and your next meeting show on the notch.

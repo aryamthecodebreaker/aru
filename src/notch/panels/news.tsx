@@ -14,7 +14,7 @@ export function NewsPanel() {
   const [manage, setManage] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  useEvent("news:changed", () => void api.news().then(setSt).catch(() => {}));
+  useEvent("news:changed", () => void api.news().then(setSt).catch((e) => setErr(errText(e))));
   const now = useNow(60_000) / 1000;
   const data = st ?? res.data;
 
@@ -33,7 +33,7 @@ export function NewsPanel() {
       .finally(() => setBusy(false));
   };
 
-  if (!data) return res.error ? <Notice>{res.error}</Notice> : <Spinner />;
+  if (!data) return res.error ? <Notice>{res.error} <button className="btn sm" disabled={res.loading} onClick={() => void res.reload()}>Retry</button></Notice> : <Spinner />;
 
   if (!data.on && !manage)
     return (
@@ -101,13 +101,14 @@ export function NewsPanel() {
 }
 
 function Stories({ list, now, name }: { list: NewsStory[]; now: number; name: (url: string) => string }) {
+  const [failed, setFailed] = useState<string | null>(null);
   return (
     <ul className="list news-list">
       {list.map((s) => {
         const Icon = s.kind === "breaking" ? Zap : s.kind === "cool" ? Sparkles : null;
         return (
           <li key={s.id}>
-            <button className="news-story" disabled={!s.link} title={s.link} onClick={() => s.link && void openUrl(s.link)}>
+            <button className="news-story" disabled={!s.link} title={s.link} onClick={() => { setFailed(null); if (s.link) void openUrl(s.link).catch(() => setFailed(s.link!)); }}>
               <span className="news-title">
                 {Icon && <Icon width={12} height={12} className="amber" aria-label={s.kind === "breaking" ? "Breaking" : "Cool"} />} {s.title}
               </span>
@@ -115,6 +116,7 @@ function Stories({ list, now, name }: { list: NewsStory[]; now: number; name: (u
                 {name(s.source)} · {ago(storyTime(s), now)}
               </span>
             </button>
+            {failed === s.link && !!failed && <p role="alert">Couldn’t open the article. Check your default browser.</p>}
           </li>
         );
       })}

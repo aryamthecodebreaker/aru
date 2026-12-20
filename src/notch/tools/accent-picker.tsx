@@ -39,6 +39,6 @@ export const tool: ToolDef = {
   icon: Languages,
   platforms: ["windows"],
   status: "ready",
-  words: ["accent", "diacritic", "umlaut", "special characters", "rupee"],
+  words: ["type accented letters", "accent", "diacritic", "umlaut", "special characters", "rupee"],
   Comp: AccentScreen,
 };

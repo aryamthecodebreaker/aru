@@ -37,6 +37,6 @@ export const tool: ToolDef = {
   icon: ZoomIn,
   platforms: ["windows", "mac"],
   status: "ready",
-  words: ["zoom", "magnify", "annotate", "draw", "presentation", "pen"],
+  words: ["draw on screen", "zoom", "magnify", "annotate", "draw", "presentation", "pen"],
   Comp: ZoomScreen,
 };

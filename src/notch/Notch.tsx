@@ -154,7 +154,7 @@ function Notch() {
   useEffect(() => {
     if (!command) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && cmdPanelRef.current) {
+      if (!e.defaultPrevented && !e.isComposing && e.key === "Escape" && cmdPanelRef.current) {
         e.preventDefault();
         setCmdPanel(null);
       }
@@ -329,7 +329,7 @@ function Notch() {
           return;
         }
         if (e.payload.type !== "drop" || e.payload.paths.length === 0) return;
-        const paths = e.payload.paths;
+        const paths = [...new Set(e.payload.paths)];
         if (panelRef.current === "converter") droppedFiles.set((f) => [...f, ...paths.filter((p) => !f.includes(p))]);
         else {
           void addToShelf(paths);
@@ -584,7 +584,7 @@ function Board(props: {
           <Settings />
         </button>
       </header>
-      <main className="board-body">
+      <main className="board-body" key={props.apps ? "apps" : p.id} aria-label={props.apps ? "All panels" : p.title}>
         {props.apps ? (
           <>
             <div className="apps-grid">

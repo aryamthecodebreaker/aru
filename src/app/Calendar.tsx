@@ -1,3 +1,4 @@
+import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { CalendarPlus, ChevronLeft, ChevronRight, ExternalLink, MapPin, Pencil, Plus, Repeat, Trash2, Video, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -209,6 +210,7 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
           </button>
         </div>
       )}
+      <Retry label="calendar data" sources={[accounts, page]} />
       {Object.entries(page.data?.errors ?? {}).map(([a, e]) => (
         <SyncNotice key={a} account={a} error={e} onSignedIn={() => void page.reload()} />
       ))}

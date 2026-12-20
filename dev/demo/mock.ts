@@ -532,7 +532,7 @@ Object.assign(responses, {
       { key: "system", name: "System", exe: null, pids: [4], cpu: 0.6, mem: 1.2e7, disk: 1.0e5, app: false, critical: true },
     ],
   }),
-  procs_end: (a: any) => a.pids.length,
+  procs_end: (a: any) => { (window as any).__aruEnded = a.pids; return a.pids.length; },
   startup_apps_list: () => STARTUP.map((x) => ({ ...x })),
   startup_app_set: (a: any) => { const x = STARTUP.find((y) => y.id === a.id); if (!x?.can_change) throw "Windows doesn't let Aru change this one."; x.enabled = a.enabled; return null; },
   audio_set_master: () => null,

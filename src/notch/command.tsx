@@ -52,6 +52,7 @@ import { useNotch } from "./data";
 import { NO_PICK, reconcile, selectedIndex, step, type Pick } from "./cmdselect";
 import { PANELS } from "./panels";
 import { TOOLS } from "./tools";
+import { toolScore } from "./tools/search";
 import { openTool, runsHere } from "./tools/types";
 import { pinFront } from "./tools/pin-on-top";
 import { grabText } from "./tools/text-grab";
@@ -75,21 +76,36 @@ type Usage = Record<string, { n: number; at: number }>;
 
 /** Panels by other names people type. */
 const PANEL_WORDS: Record<string, string[]> = {
-  media: ["music", "spotify", "player", "song"],
-  volume: ["sound", "mixer", "audio"],
-  ai: ["claude", "codex", "limits", "tokens"],
+  home: ["dashboard", "overview"],
+  agents: ["coding agents", "agent sessions", "aru judge", "permissions"],
+  news: ["rss", "headlines", "feeds"],
+  mail: ["unread mail", "email inbox"],
+  calendar: ["agenda", "upcoming meetings"],
+  money: ["receipts", "spending", "subscriptions"],
+  clipboard: ["copied text", "copy history"],
+  downloads: ["downloaded files", "recent downloads"],
+  shelf: ["park files", "file shelf"],
+  weather: ["forecast", "temperature"],
+  links: ["saved sites", "bookmarks"],
+  emoji: ["smileys", "emoticons"],
+  sounds: ["ambient sounds", "white noise"],
+  notes: ["sticky notes", "pinned notes"],
+  snippets: ["text expansion", "text shortcuts"],
+  media: ["music", "spotify", "player", "song", "playback"],
+  volume: ["sound", "mixer", "audio", "microphone"],
+  ai: ["claude", "codex", "limits", "tokens", "quota"],
   // Not "lock", "awake" or "dark mode": typing those should run the
   // command (Lock PC, Keep awake, Dark mode), not open this panel.
-  controls: ["quick settings", "toggles"],
-  stats: ["cpu", "memory", "ram", "battery", "network"],
-  screentime: ["usage", "apps today"],
-  converter: ["png", "jpg", "webp", "resize"],
-  color: ["colour", "eyedropper", "hex"],
-  font: ["typeface", "what font", "whatfont"],
-  message: ["led", "status", "away"],
-  scratch: ["text", "jot"],
-  timers: ["pomodoro", "focus", "stopwatch", "water"],
-  tools: ["power tools", "powertoys", "utilities"],
+  controls: ["quick settings", "toggles", "system controls"],
+  stats: ["cpu", "memory", "ram", "battery", "network", "task manager", "running processes", "startup apps"],
+  screentime: ["usage", "apps today", "app activity"],
+  converter: ["png", "jpg", "webp", "resize", "convert images"],
+  color: ["colour", "eyedropper", "hex", "rgb"],
+  font: ["typeface", "what font", "whatfont", "identify font"],
+  message: ["led", "status", "away", "ticker message"],
+  scratch: ["text", "jot", "scratch pad"],
+  timers: ["pomodoro", "focus", "stopwatch", "water", "hydration", "countdown"],
+  tools: ["power tools", "powertoys", "utilities", "toolbox"],
 };
 
 const ENGINES: Record<string, { label: string; url: string }> = {
@@ -318,7 +334,7 @@ export function CommandBar(props: {
     // Tools from the Tools panel (the command bar itself is one; skip it here).
     for (const t of TOOLS) {
       if (t.status !== "ready" || !runsHere(t) || t.id === "command-bar" || t.id === "app-launcher") continue;
-      const s = text ? fuzzyAny(text, [t.name, ...(t.words ?? [])]) : null;
+      const s = text ? toolScore(text, t) : null;
       if (s != null) push({ id: `tool:${t.id}`, title: t.name, sub: t.blurb, kind: "Tool", icon: t.icon, score: s + 45, run: () => runTool(t.id) });
     }
     for (const p of PANELS) {

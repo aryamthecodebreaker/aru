@@ -22,7 +22,7 @@ const noise: Partial<Record<"white" | "pink" | "brown", AudioBuffer>> = {};
 const running = new Map<SoundId, () => void>();
 let fadeTimer = 0;
 
-export const soundState = createStore<{ on: SoundId[]; volume: number; fadeAt: number | null }>({ on: [], volume: 0.7, fadeAt: null });
+export const soundState = createStore<{ on: SoundId[]; volume: number; fadeMinutes: number; fadeAt: number | null }>({ on: [], volume: 0.7, fadeMinutes: 0, fadeAt: null });
 
 function audio() {
   if (!ctx) {
@@ -283,13 +283,13 @@ export function setVolume(v: number) {
 export function fadeOutIn(minutes: number) {
   window.clearTimeout(fadeTimer);
   if (!minutes) {
-    soundState.set((s) => ({ ...s, fadeAt: null }));
+    soundState.set((s) => ({ ...s, fadeMinutes: 0, fadeAt: null }));
     return;
   }
   const at = Date.now() + minutes * 60_000;
-  soundState.set((s) => ({ ...s, fadeAt: at }));
+  soundState.set((s) => ({ ...s, fadeMinutes: minutes, fadeAt: at }));
   fadeTimer = window.setTimeout(() => {
     for (const id of [...running.keys()]) toggleSound(id);
-    soundState.set((s) => ({ ...s, fadeAt: null }));
+    soundState.set((s) => ({ ...s, fadeMinutes: 0, fadeAt: null }));
   }, minutes * 60_000);
 }
