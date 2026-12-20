@@ -46,6 +46,7 @@ function trim(n: number): string {
 
 /** 1536 -> "1.5 KB" */
 export function bytes(n: number): string {
+  if (!Number.isFinite(n)) return "–";
   const units = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
   while (n >= 1024 && i < units.length - 1) {
@@ -59,7 +60,8 @@ export function bytes(n: number): string {
 
 /** 2_400_000 -> "2.4M"; 15_300 -> "15.3K" */
 export function count(n: number): string {
-  if (n >= 1e4) return compact(n, [[1e3, "K"], [1e6, "M"], [1e9, "B"]]);
+  if (!Number.isFinite(n)) return "–";
+  if (n >= 1e4) return compact(n, [[1e3, "K"], [1e6, "M"], [1e9, "B"], [1e12, "T"]]);
   return n.toLocaleString("en-US");
 }
 
@@ -175,13 +177,19 @@ export function isoDay(ms = Date.now()): string {
 }
 
 export function pct(n: number): string {
+  if (!Number.isFinite(n)) return "–";
   return `${Math.round(n)}%`;
 }
 
 /** "Anthropic <billing@anthropic.com>" display: prefer the name. */
 export function initials(name: string): string {
-  const parts = name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
+  // Drop any email address first: it is not a name. If nothing else is left, use its first letter.
+  const withoutEmail = name.replace(/<[^>]*>/g, " ").replace(/\S*@\S*/g, " ");
+  const parts = withoutEmail.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) {
+    const first = name.trim().match(/[\p{L}\p{N}]/u);
+    return first ? first[0].toUpperCase() : "?";
+  }
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
 
