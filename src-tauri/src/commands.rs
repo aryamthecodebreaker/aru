@@ -625,6 +625,21 @@ pub fn refresh_claude_hooks(app: &AppHandle) {
 }
 
 #[tauri::command]
+pub fn judge_status() -> crate::agents::JudgeStatus {
+    crate::agents::judge_status()
+}
+
+#[tauri::command]
+pub fn judge_configure(app: AppHandle, mode: crate::judge::Mode, session: Option<String>, cwd: Option<String>) -> R<()> {
+    crate::agents::judge_configure(&app, mode, session, cwd)
+}
+
+#[tauri::command]
+pub fn judge_clear(app: AppHandle) {
+    crate::agents::judge_clear(&app);
+}
+
+#[tauri::command]
 pub fn agents_list() -> Vec<crate::agents::Agent> {
     crate::agents::list()
 }
@@ -650,12 +665,16 @@ pub fn agents_set_approve(app: AppHandle, state: State<AppState>, on: bool, hold
             db::set_setting(&db, "agents.hold", &h.clamp(10, 300).to_string()).map_err(|e| e.to_string())?;
         }
     }
+    if !on {
+        crate::agents::judge_reset(&app);
+    }
     let _ = app.emit("settings:changed", ("agents.approve", if on { "1" } else { "0" }));
     usage::refresh_hooks(&state.data_dir, &exe_path()?, approve_plan(&app)).map(|_| ())
 }
 
 #[tauri::command]
-pub fn claude_disconnect(state: State<AppState>) -> R<()> {
+pub fn claude_disconnect(app: AppHandle, state: State<AppState>) -> R<()> {
+    crate::agents::judge_reset(&app);
     usage::disconnect_claude(&state.data_dir)
 }
 

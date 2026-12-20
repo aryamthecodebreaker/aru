@@ -2,6 +2,7 @@
 //! an Obsidian vault. All logic lives in Rust; the UI calls `commands`.
 
 pub mod agents;
+pub mod judge;
 mod bg;
 pub mod antigravity;
 mod claude_stats;
@@ -372,6 +373,9 @@ pub fn run() {
             commands::subs_list,
             commands::usage_snapshot,
             commands::claude_connect,
+            commands::judge_status,
+            commands::judge_configure,
+            commands::judge_clear,
             commands::agents_list,
             commands::agents_decide,
             commands::agents_hand_off,
