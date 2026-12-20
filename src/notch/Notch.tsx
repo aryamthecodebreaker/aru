@@ -649,75 +649,96 @@ function Board(props: {
 function Version() {
   const [st, setSt] = useState<UpdateStatus | null>(null);
   const fresh = justUpdated.use();
-  const [busy, setBusy] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const timer = useRef<number | undefined>(undefined);
-  const flash = (text: string, why?: string) => {
-    if (why) console.warn(why);
-    setNote(text);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setNote(null), 4000);
+  const [busy, setBusy] = useState<"Checking…" | "Updating…" | "Opening…" | null>(null);
+  const [failure, setFailure] = useState<{ label: string; detail: string } | null>(null);
+  const [upToDate, setUpToDate] = useState(false);
+  const revision = useRef(0);
+  const showStatus = (next: UpdateStatus) => {
+    revision.current++;
+    setSt(next);
+    setFailure(null);
+    setUpToDate(false);
   };
+  useEvent<UpdateStatus>("update:status", showStatus);
   useEffect(() => {
-    api.updateStatus().then(setSt).catch(() => {});
-    return () => window.clearTimeout(timer.current);
+    // A late startup reply must not replace a newer download event.
+    const start = revision.current;
+    let active = true;
+    api.updateStatus().then((next) => {
+      if (active && revision.current === start) showStatus(next);
+    }).catch((e) => {
+      if (active && revision.current === start) setFailure({ label: "Retry status", detail: errText(e) });
+    });
+    return () => { active = false; };
   }, []);
-  useEvent<UpdateStatus>("update:status", setSt);
-  if (!st) return null;
-  if (!st.ready && st.manual) {
-    const m = st.manual;
-    return (
-      <button className="ver ready" title={`Aru v${m.version} is out. Click to download it.`} onClick={() => void openUrl(m.url)}>
-        v{m.version} available
-      </button>
-    );
-  }
-  if (!st.ready && fresh === st.current) {
-    return (
-      <button className="ver ready" title={`Aru updated to v${st.current}. Click to see what's new.`} onClick={() => void openUrl(`${RELEASES}/tag/v${st.current}`)}>
-        v{st.current} · what's new
-      </button>
-    );
-  }
-  if (!st.ready) {
-    const label = checking ? "Checking…" : note ?? `v${st.current}`;
-    return (
-      <button
-        className="ver"
-        disabled={checking}
-        title={`Aru v${st.current}. Click to check for updates.`}
-        onClick={() => {
-          setChecking(true);
-          setNote(null);
-          api
-            .updateCheck()
-            .then((s) => {
-              setSt(s);
-              if (!s.ready && !s.manual) flash("Up to date");
-            })
-            .catch((e) => flash(errText(e).length > 40 ? "Couldn't check" : errText(e), errText(e)))
-            .finally(() => setChecking(false));
-        }}
-      >
-        {label}
-      </button>
-    );
-  }
+  useEffect(() => {
+    if (!upToDate) return;
+    const timer = window.setTimeout(() => setUpToDate(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [upToDate]);
+
+  if (!st && !failure && !busy) return null;
+  const notes = st && !st.ready && !st.manual && fresh === st.current ? st.current : null;
+  const url = st?.manual?.url ?? (notes ? `${RELEASES}/tag/v${notes}` : null);
+  const label = st?.ready ? `Update to v${st.ready}`
+    : st?.manual ? `v${st.manual.version} available`
+    : notes ? `v${notes} · what's new`
+    : upToDate ? "Up to date" : st ? `v${st.current}` : "Retry status";
+  const hint = st?.ready ? "Restart Aru to install the downloaded update"
+    : st?.manual ? "Open the release page to download this update"
+    : notes ? "See what’s new" : "Check for updates";
+
+  const act = async () => {
+    if (busy) return;
+    setFailure(null);
+    setUpToDate(false);
+    const start = revision.current;
+    try {
+      if (!st) {
+        setBusy("Checking…");
+        const next = await api.updateStatus();
+        if (revision.current === start) showStatus(next);
+      } else if (st.ready) {
+        setBusy("Updating…");
+        await api.updateInstall();
+      } else if (url) {
+        setBusy("Opening…");
+        await openUrl(url);
+        if (notes) justUpdated.set(null);
+      } else {
+        setBusy("Checking…");
+        const next = await api.updateCheck();
+        if (revision.current === start) {
+          showStatus(next);
+          setUpToDate(!next.ready && !next.manual);
+        }
+      }
+    } catch (e) {
+      if (st?.ready) {
+        // A failed installer may have consumed the download. Even if the
+        // status read fails, never keep offering the old installer.
+        justUpdated.set(null);
+        const refresh = revision.current;
+        const next = await api.updateStatus().catch(() => null);
+        if (revision.current !== refresh) return;
+        setSt(next);
+        setFailure({ label: next?.ready ? "Retry install" : "Install failed · Retry", detail: errText(e) });
+      } else if (revision.current === start) {
+        setFailure({ label: !st ? "Retry status" : url ? "Retry link" : "Retry check", detail: errText(e) });
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <button
-      className="ver ready"
-      disabled={busy}
-      title={`Aru v${st.ready} is downloaded. Click to restart Aru with it.`}
-      onClick={() => {
-        setBusy(true);
-        api.updateInstall().catch((e) => {
-          setBusy(false);
-          console.error(errText(e));
-        });
-      }}
+      className={`ver${st?.ready || url || failure ? " ready" : ""}`}
+      disabled={!!busy}
+      title={failure ? `${failure.detail} · ${st ? hint : "Retry status"}` : st ? `Aru v${st.current}. ${hint}` : "Read update status"}
+      onClick={() => void act()}
     >
-      {busy ? "Updating…" : `Update to v${st.ready}`}
+      <span aria-live="polite">{busy ?? failure?.label ?? label}</span>
     </button>
   );
 }
