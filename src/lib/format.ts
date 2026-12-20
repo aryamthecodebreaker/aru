@@ -198,6 +198,11 @@ export function tempC(c: number, unit: "C" | "F"): string {
   return unit === "F" ? `${Math.round((c * 9) / 5 + 32)}°` : `${Math.round(c)}°`;
 }
 
+/** Wind from km/h: "16 km/h" in C, "10 mph" in F. */
+export function windSpeed(kmh: number, unit: "C" | "F"): string {
+  return unit === "F" ? `${Math.round(kmh * 0.621371)} mph` : `${Math.round(kmh)} km/h`;
+}
+
 /** Words and characters for the clipboard meta line. Word segmentation
  *  (not just whitespace) so scripts written without spaces — Chinese,
  *  Japanese, Thai — count as more than one word. */

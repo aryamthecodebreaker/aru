@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytes, clock, count, dayLong, dayMonthShort, dayShort, duration, hourLabel, initials, isoDay, isUrl, mailDate, money, moneyShort, monthYear, relative, tempC, textMeta, weekdayLong, weekdayNarrow, weekdayShort } from "./format";
+import { bytes, clock, count, dayLong, dayMonthShort, dayShort, duration, hourLabel, initials, isoDay, isUrl, mailDate, money, moneyShort, monthYear, relative, tempC, textMeta, weekdayLong, weekdayNarrow, weekdayShort, windSpeed } from "./format";
 
 describe("hourLabel", () => {
   it("follows the 12- or 24-hour style of the locale, reading the wall-clock hour", () => {
@@ -100,6 +100,10 @@ describe("text", () => {
   it("temperature units", () => {
     expect(tempC(24.4, "C")).toBe("24°");
     expect(tempC(0, "F")).toBe("32°");
+  });
+  it("wind speed units", () => {
+    expect(windSpeed(16, "C")).toBe("16 km/h");
+    expect(windSpeed(16, "F")).toBe("10 mph");
   });
   it("clipboard meta and links", () => {
     expect(textMeta("hello there  world")).toEqual({ words: 3, chars: 18 });
