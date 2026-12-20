@@ -106,6 +106,10 @@ export function rowAction(a: Pick<Account, "kind" | "needs_auth">, error: string
 function AccountRow({ account: a, error, primary }: { account: Account; error?: string | null; primary?: number }) {
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [why, setWhy] = useState<string>();
+  // A later failure means the fix is needed again, not "Signed in".
+  useEffect(() => {
+    setState((s) => (s === "done" ? "idle" : s));
+  }, [a.needs_auth, error]);
   const action = rowAction(a, error);
   const reason = error ? friendlySyncError(error) : a.needs_auth ? "Google signed Aru out of this account." : undefined;
   const label =
@@ -171,7 +175,7 @@ function CalAttention({ status }: { status: CalStatus | null }) {
             {" · "}
             {missingPermission(p.detail) ? "needs a permission, sign in again" : p.reason === "sign_in" || needsSignIn(p.detail) ? "Google signed you out" : p.last_known ? "couldn't refresh, showing last known events" : "couldn't refresh"}
           </span>
-          {(p.reason === "sign_in" || needsSignIn(p.detail)) && p.account.includes("@") && <Reconnect account={p.account} />}
+          {(p.reason === "sign_in" || needsSignIn(p.detail)) && p.account.includes("@") && <Reconnect account={p.account} detail={p.detail} />}
         </span>
       ))}
     </div>
@@ -179,9 +183,13 @@ function CalAttention({ status }: { status: CalStatus | null }) {
 }
 
 /** One click back in: opens Google's page, you press Allow, done. */
-function Reconnect({ account }: { account: string }) {
+function Reconnect({ account, detail }: { account: string; detail: string }) {
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [why, setWhy] = useState<string>();
+  // A new failure detail means this account needs signing in again.
+  useEffect(() => {
+    setState((s) => (s === "done" ? "idle" : s));
+  }, [detail]);
   if (state === "done") return <span className="faint">Signed in. Events are back in a minute or two.</span>;
   return (
     <button
