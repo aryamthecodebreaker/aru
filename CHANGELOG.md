@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Open on click** (Home or Settings, off by default): hovering the pill no longer opens the board. The pill wiggles and its rim glows, and a click opens it.
+- **Colour wave** (Home or Settings, off by default): light flows around the notch in waves of colour while you use it, and sits still and dim around the idle pill.
+
 ## [0.3.11](docs/releases/v0.3.11.md)
 
 - Scratchpad, LED message, Notes and Snippets handle failed saves more carefully. Editing the process search no longer sends Delete to a selected program.

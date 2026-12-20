@@ -16,6 +16,8 @@ html.notch #root {
 
 .shell {
   position: relative;
+  /* Above the colour wave, which spills out from behind it. */
+  z-index: 1;
   overflow: hidden;
   background: var(--housing);
   border: 1px solid #1d1d21;
@@ -745,4 +747,123 @@ button.ver:not(.ready):hover:not(:disabled) {
 .apps-foot {
   margin-top: 10px;
   gap: 8px;
+}
+
+/* ------------------------------------------------------- open on click */
+/* Open on click (notch.click_open): hovering the pill doesn't open the board.
+   Rust sends notch:nudge; the housing bobs and wiggles once, like a sign
+   given a tap, and its rim glows amber until the pointer leaves. */
+.hang.pill.nudge {
+  animation: nudge-dance 700ms var(--ease);
+}
+.hang.pill.nudge .shell {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 1px rgba(255, 178, 63, 0.5), 0 0 18px rgba(255, 178, 63, 0.45), 0 10px 30px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+.hang.pill.nudge .pill-lamp {
+  background: var(--amber);
+  box-shadow: 0 0 6px var(--amber);
+}
+@keyframes nudge-dance {
+  0%,
+  100% {
+    rotate: 0deg;
+    translate: 0 0;
+  }
+  15% {
+    rotate: -2.4deg;
+    translate: 0 3px;
+  }
+  35% {
+    rotate: 2deg;
+    translate: 0 1px;
+  }
+  55% {
+    rotate: -1.2deg;
+    translate: 0 2px;
+  }
+  75% {
+    rotate: 0.6deg;
+    translate: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hang.pill.nudge {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------- colour wave */
+/* Colour wave (notch.wave): light from a supernova behind the board, spilling
+   out around the housing. The housing stays matte; only the light around it
+   is coloured. Two oversized conic layers turn in opposite directions on the
+   compositor (no blur, no repaint), and only while the notch is in use; the
+   idle pill keeps a still, dimmer glow. Click-through: it is outside the hit
+   area and takes no pointer. */
+.wave {
+  --spill-x: 56px;
+  --spill-y: 54px;
+  position: absolute;
+  top: 0;
+  left: calc(var(--spill-x) * -1);
+  right: calc(var(--spill-x) * -1);
+  height: calc(100% + var(--spill-y));
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.45;
+  transition: opacity 400ms var(--ease);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--spill-x), #000 calc(100% - var(--spill-x)), transparent), linear-gradient(to bottom, #000 calc(100% - var(--spill-y)), transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent, #000 var(--spill-x), #000 calc(100% - var(--spill-x)), transparent), linear-gradient(to bottom, #000 calc(100% - var(--spill-y)), transparent);
+  mask-composite: intersect;
+}
+.hang.pill .wave {
+  --spill-x: 40px;
+  --spill-y: 30px;
+}
+.wave.live {
+  opacity: 0.9;
+}
+.wave::before,
+.wave::after {
+  content: "";
+  position: absolute;
+  /* Turn around the housing's middle, so the point where the colours meet
+     is always hidden behind it. */
+  top: calc(50% - var(--spill-y) / 2);
+  left: 50%;
+  width: 170%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  will-change: transform;
+  animation: wave-turn 16s linear infinite paused;
+}
+/* Lobes of colour with dark gaps between them, so as the two layers turn
+   against each other, bursts of light travel round the board and cross. */
+.wave::before {
+  background: conic-gradient(#ffb23f, #ff6b5b 9%, transparent 19%, transparent 25%, #ff3d9a 33%, #8b5cff 42%, transparent 52%, transparent 58%, #3d8bff 66%, #2de2e6 75%, transparent 86%, #ffb23f);
+}
+.wave::after {
+  background: conic-gradient(from 60deg, transparent, #ff3d9a 14%, transparent 30%, #2de2e6 48%, transparent 64%, #ffd27a 80%, transparent);
+  mix-blend-mode: screen;
+  opacity: 0.8;
+  animation-duration: 11s;
+  animation-direction: reverse;
+}
+.wave.live::before,
+.wave.live::after {
+  animation-play-state: running;
+}
+@keyframes wave-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wave::before,
+  .wave::after {
+    animation: none;
+  }
 }

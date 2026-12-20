@@ -335,6 +335,39 @@ for (const unit of ["C", "F"]) {
 }
 
 // F01: fresh install, skip the tour: no email prompt; a timer starts.
+// N01: the notch style switches on Home. Open on click: hovering the pill
+// (Rust's notch:nudge) makes it wiggle instead of opening. Colour wave: the
+// light layer appears, moves only while the board is open, stays outside the
+// hover area and takes no pointer.
+await scenario("N01-click-open-and-colour-wave", "w=notch", async (page) => {
+  await openBoard(page);
+  for (const name of ["Open on click", "Colour wave"]) {
+    const sw = page.getByRole("switch", { name });
+    if (!(await sw.count())) return `no "${name}" switch on Home`;
+    await sw.click();
+    if ((await sw.getAttribute("aria-checked")) !== "true") return `"${name}" didn't switch on`;
+  }
+  const open = await page.evaluate(() => {
+    const w = document.querySelector(".wave");
+    return w && { live: w.classList.contains("live"), events: getComputedStyle(w).pointerEvents };
+  });
+  if (!open) return "no colour wave while the board is open";
+  if (!open.live) return "colour wave still while the board is open";
+  if (open.events !== "none") return "colour wave takes the pointer";
+  await page.evaluate(() => window.__aruEmit("notch:hover", false));
+  await page.waitForTimeout(400);
+  if (await page.locator(".wave.live").count()) return "colour wave keeps moving on the idle pill";
+  await page.evaluate(() => window.__aruEmit("notch:nudge", true));
+  await page.waitForTimeout(100);
+  if (!(await page.locator(".hang.pill.nudge").count())) return "hovering in click mode doesn't nudge the pill";
+  if (!(await page.locator(".wave.live").count())) return "colour wave doesn't wake on the nudge";
+  if (!/Click to open/.test((await page.locator(".shell").getAttribute("title")) ?? "")) return "pill tooltip doesn't say Click to open";
+  await page.evaluate(() => window.__aruEmit("notch:nudge", false));
+  await page.waitForTimeout(100);
+  if (await page.locator(".hang.nudge").count()) return "nudge stays after the pointer leaves";
+  return "";
+});
+
 await scenario("F01-fresh-skip-tour", "fresh", async (page) => {
   const skip = page.getByRole("button", { name: /Skip tour/ });
   if (!(await skip.count())) return "tour not shown on a fresh install";

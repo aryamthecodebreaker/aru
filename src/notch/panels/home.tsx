@@ -15,6 +15,8 @@ import { mailCopy } from "../../lib/mailsummary";
 import { needsAttention } from "./google";
 import type { PanelProps } from "./index";
 import { IS_LINUX, IS_MAC } from "../../lib/platform";
+import { Switch } from "../../ui/controls";
+import { CLICK_OPEN_KEY, WAVE_KEY } from "../look";
 
 /** Glance at everything live, then jump in. */
 export function HomePanel({ go }: PanelProps) {
@@ -28,7 +30,7 @@ export function HomePanel({ go }: PanelProps) {
   const mail = mailCopy(d.mail, time);
   // The whole local day from the database, refreshed when money changes,
   // when the date rolls over and when the notch comes back into focus.
-  const { s: settings } = useSettings();
+  const { s: settings, set: setSetting } = useSettings();
   const [from, to] = dayBounds(now);
   const daySum = useAsync(() => api.moneySummary(from, to), [from]);
   useEvent("money:changed", () => void daySum.reload());
@@ -157,6 +159,18 @@ export function HomePanel({ go }: PanelProps) {
           <Wrench width={12} height={12} /> {TOOLS.filter((t) => t.status === "ready" && runsHere(t)).length} of {TOOLS.filter(listedHere).length} ready
         </p>
       </button>
+      <div className="home-look" role="group" aria-label="Notch style">
+        <label>
+          <Switch on={settings[CLICK_OPEN_KEY] === "1"} onChange={(v) => void setSetting(CLICK_OPEN_KEY, v ? "1" : "0")} label="Open on click" />
+          <span>Open on click</span>
+          <span className="faint">hover just wiggles</span>
+        </label>
+        <label>
+          <Switch on={settings[WAVE_KEY] === "1"} onChange={(v) => void setSetting(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
+          <span>Colour wave</span>
+          <span className="faint">light around the notch</span>
+        </label>
+      </div>
     </div>
   );
 }

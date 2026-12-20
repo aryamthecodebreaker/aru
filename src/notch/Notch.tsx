@@ -42,6 +42,7 @@ import { droppedFiles } from "./panels/tools";
 import { statsPace } from "./pace";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
+import { CLICK_OPEN_KEY, WAVE_KEY } from "./look";
 
 type Mode = "pill" | "peek" | "open";
 
@@ -125,6 +126,15 @@ function Notch() {
   const [fullscreen, setFullscreen] = useState(false);
   useEvent<boolean>("notch:fullscreen", setFullscreen);
   const away = fullscreen && mode === "pill";
+  // Open on click (Home or Settings): hovering the pill doesn't open the
+  // board; Rust says when the pointer is on it and the pill wiggles and glows.
+  const [nudge, setNudge] = useState(false);
+  useEvent<boolean>("notch:nudge", setNudge);
+  const nudging = nudge && mode === "pill" && s[CLICK_OPEN_KEY] === "1";
+  // Colour wave: light flowing around the housing. It only moves while the
+  // notch is in use (open, an alert, a nudge); the idle pill keeps a still glow.
+  const wave = s[WAVE_KEY] === "1";
+  const waveLive = mode !== "pill" || nudging;
   // Read machine stats only as often as something on show needs them.
   const { setStatsPace } = useNotch();
   const [tickerKeys] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
@@ -358,11 +368,12 @@ function Notch() {
   return (
     <div
       ref={hang.ref}
-      className={`hang ${mode} ${hang.carried ? "carried" : ""} ${hang.landed ? "landed" : ""} ${away ? "away" : ""} ${flashing ? "ringing" : ""}`}
+      className={`hang ${mode} ${hang.carried ? "carried" : ""} ${hang.landed ? "landed" : ""} ${away ? "away" : ""} ${flashing ? "ringing" : ""} ${nudging ? "nudge" : ""}`}
       style={{ left: shiftOf(mode, side) }}
       aria-hidden={away || undefined}
       {...hang.handlers}
     >
+      {wave && <div className={`wave ${waveLive ? "live" : ""}`} aria-hidden />}
       {mode === "pill" && (
         <>
           <i className="wire l" aria-hidden />
@@ -373,7 +384,7 @@ function Notch() {
         className={`shell ${mode} ${beside ? `beside beside-${side}` : ""} ${beside && edge.current ? "edge" : ""}`}
         style={{ width: sizeOf(mode, beside).w, height: sizeOf(mode, beside).h, ...faceVars(mode) }}
         onClickCapture={ringing ? () => stopRing() : undefined}
-        title={mode === "pill" ? `Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
+        title={mode === "pill" ? `${s[CLICK_OPEN_KEY] === "1" ? "Click to open · " : ""}Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
       >
         {mode === "open" && beside && (
           <div className="board-strip">
