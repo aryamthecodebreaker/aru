@@ -222,7 +222,7 @@ function convertMoney(amount: number, from: string, to: string, rates: Rates): C
   const b = rates.rates[to];
   if (!a || !b || from === to) return null;
   const v = (amount / a) * b;
-  return { title: money(v, to), sub: `${money(amount, from)} =`, copy: v.toFixed(2) };
+  return { title: money(v, to), sub: `${money(amount, from)} =`, copy: v.toFixed(Math.abs(v) < 1 ? 4 : 2) };
 }
 
 // ------------------------------------------------------------------- parser
@@ -243,7 +243,7 @@ export function parseConvert(src: string, rates: Rates | null = null): Ask | nul
   // "$20", "₹1,500", "€5k", "us$ 3"
   const pre = new RegExp(String.raw`^(us\$|a\$|c\$|s\$|hk\$|nz\$|\$|₹|€|£|¥|₩|rs\.?)\s*(${NUM})\s*(k|m|mn|bn|lakhs?|lac|crores?|cr|million|billion)?$`, "i").exec(left);
   // "20 usd", "1.5k inr", "2 lakh rupees", "5 km", "72f", "3 fl oz"
-  const post = new RegExp(String.raw`^(${NUM})\s*(?:(k|mn|bn|lakhs?|lac|crores?|million|billion)\b)?\s*([^\d\s].*)$`, "i").exec(left);
+  const post = new RegExp(String.raw`^(${NUM})\s*(?:(k|m|mn|bn|lakhs?|lac|crores?|million|billion)\b)?\s*([^\d\s].*)$`, "i").exec(left);
 
   if (pre) {
     const amount = amountOf(pre[2], pre[3]);

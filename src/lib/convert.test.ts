@@ -41,6 +41,14 @@ describe("money", () => {
     expect(convert("₹1,500 to usd", RATES)[0].title).toBe("$18.00");
     expect(convert("2 lakh inr to usd", RATES)[0].title).toBe("$2,400.00");
     expect(convert("5k jpy to gbp", RATES)[0].title).toBe("£25.00");
+    expect(convert("5m usd to inr", RATES)[0].title).toBe("₹416,666,666.67");
+    expect(convert("5m $ to eur", RATES)[0].title).toBe("€4,166,666.67");
+  });
+  it("keeps four decimals when copying values below one", () => {
+    const rates: Rates = { ...RATES, rates: { ...RATES.rates, KWD: 0.33 } };
+    const [kwd] = convert("1 jpy to kwd", rates);
+    expect(kwd.copy).toBe("0.0021");
+    expect(kwd.title).toMatch(/^KWD\s0\.0021$/);
   });
   it("uses your currency when none is named", () => {
     const out = convert("$20", RATES, "INR");
