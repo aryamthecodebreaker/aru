@@ -4,6 +4,11 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.10-experimental.2](docs/releases/v0.3.10-experimental.2.md)
+
+- The hourly forecast follows your system’s 12- or 24-hour format and preserves the forecast location’s time across daylight-saving changes. Thanks to [jay23606](https://github.com/aryamthecodebreaker/aru/pull/151).
+- Aru Judge remains experimental and starts in Manual mode.
+
 ## [0.3.10-experimental.1](docs/releases/v0.3.10-experimental.1.md)
 
 - Experimental Aru Judge adds local Claude Code permission recommendations and opt-in automation for one selected session. Manual remains the default. Codex stays read-only.
