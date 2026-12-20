@@ -50,7 +50,7 @@ export function JudgeControls({ agents, connected }: { agents: Agent[]; connecte
   return (
     <section className="judge" aria-label="Aru Judge">
       <div className="judge-row">
-        <strong>Aru Judge</strong>
+        <strong>Aru Judge <small className="judge-preview">Experimental</small></strong>
         {enabled ? (
           <Seg value={state.mode} options={modes} onChange={choose} label="Judge mode" />
         ) : (
@@ -67,7 +67,7 @@ export function JudgeControls({ agents, connected }: { agents: Agent[]; connecte
       )}
       {enabled && configuring && (
         <div className="judge-confirm">
-          <p>For one Claude Code CLI session, Auto can allow project source reads and deny recognized risks. Other requests still ask. Only trust a folder whose source files can be shared with Claude.</p>
+          <p>Experimental Auto applies to one Claude Code CLI session. It can allow project source reads and deny recognized risks. Other requests still ask. Only trust a folder whose source files can be shared with Claude.</p>
           <select aria-label="Claude Code session" value={selected ? choice : ""} onChange={(e) => setChoice(e.target.value)}>
             <option value="">{sessions.length ? "Choose a session…" : "Start a Claude Code session first"}</option>
             {sessions.map((a) => <option key={key(a)} value={key(a)}>{a.project} · {a.id.slice(0, 8)} · {a.cwd}</option>)}
