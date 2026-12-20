@@ -746,3 +746,136 @@ button.ver:not(.ready):hover:not(:disabled) {
   margin-top: 10px;
   gap: 8px;
 }
+
+/* ------------------------------------------------------- open on click */
+/* Open on click (notch.click_open): hovering the pill doesn't open the board.
+   Rust sends notch:nudge; the housing bobs and wiggles once, like a sign
+   given a tap, and its rim glows amber until the pointer leaves. */
+.hang.pill.nudge {
+  animation: nudge-dance 700ms var(--ease);
+}
+.hang.pill.nudge .shell {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 1px rgba(255, 178, 63, 0.5), 0 0 18px rgba(255, 178, 63, 0.45), 0 10px 30px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+.hang.pill.nudge .pill-lamp {
+  background: var(--amber);
+  box-shadow: 0 0 6px var(--amber);
+}
+@keyframes nudge-dance {
+  0%,
+  100% {
+    rotate: 0deg;
+    translate: 0 0;
+  }
+  15% {
+    rotate: -2.4deg;
+    translate: 0 3px;
+  }
+  35% {
+    rotate: 2deg;
+    translate: 0 1px;
+  }
+  55% {
+    rotate: -1.2deg;
+    translate: 0 2px;
+  }
+  75% {
+    rotate: 0.6deg;
+    translate: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hang.pill.nudge {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------- colour wave */
+/* Colour wave (notch.wave): rivers of colour flowing round the inside rim of
+   the housing, like water along a bank. The layer is the housing's first
+   child, so every face (pill, alert, board, command bar) paints over it: it
+   only shows in the dark margins, never over a reading or a control. Two
+   oversized conic layers with lobes of colour turn against each other on the
+   compositor (no blur, no repaint), so bursts of colour run along the rim and
+   pass each other; a mask keeps them to a soft band at the edges. They move
+   only while the notch is in use; the idle pill keeps them still. */
+/* Registered so the opening flare can widen the rivers smoothly. */
+@property --river {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 18px;
+}
+.wave {
+  --river: 18px;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.5;
+  transition: opacity 400ms var(--ease);
+  -webkit-mask-image: linear-gradient(to right, #000, transparent var(--river)), linear-gradient(to left, #000, transparent var(--river)), linear-gradient(to bottom, #000, transparent var(--river)), linear-gradient(to top, #000, transparent var(--river));
+  mask-image: linear-gradient(to right, #000, transparent var(--river)), linear-gradient(to left, #000, transparent var(--river)), linear-gradient(to bottom, #000, transparent var(--river)), linear-gradient(to top, #000, transparent var(--river));
+}
+.shell.pill .wave,
+.shell.peek .wave {
+  --river: 7px;
+}
+.wave.live {
+  opacity: 0.95;
+}
+.wave::before,
+.wave::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 170%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  will-change: transform;
+  animation: wave-turn 16s linear infinite paused;
+}
+/* Lobes of colour with dark gaps between them, so the rivers come and go. */
+.wave::before {
+  background: conic-gradient(#ffb23f, #ff6b5b 9%, transparent 19%, transparent 25%, #ff3d9a 33%, #8b5cff 42%, transparent 52%, transparent 58%, #3d8bff 66%, #2de2e6 75%, transparent 86%, #ffb23f);
+}
+.wave::after {
+  background: conic-gradient(from 60deg, transparent, #ff3d9a 14%, transparent 30%, #2de2e6 48%, transparent 64%, #ffd27a 80%, transparent);
+  mix-blend-mode: screen;
+  opacity: 0.8;
+  animation-duration: 11s;
+  animation-direction: reverse;
+}
+.wave.live::before,
+.wave.live::after {
+  animation-play-state: running;
+}
+@keyframes wave-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+/* Faded out while the housing grows or folds. */
+.wave.resizing {
+  opacity: 0;
+  transition-duration: 80ms;
+}
+/* Once the board is fully open, the rivers brighten once. */
+.wave.burst {
+  animation: wave-burst 900ms var(--ease);
+}
+@keyframes wave-burst {
+  30% {
+    opacity: 1;
+    --river: 26px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wave::before,
+  .wave::after,
+  .wave.burst {
+    animation: none;
+  }
+}

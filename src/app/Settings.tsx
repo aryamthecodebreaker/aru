@@ -13,6 +13,7 @@ import { ConnectClaude } from "../notch/panels/ai";
 import { useAgentApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
+import { CLICK_OPEN_KEY, WAVE_KEY } from "../notch/look";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
 import { IS_LINUX, IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
@@ -85,6 +86,12 @@ export function SettingsView() {
               />
               <span className="num faint">{Math.round(Number(s["notch.scale"] || 1) * 100)}%</span>
             </div>
+          </Row>
+          <Row label="Open on click" hint="Hovering the pill makes it wiggle and glow; click it to open the board">
+            <Switch on={s[CLICK_OPEN_KEY] === "1"} onChange={(v) => void set(CLICK_OPEN_KEY, v ? "1" : "0")} label="Open on click" />
+          </Row>
+          <Row label="Colour wave" hint="Rivers of colour flow round the inside of the notch's rim while you use it">
+            <Switch on={s[WAVE_KEY] === "1"} onChange={(v) => void set(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
           </Row>
           <Row label="Ticker" hint="What the pill cycles through when nothing else is happening">
             <div className="chips">

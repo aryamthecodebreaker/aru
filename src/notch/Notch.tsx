@@ -42,6 +42,7 @@ import { droppedFiles } from "./panels/tools";
 import { statsPace } from "./pace";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
+import { CLICK_OPEN_KEY, WAVE_KEY } from "./look";
 
 type Mode = "pill" | "peek" | "open";
 
@@ -84,6 +85,10 @@ const ALERT_ICON: Record<string, LucideIcon> = {
 
 /** The version Aru last ran, to notice an auto-update. */
 const VERSION_SEEN = "version.seen";
+/** How long the colour wave keeps moving with nobody pointing at the notch. */
+const WAVE_IDLE_MS = 60_000;
+/** The housing's open/fold transition (320 ms in notch.css), plus a frame. */
+const RESIZE_MS = 340;
 const RELEASES = "https://github.com/aryamthecodebreaker/aru/releases";
 /** Set to the new version for this run after an auto-update. */
 const justUpdated = createStore<string | null>(null);
@@ -125,6 +130,60 @@ function Notch() {
   const [fullscreen, setFullscreen] = useState(false);
   useEvent<boolean>("notch:fullscreen", setFullscreen);
   const away = fullscreen && mode === "pill";
+  // Open on click (Home or Settings): hovering the pill doesn't open the
+  // board; Rust says when the pointer is on it and the pill wiggles and glows.
+  const [nudge, setNudge] = useState(false);
+  useEvent<boolean>("notch:nudge", setNudge);
+  const nudging = nudge && mode === "pill" && s[CLICK_OPEN_KEY] === "1";
+  // Colour wave: rivers of colour flowing round the inside rim of the housing,
+  // under the board. They only move while the notch is in use (open, an
+  // alert, a nudge); the idle pill keeps them still.
+  const wave = s[WAVE_KEY] === "1";
+  // In click mode the board can stay open for a long time; the wave goes
+  // still after a minute with no pointer on the notch, and wakes on return.
+  const [stillWave, setStillWave] = useState(false);
+  useEffect(() => {
+    if (!wave || mode === "pill") return;
+    let t = window.setTimeout(() => setStillWave(true), WAVE_IDLE_MS);
+    const wake = () => {
+      setStillWave(false);
+      window.clearTimeout(t);
+      t = window.setTimeout(() => setStillWave(true), WAVE_IDLE_MS);
+    };
+    window.addEventListener("pointermove", wake);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("pointermove", wake);
+      setStillWave(false);
+    };
+  }, [wave, mode]);
+  const waveLive = (mode !== "pill" && !stillWave) || nudging;
+  // While the housing grows or folds, its rim moves through the board; the
+  // rivers fade out for the resize, and opening brightens them once the board
+  // is fully there.
+  const [resizing, setResizing] = useState(false);
+  const [burst, setBurst] = useState(false);
+  const wasOpen = useRef(mode === "open");
+  useEffect(() => {
+    const isOpen = mode === "open";
+    if (isOpen === wasOpen.current) return;
+    wasOpen.current = isOpen;
+    if (!wave) return;
+    setResizing(true);
+    setBurst(false);
+    let t2 = 0;
+    const t1 = window.setTimeout(() => {
+      setResizing(false);
+      if (!isOpen) return;
+      setBurst(true);
+      t2 = window.setTimeout(() => setBurst(false), 900);
+    }, RESIZE_MS);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      setResizing(false);
+    };
+  }, [mode, wave]);
   // Read machine stats only as often as something on show needs them.
   const { setStatsPace } = useNotch();
   const [tickerKeys] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
@@ -358,7 +417,7 @@ function Notch() {
   return (
     <div
       ref={hang.ref}
-      className={`hang ${mode} ${hang.carried ? "carried" : ""} ${hang.landed ? "landed" : ""} ${away ? "away" : ""} ${flashing ? "ringing" : ""}`}
+      className={`hang ${mode} ${hang.carried ? "carried" : ""} ${hang.landed ? "landed" : ""} ${away ? "away" : ""} ${flashing ? "ringing" : ""} ${nudging ? "nudge" : ""}`}
       style={{ left: shiftOf(mode, side) }}
       aria-hidden={away || undefined}
       {...hang.handlers}
@@ -373,8 +432,10 @@ function Notch() {
         className={`shell ${mode} ${beside ? `beside beside-${side}` : ""} ${beside && edge.current ? "edge" : ""}`}
         style={{ width: sizeOf(mode, beside).w, height: sizeOf(mode, beside).h, ...faceVars(mode) }}
         onClickCapture={ringing ? () => stopRing() : undefined}
-        title={mode === "pill" ? `Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
+        title={mode === "pill" ? `${s[CLICK_OPEN_KEY] === "1" ? "Click to open · " : ""}Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
       >
+        {/* First child, so the board's faces all paint over it. */}
+        {wave && <div className={`wave ${waveLive ? "live" : ""} ${burst ? "burst" : ""} ${resizing ? "resizing" : ""}`} aria-hidden />}
         {mode === "open" && beside && (
           <div className="board-strip">
             <Pill />
