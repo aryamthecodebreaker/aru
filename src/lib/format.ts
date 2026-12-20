@@ -186,11 +186,12 @@ export function initials(name: string): string {
 }
 
 /** Hour of a place's local wall-clock time with no zone ("2026-12-03T14:00"),
- *  in the OS hour style: "2 pm" on a 12-hour clock, "14" on a 24-hour one.
- *  Parsed as local time, not UTC, so the hour is not shifted. */
+ *  in the OS hour style: "2 PM" on a 12-hour clock, "14" on a 24-hour one.
+ *  Built and formatted in UTC, so neither the zone offset nor a daylight-saving
+ *  gap in the PC's own zone can shift the hour. */
 export function hourLabel(localIso: string, locale?: string): string {
   const [y, mo, d, h, mi] = localIso.split(/[-T:]/).map(Number);
-  return new Date(y, mo - 1, d, h, mi).toLocaleTimeString(locale, { hour: "numeric" });
+  return new Date(Date.UTC(y, mo - 1, d, h, mi)).toLocaleTimeString(locale, { hour: "numeric", timeZone: "UTC" });
 }
 
 export function tempC(c: number, unit: "C" | "F"): string {
