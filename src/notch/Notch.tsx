@@ -136,11 +136,12 @@ function Notch() {
   useEvent<boolean>("notch:nudge", setNudge);
   const nudging = nudge && mode === "pill" && s[CLICK_OPEN_KEY] === "1";
   // Colour wave: rivers of colour flowing round the inside rim of the housing,
-  // under the board. They only move while the notch is in use (open, an
-  // alert, a nudge); the idle pill keeps them still.
+  // under the board. They flow smoothly while the notch is in use (open, an
+  // alert, a nudge) and drift slowly, in steps, the rest of the time.
   const wave = s[WAVE_KEY] === "1";
-  // In click mode the board can stay open for a long time; the wave goes
-  // still after a minute with no pointer on the notch, and wakes on return.
+  // In click mode the board can stay open for a long time; after a minute
+  // with no pointer on the notch the wave drops to its slow drift, and
+  // flows again when the pointer comes back.
   const [stillWave, setStillWave] = useState(false);
   useEffect(() => {
     if (!wave || mode === "pill") return;
