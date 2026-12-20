@@ -4,8 +4,10 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
-- **Open on click** (Home or Settings, off by default): hovering the pill no longer opens the board. The pill wiggles and its rim glows, and a click opens it.
-- **Colour wave** (Home or Settings, off by default): rivers of colour flow round the inside of the notch's rim while you use it, under everything on the board, and rest still on the idle pill.
+## [0.3.12](docs/releases/v0.3.12.md)
+
+- **Open on click** and **Colour wave**: two new switches on the notch's Home panel and in Settings, both off by default. Click mode keeps the board open until you click outside it; the colour wave runs rivers of colour round the inside of the notch's rim.
+- The notch keeps opening on a busy PC: a slow page is no longer reloaded over and over. Missing readings show a grey `--` instead of `NaN`, large counts reach trillions, and initials skip email addresses.
 
 ## [0.3.11](docs/releases/v0.3.11.md)
 
