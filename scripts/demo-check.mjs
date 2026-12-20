@@ -246,6 +246,19 @@ await scenario("Judge-opt-in", "w=notch", async (page) => {
   return "";
 });
 
+// A01: sessions read from other agent apps (here Antigravity) show on the
+// board under their own app's name, and Judge never offers them.
+await scenario("A01-agent-apps", "w=notch", async (page) => {
+  await openBoard(page, "Agents");
+  const row = page.locator(".agents-row", { hasText: "shop" });
+  await row.waitFor();
+  const text = await row.innerText();
+  if (!/Antigravity/.test(text)) return `the Antigravity session isn't labelled: ${text}`;
+  if (!/Add a dark mode toggle/.test(text)) return "the Antigravity prompt is missing";
+  if ((await page.locator(".judge").getByLabel("Claude Code session").innerText().catch(() => "")).includes("c:/code/shop")) return "Judge offers an Antigravity session";
+  return "";
+});
+
 // P01: agent A asks, a song starts, agent B asks, A's wait runs out. The
 // pill never loses the way to a waiting request, and only B can be allowed.
 async function collision(page) {

@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Settings, Features: switch off what you don't use.** Every tracker (clipboard history, screen time, now playing, money from mail, AI usage, each coding agent app), panel and tool has its own switch. Everything starts on, and your choices survive restarts and updates.
+- **Agents shows Antigravity, T3 Code and ZCode.** Their sessions appear on the board next to Claude Code and Codex: working, waiting on you, done. Aru reads each app's own files on this PC; answer their requests in the app itself.
 - **Colour wave shows beside Numa.** With the notch docked next to Numa, the wave layer shrank to zero width and never showed. It now fills the notch wherever it sits.
 
 ## [0.3.13](docs/releases/v0.3.13.md)

@@ -21,6 +21,9 @@ pub const MONEY: &str = "track.money";
 pub const AI_USAGE: &str = "track.ai_usage";
 pub const CLAUDE: &str = "track.agents.claude";
 pub const CODEX: &str = "track.agents.codex";
+pub const ANTIGRAVITY: &str = "track.agents.antigravity";
+pub const T3CODE: &str = "track.agents.t3code";
+pub const ZCODE: &str = "track.agents.zcode";
 
 /// Whether `id` is on, given the saved `features.off` value. Missing or
 /// unreadable means everything is on: a broken setting never hides anything.
@@ -35,7 +38,8 @@ pub fn on(app: &AppHandle, id: &str) -> bool {
     on_in(crate::db::get_setting(&db, KEY).as_deref(), id)
 }
 
-/// The tracker id of a coding agent app ("claude", "codex").
+/// The tracker id of a coding agent app ("claude", "codex", "antigravity",
+/// "t3code", "zcode").
 pub fn agent(tool: &str) -> String {
     format!("track.agents.{tool}")
 }

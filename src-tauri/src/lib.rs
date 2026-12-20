@@ -2,6 +2,7 @@
 //! an Obsidian vault. All logic lives in Rust; the UI calls `commands`.
 
 pub mod agents;
+pub mod agent_apps;
 pub mod judge;
 mod bg;
 pub mod antigravity;

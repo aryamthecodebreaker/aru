@@ -187,6 +187,14 @@ fn pollers() -> Vec<Poller> {
                 let _ = std::hint::black_box(crate::usage::codex_live(now));
             },
         },
+        Poller {
+            name: "agents.apps",
+            every_secs: 4.0,
+            run: || {
+                let now = chrono::Utc::now().timestamp();
+                let _ = std::hint::black_box(crate::agent_apps::live(now, |_| true));
+            },
+        },
     ]
 }
 

@@ -14,6 +14,8 @@
 //!   answers first applies (code.claude.com/docs/en/hooks, PermissionRequest),
 //!   so the notch offers Allow there too.
 //! - Codex sessions are read from `~/.codex/sessions` (no hooks needed).
+//! - Antigravity, T3 Code and ZCode are read from their own databases
+//!   (`agent_apps`). The notch shows them but can't answer their requests.
 //!
 //! Everything stays in memory on this PC. Requests need a random token that
 //! only Claude Code's settings file and Aru's data folder know.
@@ -67,7 +69,7 @@ pub struct Ask {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Agent {
     pub id: String,
-    /// "claude" or "codex".
+    /// "claude", "codex", "antigravity", "t3code" or "zcode".
     pub tool: String,
     pub project: String,
     pub cwd: String,
@@ -88,6 +90,8 @@ pub struct Agent {
 struct Hub {
     claude: Mutex<HashMap<String, Agent>>,
     codex: Mutex<Vec<Agent>>,
+    /// Antigravity, T3 Code and ZCode.
+    apps: Mutex<Vec<Agent>>,
     waiting: Mutex<HashMap<u64, mpsc::Sender<Reply>>>,
     next: AtomicU64,
     judge: Mutex<judge::State>,
@@ -307,7 +311,18 @@ pub fn list() -> Vec<Agent> {
     };
     out.sort_by_key(|a| std::cmp::Reverse(a.updated));
     out.extend(lock(&h.codex).iter().cloned());
+    let apps = lock(&h.apps).clone();
+    out.extend(without_hooked(apps, &out));
     out
+}
+
+/// T3 Code can drive Claude Code, whose hooks may report the same session.
+/// Keep the hook's copy (it can be answered from the notch) and drop T3
+/// Code's when a Claude session in the same folder was seen in that time.
+fn without_hooked(apps: Vec<Agent>, have: &[Agent]) -> Vec<Agent> {
+    apps.into_iter()
+        .filter(|a| !(a.id.starts_with("t3:claude") && have.iter().any(|c| c.tool == "claude" && !c.cwd.is_empty() && c.cwd.eq_ignore_ascii_case(&a.cwd))))
+        .collect()
 }
 
 pub fn changed(app: &AppHandle) {
@@ -744,25 +759,28 @@ pub fn token(data_dir: &Path) -> String {
 }
 
 pub fn start(app: &AppHandle) {
-    // Codex: poll its session logs. Started first and on its own, so Codex
-    // still shows up when the hook port below can't be opened.
+    // Codex, Antigravity, T3 Code and ZCode: poll their logs and databases.
+    // Started first and on its own, so they still show up when the hook
+    // port below can't be opened.
     {
         let app = app.clone();
         std::thread::Builder::new()
-            .name("aru-agents-codex".into())
+            .name("aru-agents-poll".into())
             .spawn(move || loop {
                 crate::life::guarded(|| {
                     // Switched off in Settings: don't read its logs at all.
                     let fresh = if crate::features::on(&app, crate::features::CODEX) { crate::usage::codex_live(now()) } else { Vec::new() };
-                    let differs = *lock(&hub().codex) != fresh;
+                    let apps = crate::agent_apps::live(now(), |tool| crate::features::on(&app, &crate::features::agent(tool)));
+                    let differs = *lock(&hub().codex) != fresh || *lock(&hub().apps) != apps;
                     if differs {
                         *lock(&hub().codex) = fresh;
+                        *lock(&hub().apps) = apps;
                         changed(&app);
                     }
                 });
                 std::thread::sleep(Duration::from_secs(4));
             })
-            .expect("spawn codex poll");
+            .expect("spawn agents poll");
     }
     let token = token(&app.state::<AppState>().data_dir);
     let listener = match TcpListener::bind(("127.0.0.1", PORT)) {
