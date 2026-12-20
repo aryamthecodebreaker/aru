@@ -143,7 +143,7 @@ export function HomePanel({ go }: PanelProps) {
           <span>CPU</span>
           <Led text={d.stats ? `${Math.round(d.stats.cpu)}%` : "--"} dot={2.6} color={d.stats ? undefined : "var(--ink-3)"} />
           <span>Memory</span>
-          <Led text={d.stats ? `${Math.round((d.stats.mem_used / d.stats.mem_total) * 100)}%` : "--"} dot={2.6} color={d.stats ? undefined : "var(--ink-3)"} />
+          <Led text={d.stats && d.stats.mem_total > 0 ? `${Math.round((d.stats.mem_used / d.stats.mem_total) * 100)}%` : "--"} dot={2.6} color={d.stats ? undefined : "var(--ink-3)"} />
         </div>
       </button>
       <button className="bay home-tools" onClick={() => go("tools")}>

@@ -25,7 +25,7 @@ import {
   type ProcGroup,
   type ProcSnapshot,
 } from "../../lib/api";
-import { bytes, dayLong, duration, hourLabel, isoDay, relative, tempC, weekdayNarrow, weekdayShort, windSpeed } from "../../lib/format";
+import { bytes, dayLong, duration, hourLabel, isoDay, pct, relative, tempC, weekdayNarrow, weekdayShort, windSpeed } from "../../lib/format";
 import { useAsync, useDebounced, useNow, useSettings } from "../../lib/hooks";
 import { Meter, Notice, Seg, Spinner, Switch } from "../../ui/controls";
 import { CollectControl } from "../../ui/collect";
@@ -200,7 +200,7 @@ function ProcessesView() {
   const bg = sorted.filter((g) => !g.app);
   const picked = shown.find((g) => g.key === sel) ?? null;
   const totCpu = stats?.cpu ?? snap.groups.reduce((n, g) => n + g.cpu, 0);
-  const totMem = stats ? (stats.mem_used / stats.mem_total) * 100 : null;
+  const totMem = stats && stats.mem_total > 0 ? (stats.mem_used / stats.mem_total) * 100 : null;
   const totDisk = snap.groups.reduce((n, g) => n + g.disk, 0);
 
   const endTask = (g: ProcGroup) => {
@@ -390,8 +390,8 @@ function PerformanceView() {
         <Spinner />
       </div>
     );
-  const mem = (s.mem_used / s.mem_total) * 100;
-  const disk = (s.disk_used / s.disk_total) * 100;
+  const mem = s.mem_total > 0 ? (s.mem_used / s.mem_total) * 100 : null;
+  const disk = s.disk_total > 0 ? (s.disk_used / s.disk_total) * 100 : null;
   return (
     <div className="statsp">
       <div className="stat">
@@ -401,16 +401,16 @@ function PerformanceView() {
       </div>
       <div className="stat">
         <h2 className="bay-h">Memory</h2>
-        <Led text={`${Math.round(mem)}%`} dot={5} />
-        <Meter value={mem} label="Memory used" />
+        <Led text={mem == null ? "--" : pct(mem)} dot={5} />
+        <Meter value={mem ?? 0} label="Memory used" />
         <p className="faint">
           {bytes(s.mem_used)} of {bytes(s.mem_total)}
         </p>
       </div>
       <div className="stat">
         <h2 className="bay-h">{IS_MAC || IS_LINUX ? "Disk" : "Disk C:"}</h2>
-        <Led text={`${Math.round(disk)}%`} dot={5} />
-        <Meter value={disk} label="Disk used" hot={92} />
+        <Led text={disk == null ? "--" : pct(disk)} dot={5} />
+        <Meter value={disk ?? 0} label="Disk used" hot={92} />
         <p className="faint">{bytes(s.disk_total - s.disk_used)} free</p>
       </div>
       <div className="stat">
