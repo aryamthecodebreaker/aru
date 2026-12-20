@@ -15,6 +15,8 @@ describe("my events", () => {
     expect(toInputs(s)).toEqual({ date: "2026-12-11", time: "16:00" });
     expect(fromInputs("2026-12-11", "16:00")).toBe(s);
     expect(fromInputs("", "16:00")).toBeNaN();
+    expect(fromInputs("2026-02-30", "10:00")).toBeNaN();
+    expect(fromInputs("2026-12-11", "99:99")).toBeNaN();
   });
 
   it("a 4 to 5 pm meeting", () => {
@@ -23,6 +25,10 @@ describe("my events", () => {
 
   it("an end before the start runs past midnight", () => {
     expect(editorTimes({ date: "2026-12-11", endDate: "", from: "23:00", to: "01:00", allDay: false })).toEqual({ start: at(2026, 12, 11, 23), end: at(2026, 12, 12, 1) });
+  });
+
+  it("a blank end time means the next midnight", () => {
+    expect(editorTimes({ date: "2026-12-11", endDate: "", from: "16:00", to: "", allDay: false })).toEqual({ start: at(2026, 12, 11, 16), end: at(2026, 12, 12) });
   });
 
   it("all-day events end the midnight after their last day", () => {

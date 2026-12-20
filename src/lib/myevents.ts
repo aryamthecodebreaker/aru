@@ -19,7 +19,10 @@ export function fromInputs(date: string, t: string) {
   const [y, m, d] = date.split("-").map(Number);
   const [hh, mm] = (t || "00:00").split(":").map(Number);
   if (!y || !m || !d || Number.isNaN(hh) || Number.isNaN(mm)) return NaN;
-  return Math.floor(new Date(y, m - 1, d, hh, mm).getTime() / 1000);
+  const at = new Date(y, m - 1, d, hh, mm);
+  // A Date rolls Feb 30 into March and 99:99 into a later day; reject those.
+  if (at.getFullYear() !== y || at.getMonth() !== m - 1 || at.getDate() !== d || at.getHours() !== hh || at.getMinutes() !== mm) return NaN;
+  return Math.floor(at.getTime() / 1000);
 }
 
 /** Start/end secs from the editor fields. A timed event that ends at or
@@ -34,10 +37,11 @@ export function editorTimes(f: { date: string; endDate: string; from: string; to
     return { start, end };
   }
   const start = fromInputs(f.date, f.from);
-  let end = fromInputs(f.date, f.to);
+  const to = f.to || "00:00";
+  let end = fromInputs(f.date, to);
   if (end <= start) {
     const [y, m, d] = f.date.split("-").map(Number);
-    const [hh, mm] = f.to.split(":").map(Number);
+    const [hh, mm] = to.split(":").map(Number);
     end = Math.floor(new Date(y, m - 1, d + 1, hh, mm).getTime() / 1000);
   }
   return { start, end };
