@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytes, clock, count, dayLong, dayMonthShort, dayShort, duration, hourLabel, initials, isoDay, isUrl, mailDate, money, moneyShort, monthYear, relative, tempC, textMeta, weekdayLong, weekdayNarrow, weekdayShort, windSpeed } from "./format";
+import { bytes, clock, count, dayLong, dayMonthShort, dayShort, duration, hourLabel, initials, isoDay, isUrl, mailDate, money, moneyShort, monthYear, pct, relative, tempC, textMeta, weekdayLong, weekdayNarrow, weekdayShort, windSpeed } from "./format";
 
 describe("hourLabel", () => {
   it("follows the 12- or 24-hour style of the locale, reading the wall-clock hour", () => {
@@ -50,6 +50,15 @@ describe("numbers and time", () => {
     expect(bytes(1023.9)).toBe("1 KB");
     expect(bytes(1048575)).toBe("1 MB");
     expect(bytes(1023.4)).toBe("1023 B");
+  });
+  it("shows a dash for a missing reading and covers trillions and email names", () => {
+    expect(bytes(NaN)).toBe("–");
+    expect(pct(NaN)).toBe("–");
+    expect(count(NaN)).toBe("–");
+    expect(count(2.5e12)).toBe("2.5T");
+    expect(count(1e15)).toBe("1000T");
+    expect(initials("x@y.com")).toBe("X");
+    expect(initials("Jane Doe <jane@x.com>")).toBe("JD");
   });
   it("durations and clocks", () => {
     expect(duration(7500)).toBe("2h 05m");
