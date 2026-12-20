@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { bytes, clock, count, dayLong, dayMonthShort, dayShort, duration, initials, isoDay, isUrl, mailDate, money, moneyShort, monthYear, relative, tempC, textMeta, weekdayLong, weekdayNarrow, weekdayShort } from "./format";
+import { bytes, clock, count, dayLong, dayMonthShort, dayShort, duration, hourLabel, initials, isoDay, isUrl, mailDate, money, moneyShort, monthYear, relative, tempC, textMeta, weekdayLong, weekdayNarrow, weekdayShort } from "./format";
+
+describe("hourLabel", () => {
+  it("follows the 12- or 24-hour style of the locale, reading the wall-clock hour", () => {
+    expect(hourLabel("2026-12-03T14:00", "en-US")).toBe("2 PM");
+    expect(hourLabel("2026-12-03T09:00", "en-US")).toBe("9 AM");
+    expect(hourLabel("2026-12-03T14:00", "en-GB")).toBe("14");
+  });
+});
 
 describe("money", () => {
   it("formats rupees with Indian grouping", () => {

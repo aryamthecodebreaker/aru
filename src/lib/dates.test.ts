@@ -1,6 +1,6 @@
 // Daylight saving: a week is 7 calendar dates, not 7 x 24 hours.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { addDays, mondayOf, wallHours, weekDays } from "./format";
+import { addDays, hourLabel, mondayOf, wallHours, weekDays } from "./format";
 
 const local = (ms: number) => {
   const d = new Date(ms);
@@ -71,5 +71,14 @@ inZone("Australia/Lord_Howe", () => {
     const before = mondayOf(new Date(2026, 9, 1).getTime());
     expect(local(addDays(before, 7))).toBe("2026-10-5 0:00");
     expect((addDays(before, 7) - before) / 60_000).toBe(7 * 1440 - 30);
+  });
+});
+
+inZone("America/New_York", () => {
+  it("labels a weather hour that falls in the PC's spring-forward gap as itself", () => {
+    // 02:00 doesn't exist in New York on 14 Mar 2027; a local Date moves it to 3 AM.
+    expect(hourLabel("2027-03-14T01:00", "en-US")).toBe("1 AM");
+    expect(hourLabel("2027-03-14T02:00", "en-US")).toBe("2 AM");
+    expect(hourLabel("2027-03-14T03:00", "en-US")).toBe("3 AM");
   });
 });
