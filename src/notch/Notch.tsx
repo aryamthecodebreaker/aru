@@ -85,6 +85,8 @@ const ALERT_ICON: Record<string, LucideIcon> = {
 
 /** The version Aru last ran, to notice an auto-update. */
 const VERSION_SEEN = "version.seen";
+/** How long the colour wave keeps moving with nobody pointing at the notch. */
+const WAVE_IDLE_MS = 60_000;
 const RELEASES = "https://github.com/aryamthecodebreaker/aru/releases";
 /** Set to the new version for this run after an auto-update. */
 const justUpdated = createStore<string | null>(null);
@@ -134,7 +136,36 @@ function Notch() {
   // Colour wave: light flowing around the housing. It only moves while the
   // notch is in use (open, an alert, a nudge); the idle pill keeps a still glow.
   const wave = s[WAVE_KEY] === "1";
-  const waveLive = mode !== "pill" || nudging;
+  // In click mode the board can stay open for a long time; the wave goes
+  // still after a minute with no pointer on the notch, and wakes on return.
+  const [stillWave, setStillWave] = useState(false);
+  useEffect(() => {
+    if (!wave || mode === "pill") return;
+    let t = window.setTimeout(() => setStillWave(true), WAVE_IDLE_MS);
+    const wake = () => {
+      setStillWave(false);
+      window.clearTimeout(t);
+      t = window.setTimeout(() => setStillWave(true), WAVE_IDLE_MS);
+    };
+    window.addEventListener("pointermove", wake);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("pointermove", wake);
+      setStillWave(false);
+    };
+  }, [wave, mode]);
+  const waveLive = (mode !== "pill" && !stillWave) || nudging;
+  // Opening the board (a click in click mode, or a hover) flares the light out.
+  const [burst, setBurst] = useState(false);
+  const wasOpen = useRef(mode === "open");
+  useEffect(() => {
+    const opened = mode === "open" && !wasOpen.current;
+    wasOpen.current = mode === "open";
+    if (!opened || !wave) return;
+    setBurst(true);
+    const t = window.setTimeout(() => setBurst(false), 900);
+    return () => window.clearTimeout(t);
+  }, [mode, wave]);
   // Read machine stats only as often as something on show needs them.
   const { setStatsPace } = useNotch();
   const [tickerKeys] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
@@ -373,7 +404,7 @@ function Notch() {
       aria-hidden={away || undefined}
       {...hang.handlers}
     >
-      {wave && <div className={`wave ${waveLive ? "live" : ""}`} aria-hidden />}
+      {wave && <div className={`wave ${waveLive ? "live" : ""} ${burst ? "burst" : ""}`} aria-hidden />}
       {mode === "pill" && (
         <>
           <i className="wire l" aria-hidden />

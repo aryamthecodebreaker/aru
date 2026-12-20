@@ -776,6 +776,18 @@ pub fn hover_opens(click_only: bool, board_open: bool) -> bool {
     !click_only && !board_open
 }
 
+/// Whether the pointer leaving the board folds it away. In click-to-open
+/// mode the board stays until a click lands outside it.
+pub fn leave_closes(click_only: bool) -> bool {
+    !click_only
+}
+
+/// A click outside the open board: the button went down this tick (not one
+/// still held from the click that opened it).
+pub fn outside_press(down: bool, was_down: bool) -> bool {
+    down && !was_down
+}
+
 /// Tell the page the pointer came onto (or left) the closed pill in
 /// click-to-open mode, so it can glow and wiggle to say "click me".
 fn nudge(app: &AppHandle, on: bool) {
@@ -1018,6 +1030,8 @@ pub fn start_hover_loop(app: AppHandle) {
         // page is showing its "click me" nudge.
         let mut click_only = false;
         let mut nudging = false;
+        // The primary button on the last tick, to spot a fresh press.
+        let mut was_down = false;
         // The pointer is nowhere near the notch: look less often.
         let mut far = false;
         // Screen checks (monitor changes, full-screen apps) run about once a second.
@@ -1038,7 +1052,7 @@ pub fn start_hover_loop(app: AppHandle) {
                 let drag = *st.drag.lock().unwrap_or_else(|e| e.into_inner());
                 std::thread::sleep(Duration::from_millis(if drag.is_some() {
                     8
-                } else if far {
+                } else if far && !st.open.load(Ordering::SeqCst) {
                     90
                 } else {
                     30
@@ -1088,6 +1102,9 @@ pub fn start_hover_loop(app: AppHandle) {
                     }
                     return;
                 }
+                let down = primary_button_down();
+                let pressed = outside_press(down, was_down);
+                was_down = down;
                 let moved = last_cur.is_none_or(|(x, y)| (x - cur.x).abs() + (y - cur.y).abs() >= 1.0);
                 last_cur = Some((cur.x, cur.y));
                 if st.reset.swap(false, Ordering::SeqCst) {
@@ -1174,7 +1191,7 @@ pub fn start_hover_loop(app: AppHandle) {
                             raise(&w);
                         }
                     }
-                    if primary_button_down() {
+                    if down {
                         // A press (maybe the start of a drag) restarts the wait.
                         intent.press(now);
                     } else if !hold && hover_opens(click_only, st.open.load(Ordering::SeqCst)) && intent.should_open(now) {
@@ -1184,6 +1201,16 @@ pub fn start_hover_loop(app: AppHandle) {
                             cur.x, cur.y, rect.x, rect.y, rect.w, rect.h, pos.x, pos.y
                         ));
                         emit_hover(&app, true);
+                    }
+                } else if !inside && click_only && st.open.load(Ordering::SeqCst) && !st.held.load(Ordering::SeqCst) {
+                    // Click-to-open: the board stays put while the pointer is
+                    // elsewhere, and folds away on a click outside it.
+                    left_at = None;
+                    if pressed && st.open.swap(false, Ordering::SeqCst) {
+                        crate::life::log("notch: click outside the board, closing it");
+                        intent.closed(now);
+                        pass_through(&app, &w);
+                        emit_hover(&app, false);
                     }
                 } else if !inside {
                     // Opened without the pointer ever coming over it (a file
@@ -1216,7 +1243,7 @@ pub fn start_hover_loop(app: AppHandle) {
                         }
                         pass_through(&app, &w);
                         keep_out_of_alt_tab(&w);
-                        if st.open.swap(false, Ordering::SeqCst) {
+                        if leave_closes(click_only) && st.open.swap(false, Ordering::SeqCst) {
                             intent.closed(now);
                             emit_hover(&app, false);
                         }
@@ -1435,5 +1462,15 @@ mod tests {
         assert!(!hover_opens(true, false), "click mode: resting on the pill must not open the board");
         assert!(!hover_opens(false, true), "already open");
         assert!(!hover_opens(true, true));
+    }
+
+    #[test]
+    fn click_mode_board_stays_until_a_click_outside() {
+        assert!(leave_closes(false), "hover mode: leaving folds the board");
+        assert!(!leave_closes(true), "click mode: leaving keeps it open");
+        assert!(outside_press(true, false), "a fresh press closes it");
+        assert!(!outside_press(true, true), "the button still held from the opening click doesn't");
+        assert!(!outside_press(false, true));
+        assert!(!outside_press(false, false));
     }
 }
