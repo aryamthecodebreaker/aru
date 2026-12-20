@@ -799,8 +799,9 @@ button.ver:not(.ready):hover:not(:disabled) {
    only shows in the dark margins, never over a reading or a control. Two
    oversized conic layers with lobes of colour turn against each other on the
    compositor (no blur, no repaint), so bursts of colour run along the rim and
-   pass each other; a mask keeps them to a soft band at the edges. They move
-   only while the notch is in use; the idle pill keeps them still. */
+   pass each other; a mask keeps them to a soft band at the edges. They flow
+   smoothly while the notch is in use; at rest they drift slowly in small
+   steps, 2 frames a second, so the pill stays alive at almost no cost. */
 /* Registered so the opening flare can widen the rivers smoothly. */
 @property --river {
   syntax: "<length>";
@@ -820,7 +821,8 @@ button.ver:not(.ready):hover:not(:disabled) {
 }
 .shell.pill .wave,
 .shell.peek .wave {
-  --river: 7px;
+  --river: 10px;
+  opacity: 0.85;
 }
 .wave.live {
   opacity: 0.95;
@@ -835,7 +837,9 @@ button.ver:not(.ready):hover:not(:disabled) {
   aspect-ratio: 1;
   translate: -50% -50%;
   will-change: transform;
-  animation: wave-turn 16s linear infinite paused;
+  /* At rest the rivers still drift, slowly and in small steps (2 frames a
+     second), so the pill looks alive without keeping the GPU busy all day. */
+  animation: wave-turn 60s steps(120) infinite;
 }
 /* Lobes of colour with dark gaps between them, so the rivers come and go. */
 .wave::before {
@@ -845,12 +849,16 @@ button.ver:not(.ready):hover:not(:disabled) {
   background: conic-gradient(from 60deg, transparent, #ff3d9a 14%, transparent 30%, #2de2e6 48%, transparent 64%, #ffd27a 80%, transparent);
   mix-blend-mode: screen;
   opacity: 0.8;
-  animation-duration: 11s;
+  animation-duration: 45s;
   animation-direction: reverse;
 }
 .wave.live::before,
 .wave.live::after {
-  animation-play-state: running;
+  animation-duration: 16s;
+  animation-timing-function: linear;
+}
+.wave.live::after {
+  animation-duration: 11s;
 }
 @keyframes wave-turn {
   to {

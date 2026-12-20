@@ -49,7 +49,7 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 | K01 | A waiting row appears before the selected Join | The selected occurrence survives | `src/notch/cmdselect.test.ts` (pick kept by id; Join id = occurrence key) | Automated (PR 39) |
 | K02 | Selected event is cancelled | Enter launches nothing until reselected | Calendar thread | Not automated yet |
 | P01 | Agent A, song, agent B, expiry of A | B stays reachable, A can't be answered | Demo `P01-collision` (run twice, same tree) | Covers both agents (PR 40) |
-| P02 | Allow clicked but Claude never takes the answer; a Claude app request | Notch says it didn't arrive, no Allow on Claude app requests | Demo `P02-allow-undelivered`, Rust `hook_reads_answer_and_acks` / `no_ack_means_not_delivered` / `notices_when_hook_hangs_up` | Hook acks the answer |
+| P02 | Allow clicked but Claude never takes the answer; a Claude desktop app request | Notch says it didn't arrive; desktop app requests get Allow too (the hook runs alongside the app's prompt, first answer applies) | Demo `P02-allow-undelivered`, Rust `hook_reads_answer_and_acks` / `no_ack_means_not_delivered` / `notices_when_hook_hangs_up` | Hook acks the answer |
 | P02 | Summary-only request or double click | No incomplete authorisation, at most one response | Agents thread | Not automated yet |
 | T00 | Start, pause, resume, stop a timer | Each control changes only that timer | Demo `T00-timer-controls` | Passes |
 | T01 | Long timer text and a second ticker item | Second item appears within the cycle | Timers thread (`ticker.test.ts`) | Not automated yet |

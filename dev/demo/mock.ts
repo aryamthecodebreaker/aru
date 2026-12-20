@@ -645,8 +645,9 @@ if (fixture === "mail-offline") {
 }
 if (fixture === "undelivered") {
   // P02: Allow is clicked but Claude never takes the answer (it stopped
-  // waiting, or the request came from the Claude app). The notch must not
-  // say it was sent. "aru" asks from the Claude app: no Allow at all.
+  // waiting). The notch must not say it was sent. "aru" asks from the Claude
+  // desktop app, where the hook runs alongside the app's prompt: it gets
+  // Allow like a terminal request.
   responses.agents_decide = (a: any) => {
     const ag = AGENTS.find((x) => x.ask?.id === a.id);
     if (ag) ag.ask = { ...ag.ask, can_answer: false, why: "Claude didn't get this answer. Answer it where Claude is asking." };
@@ -654,7 +655,7 @@ if (fixture === "undelivered") {
     return false;
   };
   const b = AGENTS.find((x) => x.id === "a2");
-  Object.assign(b, { state: "waiting", note: "Allow Read?", ask: { id: 2, tool: "Read", detail: "C:/code/aru/notes.md", full: "C:/code/aru/notes.md", at: S, until: S + 600, can_answer: false, why: "This request came from the Claude app, which Aru can't answer. Answer it in the Claude app." } });
+  Object.assign(b, { state: "waiting", note: "Allow Read?", ask: { id: 2, tool: "Read", detail: "C:/code/aru/notes.md", full: "C:/code/aru/notes.md", at: S, until: S + 600, can_answer: true } });
 }
 if (fixture === "collision") {
   // The review's case: agent A asks, a new song starts, agent B asks, then

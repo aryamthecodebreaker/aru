@@ -4,6 +4,11 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.13](docs/releases/v0.3.13.md)
+
+- **Allow from the notch works with the Claude desktop app.** Requests from Claude Code in the desktop app now get Allow and Deny on the notch like terminal ones (the first answer, notch or app, applies).
+- **Colour wave shows on the closed pill.** The rivers were too faint and still there; they're wider, brighter and drift slowly.
+
 ## [0.3.12](docs/releases/v0.3.12.md)
 
 - **Open on click** and **Colour wave**: two new switches on the notch's Home panel and in Settings, both off by default. Click mode keeps the board open until you click outside it; the colour wave runs rivers of colour round the inside of the notch's rim.

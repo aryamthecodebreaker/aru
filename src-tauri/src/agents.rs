@@ -8,9 +8,11 @@
 //!   Allow or Deny click in the notch. No click in time = an empty answer, and
 //!   Claude Code asks in the terminal as usual.
 //!   Allow only counts as sent once the hook writes back "ack" after
-//!   printing the answer; if Claude Code hangs up first, or the request came
-//!   from a host that shows its own prompt (the Claude app, SDKs), the notch
-//!   says to answer it there instead.
+//!   printing the answer; if Claude Code hangs up first, the notch says to
+//!   answer it where Claude is asking. In the Claude desktop app and other
+//!   SDK hosts the hook runs alongside the host's own prompt and whichever
+//!   answers first applies (code.claude.com/docs/en/hooks, PermissionRequest),
+//!   so the notch offers Allow there too.
 //! - Codex sessions are read from `~/.codex/sessions` (no hooks needed).
 //!
 //! Everything stays in memory on this PC. Requests need a random token that
@@ -313,7 +315,6 @@ type Reply = (bool, mpsc::Sender<bool>);
 pub const NOT_DELIVERED: &str = "Claude didn't get this answer. Answer it where Claude is asking.";
 pub const GONE: &str = "Claude stopped waiting for Aru. Answer it where Claude is asking.";
 pub const TIMED_OUT: &str = "No answer in time. Answer it where Claude is asking.";
-pub const OTHER_APP: &str = "This request came from the Claude app, which Aru can't answer. Answer it in the Claude app.";
 
 /// Turn this request's card into "answer it there", with the reason.
 fn cannot_answer(app: &AppHandle, id: u64, why: &str) {
@@ -437,13 +438,6 @@ fn record_judge(app: &AppHandle, at: i64, decision: judge::Decision, outcome: &'
 /// How long the hook gets to confirm it received an answer.
 const ACK_WAIT: Duration = Duration::from_secs(4);
 
-/// Whether the hook can take an answer from Aru. Claude Code run from a
-/// terminal (entry point "cli", or older versions that don't say) reads the
-/// hook's decision. The Claude desktop app, SDK hosts and the rest show their
-/// own prompt and may ignore it, so Aru doesn't offer Allow for those.
-pub fn host_answers(entry: &str) -> bool {
-    matches!(entry.trim(), "" | "cli")
-}
 
 /// True once the hook on the other end has hung up (Claude Code gave up on
 /// it, or it was answered elsewhere and the hook was stopped).
@@ -497,16 +491,17 @@ fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) 
     let Some(full) = review(&tool, input) else { return pass(stream) };
     let id = hub().next.fetch_add(1, Ordering::Relaxed) + 1;
     let at = now();
-    let answerable = host_answers(entry);
     let cwd = ev.get("cwd").and_then(Value::as_str).unwrap_or("");
     let policy = lock(&hub().judge).policy.clone();
     let started = Instant::now();
-    let advice = (answerable && policy.applies(&sid, cwd)).then(|| {
+    let advice = policy.applies(&sid, cwd).then(|| {
         judge::evaluate(&tool, input, cwd, policy.scope.as_ref().map(|s| s.root.as_path()))
     });
     if let Some(d) = advice {
         // Only automate explicitly identified CLI requests in the selected
-        // session. A slow check, stale scope or changed mode stays manual.
+        // session (the Judge's Auto mode is still terminal-only, even though
+        // the notch now answers the desktop app by hand). A slow check, stale
+        // scope or changed mode stays manual.
         if entry == "cli" && policy.automatic(&sid, cwd, d.verdict)
             && approve_on(app) && still_selected(&policy, &sid, cwd)
             && started.elapsed() < Duration::from_millis(10)
@@ -524,12 +519,7 @@ fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) 
     }
     let hold = hold_secs(app);
     let (tx, rx) = mpsc::channel();
-    if answerable {
-        lock(&hub().waiting).insert(id, tx);
-    } else {
-        // Hand straight back: the Claude app asks in its own window.
-        pass(stream);
-    }
+    lock(&hub().waiting).insert(id, tx);
     let project = {
         let mut m = lock(&hub().claude);
         apply(&mut m, &serde_json::json!({ "session_id": sid, "hook_event_name": "PreToolUse", "cwd": ev.get("cwd") }), at);
@@ -544,17 +534,14 @@ fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) 
             full,
             at,
             until: at + hold as i64,
-            can_answer: answerable,
-            why: (!answerable).then(|| OTHER_APP.to_string()),
+            can_answer: true,
+            why: None,
             judge: advice,
         });
         a.project.clone()
     };
     changed(app);
     alert(app, "agent-ask", format!("Claude asks · {project}"), format!("{tool}: {detail}"), None);
-    if !answerable {
-        return;
-    }
 
     // Wait for a click, but notice if Claude Code stops waiting first.
     let _ = stream.set_nonblocking(true);
@@ -1057,15 +1044,6 @@ mod tests {
         assert_eq!(o["hooks"]["Stop"].as_array().unwrap().len(), 1);
         assert!(o["hooks"].get("SessionStart").is_none());
         assert_eq!(o["model"], "x");
-    }
-
-    #[test]
-    fn only_terminal_claude_code_gets_allow() {
-        assert!(host_answers("cli"));
-        assert!(host_answers(""));
-        assert!(!host_answers("claude-desktop"));
-        assert!(!host_answers("sdk-ts"));
-        assert!(!host_answers("sdk-py"));
     }
 
     fn pair() -> (TcpStream, TcpStream) {

@@ -273,13 +273,14 @@ const c2 = await scenario("P01-collision-repeat", "w=notch&fixture=collision", c
 record("P01-deterministic", c1 === c2, c1 === c2 ? "" : "two runs rendered different accessibility trees");
 
 // P02: Allow clicked, but Claude never took the answer. The notch says so
-// instead of claiming it was sent; a Claude app request offers no Allow.
+// instead of claiming it was sent. A Claude desktop app request offers Allow
+// too (the hook runs alongside the app's own prompt; first answer applies).
 await scenario("P02-allow-undelivered", "w=notch&fixture=undelivered", async (page) => {
   await openBoard(page, "Agents");
   const a = page.getByRole("region", { name: /website asks/ });
   const b = page.getByRole("region", { name: /aru asks/ });
-  if (await b.getByRole("button", { name: "Allow once" }).count()) return "Allow offered for a Claude app request";
-  if (!(await b.getByText(/Answer it in the Claude app/).count())) return "Claude app request doesn't say where to answer";
+  if (!(await b.getByRole("button", { name: "Allow once" }).count())) return "no Allow for a Claude desktop app request";
+  if (await b.getByText(/Answer it in the Claude app/).count()) return "Claude desktop app request still says Aru can't answer it";
   await a.getByRole("button", { name: "Allow once" }).click();
   await page.waitForTimeout(300);
   if (await a.getByRole("button", { name: "Allow once" }).count()) return "Allow still offered after the answer didn't arrive";
