@@ -248,7 +248,7 @@ function ProcessesView() {
         onClick={() => setSel(sel === g.key ? null : g.key)}
         aria-pressed={sel === g.key}
         onKeyDown={(e) => {
-          if (e.key !== "Delete" || e.repeat || e.isComposing || e.defaultPrevented) return;
+          if (e.key !== "Delete" || e.repeat || e.nativeEvent.isComposing || e.defaultPrevented) return;
           if (sel === g.key && !busy) endTask(g);
         }}
         onDoubleClick={() => { if (!busy) endTask(g); }}
