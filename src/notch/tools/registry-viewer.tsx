@@ -178,6 +178,6 @@ export const tool: ToolDef = {
   icon: FileCode,
   platforms: ["windows"],
   status: "ready",
-  words: ["registry preview", "reg file", "regedit", "registry editor"],
+  words: ["inspect reg files", "registry preview", "reg file", "regedit", "registry editor"],
   Comp: RegistryViewer,
 };

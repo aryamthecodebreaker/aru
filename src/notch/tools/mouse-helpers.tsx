@@ -91,6 +91,6 @@ export const tool: ToolDef = {
   icon: MousePointer2,
   platforms: ["windows", "mac"],
   status: "ready",
-  words: ["find my mouse", "crosshairs", "highlighter", "cursor", "click rings", "jump", "wrap", "click lock", "hide cursor"],
+  words: ["locate pointer", "find my mouse", "crosshairs", "highlighter", "cursor", "click rings", "jump", "wrap", "click lock", "hide cursor"],
   Comp: MouseScreen,
 };

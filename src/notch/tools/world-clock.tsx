@@ -279,6 +279,6 @@ export const tool: ToolDef = {
   icon: Globe2,
   platforms: ["windows", "mac", "linux"],
   status: "ready",
-  words: ["time zone", "timezone", "time converter", "countries", "clock", "ist", "convert time", "meeting time"],
+  words: ["compare time zones", "time zone", "timezone", "time converter", "countries", "clock", "ist", "convert time", "meeting time"],
   Comp: WorldClock,
 };

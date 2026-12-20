@@ -154,6 +154,6 @@ export const tool: ToolDef = {
   icon: MonitorSmartphone,
   platforms: ["windows"],
   status: "ready",
-  words: ["mouse without borders", "kvm", "two computers", "synergy", "barrier"],
+  words: ["share keyboard across computers", "mouse without borders", "kvm", "two computers", "synergy", "barrier"],
   Comp: ShareMouse,
 };

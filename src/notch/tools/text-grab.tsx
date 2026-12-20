@@ -64,6 +64,6 @@ export const tool: ToolDef = {
   icon: ScanText,
   platforms: ["windows", "mac"],
   status: "ready",
-  words: ["ocr", "grab text", "copy text from screen", "text extractor", "screenshot text", "read text"],
+  words: ["copy text from image", "ocr", "grab text", "copy text from screen", "text extractor", "screenshot text", "read text"],
   Comp: TextGrab,
 };

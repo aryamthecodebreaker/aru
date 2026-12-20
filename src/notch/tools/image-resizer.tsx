@@ -10,5 +10,5 @@ export const tool: ToolDef = {
   platforms: ["windows", "mac", "linux"],
   status: "ready",
   panel: "converter",
-  words: ["resize image", "shrink photo", "image converter"],
+  words: ["resize photos", "resize image", "shrink photo", "image converter"],
 };

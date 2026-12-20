@@ -132,6 +132,6 @@ export const tool: ToolDef = {
   icon: Layers,
   platforms: ["windows", "mac"],
   status: "ready",
-  words: ["workspaces", "launch set", "open apps", "layout"],
+  words: ["open apps together", "workspaces", "launch set", "open apps", "layout"],
   Comp: AppSets,
 };

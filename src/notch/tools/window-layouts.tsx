@@ -151,6 +151,6 @@ export const tool: ToolDef = {
   icon: LayoutDashboard,
   platforms: ["windows", "mac"],
   status: "ready",
-  words: ["fancyzones", "snap", "zones", "tile windows", "rectangle", "split screen"],
+  words: ["arrange windows", "fancyzones", "snap", "zones", "tile windows", "rectangle", "split screen"],
   Comp: WindowLayouts,
 };

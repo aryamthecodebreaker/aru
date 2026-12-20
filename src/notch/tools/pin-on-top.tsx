@@ -72,6 +72,6 @@ export const tool: ToolDef = {
   icon: Pin,
   platforms: ["windows"],
   status: "ready",
-  words: ["always on top", "float window", "pin window", "keep on top"],
+  words: ["keep window visible", "always on top", "float window", "pin window", "keep on top"],
   Comp: PinOnTop,
 };

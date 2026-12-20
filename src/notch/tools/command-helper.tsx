@@ -89,6 +89,6 @@ export const tool: ToolDef = {
   icon: SquareTerminal,
   platforms: ["windows", "mac"],
   status: "ready",
-  words: ["command not found", "winget", "powershell", "brew", "terminal"],
+  words: ["missing command", "command not found", "winget", "powershell", "brew", "terminal"],
   Comp: CommandHelper,
 };

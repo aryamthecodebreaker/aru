@@ -11,5 +11,5 @@ export const tool: ToolDef = {
   platforms: ["windows", "mac", "linux"],
   status: "ready",
   run: () => api.commandOpen(),
-  words: ["command palette", "search"],
+  words: ["calculate and convert", "command palette", "search"],
 };

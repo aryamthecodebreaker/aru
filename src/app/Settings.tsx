@@ -1,3 +1,4 @@
+import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -382,6 +383,7 @@ function AccountsSection() {
 
   return (
     <Group title="Email accounts" note={`Mail, Calendar and the money ledger come from here. Passwords and calendar links stay in ${SECRET_STORE} on ${THIS_COMPUTER}.`}>
+      <Retry label="email settings" sources={[ready, accounts]} />
       {list.map((a: Account) => (
         <div key={a.email} className="srow acct-row">
           <span className="acct-dot" style={{ background: a.color }} aria-hidden />

@@ -97,6 +97,6 @@ export const tool: ToolDef = {
   icon: BookKey,
   platforms: ["windows", "mac"],
   status: "ready",
-  words: ["shortcut guide", "keyboard shortcuts", "hotkeys", "cheat sheet"],
+  words: ["show hotkeys", "shortcut guide", "keyboard shortcuts", "hotkeys", "cheat sheet"],
   Comp: ShortcutSheet,
 };

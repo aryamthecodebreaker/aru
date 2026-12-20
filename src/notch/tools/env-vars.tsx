@@ -304,6 +304,6 @@ export const tool: ToolDef = {
   icon: Variable,
   platforms: ["windows"],
   status: "ready",
-  words: ["env", "path variable", "environment", "java home", "system variables"],
+  words: ["edit path", "env", "path variable", "environment", "java home", "system variables"],
   Comp: EnvVars,
 };

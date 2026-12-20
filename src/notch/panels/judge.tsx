@@ -18,7 +18,7 @@ export function JudgeControls({ agents, connected }: { agents: Agent[]; connecte
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const state = status.data;
-  if (!state) return status.error ? <p role="alert">{status.error}</p> : null;
+  if (!state) return status.error ? <p role="alert">{status.error} <button className="btn sm" disabled={status.loading} onClick={() => void status.reload()}>Retry</button></p> : null;
   const enabled = connected && s["agents.approve"] === "1";
   const sessions = agents.filter((a) => a.tool === "claude" && a.cwd);
   const key = (a: Agent) => JSON.stringify([a.id, a.cwd]);
@@ -61,21 +61,21 @@ export function JudgeControls({ agents, connected }: { agents: Agent[]; connecte
       {enabled && state.mode === "assisted" && !configuring && <small className="muted">Judge suggests a decision for each new Claude Code prompt. You decide.</small>}
       {state.mode === "auto" && (
         <div className="judge-row">
-          <span className="truncate" title={state.cwd ?? ""}>Auto · {state.cwd} · {state.session?.slice(0, 8)}</span>
+          <span className="truncate" title={[state.cwd, state.session].filter(Boolean).join(" · ")}>Auto · {state.cwd} · {state.session?.slice(0, 8)}</span>
           <button className="btn sm" disabled={busy} onClick={() => choose("manual")}>Stop Auto</button>
         </div>
       )}
       {enabled && configuring && (
         <div className="judge-confirm">
           <p>Experimental Auto applies to one Claude Code CLI session. It can allow project source reads and deny recognized risks. Other requests still ask. Only trust a folder whose source files can be shared with Claude.</p>
-          <select aria-label="Claude Code session" value={selected ? choice : ""} onChange={(e) => setChoice(e.target.value)}>
+          <select disabled={busy} aria-label="Claude Code session" value={selected ? choice : ""} onChange={(e) => setChoice(e.target.value)}>
             <option value="">{sessions.length ? "Choose a session…" : "Start a Claude Code session first"}</option>
             {sessions.map((a) => <option key={key(a)} value={key(a)}>{a.project} · {a.id.slice(0, 8)} · {a.cwd}</option>)}
           </select>
           {selected && <code>{selected.cwd} · {selected.id}</code>}
           <div className="judge-row">
             <small className="muted">Resets on restart. Only affects new prompts.</small>
-            <button className="btn sm ghost" disabled={busy} onClick={() => { setConfiguring(false); setError(""); }}>Cancel</button>
+            <button className="btn sm ghost" disabled={busy} onClick={() => { setConfiguring(false); setChoice(""); setError(""); }}>Cancel</button>
             <button className="btn sm primary" disabled={!selected || busy} onClick={() => selected && void run(() => api.judgeConfigure("auto", selected))}>Enable Auto</button>
           </div>
         </div>

@@ -21,6 +21,6 @@ export const tool: ToolDef = {
   icon: Move,
   platforms: ["windows"],
   status: "ready",
-  words: ["move window", "alt drag", "resize", "grab"],
+  words: ["move without title bar", "move window", "alt drag", "resize", "grab"],
   Comp: DragScreen,
 };

@@ -37,6 +37,6 @@ export const tool: ToolDef = {
   icon: Ruler,
   platforms: ["windows", "mac"],
   status: "ready",
-  words: ["measure", "pixels", "ruler", "distance", "spacing"],
+  words: ["measure pixels", "measure", "pixels", "ruler", "distance", "spacing"],
   Comp: RulerScreen,
 };

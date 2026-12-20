@@ -1,3 +1,4 @@
+import { Retry } from "../ui/Retry";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { renderNote } from "../lib/note";
@@ -23,6 +24,7 @@ export function VaultView() {
   };
 
   if (vaults.loading && !vaults.data) return <div className="empty"><Spinner /></div>;
+  if (!root && vaults.error) return <div className="empty"><Retry label="vault folders" sources={[vaults]} /></div>;
   if (!root)
     return (
       <div className="empty">
@@ -112,12 +114,13 @@ function VaultPane({ root, onRemove, children }: { root: string; onRemove: () =>
       )}
       <div className="vault-tree">
         {tree.error ? (
-          <Notice>{tree.error}</Notice>
+          <Retry label="vault contents" sources={[tree]} />
         ) : dq ? (
           <ul className="list">
-            {hits.loading && <Spinner />}
-            {hits.data?.length === 0 && <li className="muted pad">No notes mention “{dq}”.</li>}
-            {hits.data?.map((h, i) => (
+            {hits.error && <li><Retry label="search results" sources={[hits]} /></li>}
+            {(hits.loading || q.trim() !== dq) && <li><Spinner /></li>}
+            {!hits.loading && !hits.error && q.trim() === dq && hits.data?.length === 0 && <li className="muted pad">No notes mention “{dq}”.</li>}
+            {!hits.loading && !hits.error && q.trim() === dq && hits.data?.map((h, i) => (
               <li key={h.rel + i}>
                 <button className={`hit ${picked === h.rel ? "on" : ""}`} onClick={() => setPicked(h.rel)}>
                   <span className="truncate">{h.rel.replace(/\.md$/i, "")}</span>

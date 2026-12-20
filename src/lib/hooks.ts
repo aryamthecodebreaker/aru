@@ -75,6 +75,18 @@ let loaded = false;
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
 
+function applySetting(key: string, value: string) {
+  settings = { ...settings, [key]: value };
+  notify();
+}
+
+// Text editors keep their own drafts. Publish to the ticker and other
+// consumers only after the local write succeeds.
+export async function saveSetting(key: string, value: string) {
+  await api.settingsSet(key, value);
+  if (settings[key] !== value) applySetting(key, value);
+}
+
 function ensureLoaded() {
   if (loaded) return;
   loaded = true;
@@ -85,10 +97,7 @@ function ensureLoaded() {
       notify();
     })
     .catch(() => {});
-  on<[string, string]>("settings:changed", ([k, v]) => {
-    settings = { ...settings, [k]: v };
-    notify();
-  });
+  on<[string, string]>("settings:changed", ([k, v]) => applySetting(k, v));
 }
 
 export function useSettings() {
@@ -101,8 +110,7 @@ export function useSettings() {
     () => settings,
   );
   const set = useCallback(async (key: string, value: string) => {
-    settings = { ...settings, [key]: value };
-    notify();
+    applySetting(key, value);
     await api.settingsSet(key, value);
   }, []);
   return { s: snap, set };

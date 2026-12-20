@@ -1,3 +1,4 @@
+import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Archive, ExternalLink, MailOpen, Paperclip, Plus, RefreshCw, Search, Star, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -29,6 +30,8 @@ export function InboxView({ account, unread, onAccount, goSettings }: Props) {
   // No email yet: say so calmly and let the person choose to connect. The
   // form only appears once they ask for it, so a first run that skipped
   // the tour doesn't land on a sign-in form.
+  if (!setup && accounts.error && !accounts.data)
+    return <div className="empty"><Retry label="email accounts" sources={[accounts]} /></div>;
   if (accounts.data?.length === 0 && !setup)
     return (
       <div className="empty first-run">
@@ -163,7 +166,8 @@ function MailPane({ accounts, colors, showAccount }: { accounts: string[]; color
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, [contenteditable]") || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.defaultPrevented || e.isComposing || t.closest("input, textarea, select, [contenteditable], [role=dialog]") || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.repeat && ["#", "Delete", "e", "s", "u"].includes(e.key)) return;
       const { msgs, open, act, setOpen } = keys.current;
       const i = open ? msgs.findIndex((m) => m.id === open.id) : -1;
       if (e.key === "j" || e.key === "ArrowDown") setOpen(msgs[Math.min(i + 1, msgs.length - 1)] ?? null);

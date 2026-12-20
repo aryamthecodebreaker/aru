@@ -148,6 +148,74 @@ const step = async (page) => {
   await page.waitForTimeout(200);
 };
 
+// Save, switch away immediately and read back the actual stored values.
+await scenario("write-switch", "w=notch", async (page) => {
+  await openBoard(page, "Scratchpad");
+  const pad = page.locator(".scratch textarea");
+  await pad.fill("😀".repeat(5001));
+  await page.locator(".scratch [role=alert]").waitFor({ timeout: 2000 });
+  await pad.fill("First draft");
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "LED message" }).click();
+  await page.locator(".msgp input[aria-label=Message]").fill("Back at 5");
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "Scratchpad" }).click();
+  if (await pad.inputValue() !== "First draft") return "scratchpad lost the last edit";
+  const saved = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_all"));
+  if (saved.scratchpad !== "First draft" || saved["message.text"] !== "Back at 5") return "panel switch lost a save";
+  return "";
+});
+
+await scenario("write-note-retry", "w=notch&fixture=note-retry", async (page) => {
+  await openBoard(page, "Notes");
+  const input = page.locator(".notesp-new textarea");
+  const add = page.locator(".notesp-new .primary");
+  await input.fill("Keep this draft");
+  await add.click();
+  await page.locator(".notesp-new [role=alert]").waitFor({ timeout: 2000 });
+  if (await input.inputValue() !== "Keep this draft") return "failed save cleared the note";
+  await add.click();
+  await page.locator(".note-text", { hasText: "Keep this draft" }).waitFor({ timeout: 2000 });
+  if (await input.inputValue() || await page.locator(".notesp-new [role=alert]").count()) return "retry left stale editor state";
+  return "";
+});
+
+await scenario("system-delete-in-search", "w=notch", async (page) => {
+  await openBoard(page, "System");
+  await page.locator("button.tm-row", { hasText: "Browser" }).first().click();
+  const search = page.getByLabel("Search processes");
+  await search.fill("Brows");
+  await search.press("Home");
+  await search.press("Delete");
+  if (await search.inputValue() !== "rows") return "Delete didn't edit the search text";
+  if (await page.evaluate(() => window.__aruEnded)) return "editing search ended a process";
+  return "";
+});
+
+await scenario("tools-ranking", "w=notch", async (page) => {
+  await openBoard(page, "Tools");
+  const input = page.getByLabel("Find a tool");
+  await input.fill("zones compare");
+  await input.press("ArrowDown");
+  if (!await page.locator('[data-tool="world-clock"]:focus').count()) return "wrong first result";
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "All tools", exact: true }).click();
+  if (!await page.locator('[data-tool="world-clock"]:focus').count()) return "lost focus after returning to tools";
+  await input.press("Escape");
+  if (await input.inputValue()) return "Escape did not clear tool search";
+  return "";
+});
+
+await scenario("sound-fade-return", "w=notch", async (page) => {
+  await openBoard(page, "Sounds");
+  const fade = page.getByRole("group", { name: "Fade out after" }).getByText("30 min", { exact: true });
+  await fade.click();
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "Sounds" }).click();
+  if (await fade.getAttribute("aria-pressed") !== "true") return "active fade time was lost";
+  return "";
+});
+
 // M01: every account fails to sync. Home must not say all read.
 await scenario("M01-mail-offline", "w=notch&fixture=mail-offline", async (page) => {
   await openBoard(page);
@@ -222,6 +290,10 @@ await scenario("P02-allow-undelivered", "w=notch&fixture=undelivered", async (pa
 // T00: start, pause, resume and stop a timer.
 await scenario("T00-timer-controls", "w=notch", async (page) => {
   await openBoard(page, "Timers");
+  for (const value of ["-1", "0.001", "1441", "1.2.3"]) {
+    await page.getByLabel("Custom minutes").fill(value);
+    if (await page.getByLabel("Start custom countdown").isEnabled()) return "accepted invalid countdown " + value;
+  }
   await page.getByLabel("Custom minutes").fill("7");
   await page.getByRole("button", { name: "Start custom countdown" }).click();
   await page.waitForTimeout(300);

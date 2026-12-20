@@ -45,7 +45,8 @@ export function MailPanel() {
   );
   if (!accounts.length) return <NotConnected what="your unread mail" />;
   const colors = Object.fromEntries(accounts.map((a) => [a.email, a.color]));
-  const msgs = (latest.data?.messages ?? []).slice(0, 6);
+  const msgs = (latest.data?.messages ?? []).filter((m) => ok.includes(m.account)).slice(0, 6);
+  const failed = latest.error || Object.keys(latest.data?.errors ?? {}).some((email) => ok.includes(email));
   return (
     <div className="mailp">
       <div className="mailp-total">
@@ -62,6 +63,7 @@ export function MailPanel() {
         </ul>
       </div>
       <ul className="list mailp-msgs" aria-label="Newest unread mail">
+        {failed && <li role="alert">Some messages couldn’t load. <button className="btn sm" disabled={latest.loading} onClick={() => void latest.reload()}>Retry</button></li>}
         {msgs.map((m) => (
           <li key={`${m.account}/${m.id}`}>
             <button className="mailp-row" onClick={() => void api.openMain(`inbox:${m.account}`)}>
@@ -76,7 +78,7 @@ export function MailPanel() {
             </button>
           </li>
         ))}
-        {!msgs.length && (
+        {!msgs.length && !failed && (
           <li className="empty faint">{(latest.loading && !latest.data) || mail.state === "checking"
               ? "Loading your mail…"
               : mail.state === "unavailable"
@@ -204,6 +206,7 @@ function Reconnect({ account }: { account: string }) {
 
 export function CalendarPanel() {
   const { accounts, events, calStatus } = useNotch();
+  const [joinError, setJoinError] = useState(false);
   const now = useNow(30_000);
   // My events work without any account, so only an empty calendar asks for one.
   if (!accounts.length && !events.length) return <NotConnected what="your next week of events" />;
@@ -223,6 +226,7 @@ export function CalendarPanel() {
   return (
     <div className="calp">
       <CalAttention status={calStatus} />
+      {joinError && <p role="alert">Couldn’t open the meeting. Copy its link and open it in your browser.</p>}
       {groupByDay(upcoming).map(([day, list]) => (
         <section key={day} className="calp-day">
           <h2 className="calp-date">
@@ -237,7 +241,7 @@ export function CalendarPanel() {
                 <li key={e.account + e.id} className={`calp-ev ${live ? "live" : ""}`}>
                   <span className="calp-bar" style={{ background: e.color }} aria-hidden />
                   <span className="calp-time num">{e.all_day ? "All day" : time(e.start * 1000)}</span>
-                  <span className="grow truncate">
+                  <span className="grow truncate" title={[e.title, e.location].filter(Boolean).join(" · ")}>
                     <Linked text={e.title} />
                     {/* A location that's only the meeting link repeats the Join button. */}
                     {e.location && !(join && e.location.trim() === join) && (
@@ -251,7 +255,7 @@ export function CalendarPanel() {
                   {join && (
                     <>
                       <CopyLink url={join} label="Copy meeting link" />
-                      <button className="btn sm" title={join} onClick={() => void openUrl(join)}>
+                      <button className="btn sm" title={join} aria-label={`Join ${e.title}`} onClick={() => { setJoinError(false); void openUrl(join).catch(() => setJoinError(true)); }}>
                         <Video /> Join
                       </button>
                     </>
@@ -291,14 +295,21 @@ export function MoneyPanel() {
 
   return (
     <div className="moneyp">
+      {(sum.error || recent.error || subs.error) && (
+        <p role="alert">Some receipt data couldn’t load. <button className="btn sm" onClick={() => {
+          void sum.reload();
+          void recent.reload();
+          void subs.reload();
+        }}>Retry</button></p>
+      )}
       <div className="moneyp-totals">
         <div>
           <h2 className="bay-h">In this month</h2>
-          <Led text={moneyShort(inr?.income_minor ?? 0, cur)} dot={4.5} />
+          <Led text={sum.data ? moneyShort(inr?.income_minor ?? 0, cur) : "--"} dot={4.5} />
         </div>
         <div>
           <h2 className="bay-h">Spent this month</h2>
-          <Led text={moneyShort(inr?.spent_minor ?? 0, cur)} dot={4.5} />
+          <Led text={sum.data ? moneyShort(inr?.spent_minor ?? 0, cur) : "--"} dot={4.5} />
         </div>
         {others.map((t) => (
           <p key={t.currency} className="faint">

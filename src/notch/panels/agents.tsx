@@ -20,7 +20,7 @@ const WORD: Record<Agent["state"], string> = {
 export function AgentsPanel() {
   const { agents, usage, refreshUsage } = useNotch();
   const now = useNow(1000);
-  const asks = agents.filter((a) => a.ask);
+  const asks = agents.filter((a) => a.ask).sort((a, b) => a.ask!.until - b.ask!.until);
 
   const judge = <JudgeControls agents={agents} connected={!!usage?.claude_connected} />;
 
@@ -66,7 +66,7 @@ export function AgentsPanel() {
             <span className="truncate faint" title={a.note ?? a.prompt ?? ""}>
               {a.note ?? a.prompt ?? (a.state === "ready" ? "Waiting for a prompt" : a.tool === "codex" && a.state === "working" ? "Codex task" : "")}
             </span>
-            <span className="num faint">{duration(now / 1000 - a.since)}</span>
+            <span className="num faint">{duration(Math.max(0, now / 1000 - a.since))}</span>
           </li>
         ))}
       </ul>

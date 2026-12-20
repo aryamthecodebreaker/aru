@@ -144,6 +144,6 @@ export const tool: ToolDef = {
   icon: FilePlus,
   platforms: ["windows", "mac", "linux"],
   status: "ready",
-  words: ["new plus", "new file", "template", "new folder", "starter project"],
+  words: ["create from template", "new plus", "new file", "template", "new folder", "starter project"],
   Comp: FileTemplates,
 };

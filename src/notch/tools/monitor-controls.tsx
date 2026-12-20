@@ -115,6 +115,6 @@ export const tool: ToolDef = {
   icon: Monitor,
   platforms: ["windows"],
   status: "ready",
-  words: ["power display", "brightness", "ddc", "contrast", "input source", "monitor"],
+  words: ["change monitor input", "power display", "brightness", "ddc", "contrast", "input source", "monitor"],
   Comp: MonitorControls,
 };

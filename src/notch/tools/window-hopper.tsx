@@ -93,6 +93,6 @@ export const tool: ToolDef = {
   icon: AppWindow,
   platforms: ["windows", "mac"],
   status: "ready",
-  words: ["switch windows", "same app windows", "window walker", "alt tab"],
+  words: ["cycle app windows", "switch windows", "same app windows", "window walker", "alt tab"],
   Comp: WindowHopper,
 };

@@ -25,6 +25,9 @@ export function TimersPanel() {
   const pomo = timers.find((t) => t.kind === "focus" || t.kind === "break");
   const countdowns = timers.filter((t) => t.kind === "timer");
   const [custom, setCustom] = useState("");
+  const minutes = Number(custom.trim().replace(",", "."));
+  const seconds = Math.round(minutes * 60);
+  const valid = /^\d*(?:[.,]\d+)?$/.test(custom.trim()) && seconds >= 1 && minutes <= 1440;
 
   return (
     <div className="tp">
@@ -68,15 +71,13 @@ export function TimersPanel() {
             className="row"
             onSubmit={(e) => {
               e.preventDefault();
-              const m = Number(custom);
-              if (m > 0 && m <= 24 * 60) {
-                void run(api.timerStart(`${m} min`, "timer", Math.round(m * 60)));
-                setCustom("");
-              }
+              if (!valid) return;
+              void run(api.timerStart(`${minutes} min`, "timer", seconds));
+              setCustom("");
             }}
           >
-            <input className="field tp-custom" inputMode="decimal" placeholder="Min" value={custom} onChange={(e) => setCustom(e.target.value.replace(/[^\d.]/g, ""))} aria-label="Custom minutes" />
-            <button className="icon-btn" aria-label="Start custom countdown" disabled={!Number(custom)}>
+            <input className="field tp-custom" inputMode="decimal" placeholder="Min" value={custom} onChange={(e) => setCustom(e.target.value)} aria-invalid={!!custom && !valid} title="Enter minutes, from 1 second to 24 hours" aria-label="Custom minutes" />
+            <button className="icon-btn" aria-label="Start custom countdown" disabled={!valid}>
               <Plus />
             </button>
           </form>
@@ -131,7 +132,7 @@ function TimerButtons({ t, run }: { t: Timer; run: (p: Promise<unknown>) => void
 
 function Stopwatch({ now }: { now: number }) {
   const w = watch.use();
-  const elapsed = w.base + (w.startedAt ? now - w.startedAt : 0);
+  const elapsed = w.base + (w.startedAt ? Math.max(0, now - w.startedAt) : 0);
   const fmt = (ms: number) => `${clock(ms)}.${Math.floor((ms % 1000) / 100)}`;
   return (
     <section className="tp-cell">
@@ -146,7 +147,7 @@ function Stopwatch({ now }: { now: number }) {
         >
           {w.startedAt ? <Pause /> : <Play />} {w.startedAt ? "Pause" : elapsed ? "Resume" : "Start"}
         </button>
-        <button className="btn sm" disabled={!w.startedAt} onClick={() => watch.set((s) => ({ ...s, laps: [elapsed, ...s.laps] }))}>
+        <button className="btn sm" disabled={!w.startedAt} onClick={() => watch.set((s) => ({ ...s, laps: [s.base + (s.startedAt ? Math.max(0, Date.now() - s.startedAt) : 0), ...s.laps] }))}>
           <Flag /> Lap
         </button>
         <button className="btn ghost sm" disabled={!elapsed} onClick={() => watch.set({ startedAt: null, base: 0, laps: [] })}>
@@ -172,9 +173,24 @@ function Hydration() {
   const on = s["hydration.on"] === "1";
   const every = Number(s["hydration.minutes"]) || 45;
   const w = water.data;
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const change = async (delta: number) => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      water.set(await api.waterAdd(delta));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <section className="tp-cell">
       <h2 className="bay-h">Hydration</h2>
+      {(error || (water.error && !w)) && <Notice>{error || water.error}</Notice>}
       <div className="row">
         <Led text={w ? `${w.today}/${w.goal}` : "-"} dot={4} />
         <span className="faint">glasses today</span>
@@ -183,10 +199,10 @@ function Hydration() {
         {w && Array.from({ length: Math.max(w.goal, w.today) }, (_, i) => <Droplet key={i} className={i < w.today ? "amber" : "faint"} width={14} />)}
       </div>
       <div className="row">
-        <button className="btn primary sm" onClick={() => void api.waterAdd(1).then(water.set)}>
+        <button className="btn primary sm" disabled={saving || water.loading} onClick={() => void change(1)}>
           <Droplet /> I drank
         </button>
-        <button className="btn ghost sm" disabled={!w?.today} onClick={() => void api.waterAdd(-1).then(water.set)}>
+        <button className="btn ghost sm" disabled={!w?.today || saving} onClick={() => void change(-1)}>
           Undo
         </button>
       </div>

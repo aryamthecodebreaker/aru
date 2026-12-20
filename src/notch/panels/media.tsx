@@ -35,12 +35,17 @@ export function MediaPanel() {
   const { media } = useNotch();
   const { s, set } = useSettings();
   const now = useNow(1000);
+  const [controlError, setControlError] = useState<string | null>(null);
+  const control = (action: "prev" | "toggle" | "next") => {
+    setControlError(null);
+    void api.mediaControl(action).catch((e) => setControlError(errText(e)));
+  };
   // Windows reports the position only now and then; count forward locally.
   const [anchor, setAnchor] = useState<{ pos: number; at: number } | null>(null);
   useEffect(() => {
     setAnchor(media?.position_s != null ? { pos: media.position_s, at: Date.now() } : null);
   }, [media?.position_s, media?.title]);
-  const pos = anchor ? Math.min(media?.duration_s ?? Infinity, anchor.pos + (media?.playing ? (now - anchor.at) / 1000 : 0)) : null;
+  const pos = anchor ? Math.min(media?.duration_s ?? Infinity, anchor.pos + (media?.playing ? Math.max(0, now - anchor.at) / 1000 : 0)) : null;
   const alerts = s["alert.media"] !== "0";
 
   if (!media?.title) {
@@ -76,16 +81,17 @@ export function MediaPanel() {
           </div>
         )}
         <div className="np-controls">
-          <button className="icon-btn lg" aria-label="Previous" onClick={() => void api.mediaControl("prev")}>
+          <button className="icon-btn lg" aria-label="Previous" onClick={() => control("prev")}>
             <SkipBack />
           </button>
-          <button className="np-play" aria-label={media.playing ? "Pause" : "Play"} onClick={() => void api.mediaControl("toggle")}>
+          <button className="np-play" aria-label={media.playing ? "Pause" : "Play"} onClick={() => control("toggle")}>
             {media.playing ? <Pause /> : <Play />}
           </button>
-          <button className="icon-btn lg" aria-label="Next" onClick={() => void api.mediaControl("next")}>
+          <button className="icon-btn lg" aria-label="Next" onClick={() => control("next")}>
             <SkipForward />
           </button>
         </div>
+        {controlError && <Notice>{controlError}</Notice>}
         <label className="row np-alerts">
           <Switch on={alerts} onChange={(v) => void set("alert.media", v ? "1" : "0")} label="Show new tracks on the notch" />
           <span className="muted">Pop up new tracks on the notch</span>
@@ -113,7 +119,11 @@ export function VolumePanel() {
     const id = window.setInterval(load, 4000);
     return () => window.clearInterval(id);
   }, []);
-  const act = (p: Promise<void>) => p.catch((e) => setErr(errText(e)));
+  const act = (p: Promise<void>) => p.catch(async (e) => {
+    // The slider and mute controls update optimistically. Restore the device state on failure.
+    await load();
+    setErr(errText(e));
+  });
 
   if (!m) return err ? <div className="empty"><p>{err}</p></div> : <div className="empty"><Spinner /></div>;
   return (
@@ -208,7 +218,6 @@ const SOUND_ICON: Record<SoundId, LucideIcon> = {
 export function SoundsPanel() {
   const st = soundState.use();
   const now = useNow(15_000);
-  const [fade, setFade] = useState(0);
   return (
     <div className="sounds">
       <div className="sound-grid">
@@ -231,11 +240,8 @@ export function SoundsPanel() {
         <span className="muted">Fade out</span>
         <Seg
           label="Fade out after"
-          value={fade}
-          onChange={(v) => {
-            setFade(v);
-            fadeOutIn(v);
-          }}
+          value={st.fadeMinutes}
+          onChange={fadeOutIn}
           options={[
             { value: 0, label: "Off" },
             { value: 15, label: "15 min" },

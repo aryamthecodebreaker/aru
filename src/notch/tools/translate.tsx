@@ -84,6 +84,6 @@ export const tool: ToolDef = {
   icon: Languages,
   platforms: ["windows", "mac", "linux"],
   status: "ready",
-  words: ["language", "hindi", "tamil", "telugu", "bengali", "marathi", "translator"],
+  words: ["translate text", "language", "hindi", "tamil", "telugu", "bengali", "marathi", "translator"],
   Comp: Translate,
 };

@@ -141,6 +141,6 @@ export const tool: ToolDef = {
   icon: Server,
   platforms: ["windows", "mac"],
   status: "ready",
-  words: ["hosts editor", "dns", "block site", "etc hosts", "local domain"],
+  words: ["edit local hosts", "hosts editor", "dns", "block site", "etc hosts", "local domain"],
   Comp: HostsEditor,
 };

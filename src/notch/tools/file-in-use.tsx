@@ -135,6 +135,6 @@ export const tool: ToolDef = {
   icon: FileLock,
   platforms: ["windows", "mac", "linux"],
   status: "ready",
-  words: ["file locksmith", "locked file", "in use", "can't delete", "open in another program"],
+  words: ["who locked my file", "file locksmith", "locked file", "in use", "can't delete", "open in another program"],
   Comp: FileInUse,
 };

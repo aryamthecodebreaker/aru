@@ -287,6 +287,6 @@ export const tool: ToolDef = {
   icon: Eye,
   platforms: ["windows", "mac", "linux"],
   status: "ready",
-  words: ["peek", "preview", "view file", "open pdf", "see image"],
+  words: ["preview a file", "peek", "preview", "view file", "open pdf", "see image"],
   Comp: QuickLook,
 };
