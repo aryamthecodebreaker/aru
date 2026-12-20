@@ -82,6 +82,11 @@ describe("numbers and time", () => {
     expect(mailDate(new Date(2026, 11, 1, 9).getTime(), now)).toBe("Tue");
     expect(mailDate(new Date(2025, 0, 5).getTime(), now)).toBe("5 Jan 2025");
   });
+  it("mail dates in the future are not weekdays", () => {
+    const now = new Date(2026, 11, 3, 18, 0).getTime();
+    expect(mailDate(now + 3 * 86_400_000, now)).toBe("6 Dec");
+    expect(mailDate(now + 365 * 86_400_000, now)).toBe("3 Dec 2027");
+  });
   it("iso day is local", () => {
     expect(isoDay(new Date(2026, 0, 9, 23, 59).getTime())).toBe("2026-01-09");
   });

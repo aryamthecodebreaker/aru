@@ -166,7 +166,8 @@ export function time(ms: number): string {
 /** Mail list date: time if today, "Tue" within a week, else "3 Dec". */
 export function mailDate(ms: number, nowMs = Date.now()): string {
   if (startOfDay(ms) === startOfDay(nowMs)) return time(ms);
-  if (nowMs - ms < 6 * 86_400_000) return weekdayShort(ms);
+  const age = nowMs - ms;
+  if (age >= 0 && age < 6 * 86_400_000) return weekdayShort(ms);
   return dayMonth(ms, nowMs);
 }
 
