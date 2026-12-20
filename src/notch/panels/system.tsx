@@ -25,7 +25,7 @@ import {
   type ProcGroup,
   type ProcSnapshot,
 } from "../../lib/api";
-import { bytes, dayLong, duration, hourLabel, isoDay, relative, tempC, weekdayNarrow, weekdayShort } from "../../lib/format";
+import { bytes, dayLong, duration, hourLabel, isoDay, relative, tempC, weekdayNarrow, weekdayShort, windSpeed } from "../../lib/format";
 import { useAsync, useDebounced, useNow, useSettings } from "../../lib/hooks";
 import { Meter, Notice, Seg, Spinner, Switch } from "../../ui/controls";
 import { CollectControl } from "../../ui/collect";
@@ -858,7 +858,7 @@ export function WeatherPanel() {
           </div>
           <div>
             <dt>Wind</dt>
-            <dd>{Math.round(w.wind_kmh)} km/h</dd>
+            <dd>{windSpeed(w.wind_kmh, unit)}</dd>
           </div>
           <div>
             <dt>Rain</dt>
