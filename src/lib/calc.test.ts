@@ -17,6 +17,26 @@ describe("calc", () => {
     expect(calc("10 % 3")).toBe(1);
     expect(calc("100 - 20%")).toBe(80);
   });
+  it.each([
+    ["100 / 20%", 500],
+    ["100 + 2 * 50%", 101],
+    ["100 + 10 * 20%", 102],
+    ["100 - 10 * 20%", 98],
+    ["200 - 100 / 20%", -300],
+    ["20% ^ 2", 0.04],
+    ["2 ^ 20%", 2 ** 0.2],
+  ])("binds a percentage to its operand in %s", (input, expected) => {
+    expect(calc(input)).not.toBeNull();
+    expect(calc(input)).toBeCloseTo(expected);
+  });
+  it("keeps standalone percentages relative and retains modulo", () => {
+    expect(calc("100 + 20%")).toBe(120);
+    expect(calc("100 - 20%")).toBe(80);
+    expect(calc("100 + (-5)%")).toBe(95);
+    expect(calc("100 + (20%)")).toBeCloseTo(100.2);
+    expect(calc("10 % (2 + 1)")).toBe(1);
+    expect(calc("20% * 50")).toBe(10);
+  });
   it("reads friendly input", () => {
     expect(calc("12,500 * 2")).toBe(25000);
     expect(calc("3 x 4")).toBe(12);
