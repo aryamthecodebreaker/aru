@@ -194,8 +194,9 @@ pub fn plan(paths: &[String], o: &Options) -> Result<Vec<PlanItem>, String> {
         items.push(PlanItem { from: p.clone(), to, name_from: name, name_to: to_name, changed, problem });
     }
     // Two files ending up with the same name, or a new name that is taken by
-    // a file that isn't in this batch.
-    let sources: HashSet<String> = items.iter().map(|i| i.from.to_lowercase()).collect();
+    // a file that isn't moving (unchanged items stay where they are).
+    let sources: HashSet<String> =
+        items.iter().filter(|i| i.changed).map(|i| i.from.to_lowercase()).collect();
     let mut seen: HashMap<String, usize> = HashMap::new();
     for idx in 0..items.len() {
         if !items[idx].changed || items[idx].problem.is_some() {
@@ -399,6 +400,34 @@ mod tests {
     }
 
     #[test]
+    fn renaming_onto_an_unchanged_batch_file_is_a_clash() {
+        let dir = std::env::temp_dir().join(format!("aru-rename-clash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.txt");
+        let b = dir.join("b.txt");
+        std::fs::write(&a, "A").unwrap();
+        std::fs::write(&b, "B").unwrap();
+        let s = |p: &PathBuf| p.to_string_lossy().into_owned();
+
+        // b.txt -> a.txt, but a.txt is in the batch and does not move.
+        let items = plan(
+            &[s(&a), s(&b)],
+            &Options { find: "^b$".into(), replace: "a".into(), regex: true, ..o() },
+        )
+        .unwrap();
+        assert!(!items[0].changed);
+        assert!(items[1].changed);
+        assert!(items[1].problem.as_deref().unwrap().contains("already"), "{:?}", items[1].problem);
+        let out = apply(&items);
+        assert!(out.renamed.is_empty());
+        assert!(out.failed.is_empty());
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "A");
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "B");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn swap_case_change_clash_and_undo_on_disk() {
         let dir = std::env::temp_dir().join(format!("aru-rename-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -413,7 +442,9 @@ mod tests {
 
         // Swap a and b with a regex that maps a->b and b->a.
         let mut items = plan(&[s(&a), s(&b)], &Options { find: "^a$".into(), replace: "b".into(), regex: true, ..o() }).unwrap();
-        // b -> a manually so it's a real swap.
+        // b -> a manually so it's a real swap. Preview flagged a->b as a clash
+        // with the still-unmoved b; both are moving now, so clear both.
+        items[0].problem = None;
         items[1].to = s(&a);
         items[1].name_to = "a.txt".into();
         items[1].changed = true;
