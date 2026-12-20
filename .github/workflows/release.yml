@@ -17,6 +17,10 @@ name: Release
 on:
   push:
     tags: ["v*"]
+    # An experimental release PR is published on merge only with the
+    # explicit marker below. GitHub skips path filters for tag pushes.
+    branches: [main]
+    paths: ["docs/releases/v*-experimental.*.md"]
   workflow_dispatch:
     inputs:
       publish:
@@ -44,6 +48,7 @@ env:
 
 jobs:
   windows:
+    if: github.event_name != 'push' || github.ref_type == 'tag' || startsWith(github.event.head_commit.message, '[experimental] Release v')
     name: Windows installer
     runs-on: windows-latest
     timeout-minutes: 150
@@ -205,6 +210,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    if: github.event_name != 'push' || github.ref_type == 'tag' || startsWith(github.event.head_commit.message, '[experimental] Release v')
     name: Mac disk image
     # GitHub sometimes runs out of Apple-silicon runners; a by-hand run can
     # build the same universal app on an Intel one instead.
@@ -259,6 +265,7 @@ jobs:
           if-no-files-found: error
 
   linux:
+    if: github.event_name != 'push' || github.ref_type == 'tag' || startsWith(github.event.head_commit.message, '[experimental] Release v')
     name: Linux AppImage and .deb
     # The oldest supported Ubuntu LTS, so the packages run on it and anything newer.
     runs-on: ubuntu-22.04
@@ -389,6 +396,21 @@ jobs:
         run: |
           set -euo pipefail
           tag="v${{ steps.files.outputs.version }}"
+          release_flags=()
+          title="Aru $tag"
+          if [[ "$tag" == *-* ]]; then
+            release_flags+=(--prerelease --latest=false)
+            title="Aru $tag (Experimental)"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+              [[ "$GITHUB_REF_NAME" == "$tag" ]] || { echo "Tag must match the app version"; exit 1; }
+            else
+              message=$(jq -r .head_commit.message "$GITHUB_EVENT_PATH")
+              [[ "$GITHUB_REF" == refs/heads/main && "$tag" =~ ^v[0-9]+[.][0-9]+[.][0-9]+-experimental[.][0-9]+$ && "$message" == "[experimental] Release $tag "* && -s "docs/releases/$tag.md" ]] || exit 1
+              [[ "$MAC" == true && "$LINUX" == true ]] || { echo "Waiting for all experimental packages"; exit 1; }
+            fi
+          fi
           repo="https://github.com/${{ github.repository }}"
           # Some browsers block a new, unsigned .exe outright; the same
           # installer in a .zip gets through. SHA256SUMS lets people check files.
@@ -430,11 +452,19 @@ jobs:
             echo
             echo "Already have Aru? It updates itself."
           } > notes.md
+          if [[ "$tag" == *-* ]]; then
+            # Preview downloads are opt-in. Omit stable auto-update text.
+            cp "docs/releases/$tag.md" notes.md
+          fi
           files=(files/*_x64-setup.exe files/*_x64-setup.exe.sig files/latest.json "files/${setup%.exe}.zip" files/SHA256SUMS.txt)
           if [ "$MAC" = "true" ]; then files+=(files/*.dmg files/Aru_universal.app.tar.gz files/Aru_universal.app.tar.gz.sig); fi
           if [ "$LINUX" = "true" ]; then files+=(files/*.AppImage files/*.AppImage.sig files/*.deb files/*.deb.sig); fi
           if gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            if [[ "$tag" == *-* ]]; then
+              echo "Preview already exists. Use a new version to publish a new build."
+              exit 1
+            fi
             gh release upload "$tag" "${files[@]}" --clobber --repo "${{ github.repository }}"
           else
-            gh release create "$tag" "${files[@]}" --title "Aru $tag" --notes-file notes.md --target "$GITHUB_SHA" --repo "${{ github.repository }}"
+            gh release create "$tag" "${files[@]}" "${release_flags[@]}" --title "$title" --notes-file notes.md --target "$GITHUB_SHA" --repo "${{ github.repository }}"
           fi
