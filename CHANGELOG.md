@@ -4,6 +4,10 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.10-experimental.1](docs/releases/v0.3.10-experimental.1.md)
+
+- Experimental Aru Judge adds local Claude Code permission recommendations and opt-in automation for one selected session. Manual remains the default. Codex stays read-only.
+
 ## [0.3.9](docs/releases/v0.3.9.md)
 
 - After the board closed, its whole area stayed hoverable and clickable on some PCs: the notch opened by itself there, swallowed clicks and couldn't be dragged. Closing now always shrinks the area back to the pill, and a notch page that stops answering reloads itself.

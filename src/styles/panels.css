@@ -3140,6 +3140,7 @@ button.bay:hover {
   gap: 8px;
 }
 .judge-row > :first-child { flex: 1; min-width: 85px; }
+.judge-preview { color: var(--amber); font-weight: 500; }
 .judge summary { cursor: pointer; color: var(--ink-2); }
 .judge small, .judge-log, .judge-advice { font-size: 12px; }
 .judge .Block, .judge-advice .Block, .judge [role="alert"] { color: var(--danger); }

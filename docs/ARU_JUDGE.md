@@ -1,4 +1,4 @@
-# Aru Judge
+# Aru Judge (Experimental)
 
 Judge is a local permission helper for Claude Code CLI. It is not a sandbox. It has no model, remote service, account, API key, telemetry or additional runtime. The rules ship with Aru under the same MIT license.
 
