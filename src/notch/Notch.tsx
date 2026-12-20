@@ -43,6 +43,7 @@ import { statsPace } from "./pace";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
 import { CLICK_OPEN_KEY, WAVE_KEY } from "./look";
+import { useFeatures } from "../lib/features";
 
 type Mode = "pill" | "peek" | "open";
 
@@ -120,7 +121,10 @@ function Notch() {
   const pinned = s["notch.pinned"] === "1";
   const side = s["notch.position"] || (IS_MAC ? "center" : "left");
   const beside = side !== "center";
-  const panel = panelById(cmdPanel ?? override ?? s["notch.panel"]) ?? PANELS[0];
+  // A panel switched off in Settings (Features) opens Home instead.
+  const features = useFeatures();
+  const asked = panelById(cmdPanel ?? override ?? s["notch.panel"]);
+  const panel = asked && features.panelOn(asked.id) ? asked : PANELS[0];
 
   const mode: Mode = picking || fontPick ? "peek" : command || hover || pinned ? "open" : peek ? "peek" : "pill";
   const hang = useHang(mode);
@@ -609,7 +613,9 @@ function Board(props: {
   useEffect(() => void api.commandStatus().then(setHotkey).catch(() => {}), []);
   const searchTitle = hotkey?.active ? `Search apps and commands (${prettyHotkey(hotkey.active)})` : "Search apps and commands";
   const { s: settings, set: setSetting } = useSettings();
-  const ids = PANELS.map((x) => x.id);
+  const features = useFeatures();
+  const panels = PANELS.filter((x) => features.panelOn(x.id));
+  const ids = panels.map((x) => x.id);
   const docked = dockIds(settings[DOCK_KEY], ids);
   const dock = docked.map((id) => panelById(id)!).filter(Boolean);
   // A panel that isn't pinned still gets a dock button while it's open.
@@ -649,7 +655,7 @@ function Board(props: {
         {props.apps ? (
           <>
             <div className="apps-grid">
-              {PANELS.map((x) => {
+              {panels.map((x) => {
                 const inDock = docked.includes(x.id);
                 return (
                   <div key={x.id} className="app-cell">
