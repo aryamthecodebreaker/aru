@@ -72,4 +72,15 @@ describe("summarizeUnread", () => {
     expect(s.total).toBe(4);
     expect(mailTicker(s)).toBe("4 UNREAD");
   });
+
+  it("matches account emails case-insensitively", () => {
+    const s = summarizeUnread([acct("User@Example.com")], [row("user@example.com", 3)]);
+    expect(s).toMatchObject({ state: "ok", total: 3, checked: 1, expected: 1, failing: [] });
+  });
+
+  it("matches last-good times case-insensitively", () => {
+    const at = Date.UTC(2026, 11, 16, 9, 12);
+    const s = summarizeUnread([acct("User@Example.com")], [row("user@example.com", 0, "offline")], { "user@example.com": at });
+    expect(s.lastGood).toBe(at);
+  });
 });
