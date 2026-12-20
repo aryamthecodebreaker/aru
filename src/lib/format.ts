@@ -46,7 +46,7 @@ function trim(n: number): string {
 
 /** 1536 -> "1.5 KB" */
 export function bytes(n: number): string {
-  if (!Number.isFinite(n)) return "–";
+  if (!Number.isFinite(n)) return "--";
   const units = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
   while (n >= 1024 && i < units.length - 1) {
@@ -60,7 +60,7 @@ export function bytes(n: number): string {
 
 /** 2_400_000 -> "2.4M"; 15_300 -> "15.3K" */
 export function count(n: number): string {
-  if (!Number.isFinite(n)) return "–";
+  if (!Number.isFinite(n)) return "--";
   if (n >= 1e4) return compact(n, [[1e3, "K"], [1e6, "M"], [1e9, "B"], [1e12, "T"]]);
   return n.toLocaleString("en-US");
 }
@@ -177,7 +177,7 @@ export function isoDay(ms = Date.now()): string {
 }
 
 export function pct(n: number): string {
-  if (!Number.isFinite(n)) return "–";
+  if (!Number.isFinite(n)) return "--";
   return `${Math.round(n)}%`;
 }
 
