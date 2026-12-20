@@ -16,8 +16,6 @@ html.notch #root {
 
 .shell {
   position: relative;
-  /* Above the colour wave, which spills out from behind it. */
-  z-index: 1;
   overflow: hidden;
   background: var(--housing);
   border: 1px solid #1d1d21;
@@ -795,44 +793,43 @@ button.ver:not(.ready):hover:not(:disabled) {
 }
 
 /* ---------------------------------------------------------- colour wave */
-/* Colour wave (notch.wave): light from a supernova behind the board, spilling
-   out around the housing. The housing stays matte; only the light around it
-   is coloured. Two oversized conic layers turn in opposite directions on the
-   compositor (no blur, no repaint), and only while the notch is in use; the
-   idle pill keeps a still, dimmer glow. Click-through: it is outside the hit
-   area and takes no pointer. */
+/* Colour wave (notch.wave): rivers of colour flowing round the inside rim of
+   the housing, like water along a bank. The layer is the housing's first
+   child, so every face (pill, alert, board, command bar) paints over it: it
+   only shows in the dark margins, never over a reading or a control. Two
+   oversized conic layers with lobes of colour turn against each other on the
+   compositor (no blur, no repaint), so bursts of colour run along the rim and
+   pass each other; a mask keeps them to a soft band at the edges. They move
+   only while the notch is in use; the idle pill keeps them still. */
+/* Registered so the opening flare can widen the rivers smoothly. */
+@property --river {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 18px;
+}
 .wave {
-  --spill-x: 56px;
-  --spill-y: 54px;
+  --river: 18px;
   position: absolute;
-  top: 0;
-  left: calc(var(--spill-x) * -1);
-  right: calc(var(--spill-x) * -1);
-  height: calc(100% + var(--spill-y));
-  z-index: 0;
+  inset: 0;
   overflow: hidden;
   pointer-events: none;
-  opacity: 0.45;
+  opacity: 0.5;
   transition: opacity 400ms var(--ease);
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--spill-x), #000 calc(100% - var(--spill-x)), transparent), linear-gradient(to bottom, #000 calc(100% - var(--spill-y)), transparent);
-  -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(to right, transparent, #000 var(--spill-x), #000 calc(100% - var(--spill-x)), transparent), linear-gradient(to bottom, #000 calc(100% - var(--spill-y)), transparent);
-  mask-composite: intersect;
+  -webkit-mask-image: linear-gradient(to right, #000, transparent var(--river)), linear-gradient(to left, #000, transparent var(--river)), linear-gradient(to bottom, #000, transparent var(--river)), linear-gradient(to top, #000, transparent var(--river));
+  mask-image: linear-gradient(to right, #000, transparent var(--river)), linear-gradient(to left, #000, transparent var(--river)), linear-gradient(to bottom, #000, transparent var(--river)), linear-gradient(to top, #000, transparent var(--river));
 }
-.hang.pill .wave {
-  --spill-x: 40px;
-  --spill-y: 30px;
+.shell.pill .wave,
+.shell.peek .wave {
+  --river: 7px;
 }
 .wave.live {
-  opacity: 0.9;
+  opacity: 0.95;
 }
 .wave::before,
 .wave::after {
   content: "";
   position: absolute;
-  /* Turn around the housing's middle, so the point where the colours meet
-     is always hidden behind it. */
-  top: calc(50% - var(--spill-y) / 2);
+  top: 50%;
   left: 50%;
   width: 170%;
   aspect-ratio: 1;
@@ -840,8 +837,7 @@ button.ver:not(.ready):hover:not(:disabled) {
   will-change: transform;
   animation: wave-turn 16s linear infinite paused;
 }
-/* Lobes of colour with dark gaps between them, so as the two layers turn
-   against each other, bursts of light travel round the board and cross. */
+/* Lobes of colour with dark gaps between them, so the rivers come and go. */
 .wave::before {
   background: conic-gradient(#ffb23f, #ff6b5b 9%, transparent 19%, transparent 25%, #ff3d9a 33%, #8b5cff 42%, transparent 52%, transparent 58%, #3d8bff 66%, #2de2e6 75%, transparent 86%, #ffb23f);
 }
@@ -861,23 +857,24 @@ button.ver:not(.ready):hover:not(:disabled) {
     rotate: 360deg;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .wave::before,
-  .wave::after {
-    animation: none;
-  }
+/* Faded out while the housing grows or folds. */
+.wave.resizing {
+  opacity: 0;
+  transition-duration: 80ms;
 }
-/* The board opening flares the light out once. */
+/* Once the board is fully open, the rivers brighten once. */
 .wave.burst {
   animation: wave-burst 900ms var(--ease);
 }
 @keyframes wave-burst {
   30% {
     opacity: 1;
-    scale: 1.06 1.12;
+    --river: 26px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .wave::before,
+  .wave::after,
   .wave.burst {
     animation: none;
   }

@@ -87,6 +87,8 @@ const ALERT_ICON: Record<string, LucideIcon> = {
 const VERSION_SEEN = "version.seen";
 /** How long the colour wave keeps moving with nobody pointing at the notch. */
 const WAVE_IDLE_MS = 60_000;
+/** The housing's open/fold transition (320 ms in notch.css), plus a frame. */
+const RESIZE_MS = 340;
 const RELEASES = "https://github.com/aryamthecodebreaker/aru/releases";
 /** Set to the new version for this run after an auto-update. */
 const justUpdated = createStore<string | null>(null);
@@ -133,8 +135,9 @@ function Notch() {
   const [nudge, setNudge] = useState(false);
   useEvent<boolean>("notch:nudge", setNudge);
   const nudging = nudge && mode === "pill" && s[CLICK_OPEN_KEY] === "1";
-  // Colour wave: light flowing around the housing. It only moves while the
-  // notch is in use (open, an alert, a nudge); the idle pill keeps a still glow.
+  // Colour wave: rivers of colour flowing round the inside rim of the housing,
+  // under the board. They only move while the notch is in use (open, an
+  // alert, a nudge); the idle pill keeps them still.
   const wave = s[WAVE_KEY] === "1";
   // In click mode the board can stay open for a long time; the wave goes
   // still after a minute with no pointer on the notch, and wakes on return.
@@ -155,16 +158,31 @@ function Notch() {
     };
   }, [wave, mode]);
   const waveLive = (mode !== "pill" && !stillWave) || nudging;
-  // Opening the board (a click in click mode, or a hover) flares the light out.
+  // While the housing grows or folds, its rim moves through the board; the
+  // rivers fade out for the resize, and opening brightens them once the board
+  // is fully there.
+  const [resizing, setResizing] = useState(false);
   const [burst, setBurst] = useState(false);
   const wasOpen = useRef(mode === "open");
   useEffect(() => {
-    const opened = mode === "open" && !wasOpen.current;
-    wasOpen.current = mode === "open";
-    if (!opened || !wave) return;
-    setBurst(true);
-    const t = window.setTimeout(() => setBurst(false), 900);
-    return () => window.clearTimeout(t);
+    const isOpen = mode === "open";
+    if (isOpen === wasOpen.current) return;
+    wasOpen.current = isOpen;
+    if (!wave) return;
+    setResizing(true);
+    setBurst(false);
+    let t2 = 0;
+    const t1 = window.setTimeout(() => {
+      setResizing(false);
+      if (!isOpen) return;
+      setBurst(true);
+      t2 = window.setTimeout(() => setBurst(false), 900);
+    }, RESIZE_MS);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      setResizing(false);
+    };
   }, [mode, wave]);
   // Read machine stats only as often as something on show needs them.
   const { setStatsPace } = useNotch();
@@ -404,7 +422,6 @@ function Notch() {
       aria-hidden={away || undefined}
       {...hang.handlers}
     >
-      {wave && <div className={`wave ${waveLive ? "live" : ""} ${burst ? "burst" : ""}`} aria-hidden />}
       {mode === "pill" && (
         <>
           <i className="wire l" aria-hidden />
@@ -417,6 +434,8 @@ function Notch() {
         onClickCapture={ringing ? () => stopRing() : undefined}
         title={mode === "pill" ? `${s[CLICK_OPEN_KEY] === "1" ? "Click to open · " : ""}Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
       >
+        {/* First child, so the board's faces all paint over it. */}
+        {wave && <div className={`wave ${waveLive ? "live" : ""} ${burst ? "burst" : ""} ${resizing ? "resizing" : ""}`} aria-hidden />}
         {mode === "open" && beside && (
           <div className="board-strip">
             <Pill />
