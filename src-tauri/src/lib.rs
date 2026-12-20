@@ -8,6 +8,7 @@ pub mod antigravity;
 mod claude_stats;
 mod commands;
 mod db;
+pub mod features;
 pub mod diagnose;
 pub mod hang;
 mod google;

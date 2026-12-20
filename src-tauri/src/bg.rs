@@ -10,7 +10,7 @@ use tauri_plugin_notification::NotificationExt;
 
 use crate::notch::alert;
 use crate::system::{clipboard, media, screentime};
-use crate::{commands, db, money, usage, AppState};
+use crate::{commands, db, features, money, usage, AppState};
 
 fn setting(app: &AppHandle, key: &str) -> Option<String> {
     let st = app.state::<AppState>();
@@ -78,7 +78,7 @@ pub fn start(app: &AppHandle) {
                 // Off or paused: don't read the copy at all (no history, no
                 // link cleaning). The baseline above has already moved on,
                 // so nothing copied during a pause is picked up later.
-                if !collecting(&app, "clipboard_history", "clipboard_pause_until") {
+                if !collecting(&app, "clipboard_history", "clipboard_pause_until") || !features::on(&app, features::CLIPBOARD) {
                     return;
                 }
                 let Some(text) = clipboard::native::read_text() else { return };
@@ -111,7 +111,21 @@ pub fn start(app: &AppHandle) {
     {
         let app = app.clone();
         let mut tracker = media::Tracker::default();
+        let mut was_on = true;
         spawn_loop("aru-media", Duration::from_millis(1000), move || {
+            // Switched off in Settings: stop asking the OS what's playing,
+            // and clear what the notch shows once.
+            if !features::on(&app, features::MEDIA) {
+                if std::mem::take(&mut was_on) {
+                    tracker = media::Tracker::default();
+                    if let Ok(mut m) = app.state::<AppState>().media.lock() {
+                        *m = None;
+                    }
+                    let _ = app.emit("media:changed", Option::<media::NowPlaying>::None);
+                }
+                return;
+            }
+            was_on = true;
             let probe = media::now_playing(false);
             let step = tracker.step(probe, || media::now_playing(true).and_then(|n| n.art), Instant::now());
             if let Some(np) = step.emit {
@@ -132,7 +146,7 @@ pub fn start(app: &AppHandle) {
     {
         let app = app.clone();
         spawn_loop("aru-screentime", Duration::from_secs(screentime::TICK_SECS as u64), move || {
-            if !collecting(&app, "screentime", "screentime_pause_until") || screentime::idle_secs() > 120 {
+            if !collecting(&app, "screentime", "screentime_pause_until") || !features::on(&app, features::SCREENTIME) || screentime::idle_secs() > 120 {
                 return;
             }
             let Some(exe) = screentime::foreground_app() else { return };
@@ -208,6 +222,9 @@ pub fn start(app: &AppHandle) {
         let app = app.clone();
         let mut codex_since = chrono::Utc::now().timestamp();
         spawn_loop("aru-agents", Duration::from_secs(3), move || {
+            if !features::on(&app, features::CODEX) {
+                return;
+            }
             let codex = usage::codex_completions_since(codex_since, chrono::Utc::now().timestamp());
             if let Some(&t) = codex.first() {
                 codex_since = codex_since.max(t);
@@ -220,6 +237,9 @@ pub fn start(app: &AppHandle) {
     {
         let app = app.clone();
         spawn_loop("aru-claude-stats", Duration::from_secs(60), move || {
+            if !features::on(&app, features::AI_USAGE) {
+                return;
+            }
             crate::claude_stats::index(&app.state::<AppState>().db);
         });
     }
@@ -307,7 +327,7 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
         }
         let _ = app.emit("calendar:changed", ());
     }
-    if tick % 60 == 3 && !accounts.is_empty() {
+    if tick % 60 == 3 && !accounts.is_empty() && features::on(&app, features::MONEY) {
         // Alert on what this sync stored for the first time, not on a window
         // of recent rows (a burst of expenses could push a deposit out of it).
         let now = chrono::Utc::now().timestamp();

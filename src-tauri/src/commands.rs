@@ -43,6 +43,10 @@ pub fn settings_set(app: AppHandle, state: State<AppState>, key: String, value: 
         let db = state.db.lock().map_err(|_| "database busy")?;
         sql(db::set_setting(&db, &key, &value))?;
     }
+    if key == crate::features::KEY {
+        // Show or hide that app's sessions now, not at its next event.
+        crate::agents::changed(&app);
+    }
     if key == "notch.position" {
         // Picking a spot in Settings replaces a dragged one.
         {
@@ -538,6 +542,9 @@ pub fn money_accounts(state: &AppState) -> Vec<String> {
 
 #[tauri::command]
 pub async fn money_sync(app: AppHandle, state: State<'_, AppState>) -> R<Vec<money::SyncResult>> {
+    if !crate::features::on(&app, crate::features::MONEY) {
+        return Err("Money is switched off in Settings, Features.".into());
+    }
     let accounts = money_accounts(&state);
     if accounts.is_empty() {
         return Err("Add your email account in Settings first.".into());
@@ -640,8 +647,8 @@ pub fn judge_clear(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn agents_list() -> Vec<crate::agents::Agent> {
-    crate::agents::list()
+pub fn agents_list(app: AppHandle) -> Vec<crate::agents::Agent> {
+    crate::agents::visible(&app)
 }
 
 #[tauri::command]

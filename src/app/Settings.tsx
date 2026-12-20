@@ -14,6 +14,10 @@ import { useAgentApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
 import { CLICK_OPEN_KEY, WAVE_KEY } from "../notch/look";
+import { TRACKERS, panelId, toolId, useFeatures } from "../lib/features";
+import { PANELS } from "../notch/panels";
+import { TOOLS } from "../notch/tools";
+import { listedHere } from "../notch/tools/types";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
 import { IS_LINUX, IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
@@ -114,6 +118,8 @@ export function SettingsView() {
         </Group>
 
         <CommandSection />
+
+        <FeaturesSection />
 
         <Group title="Alerts" note="Which events may grow the pill.">
           {ALERTS.map((a) => (
@@ -503,6 +509,45 @@ function RemoveButton({ email, onRemoved }: { email: string; onRemoved: () => vo
         Keep
       </button>
     </span>
+  );
+}
+
+/** Every tracker, panel and tool, on unless switched off here. One saved
+ *  list (features.off), so restarts and updates keep these choices. */
+function FeaturesSection() {
+  const f = useFeatures();
+  const panels = PANELS.filter((p) => p.id !== "home");
+  const tools = TOOLS.filter(listedHere);
+  const chips = (items: { id: string; title: string }[], idOf: (id: string) => string, on: (id: string) => boolean, what: string) => (
+    <div className="chips">
+      {items.map((x) => {
+        const isOn = on(x.id);
+        return (
+          <button key={x.id} className={`chip ${isOn ? "on" : ""}`} aria-pressed={isOn} aria-label={`${x.title} ${what}`} onClick={() => f.setOn(idOf(x.id), !isOn)}>
+            {isOn && <Check aria-hidden />}
+            {x.title}
+          </button>
+        );
+      })}
+    </div>
+  );
+  return (
+    <Group
+      title="Features"
+      note="Everything is on. Switch off what you don't use: a tracker stops running, and a panel or tool disappears from the notch and the command bar. Your choices stay through restarts and updates."
+    >
+      {TRACKERS.map((t) => (
+        <Row key={t.id} label={t.label} hint={t.hint}>
+          <Switch on={f.on(t.id)} onChange={(v) => f.setOn(t.id, v)} label={t.label} />
+        </Row>
+      ))}
+      <Row label="Panels" hint="Untick one to hide it from the dock, Apps and the command bar">
+        {chips(panels, panelId, f.panelOn, "panel")}
+      </Row>
+      <Row label="Tools" hint="Untick one to hide it from the Tools panel, Home and the command bar">
+        {chips(tools.map((t) => ({ id: t.id, title: t.name })), toolId, f.toolOn, "tool")}
+      </Row>
+    </Group>
   );
 }
 

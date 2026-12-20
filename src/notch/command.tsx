@@ -48,6 +48,7 @@ import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
 import { emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
+import { useFeatures } from "../lib/features";
 import { useNotch } from "./data";
 import { NO_PICK, reconcile, selectedIndex, step, type Pick } from "./cmdselect";
 import { PANELS } from "./panels";
@@ -179,6 +180,7 @@ export function CommandBar(props: {
   const [snippets] = useJsonSetting<Snippet[]>("snippets.items", []);
   const [usage, setUsage] = useJsonSetting<Usage>("command.usage", {});
   const { s } = useSettings();
+  const features = useFeatures();
   const engine = s["command.engine"] || "google";
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -333,11 +335,12 @@ export function CommandBar(props: {
     }
     // Tools from the Tools panel (the command bar itself is one; skip it here).
     for (const t of TOOLS) {
-      if (t.status !== "ready" || !runsHere(t) || t.id === "command-bar" || t.id === "app-launcher") continue;
+      if (t.status !== "ready" || !runsHere(t) || t.id === "command-bar" || t.id === "app-launcher" || !features.toolOn(t.id)) continue;
       const s = text ? toolScore(text, t) : null;
       if (s != null) push({ id: `tool:${t.id}`, title: t.name, sub: t.blurb, kind: "Tool", icon: t.icon, score: s + 45, run: () => runTool(t.id) });
     }
     for (const p of PANELS) {
+      if (!features.panelOn(p.id)) continue;
       const s = text ? fuzzyAny(text, [p.title, ...(PANEL_WORDS[p.id] ?? [])]) : null;
       // Typing a panel's exact name opens Aru's panel, not an app of the
       // same name (Mail, Calendar, Notes, Weather and Home ship with macOS).
@@ -409,7 +412,7 @@ export function CommandBar(props: {
         if (act) push({ id, title: act.title, kind: "Command", icon: act.icon, score: 100, run: act.run });
         const ch = id.startsWith("chrome:") ? chromeItems().find((c) => c.id === id) : null;
         if (ch) push({ id, title: ch.title, sub: ch.sub, kind: "Chrome", icon: ch.icon, score: 100, run: ch.run });
-        const p = id.startsWith("panel:") ? PANELS.find((x) => `panel:${x.id}` === id) : null;
+        const p = id.startsWith("panel:") ? PANELS.find((x) => `panel:${x.id}` === id && features.panelOn(x.id)) : null;
         if (p) push({ id, title: p.title, kind: "Panel", icon: p.icon, score: 100, run: () => props.onPanel(p.id) });
       }
     }

@@ -289,6 +289,13 @@ fn apply(map: &mut HashMap<String, Agent>, ev: &Value, at: i64) -> Option<(Strin
     None
 }
 
+/// Every live agent of the apps the user tracks, Claude first, newest
+/// activity first.
+pub fn visible(app: &AppHandle) -> Vec<Agent> {
+    let off = setting(app, crate::features::KEY);
+    list().into_iter().filter(|a| crate::features::on_in(off.as_deref(), &crate::features::agent(&a.tool))).collect()
+}
+
 /// Every live agent, Claude first, newest activity first.
 pub fn list() -> Vec<Agent> {
     let h = hub();
@@ -303,8 +310,8 @@ pub fn list() -> Vec<Agent> {
     out
 }
 
-fn changed(app: &AppHandle) {
-    let _ = app.emit("agents:changed", list());
+pub fn changed(app: &AppHandle) {
+    let _ = app.emit("agents:changed", visible(app));
 }
 
 /// An Allow/Deny click on its way to the waiting hook, plus where to say
@@ -678,6 +685,14 @@ fn handle(app: &AppHandle, mut stream: TcpStream, token: &str) {
         respond(&mut stream, "200 OK", "");
         return;
     };
+    // Claude Code switched off in Settings: answer at once (a permission
+    // request then asks in Claude as usual) and keep nothing.
+    if !crate::features::on(app, crate::features::CLAUDE) {
+        respond(&mut stream, "200 OK", "");
+        lock(&hub().claude).clear();
+        changed(app);
+        return;
+    }
     if ev.get("hook_event_name").and_then(Value::as_str) == Some("PermissionRequest") {
         let entry = headers.get("x-aru-entry").map(String::as_str).unwrap_or("");
         permission(app, &ev, entry, &mut stream);
@@ -737,7 +752,8 @@ pub fn start(app: &AppHandle) {
             .name("aru-agents-codex".into())
             .spawn(move || loop {
                 crate::life::guarded(|| {
-                    let fresh = crate::usage::codex_live(now());
+                    // Switched off in Settings: don't read its logs at all.
+                    let fresh = if crate::features::on(&app, crate::features::CODEX) { crate::usage::codex_live(now()) } else { Vec::new() };
                     let differs = *lock(&hub().codex) != fresh;
                     if differs {
                         *lock(&hub().codex) = fresh;

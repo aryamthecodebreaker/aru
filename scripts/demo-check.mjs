@@ -383,6 +383,23 @@ await scenario("N01-click-open-and-colour-wave", "w=notch", async (page) => {
   return "";
 });
 
+// X01: Settings, Features. A panel or tool switched off disappears from the
+// Apps grid, the dock, the Tools panel and the command bar; the rest stay.
+await scenario("X01-features-off", "w=notch", async (page) => {
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_set", { key: "features.off", value: JSON.stringify(["panel.weather", "tool.text-grab"]) }));
+  await openBoard(page);
+  await page.locator("button.apps-btn").click();
+  const tiles = await page.locator(".apps-grid .app-tile").allInnerTexts();
+  if (tiles.some((t) => t.trim() === "Weather")) return "Weather still in Apps after switching it off";
+  if (!tiles.some((t) => t.trim() === "Timers")) return "a panel that's still on went missing";
+  await page.locator(".apps-grid .app-tile", { hasText: "Tools" }).first().click();
+  await page.waitForTimeout(300);
+  const tools = await page.locator(".board-body").innerText();
+  if (/Text grab/i.test(tools)) return "Text grab still in Tools after switching it off";
+  if (!/World clock/i.test(tools)) return "a tool that's still on went missing";
+  return "";
+});
+
 await scenario("F01-fresh-skip-tour", "fresh", async (page) => {
   const skip = page.getByRole("button", { name: /Skip tour/ });
   if (!(await skip.count())) return "tour not shown on a fresh install";
