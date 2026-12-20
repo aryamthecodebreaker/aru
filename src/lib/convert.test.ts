@@ -93,6 +93,9 @@ describe("time zones", () => {
     expect(zoneAnswer("9am ist in pst", NOW)?.title).toMatch(/7:30\sPM PST \(day before\)/);
     expect(zoneAnswer("11pm nyc to ist", NOW)?.title).toMatch(/9:30\sAM IST \(next day\)/);
   });
+  it("title-cases a place after punctuation but not after a diacritic", () => {
+    expect(zoneAnswer("time in türkiye", NOW)?.sub).toMatch(/In Türkiye,/);
+  });
   it("leaves other things alone", () => {
     expect(zoneAnswer("5pm", NOW)).toBeNull();
     expect(zoneAnswer("tea time", NOW)).toBeNull();

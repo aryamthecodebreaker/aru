@@ -399,7 +399,8 @@ function placeName(zone: string, typed: string): string {
   const t = typed.trim();
   if (/^[a-z]{2,5}$/i.test(t) && ZONES[t.toLowerCase()] && t.length <= 4) return t.toUpperCase();
   if (/^(us|usa|uk|uae|nz|hk|ksa|prc)$/i.test(t)) return t.toUpperCase();
-  if (ZONES[t.toLowerCase()] || countryZone(t) || ianaCities().has(t.toLowerCase())) return t.replace(/\b\w/g, (c) => c.toUpperCase());
+  // Uppercase after spaces and punctuation, not after diacritics inside a word.
+  if (ZONES[t.toLowerCase()] || countryZone(t) || ianaCities().has(t.toLowerCase())) return t.replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, before, letter) => before + letter.toUpperCase());
   return zone.split("/").pop()!.replace(/_/g, " ");
 }
 function dayNote(ms: number, from: string, to: string): string {
