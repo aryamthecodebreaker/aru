@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { joinableCalls, nowOrNext, revalidate, type Call } from "../../lib/calls";
 import { TOOLS } from "../tools";
 import { listedHere, runsHere } from "../tools/types";
-import { api } from "../../lib/api";
+import { AGENT_APP, api } from "../../lib/api";
 import { duration, money, relative, time } from "../../lib/format";
 import { dayBounds, todayMoney } from "../../lib/moneytoday";
 import { homeCurrency } from "../../lib/convert";
@@ -17,6 +17,7 @@ import type { PanelProps } from "./index";
 import { IS_LINUX, IS_MAC } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
 import { CLICK_OPEN_KEY, WAVE_KEY } from "../look";
+import { useFeatures } from "../../lib/features";
 
 /** Glance at everything live, then jump in. */
 export function HomePanel({ go }: PanelProps) {
@@ -31,6 +32,7 @@ export function HomePanel({ go }: PanelProps) {
   // The whole local day from the database, refreshed when money changes,
   // when the date rolls over and when the notch comes back into focus.
   const { s: settings, set: setSetting } = useSettings();
+  const features = useFeatures();
   const [from, to] = dayBounds(now);
   const daySum = useAsync(() => api.moneySummary(from, to), [from]);
   useEvent("money:changed", () => void daySum.reload());
@@ -122,7 +124,7 @@ export function HomePanel({ go }: PanelProps) {
           <h2 className="bay-h">Needs you</h2>
           <Led text={waiting.length === 1 ? waiting[0].project.toUpperCase() : `${waiting.length} AGENTS`} dot={2.6} />
           <p className="muted truncate">
-            {waiting.length === 1 ? `${waiting[0].tool === "claude" ? "Claude" : "Codex"} · waiting ${duration(now / 1000 - waiting[0].since)}` : waiting.map((a) => a.project).join(", ")}
+            {waiting.length === 1 ? `${AGENT_APP[waiting[0].tool] ?? "Agent"} · waiting ${duration(now / 1000 - waiting[0].since)}` : waiting.map((a) => a.project).join(", ")}
           </p>
         </button>
       ) : (
@@ -149,14 +151,14 @@ export function HomePanel({ go }: PanelProps) {
       <button className="bay home-tools" onClick={() => go("tools")}>
         <h2 className="bay-h">Tools</h2>
         <div className="home-tools-icons" aria-hidden>
-          {TOOLS.filter((t) => t.status === "ready" && runsHere(t))
+          {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id))
             .slice(0, 6)
             .map((t) => (
               <t.icon key={t.id} />
             ))}
         </div>
         <p className="muted">
-          <Wrench width={12} height={12} /> {TOOLS.filter((t) => t.status === "ready" && runsHere(t)).length} of {TOOLS.filter(listedHere).length} ready
+          <Wrench width={12} height={12} /> {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id)).length} of {TOOLS.filter((t) => listedHere(t) && features.toolOn(t.id)).length} ready
         </p>
       </button>
       <div className="home-look" role="group" aria-label="Notch style">

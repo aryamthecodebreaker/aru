@@ -43,7 +43,7 @@ const wave = (title: string, body: string) => void emit("notch:alert", { kind: "
 
 const PANELS: [LucideIcon, string, string][] = [
   [House, "Home", "Your day at a glance"],
-  [Bot, "Agents", "Claude Code and Codex: working, waiting on you, done"],
+  [Bot, "Agents", "Claude Code, Codex, Antigravity, T3 Code, ZCode: working, waiting on you, done"],
   [Music, "Now playing", "Controls for whatever is playing"],
   [Timer, "Timers", "Countdowns, focus blocks, water"],
   [ClipboardList, "Clipboard", "Everything you copied lately"],
@@ -224,7 +224,7 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
           </div>
           <ul className="tour-tips">
             <li>
-              <Bot aria-hidden /> Coding with Claude Code or Codex? Hover the notch and open Agents to see your sessions.
+              <Bot aria-hidden /> Coding with Claude Code, Codex or another agent app? Hover the notch and open Agents to see your sessions.
             </li>
             <li>
               <Inbox aria-hidden /> Want mail, calendar and money on the board? Connect email: Gmail signs in with Google, other mail uses an app password. It stays on

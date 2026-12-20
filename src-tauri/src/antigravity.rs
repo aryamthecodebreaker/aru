@@ -64,14 +64,14 @@ fn varint(b: &[u8], i: &mut usize) -> Option<u64> {
     None
 }
 
-enum Val<'a> {
+pub(crate) enum Val<'a> {
     Int(u64),
     Bytes(&'a [u8]),
 }
 
 /// Top-level fields of one protobuf message. Stops quietly at anything it
 /// can't read (a newer Antigravity may add fields; we only want a few).
-fn fields(b: &[u8]) -> Vec<(u64, Val<'_>)> {
+pub(crate) fn fields(b: &[u8]) -> Vec<(u64, Val<'_>)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
@@ -104,7 +104,7 @@ fn fields(b: &[u8]) -> Vec<(u64, Val<'_>)> {
     out
 }
 
-fn int(fs: &[(u64, Val<'_>)], n: u64) -> u64 {
+pub(crate) fn int(fs: &[(u64, Val<'_>)], n: u64) -> u64 {
     fs.iter()
         .find_map(|(k, v)| match v {
             Val::Int(x) if *k == n => Some(*x),
@@ -113,7 +113,7 @@ fn int(fs: &[(u64, Val<'_>)], n: u64) -> u64 {
         .unwrap_or(0)
 }
 
-fn sub<'a>(fs: &[(u64, Val<'a>)], n: u64) -> Option<&'a [u8]> {
+pub(crate) fn sub<'a>(fs: &[(u64, Val<'a>)], n: u64) -> Option<&'a [u8]> {
     fs.iter().find_map(|(k, v)| match v {
         Val::Bytes(b) if *k == n => Some(*b),
         _ => None,
@@ -134,7 +134,7 @@ pub fn parse_step(meta: &[u8]) -> Option<Call> {
 
 // ---------------------------------------------------------------- files
 
-fn home() -> Option<PathBuf> {
+pub(crate) fn home() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
 }
 

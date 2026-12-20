@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, errText, type Agent } from "../../lib/api";
+import { AGENT_APP, api, errText, type Agent } from "../../lib/api";
 import { duration } from "../../lib/format";
 import { useNow, useSettings } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
@@ -15,8 +15,9 @@ const WORD: Record<Agent["state"], string> = {
   failed: "STOPPED",
 };
 
-/** Live Claude Code and Codex sessions, styled as a departure board. A
- *  permission request can be answered right here. */
+/** Live sessions of Claude Code, Codex, Antigravity, T3 Code and ZCode,
+ *  styled as a departure board. A Claude Code permission request can be
+ *  answered right here. */
 export function AgentsPanel() {
   const { agents, usage, refreshUsage } = useNotch();
   const now = useNow(1000);
@@ -31,10 +32,10 @@ export function AgentsPanel() {
         <div className="agents-empty">
           <Led text="NO AGENTS RUNNING" dot={3} color="var(--ink-3)" fit />
           {usage?.claude_connected ? (
-            <p className="muted">Start Claude Code or Codex and each session shows up here: what it's doing, when it needs you, and when it's done.</p>
+            <p className="muted">Start Claude Code, Codex, Antigravity, T3 Code or ZCode and each session shows up here: what it's doing, when it needs you, and when it's done.</p>
           ) : (
             <>
-              <p className="muted">Codex sessions show up by themselves. For Claude Code, connect it once: Aru adds a few small hooks to Claude Code's settings and keeps a backup.</p>
+              <p className="muted">Codex, Antigravity, T3 Code and ZCode sessions show up by themselves. For Claude Code, connect it once: Aru adds a few small hooks to Claude Code's settings and keeps a backup.</p>
               <ConnectClaude onDone={refreshUsage} />
             </>
           )}
@@ -61,10 +62,10 @@ export function AgentsPanel() {
             <Led text={WORD[a.state]} dot={2.2} color={a.state === "waiting" || a.state === "working" ? undefined : a.state === "failed" ? "var(--danger)" : "var(--ink-3)"} />
             <span className="truncate agents-proj" title={a.cwd}>
               {a.project}
-              <span className="faint"> · {a.tool === "claude" ? "Claude" : "Codex"}</span>
+              <span className="faint"> · {AGENT_APP[a.tool] ?? a.tool}</span>
             </span>
             <span className="truncate faint" title={a.note ?? a.prompt ?? ""}>
-              {a.note ?? a.prompt ?? (a.state === "ready" ? "Waiting for a prompt" : a.tool === "codex" && a.state === "working" ? "Codex task" : "")}
+              {a.note ?? a.prompt ?? (a.state === "ready" ? "Waiting for a prompt" : a.tool !== "claude" && a.state === "working" ? `${AGENT_APP[a.tool] ?? "Agent"} task` : "")}
             </span>
             <span className="num faint">{duration(Math.max(0, now / 1000 - a.since))}</span>
           </li>

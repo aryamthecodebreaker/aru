@@ -186,6 +186,7 @@ const AGENTS: any[] = [
   { id: "a2", tool: "claude", project: "aru", cwd: "C:/code/aru", state: "working", prompt: "Write tests for the money parser", note: null, started: S - 2400, since: S - 252, updated: S - 3, ask: null },
   { id: "a3", tool: "codex", project: "api", cwd: "C:/code/api", state: "working", prompt: null, note: null, started: S - 600, since: S - 95, updated: S - 5, ask: null },
   { id: "a4", tool: "claude", project: "notes", cwd: "C:/code/notes", state: "done", prompt: "Summarise this week's meetings", note: null, started: S - 4000, since: S - 1260, updated: S - 1260, ask: null },
+  { id: "agy:a5", tool: "antigravity", project: "shop", cwd: "c:/code/shop", state: "working", prompt: "Add a dark mode toggle", note: null, started: S - 300, since: S - 300, updated: S - 40, ask: null },
 ];
 const agentsChanged = () => void emit("agents:changed", AGENTS.map((a) => ({ ...a })));
 

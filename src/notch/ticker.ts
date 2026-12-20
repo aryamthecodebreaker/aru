@@ -32,7 +32,7 @@ export type TickerInput = {
   weather: Weather | null;
   media: NowPlaying | null;
   unit: "C" | "F";
-  /** Live Claude Code and Codex sessions. */
+  /** Live coding agent sessions. */
   agents?: Agent[];
   timers?: Timer[];
 };

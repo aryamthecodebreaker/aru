@@ -2,6 +2,7 @@ import { ArrowLeft, Search } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { toolScore } from "./search";
 import { Notice, Seg } from "../../ui/controls";
+import { useFeatures } from "../../lib/features";
 import type { PanelProps } from "../panels";
 import { TOOLS, toolById } from "./index";
 import { listedHere, onlyOn, openTool, runsHere, type ToolCtx, type ToolDef } from "./types";
@@ -23,6 +24,9 @@ export function ToolsPanel(props: PanelProps) {
     if (last) grid.current.querySelector<HTMLButtonElement>(`[data-tool="${last.id}"]`)?.focus({ preventScroll: true });
     back.current = null;
   }, [open, q, show]);
+
+  // Before the early return below: hooks must run on every render.
+  const features = useFeatures();
 
   if (open?.Comp && open.status === "ready" && runsHere(open)) {
     const Comp = open.Comp;
@@ -57,14 +61,14 @@ export function ToolsPanel(props: PanelProps) {
     else if (t.run) void Promise.resolve(t.run(ctx)).catch((e) => setMsg({ title: String(e), err: true }));
   };
   const text = q.trim();
-  const shown = TOOLS.filter(listedHere);
+  const shown = TOOLS.filter((t) => listedHere(t) && features.toolOn(t.id));
   const list = shown
     .filter((t) => show === "all" || (t.status === "ready" && runsHere(t)))
     .map((t) => ({ tool: t, score: toolScore(text, t, true) ?? -1 }))
     .filter((match) => match.score >= 0)
     .sort((a, b) => b.score - a.score)
     .map((match) => match.tool);
-  const ready = TOOLS.filter((t) => t.status === "ready" && runsHere(t)).length;
+  const ready = shown.filter((t) => t.status === "ready" && runsHere(t)).length;
 
   return (
     <div className="tools" key="grid">

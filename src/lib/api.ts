@@ -243,9 +243,12 @@ export type AgentAsk = {
   /** Why the notch can't answer it (answer where Claude is asking). */
   why?: string | null;
 };
+export type AgentTool = "claude" | "codex" | "antigravity" | "t3code" | "zcode";
+/** Each coding agent app's name as the notch shows it. */
+export const AGENT_APP: Record<AgentTool, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity", t3code: "T3 Code", zcode: "ZCode" };
 export type Agent = {
   id: string;
-  tool: "claude" | "codex";
+  tool: AgentTool;
   project: string;
   cwd: string;
   state: "ready" | "working" | "waiting" | "done" | "failed";

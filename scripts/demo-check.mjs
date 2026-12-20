@@ -246,6 +246,19 @@ await scenario("Judge-opt-in", "w=notch", async (page) => {
   return "";
 });
 
+// A01: sessions read from other agent apps (here Antigravity) show on the
+// board under their own app's name, and Judge never offers them.
+await scenario("A01-agent-apps", "w=notch", async (page) => {
+  await openBoard(page, "Agents");
+  const row = page.locator(".agents-row", { hasText: "shop" });
+  await row.waitFor();
+  const text = await row.innerText();
+  if (!/Antigravity/.test(text)) return `the Antigravity session isn't labelled: ${text}`;
+  if (!/Add a dark mode toggle/.test(text)) return "the Antigravity prompt is missing";
+  if ((await page.locator(".judge").getByLabel("Claude Code session").innerText().catch(() => "")).includes("c:/code/shop")) return "Judge offers an Antigravity session";
+  return "";
+});
+
 // P01: agent A asks, a song starts, agent B asks, A's wait runs out. The
 // pill never loses the way to a waiting request, and only B can be allowed.
 async function collision(page) {
@@ -380,6 +393,23 @@ await scenario("N01-click-open-and-colour-wave", "w=notch", async (page) => {
   await page.evaluate(() => window.__aruEmit("notch:nudge", false));
   await page.waitForTimeout(100);
   if (await page.locator(".hang.nudge").count()) return "nudge stays after the pointer leaves";
+  return "";
+});
+
+// X01: Settings, Features. A panel or tool switched off disappears from the
+// Apps grid, the dock, the Tools panel and the command bar; the rest stay.
+await scenario("X01-features-off", "w=notch", async (page) => {
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_set", { key: "features.off", value: JSON.stringify(["panel.weather", "tool.text-grab"]) }));
+  await openBoard(page);
+  await page.locator("button.apps-btn").click();
+  const tiles = await page.locator(".apps-grid .app-tile").allInnerTexts();
+  if (tiles.some((t) => t.trim() === "Weather")) return "Weather still in Apps after switching it off";
+  if (!tiles.some((t) => t.trim() === "Timers")) return "a panel that's still on went missing";
+  await page.locator(".apps-grid .app-tile", { hasText: "Tools" }).first().click();
+  await page.waitForTimeout(300);
+  const tools = await page.locator(".board-body").innerText();
+  if (/Text grab/i.test(tools)) return "Text grab still in Tools after switching it off";
+  if (!/World clock/i.test(tools)) return "a tool that's still on went missing";
   return "";
 });
 
