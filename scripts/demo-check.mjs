@@ -363,7 +363,7 @@ await scenario("N01-click-open-and-colour-wave", "w=notch", async (page) => {
       const before = shell.className;
       shell.classList.add("beside", `beside-${side}`, "edge");
       const w = document.querySelector(".wave").getBoundingClientRect().width;
-      const s = shell.getBoundingClientRect().width;
+      const s = shell.clientWidth; // inside the border, like the wave
       shell.className = before;
       return { w, s };
     }, side);
