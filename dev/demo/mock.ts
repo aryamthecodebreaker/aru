@@ -629,6 +629,13 @@ if (!new URLSearchParams(location.search).has("strict")) {
     for (const t of TIMERS.filter((x) => x.ends_at != null && x.ends_at <= Date.now())) finishTimer(t);
   }, 500);
 }
+if (fixture === "note-retry") {
+  const save = responses.note_save;
+  responses.note_save = () => {
+    responses.note_save = save;
+    throw "Database busy";
+  };
+}
 if (fixture === "mail-offline") {
   // Two healthy accounts, then both fail to sync.
   steps.push(() => {
