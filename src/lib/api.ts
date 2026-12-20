@@ -442,6 +442,9 @@ export function on<T>(event: string, cb: (payload: T) => void): () => void {
   listen<T>(event, (e) => cb(e.payload)).then((u) => {
     if (dead) u();
     else un = u;
+  }).catch(() => {
+    // A failed subscription simply delivers no events; the unsubscribe stays a no-op.
+    dead = true;
   });
   return () => {
     dead = true;
