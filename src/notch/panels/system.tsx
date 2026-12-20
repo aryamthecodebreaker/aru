@@ -25,7 +25,7 @@ import {
   type ProcGroup,
   type ProcSnapshot,
 } from "../../lib/api";
-import { bytes, dayLong, duration, isoDay, relative, tempC, weekdayNarrow, weekdayShort } from "../../lib/format";
+import { bytes, dayLong, duration, hourLabel, isoDay, relative, tempC, weekdayNarrow, weekdayShort } from "../../lib/format";
 import { useAsync, useDebounced, useNow, useSettings } from "../../lib/hooks";
 import { Meter, Notice, Seg, Spinner, Switch } from "../../ui/controls";
 import { CollectControl } from "../../ui/collect";
@@ -875,7 +875,7 @@ export function WeatherPanel() {
             const HI = weatherIcon(h.code);
             return (
               <li key={h.time}>
-                <span className="faint">{h.time.slice(11, 13)}</span>
+                <span className="faint">{hourLabel(h.time)}</span>
                 <HI width={16} />
                 <span className="num">{tempC(h.temp_c, unit)}</span>
                 {h.rain_pct >= 20 && (

@@ -185,6 +185,14 @@ export function initials(name: string): string {
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
 
+/** Hour of a place's local wall-clock time with no zone ("2026-12-03T14:00"),
+ *  in the OS hour style: "2 pm" on a 12-hour clock, "14" on a 24-hour one.
+ *  Parsed as local time, not UTC, so the hour is not shifted. */
+export function hourLabel(localIso: string, locale?: string): string {
+  const [y, mo, d, h, mi] = localIso.split(/[-T:]/).map(Number);
+  return new Date(y, mo - 1, d, h, mi).toLocaleTimeString(locale, { hour: "numeric" });
+}
+
 export function tempC(c: number, unit: "C" | "F"): string {
   return unit === "F" ? `${Math.round((c * 9) / 5 + 32)}°` : `${Math.round(c)}°`;
 }
