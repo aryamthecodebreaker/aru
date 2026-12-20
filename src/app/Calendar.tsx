@@ -6,7 +6,7 @@ import { api, errText, MY_EVENTS, type Account, type CalEvent, type MyEvent } fr
 import { addDays, dayLong, dayMonthShort, mondayOf, startOfDay, time, wallHours, weekDays, weekdayShort } from "../lib/format";
 import { useAsync, useEvent, useJsonSetting, useNow } from "../lib/hooks";
 import { calendarShortcut } from "../lib/calendar-shortcuts";
-import { meetingUrl } from "../lib/links";
+import { eventDescriptionText, meetingUrl } from "../lib/links";
 import { editorTimes, fromInputs, myEventId, toInputs } from "../lib/myevents";
 import { CopyLink, Linked } from "../ui/links";
 import { Notice, Spinner, Switch } from "../ui/controls";
@@ -641,7 +641,7 @@ function EventCard({ e, onClose, onEdit }: { e: CalEvent; onClose: () => void; o
         )}
         {e.description && (
           <p className="ev-desc">
-            <Linked text={e.description.replace(/<a\s[^>]*href="([^"]+)"[^>]*>/gi, " $1 ").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ")} />
+            <Linked text={eventDescriptionText(e.description)} />
           </p>
         )}
         <div className="row">
