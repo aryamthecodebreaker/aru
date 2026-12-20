@@ -8,6 +8,7 @@ import { useAsync, useEvent, useJsonSetting, useNow } from "../lib/hooks";
 import { calendarShortcut } from "../lib/calendar-shortcuts";
 import { meetingUrl } from "../lib/links";
 import { editorTimes, fromInputs, myEventId, toInputs } from "../lib/myevents";
+import { eventLength } from "../lib/event-times";
 import { CopyLink, Linked } from "../ui/links";
 import { Notice, Spinner, Switch } from "../ui/controls";
 import { SyncNotice } from "./SyncNotice";
@@ -372,7 +373,7 @@ function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => vo
 
   // Moving the start time keeps the length, like Google Calendar.
   const moveFrom = (v: string) => {
-    const len = fromInputs(date, to) - fromInputs(date, from);
+    const len = eventLength(date, from, to);
     setFrom(v);
     const ns = fromInputs(date, v);
     if (!Number.isNaN(ns) && len > 0) setTo(toInputs(ns + len).time);
