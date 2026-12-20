@@ -9,6 +9,7 @@ import { hasRemoteContent, mailCsp } from "../lib/mailbody";
 import { Notice, Seg, Spinner } from "../ui/controls";
 import { SyncNotice } from "./SyncNotice";
 import { friendlySyncError } from "../lib/syncerror";
+import { unreadTotal } from "../lib/unread";
 import { AddAccount } from "./AddAccount";
 
 const FOLDERS = [
@@ -67,7 +68,7 @@ export function InboxView({ account, unread, onAccount, goSettings }: Props) {
 
   const list = accounts.data ?? [];
   const selected = account === "all" ? list.map((a) => a.email) : [account];
-  const total = unread.reduce((n, u) => n + u.primary, 0);
+  const total = unreadTotal(unread);
 
   return (
     <div className="inbox">
