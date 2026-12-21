@@ -4,6 +4,10 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.15](docs/releases/v0.3.15.md)
+
+- **Forty-four small fixes, almost all from contributors.** No new features. Safer update version checks, stricter dates and times in My events and Calendar, more accurate mail and subscription reading, edge cases fixed across the tools, and the notch now clears its timers and late answers when panels close.
+
 ## [0.3.14](docs/releases/v0.3.14.md)
 
 - **Settings, Features: switch off what you don't use.** Every tracker (clipboard history, screen time, now playing, money from mail, AI usage, each coding agent app), panel and tool has its own switch. Everything starts on, and your choices survive restarts and updates.
