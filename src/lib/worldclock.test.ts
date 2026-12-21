@@ -11,6 +11,8 @@ describe("world clock", () => {
     expect(countryZone("USA")).toBe("America/New_York");
     expect(countryZone("uk")).toBe("Europe/London");
     expect(countryZone("Bharat")).toBe("Asia/Kolkata");
+    expect(countryZone("España")).toBe("Europe/Madrid");
+    expect(countryZone("espana")).toBe("Europe/Madrid");
     expect(countryZone("narnia")).toBeNull();
   });
 
@@ -20,6 +22,8 @@ describe("world clock", () => {
     expect(searchPlaces("bra")[0].name).toBe("Brazil");
     expect(searchPlaces("paris")[0]).toMatchObject({ name: "France", city: "Paris" });
     expect(searchPlaces("sao")[0].city).toBe("São Paulo");
+    expect(searchPlaces("España")[0]).toMatchObject({ name: "Spain", city: "Madrid" });
+    expect(searchPlaces("espana")[0]).toMatchObject({ name: "Spain", city: "Madrid" });
     expect(searchPlaces("")).toEqual([]);
   });
 
