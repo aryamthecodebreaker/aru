@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Tools look right again.** A broken stylesheet rule had stripped the layout from Window layouts, App sets, Key remapper, Share mouse, Command helper, Monitor controls, Window hopper, Hosts file, Registry viewer and Environment variables.
+- If Aru's main thread freezes, it now always ends and restarts itself after 60 seconds.
+
 ## [0.3.15](docs/releases/v0.3.15.md)
 
 - **Forty-four small fixes, almost all from contributors.** No new features. Safer update version checks, stricter dates and times in My events and Calendar, more accurate mail and subscription reading, edge cases fixed across the tools, and the notch now clears its timers and late answers when panels close.
