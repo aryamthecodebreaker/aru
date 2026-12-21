@@ -28,6 +28,7 @@ export function useHang(mode: string) {
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const m = useRef({ carried: false, tilt: 0, tv: 0, lift: 0, lv: 0, vx: 0, lastX: 0, lastT: 0, raf: 0, dragX: null as number | null });
+  const landedTimer = useRef<number | undefined>(undefined);
 
   const frame = (t: number) => {
     const s = m.current;
@@ -65,7 +66,13 @@ export function useHang(mode: string) {
     s.lastX = s.dragX ?? window.screenX;
     s.raf = requestAnimationFrame(frame);
   };
-  useEffect(() => () => cancelAnimationFrame(m.current.raf), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(m.current.raf);
+      window.clearTimeout(landedTimer.current);
+    },
+    [],
+  );
 
   const drop = () => {
     press.current = null;
@@ -85,7 +92,8 @@ export function useHang(mode: string) {
     m.current.lv -= 1.2;
     kick();
     setLanded(true);
-    window.setTimeout(() => setLanded(false), 700);
+    window.clearTimeout(landedTimer.current);
+    landedTimer.current = window.setTimeout(() => setLanded(false), 700);
   });
 
   const handlers = {
