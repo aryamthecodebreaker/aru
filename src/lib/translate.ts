@@ -94,7 +94,7 @@ export function parseTranslate(src: string, typing = true): TranslateAsk | null 
   let from: Lang | null = null;
   // "translate to hindi: hello" comes first: the text may itself end in "in english".
   const lead = /^(?:to|into)\s+([^\s:]+)\s*:?\s+(.+)$/is.exec(body);
-  const leadLang = lead ? langOf(lead[1], typing) : null;
+  const leadLang = lead ? langOf(lead[1]) : null;
   if (lead && leadLang) {
     to = leadLang;
     body = lead[2].trim();

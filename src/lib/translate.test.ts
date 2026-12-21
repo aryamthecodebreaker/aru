@@ -20,6 +20,9 @@ describe("translate links", () => {
     expect(parseTranslate("translate to tamil: hello in english")).toMatchObject({ text: "hello in english", to: { code: "ta" } });
     expect(parseTranslate('translate "a" and "b" to tamil')).toMatchObject({ text: '"a" and "b"', to: { code: "ta" } });
   });
+  it("does not read a leading phrase as a half-typed language", () => {
+    expect(parseTranslate("translate to be honest in hindi")).toMatchObject({ text: "to be honest", to: { code: "hi" } });
+  });
   it("does not take a target language from the next line", () => {
     expect(parseTranslate("translate hello to spanish\nworld")).toMatchObject({ text: "hello to spanish\nworld", to: { code: "en" } });
   });
