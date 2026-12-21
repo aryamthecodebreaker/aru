@@ -29,27 +29,34 @@ export type MailSummary = {
 export function summarizeUnread(accounts: Pick<Account, "email" | "needs_auth">[] | null, unread: Unread[] | null, lastGood: Record<string, number> = {}): MailSummary {
   // Without the account list, trust the rows themselves (the ticker in tests).
   const list = accounts ?? (unread ?? []).map((u) => ({ email: u.account, needs_auth: false }));
-  const emails = [...new Set(list.map((a) => a.email))];
+  // Mail servers treat addresses case-insensitively, and the provider may
+  // echo a different case than the one saved in settings.
+  const byEmail = new Map(list.map((a) => [a.email.toLowerCase(), a.email]));
+  const emails = [...byEmail.keys()];
   const empty = { total: 0, checked: 0, expected: emails.length, failing: [] as string[], lastGood: null };
   if (!emails.length) return { state: "none", ...empty };
   if (!unread) return { state: "checking", ...empty };
   const rows = new Map<string, Unread>();
-  for (const u of unread) if (!rows.has(u.account)) rows.set(u.account, u);
-  const signedOut = new Set(list.filter((a) => a.needs_auth).map((a) => a.email));
+  for (const u of unread) {
+    const key = u.account.toLowerCase();
+    if (!rows.has(key)) rows.set(key, u);
+  }
+  const signedOut = new Set(list.filter((a) => a.needs_auth).map((a) => a.email.toLowerCase()));
   let total = 0;
   let checked = 0;
   const failing: string[] = [];
   const pending: string[] = [];
   for (const e of emails) {
     const u = rows.get(e);
-    if (signedOut.has(e) || u?.error) failing.push(e);
+    if (signedOut.has(e) || u?.error) failing.push(byEmail.get(e) ?? e);
     else if (!u) pending.push(e); // added since the last check
     else {
       checked++;
       total += u.primary;
     }
   }
-  const times = failing.map((e) => lastGood[e]).filter((t): t is number => t != null);
+  const good = new Map(Object.entries(lastGood).map(([email, at]) => [email.toLowerCase(), at]));
+  const times = failing.map((e) => good.get(e.toLowerCase())).filter((t): t is number => t != null);
   const out = { total, checked, expected: emails.length, failing, lastGood: times.length ? Math.max(...times) : null };
   if (checked === emails.length) return { state: "ok", ...out };
   if (!checked) return { state: failing.length ? "unavailable" : "checking", ...out };
