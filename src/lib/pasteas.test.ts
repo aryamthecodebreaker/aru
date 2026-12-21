@@ -12,6 +12,9 @@ describe("paste as", () => {
   });
   it("changes case", () => {
     expect(pasteAs("title", "the QUICK brown-fox")).toBe("The Quick Brown-Fox");
+    expect(pasteAs("title", "it's a test")).toBe("It's A Test");
+    expect(pasteAs("title", "don't stop")).toBe("Don't Stop");
+    expect(pasteAs("title", "‘hello’ “world”")).toBe("‘Hello’ “World”");
     expect(pasteAs("sentence", "HELLO there. how ARE you? fine")).toBe("Hello there. How are you? Fine");
     expect(pasteAs("camel", "Hello big World")).toBe("helloBigWorld");
     expect(pasteAs("snake", "helloBigWorld 2")).toBe("hello_big_world_2");

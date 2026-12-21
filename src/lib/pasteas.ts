@@ -17,7 +17,7 @@ export const PASTE_AS: PasteAs[] = [
   { id: "quotes", label: "Straight quotes", group: "Text", run: (s) => s.replace(/[‘’‚′]/g, "'").replace(/[“”„″]/g, '"').replace(/…/g, "...").replace(/[–—]/g, "-") },
   { id: "upper", label: "UPPER CASE", group: "Case", run: (s) => s.toUpperCase() },
   { id: "lower", label: "lower case", group: "Case", run: (s) => s.toLowerCase() },
-  { id: "title", label: "Title Case", group: "Case", run: (s) => s.toLowerCase().replace(/(^|[\s\-(["'])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase()) },
+  { id: "title", label: "Title Case", group: "Case", run: (s) => s.toLowerCase().replace(/(^|[\s\-(\["“‘]|(?<![\p{L}\p{N}])['’])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase()) },
   { id: "sentence", label: "Sentence case", group: "Case", run: (s) => s.toLowerCase().replace(/(^\s*|[.!?]\s+)(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase()) },
   { id: "camel", label: "camelCase", group: "Case", run: (s) => words(s).map((w, i) => (i ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase())).join("") },
   { id: "snake", label: "snake_case", group: "Case", run: (s) => words(s).map((w) => w.toLowerCase()).join("_") },
