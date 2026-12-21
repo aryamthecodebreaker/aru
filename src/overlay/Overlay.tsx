@@ -100,6 +100,14 @@ function Rings({ mon, cur }: { mon: Mon; cur: { x: number; y: number } | null })
   const [rings, setRings] = useState<Ring[]>([]);
   const [held, setHeld] = useState<null | "left" | "right">(null);
   const prev = useRef({ left: false, right: false });
+  const timers = useRef(new Set<number>());
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const id of pending) window.clearTimeout(id);
+      pending.clear();
+    };
+  }, []);
   useEffect(
     () =>
       on<{ x: number; y: number; left: boolean; right: boolean }>("screen-kit:click", (c) => {
@@ -107,7 +115,11 @@ function Rings({ mon, cur }: { mon: Mon; cur: { x: number; y: number } | null })
         const add = (right: boolean) => {
           const id = Math.random();
           setRings((r) => [...r.slice(-12), { id, x: p.x, y: p.y, right }]);
-          window.setTimeout(() => setRings((r) => r.filter((x) => x.id !== id)), 700);
+          const timer = window.setTimeout(() => {
+            timers.current.delete(timer);
+            setRings((r) => r.filter((x) => x.id !== id));
+          }, 700);
+          timers.current.add(timer);
         };
         if (c.left && !prev.current.left) add(false);
         if (c.right && !prev.current.right) add(true);
@@ -317,6 +329,8 @@ function Zoom({ mon }: { mon: Mon }) {
   const [hint, setHint] = useState(true);
   const [flash, setFlash] = useState<string | null>(null);
   const frozen = useRef<Pt | null>(null);
+  const flashTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(flashTimer.current), []);
   const cw = mon.w / mon.unit;
   const ch = mon.h / mon.unit;
 
@@ -396,7 +410,8 @@ function Zoom({ mon }: { mon: Mon }) {
     } catch {
       setFlash("Couldn't copy the picture");
     }
-    window.setTimeout(() => setFlash(null), 1400);
+    window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(null), 1400);
   };
 
   return (
@@ -487,10 +502,17 @@ function Jump({ mon }: { mon: Mon }) {
   // idea of the pointer is only kept up to date while an effect is on).
   const start = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
-    void call<{ screens: JumpScreen[]; at: [number, number] }>("jump-data").then((d) => {
-      start.current = toLocal(mon, d.at[0], d.at[1]);
-      setScreens(d.screens);
-    });
+    let live = true;
+    call<{ screens: JumpScreen[]; at: [number, number] }>("jump-data")
+      .then((d) => {
+        if (!live) return;
+        start.current = toLocal(mon, d.at[0], d.at[1]);
+        setScreens(d.screens);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
   }, [mon]);
   useExit();
   if (!screens.length) return <div className="ovl-live" />;
@@ -559,7 +581,11 @@ function Crop({ mon, mode }: { mon: Mon; mode: Extract<Mode, { kind: "crop" }> }
           return;
         }
         const g = toGlobal(mon, r.x, r.y);
-        call("crop-make", { x: g.x, y: g.y, w: Math.round(r.w * mon.unit), h: Math.round(r.h * mon.unit), title: mode.title }).catch((e) => setMsg(errText(e)));
+        call("crop-make", { x: g.x, y: g.y, w: Math.round(r.w * mon.unit), h: Math.round(r.h * mon.unit), title: mode.title }).catch((e) => {
+          setMsg(errText(e));
+          setA(null);
+          setB(null);
+        });
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
