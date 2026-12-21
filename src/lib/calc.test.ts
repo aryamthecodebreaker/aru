@@ -73,6 +73,12 @@ describe("calc", () => {
     expect(formatCalc(25000)).toBe("25,000");
     expect(formatCalc(1 / 3)).toBe("0.3333333333");
   });
+  it("handles non-finite results and negative zero", () => {
+    expect(formatCalc(NaN)).toBe("--");
+    expect(formatCalc(Infinity)).toBe("--");
+    expect(formatCalc(-Infinity)).toBe("--");
+    expect(formatCalc(-0)).toBe("0");
+  });
 });
 
 describe("fuzzy", () => {
