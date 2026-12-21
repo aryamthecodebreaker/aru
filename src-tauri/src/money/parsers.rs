@@ -133,15 +133,17 @@ fn tidy(s: &str) -> String {
 
 fn period_of(text: &str) -> Option<String> {
     let t = text.to_lowercase();
-    // "monthly" / "annual" on their own also describe newsletters and reports.
-    // A bare "monthly" only reads as billing on a line that talks about billing.
+    // "monthly" / "annual" on their own also describe newsletters and reports,
+    // so the word needs billing context. Receipts also put the period alone on
+    // its own line (name, then "Monthly", then the amount); that counts too.
     const BILLING: &[&str] = &[
         "subscription", "subscribed", "billed", "billing", "renews", "renewal", "recurring",
         "plan", "invoice", "payment", "charged",
     ];
     let in_context = |word: &str| {
         t.lines().any(|line| {
-            line.contains(word) && BILLING.iter().any(|billing| line.contains(billing))
+            line.contains(word)
+                && (line.trim() == word || BILLING.iter().any(|billing| line.contains(billing)))
         })
     };
     if t.contains("/month") || t.contains("per month") || in_context("monthly") {
@@ -450,6 +452,11 @@ mod tests {
         assert_eq!(period_of("Read our monthly newsletter"), None);
         assert_eq!(period_of("Annual report enclosed"), None);
         assert_eq!(period_of("Billed annually"), Some("year".into()));
+        assert_eq!(
+            period_of("Premium Individual\nMonthly\n₹119.00"),
+            Some("month".into())
+        );
+        assert_eq!(period_of("Team\nAnnual\n$99.00"), Some("year".into()));
     }
 
     #[test]
