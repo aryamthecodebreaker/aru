@@ -1,7 +1,7 @@
 import { Search, ShieldCheck, SquareTerminal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errText } from "../../lib/api";
-import { useDebounced } from "../../lib/hooks";
+import { useAsync, useDebounced } from "../../lib/hooks";
 import { IS_MAC } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
 import type { ToolCtx, ToolDef } from "./types";
@@ -9,54 +9,29 @@ import type { ToolCtx, ToolDef } from "./types";
 type Status = { shells: { name: string; path: string; on: boolean }[]; blocked: string | null };
 
 function CommandHelper({ flash }: ToolCtx) {
-  const [st, setSt] = useState<Status | null>(null);
   const [q, setQ] = useState("");
-  const [tip, setTip] = useState<string | null | undefined>(undefined);
   const dq = useDebounced(q.trim(), 200);
-
-  useEffect(() => {
-    let live = true;
-    api
-      .tool<Status>("command-helper", "status")
-      .then((s) => {
-        if (live) setSt(s);
-      })
-      .catch((e) => {
-        if (live) flash(errText(e));
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
-  useEffect(() => {
-    if (!dq) {
-      setTip(undefined);
-      return;
-    }
-    let live = true;
-    api
-      .tool<{ tip: string | null }>("command-helper", "lookup", { command: dq })
-      .then((r) => {
-        if (live) setTip(r.tip);
-      })
-      .catch(() => {
-        if (live) setTip(null);
-      });
-    return () => {
-      live = false;
-    };
+  const status = useAsync(() => api.tool<Status>("command-helper", "status"), []);
+  const lookup = useAsync(async () => {
+    if (!dq) return undefined;
+    return (await api.tool<{ tip: string | null }>("command-helper", "lookup", { command: dq })).tip;
   }, [dq]);
+  useEffect(() => {
+    if (status.error) flash(status.error);
+  }, [status.error, flash]);
 
+  const st = status.data;
+  const tip = dq ? (lookup.error ? null : lookup.data) : undefined;
   const on = !!st?.shells.some((x) => x.on);
   const toggle = (v: boolean) =>
     void api
       .tool<Status>("command-helper", "set", { on: v })
-      .then((s) => (setSt(s), flash(v ? "Command helper is on" : "Command helper is off", "Open a new terminal window to see it")))
+      .then((s) => (status.set(s), flash(v ? "Command helper is on" : "Command helper is off", "Open a new terminal window to see it")))
       .catch((e) => flash(errText(e)));
   const allow = () =>
     void api
       .tool<Status>("command-helper", "allow_scripts")
-      .then(setSt)
+      .then(status.set)
       .catch((e) => flash(errText(e)));
 
   return (

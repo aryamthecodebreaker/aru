@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowUp, File, FileSearch, Folder, Music, Film, Type, FileText } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useJsonSetting } from "../../lib/hooks";
+import { useAsync, useJsonSetting } from "../../lib/hooks";
 import { Notice, Seg, Spinner } from "../../ui/controls";
 import { baseName, errText, fmtSize, ft, PathPicker } from "./files/shared";
 import { Details, FileActions, PreviewView, type Preview } from "./quick-look";
@@ -40,41 +40,24 @@ function CardFace({ c, faces }: { c: Card; faces: Faces }) {
 
 function FilePreviews(_: ToolCtx) {
   const [folder, setFolder] = useJsonSetting<string>("tool.file-previews.folder", "");
-  const [g, setG] = useState<Gallery | null>(null);
   const [faces, setFaces] = useState<Faces>({ thumbs: {}, snippets: {} });
   const [shown, setShown] = useState(PAGE);
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<Preview | null>(null);
   const [homes, setHomes] = useState<[string, string][]>([]);
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [localErr, setLocalErr] = useState<string | null>(null);
 
   useEffect(() => void ft<[string, string][]>("file-previews", "home").then(setHomes).catch(() => {}), []);
+  const gallery = useAsync(() => (folder ? ft<Gallery>("file-previews", "gallery", { path: folder }) : Promise.resolve(null)), [folder]);
   useEffect(() => {
-    if (!folder) return setG(null);
-    let live = true;
-    setBusy(true);
-    setErr(null);
     setOpen(null);
     setShown(PAGE);
     setFaces({ thumbs: {}, snippets: {} });
-    ft<Gallery>("file-previews", "gallery", { path: folder })
-      .then((gallery) => {
-        if (live) setG(gallery);
-      })
-      .catch((e) => {
-        if (live) {
-          setErr(errText(e));
-          setG(null);
-        }
-      })
-      .finally(() => {
-        if (live) setBusy(false);
-      });
-    return () => {
-      live = false;
-    };
+    setLocalErr(null);
   }, [folder]);
+  const g = folder ? (gallery.data ?? null) : null;
+  const busy = folder && gallery.loading;
+  const err = localErr ?? (folder && !gallery.loading ? gallery.error : null);
 
   const cards = useMemo(() => (g?.cards ?? []).filter(FILTERS[filter]), [g, filter]);
   const visible = cards.slice(0, shown);
@@ -103,7 +86,7 @@ function FilePreviews(_: ToolCtx) {
     try {
       setOpen(await ft<Preview>("quick-look", "preview", { path: c.path }));
     } catch (e) {
-      setErr(errText(e));
+      setLocalErr(errText(e));
     }
   };
 
@@ -118,7 +101,7 @@ function FilePreviews(_: ToolCtx) {
             <strong className="truncate">{open.name}</strong>
             <Details p={open} />
           </div>
-          <FileActions path={open.path} onErr={setErr} />
+          <FileActions path={open.path} onErr={setLocalErr} />
         </div>
         {err && <Notice>{err}</Notice>}
         <div className="ft-scroll">
