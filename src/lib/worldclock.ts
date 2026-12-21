@@ -220,11 +220,14 @@ function ianaList() {
   return IANA;
 }
 
+/** Folds a country's names the same way as the query, so "España" works as "espana". */
+const namedBy = (c: Country, w: string) => c.words.some((word) => fold(word) === w) || fold(c.name) === w;
+
 /** The zone a country word means on its own: "america" -> New York. */
 export function countryZone(word: string): string | null {
   const w = fold(word);
   if (!w) return null;
-  const c = COUNTRIES.find((x) => x.words.includes(w) || fold(x.name) === w);
+  const c = COUNTRIES.find((x) => namedBy(x, w));
   return c ? c.zones[0][0] : null;
 }
 
@@ -243,9 +246,13 @@ export function searchPlaces(q: string, limit = 8): Place[] {
     }
   };
   const starts = (s: string) => s.startsWith(w) || s.split(" ").some((part) => part.startsWith(w));
+  const startsWord = (word: string) => {
+    const f = fold(word);
+    return f.length > 2 && f.startsWith(w);
+  };
   // 1. exact country words ("us", "uk", "uae"), 2. prefixes, 3. cities.
-  const exact = COUNTRIES.filter((c) => c.words.includes(w) || fold(c.name) === w);
-  const prefix = w.length >= 2 ? COUNTRIES.filter((c) => !exact.includes(c) && (starts(fold(c.name)) || c.words.some((x) => x.length > 2 && x.startsWith(w)))) : [];
+  const exact = COUNTRIES.filter((c) => namedBy(c, w));
+  const prefix = w.length >= 2 ? COUNTRIES.filter((c) => !exact.includes(c) && (starts(fold(c.name)) || c.words.some(startsWord))) : [];
   for (const c of [...exact, ...prefix]) for (const [zone, city] of c.zones) add({ zone, name: c.name, city });
   for (const c of COUNTRIES) for (const [zone, city] of c.zones) if (starts(fold(city))) add({ zone, name: c.name, city });
   if (w.length >= 3) for (const z of ianaList()) if (z.key.startsWith(w)) add(placeOfZone(z.zone));
