@@ -19,6 +19,12 @@ export function fromInputs(date: string, t: string) {
   const [y, m, d] = date.split("-").map(Number);
   const [hh, mm] = (t || "00:00").split(":").map(Number);
   if (!y || !m || !d || Number.isNaN(hh) || Number.isNaN(mm)) return NaN;
+  // Feb 30 would roll over into another month: reject it. (Checked on the
+  // midnight of the day, so a DST gap at midnight cannot change the day.)
+  const day = new Date(y, m - 1, d);
+  if (day.getFullYear() !== y || day.getMonth() !== m - 1 || day.getDate() !== d) return NaN;
+  // 99:99 would roll over into another time; 24:00 stays the next midnight, as before.
+  if (hh < 0 || mm < 0 || hh > 24 || mm > 59 || (hh === 24 && mm > 0)) return NaN;
   return Math.floor(new Date(y, m - 1, d, hh, mm).getTime() / 1000);
 }
 
