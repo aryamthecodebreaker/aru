@@ -65,17 +65,34 @@ pub fn status(app: &AppHandle) -> Status {
     Status { current: app.package_info().version.to_string(), ready, manual }
 }
 
-/// "v1.2.3" or "1.2.3" -> (1, 2, 3). None for anything else.
-pub fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
+/// "v1.2.3" or "1.2.3.4-beta" -> up to four numbers. None when a present
+/// segment isn't a number or there are more than four.
+pub fn parse_version(v: &str) -> Option<(u64, u64, u64, u64)> {
     let v = v.trim().trim_start_matches('v');
     let core = v.split(['-', '+']).next()?;
-    let mut it = core.split('.').map(|n| n.parse::<u64>().ok());
-    let r = (it.next()??, it.next().flatten().unwrap_or(0), it.next().flatten().unwrap_or(0));
-    Some(r)
+    let mut parts = [0; 4];
+    let mut count = 0;
+    for segment in core.split('.') {
+        if count == parts.len() {
+            return None;
+        }
+        parts[count] = segment.parse().ok()?;
+        count += 1;
+    }
+    (count > 0).then_some((parts[0], parts[1], parts[2], parts[3]))
+}
+
+/// A `-` before any `+build` makes it a prerelease: lower than the same core.
+fn is_prerelease(v: &str) -> bool {
+    v.trim().trim_start_matches('v').split('+').next().unwrap_or_default().contains('-')
 }
 
 pub fn is_newer(latest: &str, current: &str) -> bool {
-    matches!((parse_version(latest), parse_version(current)), (Some(l), Some(c)) if l > c)
+    match (parse_version(latest), parse_version(current)) {
+        (Some(l), Some(c)) if l != c => l > c,
+        (Some(_), Some(_)) => !is_prerelease(latest) && is_prerelease(current),
+        _ => false,
+    }
 }
 
 /// The newest release on GitHub, straight from the API (no signature).
@@ -302,6 +319,14 @@ mod tests {
         assert!(!is_newer("v0.2.1", "0.2.1"));
         assert!(!is_newer("0.2.0", "0.2.1"));
         assert!(!is_newer("nightly", "0.2.1"));
-        assert_eq!(parse_version("v1.2.3-beta.1"), Some((1, 2, 3)));
+        assert_eq!(parse_version("v1.2.3-beta.1"), Some((1, 2, 3, 0)));
+        assert_eq!(parse_version("1.2.3.4"), Some((1, 2, 3, 4)));
+        assert_eq!(parse_version("1.abc.3"), None);
+        assert_eq!(parse_version("1.2.3.4.5"), None);
+        assert!(is_newer("1.2.3.4", "1.2.3.3"));
+        assert!(is_newer("1.2.3", "1.2.3-beta.1"));
+        assert!(!is_newer("1.2.3-beta.1", "1.2.3"));
+        assert!(is_newer("1.2.3-beta.1", "1.2.2"));
+        assert!(!is_newer("1.abc.3", "0.9.9"));
     }
 }
