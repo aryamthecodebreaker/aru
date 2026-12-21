@@ -61,7 +61,7 @@ fn money_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     re(
         &R,
-        r"(₹|Rs\.?|INR|US\$|\$|USD|€|EUR|£|GBP)\s*\*?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
+        r"(\b(?:Rs\.?|INR|US\$|USD|EUR|GBP)|[₹$€£])\s*\*?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
     )
 }
 
@@ -98,21 +98,19 @@ pub fn first_amount(text: &str) -> Option<(i64, String)> {
     Some((to_minor(&c[2])?, currency_code(&c[1]).to_string()))
 }
 
-/// First amount that appears after `label` (case-insensitive).
+/// First amount that appears after `label` (case-insensitive). Match the label
+/// in the original text: lowercasing can change byte lengths (for example İ).
 fn amount_after(text: &str, label: &str) -> Option<(i64, String)> {
-    let lower = text.to_lowercase();
-    let at = lower.find(&label.to_lowercase())?;
-    // Index into the original string at the same byte offset (to_lowercase can
-    // change byte lengths for some scripts; fall back to whole text if so).
-    let tail = text.get(at..).unwrap_or(text);
-    first_amount(tail)
+    let rx = Regex::new(&format!("(?i){}", regex::escape(label))).ok()?;
+    let at = rx.find(text)?.start();
+    first_amount(&text[at..])
 }
 
 /// Last amount after `label` — receipts list line items first and the total last.
 fn last_amount_after(text: &str, label: &str) -> Option<(i64, String)> {
-    let lower = text.to_lowercase();
-    let at = lower.rfind(&label.to_lowercase())?;
-    first_amount(text.get(at..).unwrap_or(text))
+    let rx = Regex::new(&format!("(?i){}", regex::escape(label))).ok()?;
+    let at = rx.find_iter(text).last()?.start();
+    first_amount(&text[at..])
 }
 
 const AI_WORDS: &[&str] = &[
@@ -135,9 +133,24 @@ fn tidy(s: &str) -> String {
 
 fn period_of(text: &str) -> Option<String> {
     let t = text.to_lowercase();
-    if t.contains("/month") || t.contains("per month") || t.contains("monthly") {
+    // "monthly" / "annual" on their own also describe newsletters and reports.
+    // A bare "monthly" only reads as billing on a line that talks about billing.
+    const BILLING: &[&str] = &[
+        "subscription", "subscribed", "billed", "billing", "renews", "renewal", "recurring",
+        "plan", "invoice", "payment", "charged",
+    ];
+    let in_context = |word: &str| {
+        t.lines().any(|line| {
+            line.contains(word) && BILLING.iter().any(|billing| line.contains(billing))
+        })
+    };
+    if t.contains("/month") || t.contains("per month") || in_context("monthly") {
         Some("month".into())
-    } else if t.contains("/year") || t.contains("per year") || t.contains("annual") || t.contains("yearly") {
+    } else if t.contains("/year")
+        || t.contains("per year")
+        || in_context("annual")
+        || in_context("yearly")
+    {
         Some("year".into())
     } else {
         None
@@ -425,6 +438,26 @@ mod tests {
     }
 
     #[test]
+    fn currency_codes_need_a_word_boundary() {
+        assert_eq!(first_amount("FOOUSD 10"), None);
+        assert_eq!(first_amount("USD 10"), Some((1_000, "USD".into())));
+        assert_eq!(first_amount("US$10"), Some((1_000, "USD".into())));
+    }
+
+    #[test]
+    fn period_needs_billing_context() {
+        assert_eq!(period_of("Payment for your monthly plan"), Some("month".into()));
+        assert_eq!(period_of("Read our monthly newsletter"), None);
+        assert_eq!(period_of("Annual report enclosed"), None);
+        assert_eq!(period_of("Billed annually"), Some("year".into()));
+    }
+
+    #[test]
+    fn amount_after_survives_expanding_lowercase() {
+        assert_eq!(amount_after("İTotal ₹10", "total"), Some((1_000, "INR".into())));
+    }
+
+    #[test]
     fn zero_receipts_are_not_transactions() {
         assert!(p("Vercel Inc <invoice+statements@vercel.com>", "Your receipt from Vercel Inc #1234-5678", "Receipt\nAmount paid $0.00\nPaid December 1, 2026").is_none());
     }
@@ -548,5 +581,12 @@ mod tests {
         assert_eq!(t.counterparty, "YouTube");
         assert!(p("GitHub <notifications@github.com>", "[repo] receipt PR", "₹1").is_none());
         assert!(p("Someone <a@b.com>", "lunch?", "₹100").is_none());
+        let newsletter = p(
+            "Shop <shop@example.com>",
+            "Your receipt",
+            "Payment received\nTotal: ₹100.00\nRead our monthly newsletter.",
+        )
+        .unwrap();
+        assert_eq!(newsletter.period, None);
     }
 }
