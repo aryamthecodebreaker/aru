@@ -4,6 +4,9 @@ import { pasteAs } from "./pasteas";
 describe("paste as", () => {
   it("cleans text", () => {
     expect(pasteAs("plain", "  hi ​ there  \nnext\t \n")).toBe("hi  there\nnext");
+    expect(pasteAs("plain", "a\u200bb\ufeffc")).toBe("abc");
+    expect(pasteAs("plain", "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466} family")).toBe("\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466} family");
+    expect(pasteAs("plain", "می\u200Cخواهم")).toBe("می\u200Cخواهم");
     expect(pasteAs("oneline", "a\n\n b\tc ")).toBe("a b c");
     expect(pasteAs("quotes", "“Hi” it’s — ok…")).toBe('"Hi" it\'s - ok...');
   });
