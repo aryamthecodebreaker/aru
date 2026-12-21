@@ -73,13 +73,19 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
   const [opened, setOpened] = useState(false);
   // The id of the timer started from the last step, so it can be cancelled.
   const [trial, setTrial] = useState<number | null>(null);
+  // A double click would start a second timer before the first id arrives.
+  const starting = useRef(false);
   const startTrial = async () => {
+    if (starting.current) return;
+    starting.current = true;
     try {
       const list = await api.timerStart("First timer", "timer", 60);
       const ids = list.filter((x) => x.label === "First timer").map((x) => x.id);
-      setTrial(ids.length ? Math.max(...ids) : -1);
+      if (ids.length) setTrial(Math.max(...ids));
     } catch {
       setTrial(null);
+    } finally {
+      starting.current = false;
     }
   };
   const next = useRef<HTMLButtonElement>(null);
