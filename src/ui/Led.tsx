@@ -142,16 +142,31 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
 
     resize();
     draw(performance.now());
-    const ro = new ResizeObserver(() => {
+    const redraw = () => {
       cancelAnimationFrame(raf);
       last = "";
       resize();
       draw(performance.now());
-    });
+    };
+    const ro = new ResizeObserver(redraw);
     ro.observe(canvas);
+    // Moving the window to a monitor with another pixel ratio fires no
+    // resize, so the canvas would keep the old backing size and look blurry.
+    let dprQuery: MediaQueryList | undefined;
+    const onDpr = () => {
+      redraw();
+      watchDpr();
+    };
+    const watchDpr = () => {
+      dprQuery?.removeEventListener("change", onDpr);
+      dprQuery = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      dprQuery.addEventListener("change", onDpr);
+    };
+    watchDpr();
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      dprQuery?.removeEventListener("change", onDpr);
     };
   }, [text, dot, color, effect, speed, align, frozen]);
 
