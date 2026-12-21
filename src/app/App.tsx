@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CalendarDays, Copy, Gauge, IndianRupee, Inbox as InboxIcon, Minus, NotebookPen, Settings as SettingsIcon, Square, X, type LucideIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, type Unread } from "../lib/api";
 import { useEvent, usePoll, useSettings } from "../lib/hooks";
 import { unreadTotal } from "../lib/unread";
@@ -108,9 +108,17 @@ function routeFor(v: string | null): string {
 }
 
 function TitleBar() {
-  const w = getCurrentWindow();
+  // getCurrentWindow() builds a new object each call; keep one for this bar so
+  // the mount effect below runs once, not after every render.
+  const [w] = useState(getCurrentWindow);
   const [max, setMax] = useState(false);
-  useEvent("tauri://resize", () => void w.isMaximized().then(setMax));
+  // The window can already be maximised when it opens, so read the state once
+  // as well as on every resize. A failed read keeps the last known state.
+  const syncMax = useCallback(() => {
+    w.isMaximized().then(setMax).catch(() => {});
+  }, [w]);
+  useEffect(syncMax, [syncMax]);
+  useEvent("tauri://resize", syncMax);
   return (
     <header className={IS_MAC ? "titlebar mac" : "titlebar"} data-tauri-drag-region onDoubleClick={() => void w.toggleMaximize()}>
       <span className="wordmark" data-tauri-drag-region>
