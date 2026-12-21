@@ -5,7 +5,7 @@
 //   expr   = term (("+" | "-") term)*
 //   term   = unary (("*" | "/" | "%") unary)*
 //   unary  = "-" unary | "+" unary | power
-//   power  = atom ("^" unary)?
+//   power  = atom postfix-percent? ("^" unary)?
 //   atom   = number | name | name "(" expr ")" | "(" expr ")"
 
 const FUNCS: Record<string, (x: number) => number> = {
@@ -83,57 +83,51 @@ export function calc(src: string): number | null {
   const peek = () => toks[p];
   const isOp = (v: string) => peek()?.t === "op" && peek()!.v === v;
 
-  // Whether the last term parsed was a bare "N%".
-  let pct = false;
+  // Only a standalone postfix percentage is relative in addition/subtraction.
+  type Operand = { value: number; percent?: boolean };
   const expr = (): number => {
-    let v = term();
+    let v = term().value;
     while (isOp("+") || isOp("-")) {
       const op = toks[p++].v;
       const r = term();
-      // "100 - 20%" is 80, like any calculator: a per cent of what's before.
-      const d = pct ? v * r : r;
+      const d = r.percent ? v * r.value : r.value;
       v = op === "+" ? v + d : v - d;
     }
     return v;
   };
-  const term = (): number => {
-    let v = unary();
-    pct = false;
+  const term = (): Operand => {
+    let left = unary();
     while (isOp("*") || isOp("/") || isOp("%")) {
       const op = toks[p++].v;
-      // A trailing % or one followed by an arithmetic operator is a percentage.
-      if (
-        op === "%" &&
-        (p >= toks.length || isOp("+") || isOp("-") || isOp("*") || isOp("/") || isOp(")"))
-      ) {
-        v = v / 100;
-        pct = true;
-        continue;
-      }
-      pct = false;
-      const r = unary();
-      v = op === "*" ? v * r : op === "/" ? v / r : v % r;
+      const r = unary().value;
+      const v = left.value;
+      left = { value: op === "*" ? v * r : op === "/" ? v / r : v % r };
     }
-    return v;
+    return left;
   };
-  const unary = (): number => {
-    if (isOp("-")) {
-      p++;
-      return -unary();
-    }
-    if (isOp("+")) {
-      p++;
-      return unary();
+  const unary = (): Operand => {
+    if (isOp("-") || isOp("+")) {
+      const op = toks[p++].v;
+      const r = unary();
+      return op === "-" ? { ...r, value: -r.value } : r;
     }
     return power();
   };
-  const power = (): number => {
-    const base = atom();
+  const power = (): Operand => {
+    let base = atom();
+    const next = toks[p + 1];
+    // Keep binary modulo when % is followed by the start of an operand.
+    const percent = isOp("%") &&
+      (!next || (next.t === "op" && ["+", "-", "*", "/", "^", ")"].includes(next.v)));
+    if (percent) {
+      p++;
+      base /= 100;
+    }
     if (isOp("^")) {
       p++;
-      return Math.pow(base, unary());
+      return { value: Math.pow(base, unary().value) };
     }
-    return base;
+    return { value: base, percent };
   };
   const atom = (): number => {
     const t = toks[p++];
