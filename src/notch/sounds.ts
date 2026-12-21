@@ -212,15 +212,25 @@ const GENS: Record<SoundId, Gen> = {
   fireworks(c, out) {
     const s = loop(c, "brown");
     s.connect(filter(c, "lowpass", 300)).connect(gain(c, 0.08)).connect(out);
+    const crackles = new Set<number>();
     const stop = every(3000, 9000, () => {
       burst(c, out, 90, 1.6, 0.9, "lowpass");
       let n = 0;
       const crackle = window.setInterval(() => {
         burst(c, out, 2500 + Math.random() * 2500, 0.03, 0.05);
-        if (++n > 18) window.clearInterval(crackle);
+        if (++n > 18) {
+          window.clearInterval(crackle);
+          crackles.delete(crackle);
+        }
       }, 60);
+      crackles.add(crackle);
     });
-    return () => (s.stop(), stop());
+    return () => {
+      stop();
+      for (const id of crackles) window.clearInterval(id);
+      crackles.clear();
+      s.stop();
+    };
   },
   whispers(c, out) {
     const p = loop(c, "pink");
