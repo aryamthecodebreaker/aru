@@ -231,10 +231,9 @@ pub mod elevate {
     // Returns Ok(()) only if the program ran and exited with 0.
 
     #[cfg(windows)]
-    pub fn run(program: &str, args: &str) -> Result<(), String> {
+    fn execute(program: &str, args: &str) -> Result<windows::Win32::Foundation::HANDLE, String> {
         use windows::core::{w, PCWSTR};
-        use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
-        use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+        use windows::Win32::Foundation::ERROR_CANCELLED;
         use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SEE_MASK_NO_CONSOLE, SHELLEXECUTEINFOW};
         use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
@@ -260,16 +259,40 @@ pub mod elevate {
             if info.hProcess.is_invalid() {
                 return Err("Couldn't start the administrator step".into());
             }
-            let waited = WaitForSingleObject(info.hProcess, 60_000);
+            Ok(info.hProcess)
+        }
+    }
+
+    #[cfg(windows)]
+    pub fn run(program: &str, args: &str) -> Result<(), String> {
+        use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+        use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+
+        let process = execute(program, args)?;
+        unsafe {
+            let waited = WaitForSingleObject(process, 60_000);
             let mut code = 1u32;
-            let _ = GetExitCodeProcess(info.hProcess, &mut code);
-            let _ = CloseHandle(info.hProcess);
+            let _ = GetExitCodeProcess(process, &mut code);
+            let _ = CloseHandle(process);
             if waited != WAIT_OBJECT_0 {
                 return Err("The administrator step took too long".into());
             }
             if code != 0 {
                 return Err(format!("The administrator step failed (code {code})"));
             }
+        }
+        Ok(())
+    }
+
+    /// Start an elevated program without waiting for it to exit. Used for
+    /// programs such as Registry Editor that stay open for the user.
+    #[cfg(windows)]
+    pub fn spawn(program: &str, args: &str) -> Result<(), String> {
+        use windows::Win32::Foundation::CloseHandle;
+
+        let process = execute(program, args)?;
+        unsafe {
+            let _ = CloseHandle(process);
         }
         Ok(())
     }

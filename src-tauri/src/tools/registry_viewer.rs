@@ -174,6 +174,42 @@ pub fn decode(data: &str, wide: bool) -> Result<(String, String), String> {
     Err("Couldn't read this value".into())
 }
 
+/// Whether the text after an unquoted `=` starts a hex value (`hex:` or
+/// `hex(2):`). Strings and comments that happen to contain `=hex` must not
+/// trigger line joining.
+fn is_hex_value(line: &str) -> bool {
+    if line.trim_start().starts_with(';') {
+        return false;
+    }
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut value = None;
+    for (i, c) in line.char_indices() {
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                quoted = false;
+            }
+        } else if c == '"' {
+            quoted = true;
+        } else if c == '=' {
+            value = Some(line[i + 1..].trim_start().to_ascii_lowercase());
+            break;
+        }
+    }
+    let Some(value) = value else { return false };
+    let Some(rest) = value.strip_prefix("hex") else { return false };
+    if let Some(rest) = rest.strip_prefix(':') {
+        return !rest.trim().is_empty();
+    }
+    let Some(rest) = rest.strip_prefix('(') else { return false };
+    let Some((kind, after)) = rest.split_once("):") else { return false };
+    !kind.is_empty() && kind.chars().all(|c| c.is_ascii_hexdigit()) && !after.trim().is_empty()
+}
+
 pub fn parse(text: &str) -> Parsed {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut p = Parsed::default();
@@ -186,9 +222,10 @@ pub fn parse(text: &str) -> Parsed {
         let (start, mut buf) = pending.take().unwrap_or((i + 1, String::new()));
         let piece = if buf.is_empty() { line } else { line.trim_start() };
         if let Some(stripped) = piece.strip_suffix('\\') {
-            // A backslash at the end of a [key] or "string" isn't a continuation.
-            let in_hex = buf.contains("=hex") || stripped.contains("=hex");
-            if in_hex {
+            // Only unquoted hex values continue on the next line. A string or
+            // comment that merely contains "=hex" does not.
+            let hex = if buf.is_empty() { stripped } else { &buf };
+            if is_hex_value(hex) {
                 buf.push_str(stripped);
                 pending = Some((start, buf));
                 continue;
@@ -537,10 +574,8 @@ fn jump(key: &str) -> Result<(), String> {
     r?;
     // regedit's manifest asks for administrator rights; ShellExecute shows
     // the prompt where a plain spawn would fail. -m allows a second window.
-    match super::hosts_file::elevate::run("regedit.exe", "-m") {
-        Err(e) if e.starts_with("The administrator step failed") => Ok(()),
-        other => other,
-    }
+    // Registry Editor stays open, so don't wait for it to exit.
+    super::hosts_file::elevate::spawn("regedit.exe", "-m")
 }
 
 #[cfg(not(windows))]
@@ -580,6 +615,22 @@ mod tests {
         assert_eq!(p.keys[2].path, "HKEY_CURRENT_USER\\Short");
         assert_eq!(p.problems.len(), 1);
         assert_eq!(p.problems[0].line, 16);
+    }
+
+    #[test]
+    fn only_unquoted_hex_values_continue_on_the_next_line() {
+        let text = r#"Windows Registry Editor Version 5.00
+[HKCU\Software\AruTest]
+"note"="contains =hex\
+"next"="kept"
+"data"=hex:01,\
+  02
+"#;
+        let p = parse(text);
+        let values = &p.keys[0].values;
+        assert_eq!(values.iter().find(|v| v.name == "next").unwrap().data, "kept");
+        assert_eq!(values.iter().find(|v| v.name == "data").unwrap().data, "01 02");
+        assert_eq!(p.problems.len(), 1);
     }
 
     #[test]
