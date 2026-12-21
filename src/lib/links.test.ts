@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { meetingUrl, splitLinks } from "./links";
+import { eventDescriptionText, meetingUrl, splitLinks } from "./links";
 
 describe("links", () => {
   it("splits text around urls and drops trailing punctuation", () => {
@@ -27,5 +27,11 @@ describe("links", () => {
     expect(meetingUrl({ description: '<a href="https://teams.microsoft.com/l/meetup-join/x">Join</a>' })).toBe("https://teams.microsoft.com/l/meetup-join/x");
     expect(meetingUrl({ meet: "https://meet.google.com/own", location: "https://zoom.us/j/1" })).toBe("https://meet.google.com/own");
     expect(meetingUrl({ location: "Online - link changes each class", description: "https://example.com/doc" })).toBe("");
+  });
+
+  it("strips calendar HTML and decodes entities", () => {
+    expect(eventDescriptionText('<p>Tom &amp; Jerry</p><br><a href="https://x.test">Join</a>')).toBe(" Tom & Jerry \n https://x.test Join ");
+    expect(eventDescriptionText("<a href='https://x.test/?a=1&amp;b=2'>Join</a>")).toBe(" https://x.test/?a=1&b=2 Join ");
+    expect(eventDescriptionText("&quot;Hi&quot; &#39;there&#39;&nbsp;&amp; &lt;3")).toBe('"Hi" \'there\' & <3');
   });
 });

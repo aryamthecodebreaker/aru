@@ -36,6 +36,27 @@ export function isMeetingUrl(u: string): boolean {
   return MEETING.some((r) => r.test(u));
 }
 
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+function decodeEntity(match: string, name: string): string {
+  const key = name.toLowerCase();
+  if (key.startsWith("#")) {
+    const code = key.startsWith("#x") ? parseInt(key.slice(2), 16) : parseInt(key.slice(1), 10);
+    if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return match;
+    return String.fromCodePoint(code);
+  }
+  return ENTITIES[key] ?? match;
+}
+
+/** Calendar HTML -> plain text, keeping the targets of links. */
+export function eventDescriptionText(html: string): string {
+  return html
+    .replace(/<a\s[^>]*href=(?:"([^"]*)"|'([^']*)')[^>]*>/gi, (_tag, double, single) => ` ${double ?? single} `)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, decodeEntity);
+}
+
 /** The event's own call link, else the first meeting link in its title,
  *  location or description. */
 export function meetingUrl(e: { meet?: string; title?: string; location?: string; description?: string }): string {
