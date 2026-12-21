@@ -279,24 +279,32 @@ function Notch() {
   // After an auto-update, say so once: updates install quietly, so people
   // otherwise never learn what changed. First installs say nothing.
   useEffect(() => {
+    let disposed = false;
+    let reveal = 0;
     void Promise.all([api.updateStatus(), api.settingsAll()])
       .then(([st, all]) => {
         const seen = all[VERSION_SEEN];
         if (seen === st.current) return;
         void api.settingsSet(VERSION_SEEN, st.current);
-        if (!seen) return;
+        if (!seen || disposed) return;
         justUpdated.set(st.current);
-        window.setTimeout(() => {
+        reveal = window.setTimeout(() => {
           setPeek({ kind: "update", title: `UPDATED TO V${st.current}`, body: "Hover me and click the version to see what's new", art: null });
           window.clearTimeout(peekTimer.current);
           peekTimer.current = window.setTimeout(() => setPeek(null), 8000);
         }, 3000);
       })
       .catch(() => {});
+    return () => {
+      disposed = true;
+      window.clearTimeout(reveal);
+    };
   }, []);
 
   // Alerts: show for a few seconds, newest wins.
   const peekTimer = useRef<number>(0);
+  // A peek's timer must not fire after the notch goes away.
+  useEffect(() => () => window.clearTimeout(peekTimer.current), []);
   const fullscreenRef = useRef(fullscreen);
   fullscreenRef.current = fullscreen;
   const { agents } = useNotch();
@@ -383,6 +391,7 @@ function Notch() {
   panelRef.current = panel.id;
   useEffect(() => {
     let un: (() => void) | undefined;
+    let disposed = false;
     getCurrentWebview()
       .onDragDropEvent((e) => {
         // Files carried onto the pill open the board, on the Shelf unless the
@@ -400,8 +409,16 @@ function Notch() {
           void set("notch.panel", "shelf");
         }
       })
-      .then((u) => (un = u));
-    return () => un?.();
+      .then((u) => {
+        // The notch closed before the listener arrived: remove it now.
+        if (disposed) u();
+        else un = u;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      un?.();
+    };
   }, [set]);
   const [shelf, setShelf] = useJsonSetting<{ kind: "file" | "text"; value: string; at: number }[]>("shelf.items", []);
   const shelfRef = useRef(shelf);
