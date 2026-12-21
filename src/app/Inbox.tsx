@@ -257,9 +257,18 @@ function MailPane({ accounts, colors, showAccount }: { accounts: string[]; color
 type Actions = Record<"archive" | "trash" | "star" | "unread", (m: MessageSummary) => unknown>;
 
 function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: () => void }) {
+  // Marking it unread closes the reader (and so may unmount it) before the
+  // body arrives; the late answer must not mark it read again.
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
   const full = useAsync<FullMessage>(async () => {
     const f = await api.mailGet(m.account, m.id);
-    onRead();
+    if (live.current) onRead();
     return f;
   }, []);
   const f = full.data;
