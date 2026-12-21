@@ -16,6 +16,13 @@ describe("translate links", () => {
     expect(parseTranslate('tr "thank you" into marathi')).toMatchObject({ text: "thank you", to: { code: "mr" } });
     expect(parseTranslate("translate to bengali: where is the station")).toMatchObject({ text: "where is the station", to: { code: "bn" } });
   });
+  it("keeps a leading language over a trailing phrase and leaves inner quotes alone", () => {
+    expect(parseTranslate("translate to tamil: hello in english")).toMatchObject({ text: "hello in english", to: { code: "ta" } });
+    expect(parseTranslate('translate "a" and "b" to tamil')).toMatchObject({ text: '"a" and "b"', to: { code: "ta" } });
+  });
+  it("does not take a target language from the next line", () => {
+    expect(parseTranslate("translate hello to spanish\nworld")).toMatchObject({ text: "hello to spanish\nworld", to: { code: "en" } });
+  });
   it("defaults to English and finds half-typed languages", () => {
     expect(parseTranslate("translate bonjour")!.to.code).toBe("en");
     expect(parseTranslate("translate hello to tel")!.to.name).toBe("Telugu");
