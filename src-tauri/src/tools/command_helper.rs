@@ -141,6 +141,70 @@ pub fn with_block(text: &str, block: &str) -> String {
     }
 }
 
+/// How a profile is saved, so it goes back the same way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Encoding {
+    Utf8,
+    Utf16Le,
+    Utf16Be,
+}
+
+/// A profile's text. Windows PowerShell 5 (`>`, Out-File, older editors)
+/// saves UTF-16. Anything else that isn't UTF-8 is refused: guessing would
+/// damage the file.
+fn decode(bytes: &[u8]) -> Result<(String, Encoding), String> {
+    let wide = |b: &[u8], one: fn([u8; 2]) -> u16| {
+        if !b.len().is_multiple_of(2) {
+            return Err("the file is damaged, so Aru left it alone".to_string());
+        }
+        let units: Vec<u16> = b.chunks_exact(2).map(|c| one([c[0], c[1]])).collect();
+        String::from_utf16(&units).map_err(|_| "the file is damaged, so Aru left it alone".to_string())
+    };
+    match bytes {
+        [0xFF, 0xFE, rest @ ..] => Ok((wide(rest, u16::from_le_bytes)?, Encoding::Utf16Le)),
+        [0xFE, 0xFF, rest @ ..] => Ok((wide(rest, u16::from_be_bytes)?, Encoding::Utf16Be)),
+        // (A UTF-8 byte order mark stays in the text and is written back.)
+        _ => String::from_utf8(bytes.to_vec())
+            .map(|t| (t, Encoding::Utf8))
+            .map_err(|_| "the file isn't saved as UTF-8, so Aru left it alone. Save it as UTF-8 and try again".to_string()),
+    }
+}
+
+fn encode(text: &str, enc: Encoding) -> Vec<u8> {
+    match enc {
+        Encoding::Utf8 => text.as_bytes().to_vec(),
+        Encoding::Utf16Le => [0xFF, 0xFE].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect(),
+        Encoding::Utf16Be => [0xFE, 0xFF].into_iter().chain(text.encode_utf16().flat_map(u16::to_be_bytes)).collect(),
+    }
+}
+
+/// None when there's no profile yet. Any other trouble is an error, so a
+/// profile Aru can't read is never overwritten.
+fn read_profile(path: &std::path::Path) -> Result<Option<(String, Encoding)>, String> {
+    match std::fs::read(path) {
+        Ok(b) => decode(&b).map(Some),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Add or remove Aru's block in one profile.
+fn update_profile(path: &std::path::Path, on: bool, block: &str) -> Result<(), String> {
+    let found = read_profile(path)?;
+    if found.is_none() && !on {
+        return Ok(());
+    }
+    let (old, enc) = found.unwrap_or((String::new(), Encoding::Utf8));
+    let new = if on { with_block(&old, block) } else { without_block(&old) };
+    if new == old {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    std::fs::write(path, encode(&new, enc)).map_err(|e| e.to_string())
+}
+
 #[derive(Serialize)]
 struct Shell {
     name: String,
@@ -159,7 +223,7 @@ fn status() -> Status {
     let shells = imp::profiles()
         .into_iter()
         .map(|(name, path)| {
-            let on = std::fs::read_to_string(&path).map(|t| t.contains(BEGIN)).unwrap_or(false);
+            let on = matches!(read_profile(&path), Ok(Some((t, _))) if t.contains(BEGIN));
             Shell { name, path: path.to_string_lossy().into(), on }
         })
         .collect();
@@ -170,18 +234,7 @@ fn set(on: bool) -> Result<(), String> {
     let block = imp::block();
     let mut errors = Vec::new();
     for (name, path) in imp::profiles() {
-        let old = std::fs::read_to_string(&path).unwrap_or_default();
-        let new = if on { with_block(&old, &block) } else { without_block(&old) };
-        if new == old {
-            continue;
-        }
-        if !on && !path.exists() {
-            continue;
-        }
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Err(e) = std::fs::write(&path, new) {
+        if let Err(e) = update_profile(&path, on, &block) {
             errors.push(format!("{name}: {e}"));
         }
     }
@@ -329,6 +382,38 @@ mod tests {
         assert_eq!(without_block(&middle), "a\nb\n");
         assert_eq!(without_block("nothing here"), "nothing here");
         assert_eq!(with_block("", "B"), "B\n");
+    }
+
+    #[test]
+    fn never_loses_a_profile_it_cannot_read() {
+        let dir = std::env::temp_dir().join(format!("aru-command-helper-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("PowerShell").join("profile.ps1");
+        let block = format!("{BEGIN}\nX\n{END}");
+
+        // No profile: switching off makes none, switching on does.
+        update_profile(&path, false, &block).unwrap();
+        assert!(!path.exists());
+        update_profile(&path, true, &block).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{block}\n"));
+
+        // UTF-16 stays UTF-16, with the text kept.
+        for enc in [Encoding::Utf16Le, Encoding::Utf16Be, Encoding::Utf8] {
+            let mine = encode("Set-Alias ll ls # caf\u{e9}\r\n", enc);
+            std::fs::write(&path, &mine).unwrap();
+            update_profile(&path, true, &block).unwrap();
+            let (text, got) = decode(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(got, enc);
+            assert!(text.starts_with("Set-Alias ll ls # caf\u{e9}") && text.contains(BEGIN));
+            update_profile(&path, false, &block).unwrap();
+            assert!(decode(&std::fs::read(&path).unwrap()).unwrap().0.starts_with("Set-Alias ll ls # caf\u{e9}"));
+        }
+
+        // Latin-1: refused, untouched.
+        std::fs::write(&path, b"# caf\xe9\n").unwrap();
+        assert!(update_profile(&path, true, &block).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"# caf\xe9\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
