@@ -179,6 +179,8 @@ export function CommandBar(props: {
   const [, setIconTick] = useState(0);
   const [snippets] = useJsonSetting<Snippet[]>("snippets.items", []);
   const [usage, setUsage] = useJsonSetting<Usage>("command.usage", {});
+  const usageRef = useRef(usage);
+  usageRef.current = usage;
   const { s } = useSettings();
   const features = useFeatures();
   const engine = s["command.engine"] || "google";
@@ -224,10 +226,13 @@ export function CommandBar(props: {
   };
   const remember = (id: string) => {
     const now = Date.now();
-    const next: Usage = { ...usage, [id]: { n: (usage[id]?.n ?? 0) + 1, at: now } };
+    const current = usageRef.current;
+    const next: Usage = { ...current, [id]: { n: (current[id]?.n ?? 0) + 1, at: now } };
     // Keep the 200 most recent.
     const keys = Object.keys(next).sort((a, b) => next[b].at - next[a].at);
-    void setUsage(Object.fromEntries(keys.slice(0, 200).map((k) => [k, next[k]])));
+    const kept = Object.fromEntries(keys.slice(0, 200).map((k) => [k, next[k]]));
+    usageRef.current = kept;
+    void setUsage(kept);
   };
 
   const items = useMemo<CommandItem[]>(() => {
@@ -580,12 +585,14 @@ export function CommandBar(props: {
   const run = (it: CommandItem | undefined) => {
     if (!it) return;
     setErr(null);
+    const prior = pending.current;
     pending.current = it.id;
     it.run();
-    // Opening a panel or a picker never calls done(): count it as used now.
+    // Opening a panel or a picker never calls done(): count it as used now, and leave an
+    // async command that was already in flight to be counted by its own done().
     if (it.kind === "Panel" || it.kind === "Agent" || it.id === "act:color" || it.id === "act:font") {
       remember(it.id);
-      pending.current = null;
+      pending.current = prior;
     }
   };
 

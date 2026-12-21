@@ -49,6 +49,8 @@ export function ClipboardPanel({ go }: PanelProps) {
   const [kind, setKind] = useState<"all" | "text" | "links">("all");
   const [copied, setCopied] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
   const now = useNow(30_000);
   const needle = q.trim().toLowerCase();
   const items = (list.data ?? []).filter((c) => {
@@ -60,7 +62,8 @@ export function ClipboardPanel({ go }: PanelProps) {
     try {
       await api.clipCopy(text);
       setCopied(c.id);
-      window.setTimeout(() => setCopied(null), 1200);
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopied(null), 1200);
     } catch (e) {
       setErr(errText(e));
     }

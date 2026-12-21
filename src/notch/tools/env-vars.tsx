@@ -17,7 +17,7 @@ type Profile = { name: string; vars: { name: string; value: string }[]; on: bool
 const isList = (name: string, value: string) => /path|dirs$/i.test(name) || (value.includes(";") && value.split(";").length > 2);
 const expandOf = (value: string, was?: boolean) => !!was || (value.match(/%/g)?.length ?? 0) >= 2;
 
-function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Scope; init: Var | null; taken: string[]; onSave: (old: string | null, v: Var) => Promise<void>; onCancel: () => void; onDelete?: () => void }) {
+function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Scope; init: Var | null; taken: string[]; onSave: (old: string | null, v: Var) => Promise<void>; onCancel: () => void; onDelete?: () => void | Promise<void> }) {
   const [name, setName] = useState(init?.name ?? "");
   const [value, setValue] = useState(init?.value ?? "");
   const [asList, setAsList] = useState(init ? isList(init.name, init.value) : false);
@@ -68,7 +68,19 @@ function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Sco
       {clash && <Notice>There's already a variable called {name.trim()}.</Notice>}
       <div className="row">
         {onDelete && (
-          <button className="btn sm ghost danger" onClick={onDelete}>
+          <button
+            className="btn sm ghost danger"
+            disabled={busy}
+            onClick={async () => {
+              if (busy) return;
+              setBusy(true);
+              try {
+                await onDelete();
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
             <Trash2 /> Delete
           </button>
         )}

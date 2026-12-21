@@ -133,6 +133,19 @@ export function NotesPanel() {
   const [saving, setSaving] = useState(false);
   const now = useNow(60_000);
   const run = (p: Promise<unknown>) => p.then(notes.reload).catch((e) => setErr(errText(e)));
+  const remove = async (id: number) => {
+    try {
+      await api.noteDelete(id);
+      if (editing?.id === id) {
+        setEditing(null);
+        setDraft("");
+        setErr(null);
+      }
+      void notes.reload();
+    } catch (e) {
+      setErr(errText(e));
+    }
+  };
   const list = [...(notes.data ?? [])].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated);
 
   return (
@@ -198,7 +211,7 @@ export function NotesPanel() {
               <button className="icon-btn" aria-label="Copy note" onClick={() => void api.clipCopy(n.body)}>
                 <Copy />
               </button>
-              <button className="icon-btn" disabled={saving} aria-label="Delete note" onClick={() => void run(api.noteDelete(n.id))}>
+              <button className="icon-btn" disabled={saving} aria-label="Delete note" onClick={() => void remove(n.id)}>
                 <Trash2 />
               </button>
             </div>

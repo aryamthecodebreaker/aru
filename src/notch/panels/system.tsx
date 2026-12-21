@@ -542,7 +542,7 @@ function StartupView() {
 // -------------------------------------------------------------- screen time
 
 export function ScreenTimePanel() {
-  const today = isoDay();
+  const [today, setToday] = useState(isoDay);
   const [day, setDay] = useState(today);
   const [sureClear, setSureClear] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
@@ -550,6 +550,7 @@ export function ScreenTimePanel() {
   const apps = useAsync(() => api.screentimeDay(day), [day]);
   useEffect(() => {
     const id = window.setInterval(() => {
+      setToday(isoDay());
       void week.reload();
       void apps.reload();
     }, 30_000);
