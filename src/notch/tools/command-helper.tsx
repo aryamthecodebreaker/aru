@@ -16,9 +16,12 @@ function CommandHelper({ flash }: ToolCtx) {
     if (!dq) return undefined;
     return (await api.tool<{ tip: string | null }>("command-helper", "lookup", { command: dq })).tip;
   }, [dq]);
+  // `flash` is rebuilt by ToolPanel on every render; depending on it would
+  // re-run this effect after its own message update causes that render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (status.error) flash(status.error);
-  }, [status.error, flash]);
+  }, [status.error]);
 
   const st = status.data;
   const tip = dq ? (lookup.error ? null : lookup.data) : undefined;
