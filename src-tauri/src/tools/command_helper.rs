@@ -347,6 +347,9 @@ mod imp {
         }
     }
     pub fn block() -> String {
+        if cfg!(target_os = "macos") {
+            return zsh_block();
+        }
         match shell_name().as_str() {
             "fish" => fish_block(),
             "zsh" => zsh_block(),
