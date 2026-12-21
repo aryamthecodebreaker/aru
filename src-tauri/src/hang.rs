@@ -11,6 +11,7 @@
 //! stays silent for 20 s of awake time, Aru logs it and (on Windows) saves a
 //! small crash dump in `diag\` next to aru.log, so the cause can be found.
 //! After 60 s it ends with exit code 3, and the watchdog starts a fresh copy.
+//! That last step avoids anything that could wait on the stuck main thread.
 //!
 //! Time is counted in ticks of `thread::sleep`, which doesn't run while the
 //! PC sleeps, so a long sleep never looks like a hang.
@@ -78,16 +79,35 @@ pub fn start(app: AppHandle) {
                     ));
                 }
                 Act::Exit => {
+                    // No health line here: its GUI-object count is a win32k
+                    // call, and on 21 Dec 2026 the main thread was stuck in
+                    // win32k (SetWindowLongPtr). This exit never ran, and
+                    // Windows killed the frozen Aru about 85 s in instead.
                     crate::life::log(&format!(
-                        "main thread still not responding after {} s; ending so the watchdog restarts Aru ({})",
-                        EXIT_AFTER as u64 * TICK.as_secs(),
-                        crate::soak::health_line(0).trim_start_matches("health after 0 min: ")
+                        "main thread still not responding after {} s; ending so the watchdog restarts Aru",
+                        EXIT_AFTER as u64 * TICK.as_secs()
                     ));
-                    std::process::exit(EXIT_HUNG);
+                    end_now();
                 }
             }
         }
     });
+}
+
+/// End with EXIT_HUNG straight away. `std::process::exit` runs exit
+/// handlers and DLL detach (WebView2 included), which can wait on the hung
+/// main thread; terminating skips them.
+#[cfg(windows)]
+fn end_now() -> ! {
+    use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+    // SAFETY: ending our own process.
+    let _ = unsafe { TerminateProcess(GetCurrentProcess(), EXIT_HUNG as u32) };
+    std::process::exit(EXIT_HUNG)
+}
+
+#[cfg(not(windows))]
+fn end_now() -> ! {
+    std::process::exit(EXIT_HUNG)
 }
 
 /// A small dump of this process (threads and their stacks, no heap) in
