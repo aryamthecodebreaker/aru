@@ -1,6 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, Check, Copy, ExternalLink } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errText } from "../lib/api";
 import { Notice, Spinner } from "../ui/controls";
 import { friendlyGoogleSignInError } from "../lib/syncerror";
@@ -130,6 +130,8 @@ const STEPS: Step[] = [
 
 function CopyChip({ text }: { text: string }) {
   const [done, setDone] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
     <button
       type="button"
@@ -140,7 +142,8 @@ function CopyChip({ text }: { text: string }) {
           ?.writeText(text)
           .then(() => setDone(true))
           .catch(() => undefined);
-        window.setTimeout(() => setDone(false), 1500);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setDone(false), 1500);
       }}
     >
       {text} {done ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
@@ -161,6 +164,13 @@ export function GoogleKeyGuide({ email, onSaved }: { email: string; onSaved: () 
 
   useEffect(() => localStorage.setItem(STEP_KEY, String(n)), [n]);
 
+  // The parent passes a fresh onSaved on every render; keeping it in a ref
+  // stops its identity from restarting the watch interval below.
+  const saved = useRef(onSaved);
+  useEffect(() => {
+    saved.current = onSaved;
+  }, [onSaved]);
+
   // On the last step, watch Downloads (and the clipboard) for the key.
   useEffect(() => {
     if (!last) return;
@@ -171,7 +181,7 @@ export function GoogleKeyGuide({ email, onSaved }: { email: string; onSaved: () 
         .then((ok) => {
           if (ok && live) {
             localStorage.removeItem(STEP_KEY);
-            onSaved();
+            saved.current();
           }
         })
         .catch(() => undefined);
@@ -180,7 +190,7 @@ export function GoogleKeyGuide({ email, onSaved }: { email: string; onSaved: () 
       live = false;
       window.clearInterval(t);
     };
-  }, [last, onSaved]);
+  }, [last]);
 
   const save = async () => {
     setSaving(true);
@@ -188,7 +198,7 @@ export function GoogleKeyGuide({ email, onSaved }: { email: string; onSaved: () 
     try {
       await api.googleClientSave(id.trim(), secret.trim());
       localStorage.removeItem(STEP_KEY);
-      onSaved();
+      saved.current();
     } catch (x) {
       setErr(errText(x));
     } finally {
@@ -273,11 +283,22 @@ export function GoogleSignIn({ email, onAdded }: { email: string; onAdded: (emai
   const [ready, setReady] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
   useEffect(() => {
     void api
       .googleClientReady()
-      .then(setReady)
-      .catch(() => setReady(false));
+      .then((ok) => {
+        if (live.current) setReady(ok);
+      })
+      .catch(() => {
+        if (live.current) setReady(false);
+      });
   }, []);
 
   if (ready === null) return <Spinner />;
@@ -294,11 +315,12 @@ export function GoogleSignIn({ email, onAdded }: { email: string; onAdded: (emai
     setBusy(true);
     setErr(null);
     try {
-      onAdded(await api.accountAdd(email.trim() || undefined));
+      const added = await api.accountAdd(email.trim() || undefined);
+      if (live.current) onAdded(added);
     } catch (e) {
-      setErr(friendlyGoogleSignInError(errText(e)));
+      if (live.current) setErr(friendlyGoogleSignInError(errText(e)));
     } finally {
-      setBusy(false);
+      if (live.current) setBusy(false);
     }
   };
   return (
