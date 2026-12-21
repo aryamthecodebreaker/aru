@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, errText } from "../lib/api";
 import { Notice, Spinner } from "../ui/controls";
 import { friendlyGoogleSignInError } from "../lib/syncerror";
+import { stepIndex } from "../lib/step-index";
 
 /** What Google's screen will ask for, and what Aru actually does with it,
  * shown before any setup so people know what they're agreeing to and that
@@ -149,7 +150,7 @@ function CopyChip({ text }: { text: string }) {
 
 /** The step-by-step guide to make the Google key. Calls onSaved once Aru has it. */
 export function GoogleKeyGuide({ email, onSaved }: { email: string; onSaved: () => void }) {
-  const [n, setN] = useState(() => Math.min(Number(localStorage.getItem(STEP_KEY)) || 0, STEPS.length - 1));
+  const [n, setN] = useState(() => stepIndex(localStorage.getItem(STEP_KEY), STEPS.length));
   const [paste, setPaste] = useState(false);
   const [id, setId] = useState("");
   const [secret, setSecret] = useState("");
