@@ -1046,6 +1046,9 @@ pub fn start_hover_loop(app: AppHandle) {
         let mut reload_gap = RELOAD_GAP;
         #[cfg(target_os = "linux")]
         let mut last_pass: Option<Rect> = None;
+        // The board may open without the pointer ever entering (open_now from a
+        // click, a drop or the shortcut sheet); refresh the mode on that edge.
+        let mut was_open = false;
         loop {
             // A panic in one tick is logged and the loop carries on.
             crate::life::guarded(|| {
@@ -1059,8 +1062,20 @@ pub fn start_hover_loop(app: AppHandle) {
                 }));
                 let Some(w) = app.get_webview_window(LABEL) else { return };
                 if !w.is_visible().unwrap_or(false) {
+                    // A pending open/close must not age while the notch is hidden:
+                    // showing it again would otherwise look like a stuck page.
+                    if let Ok(mut wait) = st.ack_wait.lock() {
+                        if wait.is_some() {
+                            *wait = Some(Instant::now());
+                        }
+                    }
                     return;
                 }
+                let open = st.open.load(Ordering::SeqCst);
+                if open && !was_open {
+                    click_only = click_to_open(&app);
+                }
+                was_open = open;
                 if drag.is_none() && last_check.elapsed() >= Duration::from_millis(1000) {
                     last_check = Instant::now();
                     check_screen(&app, &w, inside, &mut fullscreen);
