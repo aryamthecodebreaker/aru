@@ -1,8 +1,8 @@
 // Shared bits for the screen and mouse tools' screens (ruler, mouse
 // helpers, window crop, zoom and draw, drag windows, accent picker).
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errText } from "../../lib/api";
-import { useEvent, useSettings } from "../../lib/hooks";
+import { useAsync, useEvent, useSettings } from "../../lib/hooks";
 import { IS_MAC } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
 
@@ -10,15 +10,16 @@ export type KeyStatus = { key: string; default: string; active: boolean; setting
 
 /** A tool's `status` action, refreshed when its settings change. */
 export function useStatus<T>(tool: string) {
-  const [data, setData] = useState<T | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const load = () => api.tool<T>(tool, "status").then(setData, (e) => setErr(errText(e)));
-  useEffect(() => void load(), [tool]);
+  const status = useAsync(() => api.tool<T>(tool, "status"), [tool]);
+  const refresh = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(refresh.current), []);
   // Shortcuts re-register a moment after the setting changes.
   useEvent<[string, string]>("settings:changed", ([k]) => {
-    if (k.startsWith("tool.")) window.setTimeout(() => void load(), 400);
+    if (!k.startsWith("tool.")) return;
+    window.clearTimeout(refresh.current);
+    refresh.current = window.setTimeout(() => void status.reload(), 400);
   });
-  return { data, err, reload: load };
+  return { data: status.data ?? null, err: status.error, reload: status.reload };
 }
 
 /** "win+alt+l" -> "Win + Alt + L" (Windows) or "⌃⌥L" (Mac). */

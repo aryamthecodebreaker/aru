@@ -48,15 +48,22 @@ function BulkRename({ flash }: ToolCtx) {
   // Live preview, a moment after typing stops.
   useEffect(() => {
     if (!paths.length) return setPlan([]);
+    let live = true;
     const t = window.setTimeout(() => {
       ft<PlanItem[]>("bulk-rename", "preview", { paths, opts: o, into_folders: inside })
         .then((p) => {
+          if (!live) return;
           setPlan(p);
           setErr(null);
         })
-        .catch((e) => setErr(errText(e)));
+        .catch((e) => {
+          if (live) setErr(errText(e));
+        });
     }, 180);
-    return () => window.clearTimeout(t);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
   }, [paths, o, inside]);
 
   const changing = plan.filter((p) => p.changed && !p.problem).length;

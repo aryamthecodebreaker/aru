@@ -1,6 +1,7 @@
 import { FileLock, FolderOpen, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
+import { useAsync } from "../../lib/hooks";
 import { FILE_MANAGER, IS_LINUX, IS_MAC } from "../../lib/platform";
 import { Notice, Spinner } from "../../ui/controls";
 import { baseName, errText, ft, PathPicker } from "./files/shared";
@@ -13,38 +14,45 @@ type Report = { holders: Holder[]; checked: number; truncated: boolean };
 
 function FileInUse({ flash }: ToolCtx) {
   const [paths, setPaths] = useState<string[]>([]);
-  const [rep, setRep] = useState<Report | null>(null);
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<number | null>(null);
-
-  const check = useCallback(async (ps: string[]) => {
-    if (!ps.length) return setRep(null);
-    setBusy(true);
-    setErr(null);
-    try {
-      setRep(await ft<Report>("file-in-use", "find", { paths: ps }));
-    } catch (e) {
-      setErr(errText(e));
-      setRep(null);
-    } finally {
-      setBusy(false);
-    }
+  const mounted = useRef(true);
+  const pathsRef = useRef(paths);
+  pathsRef.current = paths;
+  const retry = useRef<number | undefined>(undefined);
+  const check = useAsync(
+    () => (paths.length ? ft<Report>("file-in-use", "find", { paths }) : Promise.resolve(null)),
+    [paths]
+  );
+  useEffect(() => setErr(null), [paths]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.clearTimeout(retry.current);
+    };
   }, []);
-  useEffect(() => void check(paths), [paths, check]);
 
   const end = async (h: Holder) => {
     setConfirm(null);
     try {
       await ft<number>("file-in-use", "end", { pids: [h.pid] });
+      if (!mounted.current) return;
+      setErr(null);
       flash(`Ended ${h.name}`);
       // Give it a moment to let go.
-      window.setTimeout(() => void check(paths), 700);
+      window.clearTimeout(retry.current);
+      retry.current = window.setTimeout(() => {
+        if (pathsRef.current.length) void check.reload();
+      }, 700);
     } catch (e) {
-      setErr(errText(e));
+      if (mounted.current) setErr(errText(e));
     }
   };
 
+  const rep = paths.length ? (check.data ?? null) : null;
+  const busy = paths.length > 0 && check.loading;
+  const shownErr = err ?? (check.loading ? null : check.error);
   return (
     <div className="ft">
       <PathPicker paths={paths} onChange={setPaths} label="Pick files" />
@@ -57,12 +65,15 @@ function FileInUse({ flash }: ToolCtx) {
           ))}
           {paths.length > 6 && <span className="faint">+{paths.length - 6}</span>}
           <span className="grow" />
-          <button className="icon-btn" aria-label="Check again" title="Check again" onClick={() => void check(paths)} disabled={busy}>
+          <button className="icon-btn" aria-label="Check again" title="Check again" onClick={() => {
+            setErr(null);
+            void check.reload();
+          }} disabled={busy}>
             {busy ? <Spinner size={14} /> : <RefreshCw />}
           </button>
         </div>
       )}
-      {err && <Notice>{err}</Notice>}
+      {shownErr && <Notice>{shownErr}</Notice>}
       {paths.length === 0 ? (
         <div className="dropzone">
           <FileLock width={26} height={26} />
