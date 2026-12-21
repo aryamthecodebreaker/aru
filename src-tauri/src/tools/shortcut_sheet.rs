@@ -58,8 +58,12 @@ pub fn start(app: &AppHandle) {
         let mut before: Option<String> = None;
         for show in rx {
             if show {
-                // Open the board on Tools, showing this sheet.
-                before = wk::setting(&app, "notch.panel");
+                // Open the board on Tools, showing this sheet. Keep the panel
+                // the user last chose; repeated key-down events must not
+                // replace it with "tools".
+                before.get_or_insert_with(|| {
+                    wk::setting(&app, "notch.panel").unwrap_or_else(|| "home".into())
+                });
                 set_panel(&app, "tools");
                 let _ = app.emit("shortcut-sheet:hold", true);
                 app.state::<crate::notch::NotchState>().held.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -80,10 +84,6 @@ pub fn start(app: &AppHandle) {
 }
 
 fn set_panel(app: &AppHandle, id: &str) {
-    if let Some(state) = app.try_state::<crate::AppState>() {
-        if let Ok(db) = state.db.lock() {
-            let _ = crate::db::set_setting(&db, "notch.panel", id);
-        }
-    }
+    // Transient: holding Win must not overwrite the panel remembered in SQLite.
     let _ = app.emit("settings:changed", ("notch.panel", id));
 }
