@@ -49,8 +49,13 @@ const KIND_NAME: Record<string, string> = {
   binary: "File",
 };
 
-function b64ToBlobUrl(b64: string, mime: string): string {
-  const bin = atob(b64);
+function b64ToBlobUrl(b64: string, mime: string): string | null {
+  let bin: string;
+  try {
+    bin = atob(b64);
+  } catch {
+    return null; // malformed base64: show nothing instead of crashing the render
+  }
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return URL.createObjectURL(new Blob([bytes], { type: mime }));
@@ -67,19 +72,32 @@ function FontSample({ p }: { p: Preview }) {
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     if (!p.data) return;
+    let live = true;
     const fam = `aru-peek-${Math.random().toString(36).slice(2)}`;
-    const bin = atob(p.data);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const face = new FontFace(fam, bytes);
+    let face: FontFace;
+    try {
+      const bin = atob(p.data);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      face = new FontFace(fam, bytes);
+    } catch {
+      setErr("This font couldn't be read.");
+      return;
+    }
     face
       .load()
       .then((f) => {
+        if (!live) return;
         document.fonts.add(f);
         setFamily(fam);
       })
-      .catch(() => setErr("This font couldn't be read."));
-    return () => void document.fonts.delete(face);
+      .catch(() => {
+        if (live) setErr("This font couldn't be read.");
+      });
+    return () => {
+      live = false;
+      void document.fonts.delete(face);
+    };
   }, [p.data]);
   if (err) return <Notice>{err}</Notice>;
   if (!family) return <Spinner />;
