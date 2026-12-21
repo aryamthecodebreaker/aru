@@ -20,8 +20,8 @@ describe("my events", () => {
   it("rejects dates and times that roll over, and a blank end time", () => {
     expect(fromInputs("2026-02-30", "10:00")).toBeNaN();
     expect(fromInputs("2026-12-11", "99:99")).toBeNaN();
-    // A blank end time means midnight, which is the next day's 00:00 (a 14-hour event from 10:00).
-    expect(editorTimes({ date: "2026-12-11", endDate: "", from: "10:00", to: "", allDay: false })).toEqual({ start: at(2026, 12, 11, 10), end: at(2026, 12, 12, 0) });
+    // A blank end time stays NaN so the editor shows "Pick a date and time." instead of saving a 14-hour event.
+    expect(editorTimes({ date: "2026-12-11", endDate: "", from: "10:00", to: "", allDay: false }).end).toBeNaN();
     // 24:00 keeps its old meaning: the next day's midnight.
     expect(fromInputs("2026-12-11", "24:00")).toBe(at(2026, 12, 12, 0));
   });

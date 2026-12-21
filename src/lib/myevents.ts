@@ -24,7 +24,7 @@ export function fromInputs(date: string, t: string) {
   const day = new Date(y, m - 1, d);
   if (day.getFullYear() !== y || day.getMonth() !== m - 1 || day.getDate() !== d) return NaN;
   // 99:99 would roll over into another time; 24:00 stays the next midnight, as before.
-  if (hh > 24 || mm > 59 || (hh === 24 && mm > 0)) return NaN;
+  if (hh < 0 || mm < 0 || hh > 24 || mm > 59 || (hh === 24 && mm > 0)) return NaN;
   return Math.floor(new Date(y, m - 1, d, hh, mm).getTime() / 1000);
 }
 
@@ -43,7 +43,7 @@ export function editorTimes(f: { date: string; endDate: string; from: string; to
   let end = fromInputs(f.date, f.to);
   if (end <= start) {
     const [y, m, d] = f.date.split("-").map(Number);
-    const [hh, mm] = (f.to || "00:00").split(":").map(Number);
+    const [hh, mm] = f.to.split(":").map(Number);
     end = Math.floor(new Date(y, m - 1, d + 1, hh, mm).getTime() / 1000);
   }
   return { start, end };
