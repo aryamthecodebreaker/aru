@@ -68,7 +68,7 @@ function ShareMouse({ flash }: ToolCtx) {
       : "Waiting for the other computer…";
 
   return (
-    <div className="sm">
+    <div className="smk">
       <div className="row">
         <Switch on={!!st?.on} onChange={(v) => void turn(v)} label="Share mouse and keyboard" />
         <b className={st?.connected ? "amber" : ""}>{status}</b>

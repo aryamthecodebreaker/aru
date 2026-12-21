@@ -2228,39 +2228,6 @@ button.bay:hover {
   display: grid;
   grid-template-rows: 96px auto auto;
   gap: 3px;
-
-/* tool: window-layouts, app-sets, key-remapper, shortcut-sheet, share-mouse,
-   command-helper, monitor-controls, window-hopper (window and keyboard tools) */
-.wl, .as, .kr, .ss, .sm, .ch, .mc, .wh {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-}
-.wl kbd, .kr kbd, .ss kbd, .sm kbd, .wh kbd {
-  padding: 0 5px;
-  border: 1px solid var(--rule-2);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  background: var(--panel-2);
-  font: 11.5px/1.5 var(--font-code, "Cascadia Mono", Consolas, monospace);
-  white-space: nowrap;
-}
-/* tool: window-layouts */
-.wl {
-  flex-direction: row;
-  align-items: flex-start;
-}
-.wl-presets {
-  display: grid;
-  grid-template-columns: repeat(3, 92px);
-  gap: 8px;
-  flex: none;
-}
-.wl-mini {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   padding: 6px;
   border: 1px solid var(--rule);
   border-radius: var(--r-2);
@@ -2451,6 +2418,42 @@ button.bay:hover {
   font-size: 12px;
 }
 
+/* tool: window-layouts, app-sets, key-remapper, shortcut-sheet, share-mouse,
+   command-helper, monitor-controls, window-hopper (window and keyboard tools) */
+.wl, .as, .kr, .ss, .smk, .ch, .mc, .wh {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.wl kbd, .kr kbd, .ss kbd, .smk kbd, .wh kbd {
+  padding: 0 5px;
+  border: 1px solid var(--rule-2);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  font: 11.5px/1.5 var(--font-code, "Cascadia Mono", Consolas, monospace);
+  white-space: nowrap;
+}
+/* tool: window-layouts */
+.wl {
+  flex-direction: row;
+  align-items: flex-start;
+}
+.wl-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 92px);
+  gap: 8px;
+  flex: none;
+}
+.wl-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--panel);
   color: var(--ink-2);
   font-size: 11px;
   text-align: left;
