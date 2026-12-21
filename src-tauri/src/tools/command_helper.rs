@@ -4,8 +4,9 @@
 //! Type `rg` in a terminal without ripgrep installed and the terminal says
 //! "rg isn't installed: winget install --id BurntSushi.ripgrep.MSVC -e" (or
 //! `brew install ripgrep` on a Mac). It's a short block Aru adds to your
-//! PowerShell profiles (Windows) or ~/.zshrc (Mac) between marker lines, so
-//! it works with Aru closed and comes out cleanly when switched off.
+//! PowerShell profiles (Windows), ~/.zshrc (macOS), or the detected shell's
+//! profile (Linux) between marker lines, so it works with Aru closed and comes
+//! out cleanly when switched off.
 
 use serde::Serialize;
 use serde_json::{json, Value};
