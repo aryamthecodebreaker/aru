@@ -154,10 +154,11 @@ enum Encoding {
 /// damage the file.
 fn decode(bytes: &[u8]) -> Result<(String, Encoding), String> {
     let wide = |b: &[u8], one: fn([u8; 2]) -> u16| {
-        if !b.len().is_multiple_of(2) {
+        let (pairs, odd) = b.as_chunks::<2>();
+        if !odd.is_empty() {
             return Err("the file is damaged, so Aru left it alone".to_string());
         }
-        let units: Vec<u16> = b.chunks_exact(2).map(|c| one([c[0], c[1]])).collect();
+        let units: Vec<u16> = pairs.iter().map(|c| one(*c)).collect();
         String::from_utf16(&units).map_err(|_| "the file is damaged, so Aru left it alone".to_string())
     };
     match bytes {
