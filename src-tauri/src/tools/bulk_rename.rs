@@ -194,22 +194,37 @@ pub fn plan(paths: &[String], o: &Options) -> Result<Vec<PlanItem>, String> {
         items.push(PlanItem { from: p.clone(), to, name_from: name, name_to: to_name, changed, problem });
     }
     // Two files ending up with the same name, or a new name that is taken by
-    // a file that isn't in this batch.
-    let sources: HashSet<String> = items.iter().map(|i| i.from.to_lowercase()).collect();
-    let mut seen: HashMap<String, usize> = HashMap::new();
-    for idx in 0..items.len() {
-        if !items[idx].changed || items[idx].problem.is_some() {
-            continue;
+    // a file that isn't moving. A blocked item stops being a source, which can
+    // block another item that was going to move into its old name; repeat
+    // until no new clash appears.
+    loop {
+        let sources: HashSet<String> = items
+            .iter()
+            .filter(|i| i.changed && i.problem.is_none())
+            .map(|i| i.from.to_lowercase())
+            .collect();
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        let mut added = false;
+        for idx in 0..items.len() {
+            if !items[idx].changed || items[idx].problem.is_some() {
+                continue;
+            }
+            let key = items[idx].to.to_lowercase();
+            if let Some(&first) = seen.get(&key) {
+                items[idx].problem = Some(format!("Same new name as {}", items[first].name_from));
+                added = true;
+                continue;
+            }
+            let only_case = eq_name(&items[idx].from, &items[idx].to);
+            if !only_case && !sources.contains(&key) && Path::new(&items[idx].to).exists() {
+                items[idx].problem = Some("A file with that name is already there".into());
+                added = true;
+                continue;
+            }
+            seen.insert(key, idx);
         }
-        let key = items[idx].to.to_lowercase();
-        if let Some(&first) = seen.get(&key) {
-            items[idx].problem = Some(format!("Same new name as {}", items[first].name_from));
-            continue;
-        }
-        seen.insert(key.clone(), idx);
-        let only_case = eq_name(&items[idx].from, &items[idx].to);
-        if !only_case && !sources.contains(&key) && Path::new(&items[idx].to).exists() {
-            items[idx].problem = Some("A file with that name is already there".into());
+        if !added {
+            break;
         }
     }
     Ok(items)
@@ -399,6 +414,71 @@ mod tests {
     }
 
     #[test]
+    fn renaming_onto_an_unchanged_batch_file_is_a_clash() {
+        let dir = std::env::temp_dir().join(format!("aru-rename-clash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.txt");
+        let b = dir.join("b.txt");
+        std::fs::write(&a, "A").unwrap();
+        std::fs::write(&b, "B").unwrap();
+        let s = |p: &PathBuf| p.to_string_lossy().into_owned();
+
+        // b.txt -> a.txt, but a.txt is in the batch and does not move.
+        let items = plan(
+            &[s(&a), s(&b)],
+            &Options { find: "^b$".into(), replace: "a".into(), regex: true, ..o() },
+        )
+        .unwrap();
+        assert!(!items[0].changed);
+        assert!(items[1].changed);
+        assert!(items[1].problem.as_deref().unwrap().contains("already"), "{:?}", items[1].problem);
+        let out = apply(&items);
+        assert!(out.renamed.is_empty());
+        assert!(out.failed.is_empty());
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "A");
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "B");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_blocked_target_stops_a_later_source_from_moving() {
+        let dir = std::env::temp_dir().join(format!("aru-rename-chain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let one = dir.join("1.txt");
+        let two = dir.join("2.txt");
+        let three = dir.join("3.txt");
+        for (p, text) in [(&one, "one"), (&two, "two"), (&three, "three")] {
+            std::fs::write(p, text).unwrap();
+        }
+        let s = |p: &PathBuf| p.to_string_lossy().into_owned();
+
+        // 1 -> 2 and 2 -> 3; 3 is not in the batch. Once 2 -> 3 is blocked,
+        // 1 -> 2 is blocked too because 2.txt stays where it is.
+        let items = plan(
+            &[s(&one), s(&two)],
+            &Options {
+                find: r"^\d+$".into(),
+                replace: "{n}".into(),
+                regex: true,
+                number: true,
+                number_start: 2,
+                ..o()
+            },
+        )
+        .unwrap();
+        assert_eq!(items[0].name_to, "2.txt");
+        assert_eq!(items[1].name_to, "3.txt");
+        assert!(items[0].problem.as_deref().unwrap().contains("already"), "{:?}", items[0].problem);
+        assert!(items[1].problem.as_deref().unwrap().contains("already"), "{:?}", items[1].problem);
+        let out = apply(&items);
+        assert!(out.renamed.is_empty());
+        assert!(out.failed.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn swap_case_change_clash_and_undo_on_disk() {
         let dir = std::env::temp_dir().join(format!("aru-rename-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -413,7 +493,9 @@ mod tests {
 
         // Swap a and b with a regex that maps a->b and b->a.
         let mut items = plan(&[s(&a), s(&b)], &Options { find: "^a$".into(), replace: "b".into(), regex: true, ..o() }).unwrap();
-        // b -> a manually so it's a real swap.
+        // b -> a manually so it's a real swap. Preview flagged a->b as a clash
+        // with the still-unmoved b; both are moving now, so clear both.
+        items[0].problem = None;
         items[1].to = s(&a);
         items[1].name_to = "a.txt".into();
         items[1].changed = true;
