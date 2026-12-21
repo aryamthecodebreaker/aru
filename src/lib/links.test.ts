@@ -9,6 +9,16 @@ describe("links", () => {
       { text: ". Thanks" },
     ]);
     expect(splitLinks("no links")).toEqual([{ text: "no links" }]);
+    expect(splitLinks("Join: https://example.com/a] rest")).toEqual([
+      { text: "Join: " },
+      { text: "https://example.com/a", url: "https://example.com/a" },
+      { text: "] rest" },
+    ]);
+    expect(splitLinks("Check https://example.com/foo’s")).toEqual([
+      { text: "Check " },
+      { text: "https://example.com/foo", url: "https://example.com/foo" },
+      { text: "’s" },
+    ]);
   });
 
   it("finds a meeting link in any field", () => {

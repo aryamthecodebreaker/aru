@@ -1,7 +1,7 @@
 /** Links in event text: split text into plain and URL parts, and find a
  *  video-call link (Meet, Zoom, Teams, Webex, Jitsi) in any field. */
 
-const URL_RE = /https?:\/\/[^\s<>"'()]+/gi;
+const URL_RE = /https?:\/\/[^\s<>"'()\]’“”]+/gi;
 
 export type Part = { text: string; url?: string };
 
