@@ -108,11 +108,17 @@ function WorldClock({ flash }: ToolCtx) {
   const timeRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const justFocused = useRef(false);
+  // Escape blurs the input itself; the blur must know the edit was cancelled.
+  const cancelled = useRef(false);
 
   const ahead = pinned == null ? 0 : Math.round((pinned - now) / 60_000);
   const slider = Math.max(-720, Math.min(720, ahead));
 
   const commitTime = () => {
+    if (cancelled.current) {
+      cancelled.current = false;
+      return;
+    }
     if (draft == null) return;
     const t = draft.trim();
     setDraft(null);
@@ -176,6 +182,7 @@ function WorldClock({ flash }: ToolCtx) {
             value={draft ?? timeIn(from.zone, at)}
             onFocus={(e) => {
               // Select it all so typing replaces it.
+              cancelled.current = false;
               setDraft(timeIn(from.zone, at));
               e.target.select();
               justFocused.current = true;
@@ -190,7 +197,7 @@ function WorldClock({ flash }: ToolCtx) {
             onBlur={commitTime}
             onKeyDown={(e) => {
               if (e.key === "Enter") timeRef.current?.blur();
-              if (e.key === "Escape") (e.stopPropagation(), setDraft(null), setBad(false), timeRef.current?.blur());
+              if (e.key === "Escape") (e.stopPropagation(), (cancelled.current = true), setDraft(null), setBad(false), timeRef.current?.blur());
             }}
             aria-label={`Time in ${from.name}. Type a time like 4:35 pm`}
             title="Type a time, like 4:35 pm or 18:00"
