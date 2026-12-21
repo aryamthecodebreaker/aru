@@ -12,7 +12,7 @@ const words = (s: string) =>
 const lines = (s: string) => s.replace(/\r\n?/g, "\n").split("\n");
 
 export const PASTE_AS: PasteAs[] = [
-  { id: "plain", label: "Plain text", group: "Text", run: (s) => lines(s).map((l) => l.replace(/[ \t]+$/, "")).join("\n").replace(/[​-‍﻿]/g, "").trim() },
+  { id: "plain", label: "Plain text", group: "Text", run: (s) => lines(s).map((l) => l.replace(/[ \t]+$/, "")).join("\n").replace(/[\u200b\ufeff]/g, "").trim() },
   { id: "oneline", label: "One line", group: "Text", run: (s) => s.replace(/\s+/g, " ").trim() },
   { id: "quotes", label: "Straight quotes", group: "Text", run: (s) => s.replace(/[‘’‚′]/g, "'").replace(/[“”„″]/g, '"').replace(/…/g, "...").replace(/[–—]/g, "-") },
   { id: "upper", label: "UPPER CASE", group: "Case", run: (s) => s.toUpperCase() },
