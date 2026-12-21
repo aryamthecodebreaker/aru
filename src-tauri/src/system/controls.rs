@@ -230,7 +230,15 @@ mod imp {
     /// after screen saver begins or display is turned off" is immediate
     /// (the default).
     pub fn lock_pc() -> Result<(), String> {
-        Command::new("/usr/bin/pmset").arg("displaysleepnow").status().map(|_| ()).map_err(|e| e.to_string())
+        let status = Command::new("/usr/bin/pmset")
+            .arg("displaysleepnow")
+            .status()
+            .map_err(|e| e.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("Couldn't lock the screen (pmset: {status})."))
+        }
     }
 }
 
