@@ -95,11 +95,24 @@ fn unescape(s: &str) -> String {
     out
 }
 
-/// Resolve a TZID. Accepts IANA names (also with a leading '/'); anything
-/// else (Windows names from Outlook) falls back to the PC's own zone.
+/// Resolve IANA names and common Outlook time zones.
 fn zone(tzid: Option<&str>) -> Option<chrono_tz::Tz> {
     let t = tzid?.trim().trim_start_matches('/');
-    chrono_tz::Tz::from_str(t).ok()
+    let name = match t {
+        "AUS Eastern Standard Time" => "Australia/Sydney",
+        "India Standard Time" => "Asia/Kolkata",
+        "Eastern Standard Time" => "America/New_York",
+        "Pacific Standard Time" => "America/Los_Angeles",
+        "Central Standard Time" => "America/Chicago",
+        "Mountain Standard Time" => "America/Denver",
+        "GMT Standard Time" => "Europe/London",
+        "W. Europe Standard Time" => "Europe/Berlin",
+        "Tokyo Standard Time" => "Asia/Tokyo",
+        "China Standard Time" => "Asia/Shanghai",
+        "E. South America Standard Time" => "America/Sao_Paulo",
+        _ => t,
+    };
+    chrono_tz::Tz::from_str(name).ok()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -463,12 +476,35 @@ mod tests {
     }
 
     #[test]
-    fn floating_and_windows_zone_fall_back_to_local() {
+    fn outlook_recurrence_uses_windows_zone() {
         let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:w@x\nDTSTART;TZID=India Standard Time:20261210T090000\nDURATION:PT45M\nRRULE:FREQ=DAILY;COUNT=3\nSUMMARY:Daily\nEND:VEVENT\nEND:VCALENDAR\n";
         let o = occurrences(ics, utc(2026, 12, 1, 0, 0), utc(2026, 12, 31, 0, 0));
         assert_eq!(o.len(), 3);
+        assert_eq!(o[0].start, utc(2026, 12, 10, 3, 30));
         assert_eq!(o[0].end - o[0].start, 45 * 60);
         assert_eq!(o[1].start - o[0].start, 86_400);
+    }
+
+    #[test]
+    fn eastern_recurrence_keeps_wall_time_across_dst() {
+        let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:dst@x\nDTSTART;TZID=Eastern Standard Time:20260307T090000\nDURATION:PT30M\nRRULE:FREQ=DAILY;COUNT=2\nEND:VEVENT\nEND:VCALENDAR\n";
+        let o = occurrences(ics, utc(2026, 3, 6, 0, 0), utc(2026, 3, 10, 0, 0));
+        assert_eq!(o.len(), 2);
+        assert_eq!(o[0].start, utc(2026, 3, 7, 14, 0));
+        assert_eq!(o[1].start, utc(2026, 3, 8, 13, 0));
+    }
+
+    #[test]
+    fn unknown_zone_stays_floating_and_iana_still_resolves() {
+        let start = |line: &str| parse_when(&parse_prop(line).unwrap()).unwrap().ts;
+        assert_eq!(
+            start("DTSTART;TZID=Unknown Test Zone:20261210T090000"),
+            start("DTSTART:20261210T090000"),
+        );
+        assert_eq!(
+            start("DTSTART;TZID=/Asia/Kolkata:20261210T090000"),
+            utc(2026, 12, 10, 3, 30),
+        );
     }
 
     #[test]
