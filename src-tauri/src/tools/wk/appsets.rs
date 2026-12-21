@@ -42,9 +42,12 @@ pub struct Report {
 pub fn skip_program(path: &str) -> bool {
     let p = path.to_lowercase().replace('/', "\\");
     let name = p.rsplit('\\').next().unwrap_or(&p).to_string();
+    // The trailing underscore is deliberate: Store apps run inside
+    // ApplicationFrameHost, and store_app() below needs their windows to reach
+    // it so it can read their AUMID.
     let skip = [
         "aru.exe", "explorer.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe",
-        "lockapp.exe", "systemsettingsbroker.exe", "applicationframehost.exe", "dwm.exe", "widgets.exe", "peopleapp.exe",
+        "lockapp.exe", "systemsettingsbroker.exe", "applicationframehost.exe_", "dwm.exe", "widgets.exe", "peopleapp.exe",
     ];
     skip.contains(&name.as_str()) || p.ends_with("/aru.app") || p.ends_with("\\aru.app") || p.contains("\\windows\\systemapps\\")
 }
@@ -138,14 +141,14 @@ mod imp {
     /// start through their app id, not their exe.
     fn store_app(path: &str) -> bool {
         let p = path.to_lowercase();
-        p.ends_with("\\applicationframehost.exe") || p.contains("\\windowsapps\\")
+        p.ends_with("\\applicationframehost.exe_") || p.contains("\\windowsapps\\")
     }
 
     pub fn capture() -> Vec<AppWin> {
         running()
             .into_iter()
             .filter(|r| !skip_program(&r.path) || r.aumid.is_some())
-            .filter(|r| !(r.path.to_lowercase().ends_with("\\applicationframehost.exe") && r.aumid.is_none()))
+            .filter(|r| !(r.path.to_lowercase().ends_with("\\applicationframehost.exe_") && r.aumid.is_none()))
             .filter_map(|r| {
                 let rect = win::normal_rect(r.h)?;
                 let title = win::title_of(r.h);
