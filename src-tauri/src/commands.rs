@@ -942,9 +942,13 @@ pub fn water_add(state: State<AppState>, delta: i64) -> R<Water> {
         let db = state.db.lock().map_err(|_| "database busy")?;
         let key = format!("water.{}", today());
         let cur: i64 = db::get_setting(&db, &key).and_then(|s| s.parse().ok()).unwrap_or(0);
-        sql(db::set_setting(&db, &key, &(cur + delta).clamp(0, 40).to_string()))?;
+        sql(db::set_setting(&db, &key, &clamp_water(cur, delta).to_string()))?;
     }
     Ok(water_get(state))
+}
+
+fn clamp_water(cur: i64, delta: i64) -> i64 {
+    cur.saturating_add(delta).clamp(0, 40)
 }
 
 // -------------------------------------------------------------------- notch
@@ -1403,5 +1407,18 @@ mod cal_status_tests {
         let (_, st) = merge_refresh(&[], page(vec![], &[(mycal::CALENDAR, "database busy")]), &vis, &[], 0, 0);
         assert_eq!(st.attention[0].account, mycal::ACCOUNT);
         assert_eq!(st.checked, 0);
+    }
+}
+
+#[cfg(test)]
+mod water_tests {
+    use super::clamp_water;
+
+    #[test]
+    fn water_delta_cannot_overflow_or_go_negative() {
+        assert_eq!(clamp_water(5, i64::MAX), 40);
+        assert_eq!(clamp_water(i64::MAX, 1), 40);
+        assert_eq!(clamp_water(5, i64::MIN), 0);
+        assert_eq!(clamp_water(5, -2), 3);
     }
 }
