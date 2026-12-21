@@ -142,14 +142,14 @@ mod imp {
     /// start through their app id, not their exe.
     fn store_app(path: &str) -> bool {
         let p = path.to_lowercase();
-        p.ends_with("\\applicationframehost.exe_") || p.contains("\\windowsapps\\")
+        p.ends_with("\\applicationframehost.exe") || p.contains("\\windowsapps\\")
     }
 
     pub fn capture() -> Vec<AppWin> {
         running()
             .into_iter()
             .filter(|r| !skip_program(&r.path) || r.aumid.is_some())
-            .filter(|r| !(r.path.to_lowercase().ends_with("\\applicationframehost.exe_") && r.aumid.is_none()))
+            .filter(|r| !(r.path.to_lowercase().ends_with("\\applicationframehost.exe") && r.aumid.is_none()))
             .filter_map(|r| {
                 let rect = win::normal_rect(r.h)?;
                 let title = win::title_of(r.h);
