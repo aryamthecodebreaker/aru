@@ -44,6 +44,11 @@ describe("money", () => {
     expect(convert("5m usd to inr", RATES)[0].title).toBe("₹416,666,666.67");
     expect(convert("5m $ to eur", RATES)[0].title).toBe("€4,166,666.67");
   });
+  it("keeps m as a unit when it is not a currency multiplier", () => {
+    expect(convert("5 m/s to km/h", null)[0].title).toBe("18 km/h");
+    expect(convert("5 m² to ft²", null)[0].title).toBe("53.82 ft²");
+    expect(convert("5 m to ft", null)[0].title).toBe("16.4 ft");
+  });
   it("keeps four decimals when copying values below one", () => {
     const rates: Rates = { ...RATES, rates: { ...RATES.rates, KWD: 0.33 } };
     const [kwd] = convert("1 jpy to kwd", rates);

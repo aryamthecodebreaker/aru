@@ -27,6 +27,9 @@ export function nice(v: number): string {
 
 const NUM = String.raw`[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:e[-+]?\d+)?`;
 const SEP = String.raw`\s+(?:to|in|into|as|=)\s+|\s*(?:->|→|=)\s*`;
+// `m` is not here: it is also metres / m/s / m², and is only read as
+// "million" when a currency follows (see the fallback in parseConvert).
+const MULT = String.raw`k|mn|bn|lakhs?|lac|crores?|cr|million|billion`;
 
 /** "1.5k", "2 lakh" -> 1500, 200000 */
 function amountOf(num: string, mult?: string): number | null {
@@ -243,7 +246,7 @@ export function parseConvert(src: string, rates: Rates | null = null): Ask | nul
   // "$20", "₹1,500", "€5k", "us$ 3"
   const pre = new RegExp(String.raw`^(us\$|a\$|c\$|s\$|hk\$|nz\$|\$|₹|€|£|¥|₩|rs\.?)\s*(${NUM})\s*(k|m|mn|bn|lakhs?|lac|crores?|cr|million|billion)?$`, "i").exec(left);
   // "20 usd", "1.5k inr", "2 lakh rupees", "5 km", "72f", "3 fl oz"
-  const post = new RegExp(String.raw`^(${NUM})\s*(?:(k|m|mn|bn|lakhs?|lac|crores?|million|billion)\b)?\s*([^\d\s].*)$`, "i").exec(left);
+  const post = new RegExp(String.raw`^(${NUM})\s*(?:(${MULT})\b)?\s*([^\d\s].*)$`, "i").exec(left);
 
   if (pre) {
     const amount = amountOf(pre[2], pre[3]);
@@ -267,6 +270,17 @@ export function parseConvert(src: string, rates: Rates | null = null): Ask | nul
   if (unitOf(unit) || TEMPS[unit.toLowerCase()]) {
     if (right && !unitOf(right) && !TEMPS[right.toLowerCase()]) return null;
     return { kind: "units", amount, from: unit, to: right };
+  }
+  // "5m usd": `m` is million only when a currency follows it. This runs
+  // after metres/speed/area have had their chance, so "5 m/s" and "5 m²" stay units.
+  const million = new RegExp(String.raw`^(${NUM})\s*m\s*([^\d\s].*)$`, "i").exec(left);
+  if (million) {
+    const amount = amountOf(million[1], "m");
+    const cur = currencyOf(million[2], rates);
+    if (amount != null && cur) {
+      const to = right ? currencyOf(right, rates) : null;
+      if (!right || to) return { kind: "money", amount, from: cur, to };
+    }
   }
   // A multiplier glued to a unit: "5k" alone isn't a conversion.
   return null;
