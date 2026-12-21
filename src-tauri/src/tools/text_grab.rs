@@ -54,18 +54,27 @@ pub fn dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> {
     }
     let u32_at = |i: usize| u32::from_le_bytes([dib[i], dib[i + 1], dib[i + 2], dib[i + 3]]);
     let header = u32_at(0) as usize;
+    if !(40..=dib.len()).contains(&header) {
+        return None;
+    }
     let bits = u16::from_le_bytes([dib[14], dib[15]]) as u32;
+    if !matches!(bits, 1 | 4 | 8 | 16 | 24 | 32) {
+        return None;
+    }
     let compression = u32_at(16);
     let used = u32_at(32);
     let colors = if used > 0 { used } else if bits <= 8 { 1 << bits } else { 0 } as usize;
+    if colors > 256 {
+        return None;
+    }
     // BI_BITFIELDS with a plain 40-byte header: three masks follow it.
     let masks = if compression == 3 && header == 40 { 12 } else { 0 };
     let offset = 14 + header + masks + colors * 4;
     let mut out = Vec::with_capacity(14 + dib.len());
     out.extend_from_slice(b"BM");
-    out.extend_from_slice(&((14 + dib.len()) as u32).to_le_bytes());
+    out.extend_from_slice(&u32::try_from(14 + dib.len()).ok()?.to_le_bytes());
     out.extend_from_slice(&[0, 0, 0, 0]);
-    out.extend_from_slice(&(offset as u32).to_le_bytes());
+    out.extend_from_slice(&u32::try_from(offset).ok()?.to_le_bytes());
     out.extend_from_slice(dib);
     Some(out)
 }

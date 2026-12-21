@@ -233,10 +233,23 @@ mod imp {
         let mut sys = sysinfo::System::new();
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
         for h in &mut v {
+            let mut name = h.name.clone();
             if let Some(p) = sys.process(sysinfo::Pid::from_u32(h.pid)) {
                 h.exe = p.exe().map(|e| e.to_string_lossy().into_owned());
+                if name.is_empty() {
+                    name = p.name().to_string_lossy().into_owned();
+                    h.name = name.clone();
+                }
             }
-            h.can_end = h.pid > 1;
+            // lsof truncates command names; use the executable's file name
+            // when it is available.
+            let critical = h
+                .exe
+                .as_deref()
+                .and_then(|e| Path::new(e).file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or(name);
+            h.can_end = h.pid > 1 && !critical.is_empty() && !crate::system::procs::is_critical(&critical);
         }
         Ok(v)
     }

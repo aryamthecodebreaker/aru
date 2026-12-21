@@ -115,6 +115,56 @@ command_not_found_handler() {{
     )
 }
 
+/// The bash block: command_not_found_handle with the known list.
+pub fn bash_block() -> String {
+    let cases: Vec<String> = KNOWN.iter().filter_map(|(c, _, _)| suggestion(c, "mac").map(|s| format!("    {c}) tip='{s}' ;;"))).collect();
+    format!(
+        r#"{BEGIN}
+# Added by Aru (Tools > Command helper). Switch it off there to remove it.
+command_not_found_handle() {{
+  local tip=''
+  case "$1" in
+{cases}
+  esac
+  if [ -n "$tip" ]; then
+    printf "\n  %s isn't installed. To get it:\n    %s\n\n" "$1" "$tip" >&2
+  else
+    printf "\nbash: command not found: %s\n" "$1" >&2
+  fi
+  return 127
+}}
+{END}"#,
+        cases = cases.join("\n")
+    )
+}
+
+/// The fish block: fish_command_not_found with the known list.
+pub fn fish_block() -> String {
+    let cases: Vec<String> = KNOWN
+        .iter()
+        .filter_map(|(c, _, _)| suggestion(c, "mac").map(|s| format!("    case {c}\n      set tip '{}'", s.replace('\'', "\\'"))))
+        .collect();
+    format!(
+        r#"{BEGIN}
+# Added by Aru (Tools > Command helper). Switch it off there to remove it.
+function fish_command_not_found
+  set -l cmd $argv[1]
+  set -l tip ''
+  switch $cmd
+{cases}
+  end
+  if test -n "$tip"
+    printf "\n  %s isn't installed. To get it:\n    %s\n\n" "$cmd" "$tip" >&2
+  else
+    printf "\nfish: command not found: %s\n" "$cmd" >&2
+  end
+  return 127
+end
+{END}"#,
+        cases = cases.join("\n")
+    )
+}
+
 /// `text` with Aru's block removed (and the blank line before it).
 pub fn without_block(text: &str) -> String {
     let (Some(a), Some(b)) = (text.find(BEGIN), text.find(END)) else { return text.to_string() };
@@ -276,14 +326,31 @@ mod imp {
     use super::*;
     use std::path::PathBuf;
 
+    fn shell_name() -> String {
+        std::env::var("SHELL")
+            .ok()
+            .and_then(|s| PathBuf::from(s).file_name().map(|n| n.to_string_lossy().into_owned()))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| if cfg!(target_os = "macos") { "zsh".into() } else { "bash".into() })
+    }
+
     pub fn profiles() -> Vec<(String, PathBuf)> {
-        match std::env::var_os("HOME") {
-            Some(h) => vec![("zsh".into(), PathBuf::from(h).join(".zshrc"))],
-            None => Vec::new(),
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
+        if cfg!(target_os = "macos") {
+            return vec![("zsh".into(), home.join(".zshrc"))];
+        }
+        match shell_name().as_str() {
+            "fish" => vec![("fish".into(), home.join(".config/fish/config.fish"))],
+            "zsh" => vec![("zsh".into(), home.join(".zshrc"))],
+            _ => vec![("bash".into(), home.join(".bashrc"))],
         }
     }
     pub fn block() -> String {
-        zsh_block()
+        match shell_name().as_str() {
+            "fish" => fish_block(),
+            "zsh" => zsh_block(),
+            _ => bash_block(),
+        }
     }
     pub fn blocked() -> Option<String> {
         None
@@ -341,5 +408,13 @@ mod tests {
         assert!(z.contains("rg) tip='brew install ripgrep' ;;"));
         assert!(z.contains("return 127"));
         assert!(!z.contains("htop) tip=''"));
+        let b = bash_block();
+        assert!(b.contains("command_not_found_handle()"));
+        assert!(b.contains("rg) tip='brew install ripgrep' ;;"));
+        assert!(b.contains("return 127"));
+        let f = fish_block();
+        assert!(f.contains("function fish_command_not_found"));
+        assert!(f.contains("case rg\n      set tip 'brew install ripgrep'"));
+        assert!(f.contains("return 127"));
     }
 }
