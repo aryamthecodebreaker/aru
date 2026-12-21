@@ -53,6 +53,7 @@ pub fn skip_program(path: &str) -> bool {
 }
 
 /// Split saved launch arguments on whitespace, keeping quoted groups intact.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn split_args(s: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut arg = String::new();
