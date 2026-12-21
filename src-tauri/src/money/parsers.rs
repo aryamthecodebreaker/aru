@@ -77,7 +77,21 @@ pub fn currency_code(marker: &str) -> &'static str {
 
 /// "1,250.0" -> 125000 (minor units). Returns None for garbage.
 pub fn to_minor(num: &str) -> Option<i64> {
-    let clean: String = num.chars().filter(|c| *c != ',').collect();
+    let num = num.trim_end_matches(',');
+    let clean = match num.rsplit_once(',') {
+        Some((whole, cents)) if cents.len() == 2 && cents.bytes().all(|b| b.is_ascii_digit()) => {
+            let mut groups = whole.split('.');
+            let first = groups.next()?;
+            if first.is_empty() || (whole.contains('.') && first.len() > 3)
+                || groups.any(|group| group.len() != 3)
+                || !whole.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+            {
+                return None;
+            }
+            format!("{}.{cents}", whole.replace('.', ""))
+        }
+        _ => num.replace(',', ""),
+    };
     let (whole, frac) = match clean.split_once('.') {
         Some((w, f)) => (w, f),
         None => (clean.as_str(), ""),
@@ -94,7 +108,20 @@ pub fn to_minor(num: &str) -> Option<i64> {
 
 /// First amount in `text`.
 pub fn first_amount(text: &str) -> Option<(i64, String)> {
-    let c = money_re().captures(text)?;
+    static EURO: OnceLock<Regex> = OnceLock::new();
+    let euro = re(
+        &EURO,
+        r"(?:\u20ac|\bEUR)\s*([0-9]{1,3}(?:\.[0-9]{3})+,[0-9]{2})|([0-9][0-9.]*(?:,[0-9]{2})?)\s*(?:\u20ac|EUR\b)",
+    );
+    let prefix = money_re().captures(text);
+    if let Some(c) = euro.captures(text) {
+        let first = prefix.as_ref().and_then(|p| p.get(0)).map(|m| m.start());
+        if c.get(0)?.start() <= first.unwrap_or(usize::MAX) {
+            let number = c.get(1).or_else(|| c.get(2))?;
+            return Some((to_minor(number.as_str())?, "EUR".into()));
+        }
+    }
+    let c = prefix?;
     Some((to_minor(&c[2])?, currency_code(&c[1]).to_string()))
 }
 
@@ -432,6 +459,18 @@ mod tests {
 
     #[test]
     fn minor_units() {
+        for (text, amount) in [("\u{20ac}12,50", 1250), ("\u{20ac}1.250,50", 125050), ("12,50 \u{20ac} then $40", 1250)] {
+            assert_eq!(first_amount(text), Some((amount, "EUR".into())));
+        }
+        for (text, amount, code) in [
+            ("1.234,56 €", 123456, "EUR"),
+            ("Total €12,50, paid", 1250, "EUR"),
+            ("12,50 EUR", 1250, "EUR"),
+            ("₹1,25,000.00", 12500000, "INR"),
+            ("$1,250", 125000, "USD"),
+        ] {
+            assert_eq!(first_amount(text), Some((amount, code.into())));
+        }
         assert_eq!(to_minor("1,250.00"), Some(125_000));
         assert_eq!(to_minor("750.0"), Some(75_000));
         assert_eq!(to_minor("18"), Some(1_800));
