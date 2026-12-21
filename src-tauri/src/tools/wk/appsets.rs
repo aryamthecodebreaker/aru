@@ -42,11 +42,51 @@ pub struct Report {
 pub fn skip_program(path: &str) -> bool {
     let p = path.to_lowercase().replace('/', "\\");
     let name = p.rsplit('\\').next().unwrap_or(&p).to_string();
+    // The trailing underscore is deliberate: Store apps run inside
+    // ApplicationFrameHost, and store_app() below needs their windows to reach
+    // it so it can read their AUMID.
     let skip = [
         "aru.exe", "explorer.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe",
         "lockapp.exe", "systemsettingsbroker.exe", "applicationframehost.exe_", "dwm.exe", "widgets.exe", "peopleapp.exe",
     ];
     skip.contains(&name.as_str()) || p.ends_with("/aru.app") || p.ends_with("\\aru.app") || p.contains("\\windows\\systemapps\\")
+}
+
+/// Split saved launch arguments on whitespace, keeping quoted groups intact.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn split_args(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut arg = String::new();
+    let mut quoted = false;
+    let mut any = false;
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            '\\' if quoted && chars.peek() == Some(&'"') => {
+                arg.push('"');
+                chars.next();
+                any = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if any {
+                    out.push(std::mem::take(&mut arg));
+                    any = false;
+                }
+            }
+            c => {
+                arg.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        out.push(arg);
+    }
+    out
 }
 
 /// Which saved entry a running window should fill: the first entry not yet
@@ -137,7 +177,7 @@ mod imp {
                 if let Some(dir) = std::path::Path::new(&a.path).parent() {
                     c.current_dir(dir);
                 }
-                for part in a.args.split_whitespace() {
+                for part in split_args(&a.args) {
                     c.arg(part);
                 }
                 c
@@ -327,6 +367,16 @@ mod tests {
         assert!(skip_program("/Applications/Aru.app"));
         assert!(!skip_program(r"C:\Windows\System32\notepad.exe"));
         assert!(!skip_program("/Applications/Safari.app"));
+    }
+
+    #[test]
+    fn splits_quoted_arguments() {
+        assert_eq!(
+            split_args(r#"--profile "C:\Users\Me\My Profile" --flag"#),
+            vec!["--profile", r"C:\Users\Me\My Profile", "--flag"]
+        );
+        assert_eq!(split_args(r#"""quoted"""#), vec!["quoted"]);
+        assert!(split_args("   ").is_empty());
     }
 
     #[test]

@@ -154,8 +154,8 @@ pub fn save(lines: &[Line], expected_stamp: &str, backup_dir: &Path) -> Result<S
         return Ok(stamp(&old));
     }
     std::fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
-    let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    std::fs::write(backup_dir.join(format!("hosts-{ts}.bak")), &old).map_err(|e| e.to_string())?;
+    let ts = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
+    std::fs::write(backup_path(backup_dir, &ts), &old).map_err(|e| e.to_string())?;
     prune_backups(backup_dir, 20);
 
     if std::fs::write(&p, &new).is_err() {
@@ -172,6 +172,16 @@ pub fn save(lines: &[Line], expected_stamp: &str, backup_dir: &Path) -> Result<S
         return Err("Saved, but the file doesn't read back the same. Something else may be guarding it (some antivirus apps lock the hosts file).".into());
     }
     Ok(stamp(&now))
+}
+
+fn backup_path(dir: &Path, stamp: &str) -> PathBuf {
+    let mut path = dir.join(format!("hosts-{stamp}.bak"));
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("hosts-{stamp}-{n}.bak"));
+        n += 1;
+    }
+    path
 }
 
 fn prune_backups(dir: &Path, keep: usize) {
@@ -393,6 +403,19 @@ mod tests {
         assert!(out.contains("\r\n"));
         // Re-parsing the rendered file gives the same lines.
         assert_eq!(parse(&out), lines);
+    }
+
+    #[test]
+    fn backups_with_the_same_timestamp_get_a_sequence() {
+        let dir = std::env::temp_dir().join(format!("aru-hosts-backups-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = backup_path(&dir, "20260101-120000-123");
+        std::fs::write(&first, b"x").unwrap();
+        let second = backup_path(&dir, "20260101-120000-123");
+        assert_ne!(first, second);
+        assert!(second.to_string_lossy().ends_with("-1.bak"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -237,7 +237,8 @@ mod imp {
             let caps = caps(p);
             let inputs = caps.iter().find(|(c, _)| *c == INPUT).map(|(_, v)| v.clone()).unwrap_or_default();
             let raw = p.szPhysicalMonitorDescription;
-            let desc = String::from_utf16_lossy(&raw).trim_end_matches('\0').trim().to_string();
+            let end = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+            let desc = String::from_utf16_lossy(&raw[..end]).trim().to_string();
             let name = if desc.is_empty() || desc.contains("Generic") { format!("Monitor {n}") } else { desc };
             Some(Screen { id, name, internal: false, brightness, contrast, volume, input, inputs })
         }));
