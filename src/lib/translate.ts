@@ -73,6 +73,16 @@ export function translateUrl(text: string, to: Lang, from: Lang | null = null): 
   return `https://translate.google.com/?${q.toString()}`;
 }
 
+/** Remove one pair of matching outer quotes, but only when it wraps the whole text. */
+function stripQuotes(s: string): string {
+  for (const [open, close] of [["\"", "\""], ["'", "'"], ["“", "”"]] as const) {
+    if (!s.startsWith(open) || !s.endsWith(close) || s.length <= open.length + close.length) continue;
+    const inner = s.slice(open.length, s.length - close.length);
+    if (!inner.includes(open) && !inner.includes(close)) return inner;
+  }
+  return s;
+}
+
 /** "translate good morning to tamil", "tr thank you into hindi",
  *  "translate नमस्ते from hindi to english", "translate bonjour" (to English).
  *  `typing`: accept a half-typed language ("to tam") for live suggestions. */
@@ -82,11 +92,19 @@ export function parseTranslate(src: string, typing = true): TranslateAsk | null 
   let body = m[1].trim();
   let to: Lang | null = null;
   let from: Lang | null = null;
-  // The last "to <language>" wins: "translate I want to go to tamil".
-  const tail = /^(.*)\s+(?:to|into|in)\s+(\S.*?)\s*$/is.exec(body);
-  if (tail) {
-    to = langOf(tail[2], typing);
-    if (to) body = tail[1].trim();
+  // "translate to hindi: hello" comes first: the text may itself end in "in english".
+  const lead = /^(?:to|into)\s+([^\s:]+)\s*:?\s+(.+)$/is.exec(body);
+  const leadLang = lead ? langOf(lead[1]) : null;
+  if (lead && leadLang) {
+    to = leadLang;
+    body = lead[2].trim();
+  } else {
+    // The last "to <language>" wins: "translate I want to go to tamil".
+    const tail = /^(.*)\s+(?:to|into|in)\s+(\S[^\n\r]*?)\s*$/i.exec(body);
+    if (tail) {
+      to = langOf(tail[2], typing);
+      if (to) body = tail[1].trim();
+    }
   }
   const src2 = /^(.*)\s+from\s+(\S.*?)\s*$/is.exec(body);
   if (src2) {
@@ -96,16 +114,7 @@ export function parseTranslate(src: string, typing = true): TranslateAsk | null 
       body = src2[1].trim();
     }
   }
-  // "translate to hindi: hello" / "translate to hindi hello"
-  if (!to) {
-    const lead = /^(?:to|into)\s+([^\s:]+)\s*:?\s+(.+)$/is.exec(body);
-    const l = lead ? langOf(lead[1]) : null;
-    if (lead && l) {
-      to = l;
-      body = lead[2].trim();
-    }
-  }
-  body = body.replace(/^["“'](.*)["”']$/s, "$1").trim();
+  body = stripQuotes(body).trim();
   if (!body || body.length > 2000) return null;
   to ??= langOf("en");
   return { text: body, to: to!, from, url: translateUrl(body, to!, from) };
