@@ -16,7 +16,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::io::{Read, Write};
-use std::net::{TcpStream, UdpSocket};
+use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
@@ -420,12 +420,34 @@ fn spawn_listener(app: AppHandle, gen: u64) {
     });
 }
 
+/// Add this tool's port to a peer address unless it already names one. A bare
+/// IPv6 literal needs brackets before a port can follow it.
+fn with_port(addr: &str) -> String {
+    let addr = addr.trim();
+    if addr.parse::<SocketAddr>().is_ok() {
+        return addr.to_string();
+    }
+    let bare = addr.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(addr);
+    if let Ok(ip) = bare.parse::<IpAddr>() {
+        return match ip {
+            IpAddr::V4(ip) => format!("{ip}:{PORT}"),
+            IpAddr::V6(ip) => format!("[{ip}]:{PORT}"),
+        };
+    }
+    if addr.contains(':') {
+        // host:port, or a scoped IPv6 literal we cannot bracket safely.
+        addr.to_string()
+    } else {
+        format!("{addr}:{PORT}")
+    }
+}
+
 fn spawn_dialer(app: AppHandle, gen: u64) {
     let _ = std::thread::Builder::new().name("aru-share-dial".into()).spawn(move || {
         while alive(gen) {
             let (connected, addr) = with(|s| (s.tx.is_some(), s.peer_addr.clone()));
             if !connected && !addr.is_empty() {
-                let target = if addr.contains(':') { addr.clone() } else { format!("{addr}:{PORT}") };
+                let target = with_port(&addr);
                 let resolved = std::net::ToSocketAddrs::to_socket_addrs(&target).ok().and_then(|mut a| a.next());
                 if let Some(sa) = resolved {
                     if let Ok(stream) = TcpStream::connect_timeout(&sa, Duration::from_secs(2)) {
@@ -981,6 +1003,18 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn peer_addresses_get_one_port() {
+        assert_eq!(with_port("::1"), format!("[::1]:{PORT}"));
+        assert_eq!(with_port("[::1]"), format!("[::1]:{PORT}"));
+        assert_eq!(with_port("[::1]:5000"), "[::1]:5000");
+        assert_eq!(with_port("192.0.2.1"), format!("192.0.2.1:{PORT}"));
+        assert_eq!(with_port("192.0.2.1:5000"), "192.0.2.1:5000");
+        assert_eq!(with_port("peer.local"), format!("peer.local:{PORT}"));
+        assert_eq!(with_port("peer.local:5000"), "peer.local:5000");
+        assert_eq!(with_port("fe80::1"), format!("[fe80::1]:{PORT}"));
+    }
 
     #[test]
     fn codes() {
