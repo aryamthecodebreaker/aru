@@ -217,7 +217,7 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
       ))}
 
       {loaded && !linked && enableLater && page.data && !events.length && !Object.keys(page.data.errors).length && (
-        <Notice>No calendar connected. Connect a calendar to see your events here.</Notice>
+        <Notice info>No calendar connected. Connect a calendar to see your events here.</Notice>
       )}
       <div className="week">
         <div className="week-head">
@@ -325,9 +325,19 @@ function blankEvent(startMs: number): MyEvent {
   return { id: 0, title: "", start, end: start + 3600, all_day: false, link: "", location: "", notes: "", color: "", repeat: "" };
 }
 
+/** Escape closes a dialog, but not while the user is typing in it: that would throw the edit away. */
+function typingInDialog(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+  );
+}
+
 function useEscape(onClose: () => void) {
   useEffect(() => {
-    const k = (ev: KeyboardEvent) => ev.key === "Escape" && onClose();
+    const k = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && !typingInDialog(ev.target)) onClose();
+    };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
