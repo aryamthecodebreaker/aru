@@ -52,15 +52,28 @@ function FilePreviews(_: ToolCtx) {
   useEffect(() => void ft<[string, string][]>("file-previews", "home").then(setHomes).catch(() => {}), []);
   useEffect(() => {
     if (!folder) return setG(null);
+    let live = true;
     setBusy(true);
     setErr(null);
     setOpen(null);
     setShown(PAGE);
     setFaces({ thumbs: {}, snippets: {} });
     ft<Gallery>("file-previews", "gallery", { path: folder })
-      .then(setG)
-      .catch((e) => (setErr(errText(e)), setG(null)))
-      .finally(() => setBusy(false));
+      .then((gallery) => {
+        if (live) setG(gallery);
+      })
+      .catch((e) => {
+        if (live) {
+          setErr(errText(e));
+          setG(null);
+        }
+      })
+      .finally(() => {
+        if (live) setBusy(false);
+      });
+    return () => {
+      live = false;
+    };
   }, [folder]);
 
   const cards = useMemo(() => (g?.cards ?? []).filter(FILTERS[filter]), [g, filter]);

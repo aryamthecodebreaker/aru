@@ -1,5 +1,5 @@
 import { FileLock, FolderOpen, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { FILE_MANAGER, IS_LINUX, IS_MAC } from "../../lib/platform";
 import { Notice, Spinner } from "../../ui/controls";
@@ -17,18 +17,40 @@ function FileInUse({ flash }: ToolCtx) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<number | null>(null);
+  const live = useRef(true);
+  const seq = useRef(0);
+  const pathsRef = useRef(paths);
+  pathsRef.current = paths;
+  const retry = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      window.clearTimeout(retry.current);
+    };
+  }, []);
 
   const check = useCallback(async (ps: string[]) => {
-    if (!ps.length) return setRep(null);
+    const run = ++seq.current;
+    if (!ps.length) {
+      if (live.current) {
+        setRep(null);
+        setBusy(false);
+      }
+      return;
+    }
     setBusy(true);
     setErr(null);
     try {
-      setRep(await ft<Report>("file-in-use", "find", { paths: ps }));
+      const report = await ft<Report>("file-in-use", "find", { paths: ps });
+      if (run === seq.current && live.current) setRep(report);
     } catch (e) {
-      setErr(errText(e));
-      setRep(null);
+      if (run === seq.current && live.current) {
+        setErr(errText(e));
+        setRep(null);
+      }
     } finally {
-      setBusy(false);
+      if (run === seq.current && live.current) setBusy(false);
     }
   }, []);
   useEffect(() => void check(paths), [paths, check]);
@@ -37,11 +59,13 @@ function FileInUse({ flash }: ToolCtx) {
     setConfirm(null);
     try {
       await ft<number>("file-in-use", "end", { pids: [h.pid] });
+      if (!live.current) return;
       flash(`Ended ${h.name}`);
       // Give it a moment to let go.
-      window.setTimeout(() => void check(paths), 700);
+      window.clearTimeout(retry.current);
+      retry.current = window.setTimeout(() => void check(pathsRef.current), 700);
     } catch (e) {
-      setErr(errText(e));
+      if (live.current) setErr(errText(e));
     }
   };
 

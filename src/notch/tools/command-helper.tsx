@@ -14,13 +14,37 @@ function CommandHelper({ flash }: ToolCtx) {
   const [tip, setTip] = useState<string | null | undefined>(undefined);
   const dq = useDebounced(q.trim(), 200);
 
-  useEffect(() => void api.tool<Status>("command-helper", "status").then(setSt).catch((e) => flash(errText(e))), []);
   useEffect(() => {
-    if (!dq) return setTip(undefined);
-    void api
+    let live = true;
+    api
+      .tool<Status>("command-helper", "status")
+      .then((s) => {
+        if (live) setSt(s);
+      })
+      .catch((e) => {
+        if (live) flash(errText(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!dq) {
+      setTip(undefined);
+      return;
+    }
+    let live = true;
+    api
       .tool<{ tip: string | null }>("command-helper", "lookup", { command: dq })
-      .then((r) => setTip(r.tip))
-      .catch(() => setTip(null));
+      .then((r) => {
+        if (live) setTip(r.tip);
+      })
+      .catch(() => {
+        if (live) setTip(null);
+      });
+    return () => {
+      live = false;
+    };
   }, [dq]);
 
   const on = !!st?.shells.some((x) => x.on);
