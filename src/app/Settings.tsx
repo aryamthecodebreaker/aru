@@ -20,6 +20,7 @@ import { TOOLS } from "../notch/tools";
 import { listedHere } from "../notch/tools/types";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
+import { friendlyGoogleSignInError } from "../lib/syncerror";
 import { IS_LINUX, IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, RING_OPTIONS, ringSecondsOf, volumeOf, type ChimeSetting } from "../lib/chime";
 
@@ -67,6 +68,8 @@ export function SettingsView() {
   const codex = useCodexApprove();
   const [city, setCity] = useState(false);
   const [tested, setTested] = useState(false);
+  const [startErr, setStartErr] = useState<string | null>(null);
+  const scale = Math.round((Number(s["notch.scale"]) || 1) * 100);
   let place = "";
   try {
     place = s["weather.place"] ? (JSON.parse(s["weather.place"]) as { name: string }).name : "";
@@ -123,10 +126,10 @@ export function SettingsView() {
                 label="Notch size"
                 min={80}
                 max={130}
-                value={Math.round(Number(s["notch.scale"] || 1) * 100)}
+                value={scale}
                 onChange={(v) => void set("notch.scale", String(v / 100))}
               />
-              <span className="num faint">{Math.round(Number(s["notch.scale"] || 1) * 100)}%</span>
+              <span className="num faint">{scale}%</span>
             </div>
           </Row>
           <Row label="Open on click" hint="Hovering the pill makes it wiggle and glow; click it to open the board">
@@ -149,9 +152,9 @@ export function SettingsView() {
             </div>
           </Row>
           <Row label="Test it" hint="Sends a sample alert to the notch">
-            <button className="btn" onClick={() => void api.notchTestAlert().then(() => setTested(true))}>
+            <Act className="btn" run={() => api.notchTestAlert().then(() => setTested(true))}>
               {tested ? <Check /> : null} Send test alert
-            </button>
+            </Act>
           </Row>
         </Group>
 
@@ -170,9 +173,9 @@ export function SettingsView() {
         <Group title="Claude Code" note={`Aru reads your Claude limits from Claude Code's status line, activity from its local logs, and live sessions from small hooks that talk only to Aru on ${THIS_COMPUTER}. Nothing leaves ${THIS_COMPUTER}.`}>
           <Row label={usage.data?.claude_connected ? "Connected" : "Not connected"} hint={usage.data?.claude_connected ? `Plan: ${usage.data.claude_plan ?? "unknown"}` : "Adds a small status-line command and a few hooks to Claude Code's settings, after a backup. Your current status line is put back if you disconnect."}>
             {usage.data?.claude_connected ? (
-              <button className="btn ghost" onClick={() => void api.claudeDisconnect().then(usage.reload)}>
+              <Act className="btn ghost" run={() => api.claudeDisconnect().then(usage.reload)}>
                 Disconnect
-              </button>
+              </Act>
             ) : (
               <div className="stack-end">
                 <ConnectClaude primary onDone={usage.reload} />
@@ -279,7 +282,8 @@ export function SettingsView() {
             </button>
           </Row>
           <Row label={IS_MAC || IS_LINUX ? "Open at login" : "Start with Windows"} hint={IS_MAC ? "The notch is there after you log in. Move Aru to Applications first." : IS_LINUX ? "The notch is there after you log in" : "The notch is there after you sign in"}>
-            {autostart.data == null ? <Spinner /> : <Switch on={autostart.data} onChange={(v) => void api.autostartSet(v).then(() => autostart.set(v))} label={IS_MAC || IS_LINUX ? "Open at login" : "Start with Windows"} />}
+            {startErr && <span className="err">{startErr}</span>}
+            {autostart.data == null ? <Spinner /> : <Switch on={autostart.data} onChange={(v) => void api.autostartSet(v).then(() => (setStartErr(null), autostart.set(v)), (e) => setStartErr(errText(e)))} label={IS_MAC || IS_LINUX ? "Open at login" : "Start with Windows"} />}
           </Row>
           <Row label="Quit" hint="Closes the notch and stops background checks.">
             <button className="btn danger" onClick={() => void api.quit()}>
@@ -430,7 +434,7 @@ function AccountsSection() {
       await api.accountAdd(hint);
       await accounts.reload();
     } catch (e) {
-      setErr(errText(e));
+      setErr(friendlyGoogleSignInError(errText(e)));
     } finally {
       setBusy(null);
     }
@@ -537,6 +541,31 @@ function AccountsSection() {
   );
 }
 
+/** A button that waits for its action and says why if it fails. */
+function Act({ className, run, children }: { className: string; run: () => Promise<unknown>; children: ReactNode }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await run();
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      {err && <span className="err">{err}</span>}
+      <button className={className} disabled={busy} onClick={() => void go()}>
+        {children}
+      </button>
+    </>
+  );
+}
+
 function RemoveButton({ email, onRemoved }: { email: string; onRemoved: () => void }) {
   const [sure, setSure] = useState(false);
   if (!sure)
@@ -547,9 +576,9 @@ function RemoveButton({ email, onRemoved }: { email: string; onRemoved: () => vo
     );
   return (
     <span className="row">
-      <button className="btn danger sm" onClick={() => void api.accountRemove(email).then(onRemoved)}>
+      <Act className="btn danger sm" run={() => api.accountRemove(email).then(onRemoved)}>
         Remove
-      </button>
+      </Act>
       <button className="btn ghost sm" onClick={() => setSure(false)}>
         Keep
       </button>

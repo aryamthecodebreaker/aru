@@ -7,6 +7,9 @@ Notable changes are summarized here. See the linked release notes for details.
 - **The command bar forgives a typo and stops guessing wildly.** "calender" finds Calendar, "wifi" no longer finds "What's using this file", "new note" opens Notes, "lock" locks the computer first, "remind me to stretch" fills in a time you can change, and "open mail", "calendar panel" "turn off dark mode" or "open github.com" do what they say. Words can come in any order, so "mic mute" works too.
 - Calendar's day names line up with their columns on Linux, and an email account without a calendar is no longer listed as one. Esc closes a new event you haven't typed in, and saving one shows its calendar again if you had hidden it. Three events at once show their names instead of "Lu…".
 - When Mail can't be checked, the panel says why. On Linux, the task manager shows long process names in full, counts Aru's own web pages as Aru and keeps the kernel to one row, and Screen time no longer lists an app twice after it updates while running. The newest emoji show in colour instead of as a box of digits.
+- **Agent requests say everything they'll do.** An edit that replaces every match in a file says so before you allow it, and reading part of a file shows which lines. On Mac and Linux, other people with an account on your computer can no longer read the key Claude Code uses to reach Aru.
+- Your own Claude Code status line can't get stuck behind Aru's, and changing a Claude setting twice in a row keeps both backups. Settings says why when removing an account, disconnecting or starting with Windows fails.
+- Long emails with files show the paper clip in the inbox list for app-password accounts. While typing on a zoomed screen, shortcuts such as Ctrl+C no longer type a letter.
 
 ## [0.3.19](docs/releases/v0.3.19.md)
 

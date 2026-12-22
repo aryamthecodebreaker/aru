@@ -3,7 +3,7 @@
 <h1 align="center">Aru</h1>
 
 <p align="center"><b>Your whole day in a notch.</b><br>
-See every Claude Code and Codex session at the top of your screen, and allow or deny Claude's requests from there.<br>
+Allow Claude Code and Codex commands from the top of your screen, and answer Claude's questions and plans there too.<br>
 Mail, calendar, money, AI limits and music live in the same notch. Windows, Mac and Linux.<br>
 Free, open source, and everything stays on your computer.</p>
 
@@ -27,9 +27,9 @@ Free, open source, and everything stays on your computer.</p>
 
 ## Your coding agents, in the notch
 
-<p align="center"><img src="docs/media/agents.gif" width="760" alt="A Claude Code session asks to run a command; the notch shows it, and one click on Allow lets it carry on."></p>
+<p align="center"><img src="docs/media/agents.gif" width="760" alt="The notch answers a question from Claude Code, allows a Codex command and starts a Claude plan."></p>
 
-Run Claude Code or Codex in a few terminals and stop alt-tabbing to check on them. The notch shows every live session like a departure board (**WORKING**, **NEEDS YOU**, **DONE**), the pill says `WEBSITE NEEDS YOU` when one is waiting, and with **Approve from the notch** on you can Allow or Deny a permission prompt, answer Claude's questions and start its plans without finding the terminal. When you do want the terminal, **Show terminal** brings the right one to the front.
+Run Claude Code or Codex in a few terminals and stop alt-tabbing to check on them. The notch shows every live session like a departure board (**WORKING**, **NEEDS YOU**, **DONE**), the pill says `WEBSITE NEEDS YOU` when one is waiting, and with **Approve from the notch** on you can Allow or Deny a permission prompt, answer Claude's questions and start its plans without finding the terminal. When you do want the terminal, **Show terminal** brings the right one to the front (on Linux, that needs an X11 window).
 
 It runs on your PC only: Claude Code's hooks hand each event to Aru on `127.0.0.1`, and if Aru isn't running Claude Code doesn't notice. Turn it on with **Connect Claude Code** in Settings. Codex sessions show up by themselves; turn on **Approve Codex from the notch** to Allow or Deny its requests too.
 
@@ -38,7 +38,7 @@ It runs on your PC only: Claude Code's hooks hand each event to Aru on `127.0.0.
 | Agent | On the notch | Allow or Deny there | Usage |
 | --- | --- | --- | --- |
 | Claude Code | Working, needs you, done | Yes | 5-hour and weekly limits, tokens, projects |
-| Codex | Working, done | | 5-hour and weekly limits |
+| Codex | Working, needs you, done | Yes | 5-hour and weekly limits |
 | Antigravity | Working, needs you, done | | Calls and tokens |
 | T3 Code, ZCode | Working, needs you, done | | |
 
