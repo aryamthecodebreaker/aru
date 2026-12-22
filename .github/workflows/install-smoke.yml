@@ -111,7 +111,7 @@ jobs:
   mac:
     name: Terminal line on a Mac
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
-    runs-on: macos-latest
+    runs-on: macos-15-intel # macos-latest often waits so long for a machine that the job is dropped
     timeout-minutes: 15
     steps:
       - name: Run the exact line the site tells people to paste into Terminal
