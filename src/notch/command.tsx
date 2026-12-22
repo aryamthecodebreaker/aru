@@ -47,7 +47,7 @@ import { parseTranslate } from "../lib/translate";
 import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
 import { canDraw } from "../lib/emoji";
-import { askedFor, dropGuesses, emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
+import { askedFor, dropGuesses, emojiScore, fuzzy, fuzzyAny, fuzzyWords, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useFeatures } from "../lib/features";
 import { useNotch } from "./data";
@@ -109,7 +109,7 @@ const PANEL_WORDS: Record<string, string[]> = {
   weather: ["forecast", "temperature"],
   links: ["saved sites", "bookmarks"],
   emoji: ["smileys", "emoticons"],
-  sounds: ["ambient sounds", "white noise"],
+  sounds: ["ambient sounds", "white noise", "focus sounds", "rain"],
   notes: ["sticky notes", "pinned notes", "new note", "add note", "todo", "to do"],
   snippets: ["text expansion", "text shortcuts"],
   media: ["music", "spotify", "player", "song", "playback"],
@@ -382,7 +382,7 @@ export function CommandBar(props: {
       if (s != null) push({ id: `app:${a.id}`, title: a.name, kind: "App", icon: { img: icons.get(a.id) ?? null }, score: s + 60, match: s, run: () => launch(a) });
     }
     for (const c of chromeItems()) {
-      const s = find((t) => fuzzyAny(t, c.words));
+      const s = find((t) => fuzzyWords(t, c.words));
       if (s != null) push({ id: c.id, title: c.title, sub: c.sub, kind: "Chrome", icon: c.icon, score: s + 55, match: s, run: c.run });
     }
     // Tools from the Tools panel (the command bar itself is one; skip it here).
@@ -393,14 +393,14 @@ export function CommandBar(props: {
     }
     for (const p of PANELS) {
       if (!features.panelOn(p.id)) continue;
-      const s = find((t) => fuzzyAny(t, [p.title, ...(PANEL_WORDS[p.id] ?? [])]));
+      const s = find((t) => fuzzyWords(t, [p.title, ...(PANEL_WORDS[p.id] ?? [])]));
       // Typing a panel's exact name opens Aru's panel, not an app of the
       // same name (Mail, Calendar, Notes, Weather and Home ship with macOS).
       const exact = name.toLowerCase() === p.title.toLowerCase();
       if (s != null) push({ id: `panel:${p.id}`, title: p.title, kind: "Panel", icon: p.icon, score: s + (exact ? 80 : 40), match: s, run: () => props.onPanel(p.id) });
     }
     for (const a of actions()) {
-      const s = find((t) => fuzzyAny(t, [a.title, ...a.words]));
+      const s = find((t) => fuzzyWords(t, [a.title, ...a.words]));
       // With no account yet, "gmail" means setting it up, not an empty inbox.
       const lift = a.id === "act:setup" && !accounts.length ? 30 : 0;
       if (s != null) push({ id: a.id, title: a.title, kind: "Command", icon: a.icon, score: s + 40 + lift, match: s, run: a.run });
@@ -547,20 +547,20 @@ export function CommandBar(props: {
           ]),
       { id: "act:lock", title: IS_MAC ? "Lock Mac" : IS_LINUX ? "Lock screen" : "Lock PC", words: ["lock", "lock screen", "lock pc", "lock mac", "lock computer"], icon: Lock, run: () => quiet(api.lockPc(), "") },
       { id: "act:awake1h", title: "Keep awake for 1 hour", words: ["caffeine", "no sleep", "awake"], icon: Zap, run: () => quiet(api.awakeSet(60), "Keeping awake", "For 1 hour") },
-      { id: "act:awakeoff", title: `Let ${THIS_COMPUTER} sleep again`, words: ["awake off", "sleep"], icon: Zap, run: () => quiet(api.awakeSet(0), "Keep awake off") },
+      { id: "act:awakeoff", title: `Let ${THIS_COMPUTER} sleep again`, words: ["awake off", "sleep", "turn off keep awake"], icon: Zap, run: () => quiet(api.awakeSet(0), "Keep awake off") },
       { id: "act:dark", title: "Dark mode", words: ["theme", "night"], icon: Moon, run: () => quiet(api.darkModeSet(true), "Dark mode on") },
-      { id: "act:light", title: "Light mode", words: ["theme", "day"], icon: Sun, run: () => quiet(api.darkModeSet(false), "Light mode on") },
+      { id: "act:light", title: "Light mode", words: ["theme", "day", "turn off dark mode", "dark mode off"], icon: Sun, run: () => quiet(api.darkModeSet(false), "Light mode on") },
       { id: "act:play", title: "Play / pause music", words: ["pause", "play", "music", "spotify"], icon: Pause, run: () => quiet(api.mediaControl("toggle"), "") },
       { id: "act:next", title: "Next track", words: ["skip", "music"], icon: SkipForward, run: () => quiet(api.mediaControl("next"), "") },
       { id: "act:prev", title: "Previous track", words: ["back", "music"], icon: SkipBack, run: () => quiet(api.mediaControl("prev"), "") },
-      { id: "act:mute", title: "Mute sound", words: ["volume", "silence"], icon: Volume2, run: () => quiet(api.setMasterMute(true), "Sound muted") },
+      { id: "act:mute", title: "Mute sound", words: ["volume", "silence", "turn off sound"], icon: Volume2, run: () => quiet(api.setMasterMute(true), "Sound muted") },
       { id: "act:unmute", title: "Unmute sound", words: ["volume"], icon: Volume2, run: () => quiet(api.setMasterMute(false), "Sound on") },
-      { id: "act:micmute", title: "Mute microphone", words: ["mic", "mic off"], icon: Mic, run: () => quiet(api.setMicMute(true), "Mic muted") },
+      { id: "act:micmute", title: "Mute microphone", words: ["mic", "mic off", "turn off mic"], icon: Mic, run: () => quiet(api.setMicMute(true), "Mic muted") },
       { id: "act:micunmute", title: "Unmute microphone", words: ["mic on"], icon: Mic, run: () => quiet(api.setMicMute(false), "Mic on") },
       { id: "act:color", title: "Pick a colour from the screen", words: ["eyedropper", "colour picker", "color picker", "hex"], icon: Pipette, run: () => props.onPickColor() },
       { id: "act:font", title: "Find the font under the pointer", words: ["what font", "font finder", "typeface", "whatfont", "identify font"], icon: Type, run: () => props.onPickFont() },
       { id: "act:inbox", title: "Open Inbox", words: ["mail", "email", "gmail"], icon: AppWindow, run: go("inbox") },
-      { id: "act:calendar", title: "Open Calendar", words: ["meetings", "events", "week"], icon: AppWindow, run: go("calendar") },
+      { id: "act:calendar", title: "Open Calendar", words: ["meetings", "events", "week", "new event", "add calendar event"], icon: AppWindow, run: go("calendar") },
       { id: "act:money", title: "Open Money", words: ["spending", "income", "subscriptions"], icon: AppWindow, run: go("money") },
       { id: "act:usage", title: "Open AI usage", words: ["claude", "codex", "tokens"], icon: AppWindow, run: go("usage") },
       { id: "act:vault", title: "Open Vault", words: ["obsidian", "notes"], icon: AppWindow, run: go("vault") },

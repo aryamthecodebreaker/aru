@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askedFor, dropGuesses, emojiScore, fuzzy, looksLikeDomain, parseTimer } from "./fuzzy";
+import { askedFor, fuzzyWords, dropGuesses, emojiScore, fuzzy, looksLikeDomain, parseTimer } from "./fuzzy";
 
 describe("emojiScore", () => {
   const fire = { label: "fire", tags: ["flame", "hot"] };
@@ -95,4 +95,13 @@ describe("askedFor", () => {
     ["open", "open"],
     ["mail", "mail"],
   ])("%s asks for %s", (text, name) => expect(askedFor(text)).toBe(name));
+});
+
+describe("fuzzyWords", () => {
+  const mic = ["Mute microphone", "mic", "mic off"];
+  it("takes words in any order", () => {
+    expect(fuzzyWords("mic mute", mic)).toBe(420);
+    expect(fuzzyWords("mute mic", mic)).toBeGreaterThan(420);
+    expect(fuzzyWords("mic volume", mic)).toBeNull();
+  });
 });

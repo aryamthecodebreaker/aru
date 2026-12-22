@@ -88,12 +88,25 @@ export function fuzzyAny(query: string, texts: string[]): number | null {
   return best;
 }
 
+/** Like fuzzyAny, and several typed words may come in any order from any of
+ *  the texts ("files rename"), below a phrase match and above a guess. */
+export function fuzzyWords(query: string, texts: string[]): number | null {
+  const direct = fuzzyAny(query, texts);
+  if (direct != null && direct >= 450) return direct;
+  const tokens = norm(query).split(/\s+/).filter(Boolean);
+  if (tokens.length > 1 && tokens.length <= 8 && tokens.every((t) => t.length >= 2)) {
+    const words = norm(texts.join(" ")).split(/[^a-z0-9]+/);
+    if (tokens.every((t) => words.some((w) => w.startsWith(t)))) return 420;
+  }
+  return direct;
+}
+
 /** What "open my mail" or "calendar panel" is after: "mail", "calendar".
  *  The text itself when nothing else would be left. */
 export function askedFor(text: string): string {
   const name = text
     .trim()
-    .replace(/^(?:open|show(?: me)?|launch|start|run|go to|switch to)\s+(?:(?:the|my)\s+)?/i, "")
+    .replace(/^(?:open|show(?: me)?|launch|start|run|go to|switch to|turn on)\s+(?:(?:the|my)\s+)?/i, "")
     .replace(/\s+(?:panel|page|app|window)$/i, "");
   return name || text.trim();
 }
