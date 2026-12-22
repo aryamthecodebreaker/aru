@@ -92,6 +92,7 @@ fn climb(pid: u32, list: &str) -> Vec<u32> {
 
 /// Of several windows of one app (an editor with two projects open), the one
 /// that names this project; otherwise the front one.
+#[cfg(any(windows, target_os = "linux", test))]
 fn pick<T: Copy>(windows: &[(T, String)], project: &str) -> Option<T> {
     let project = project.to_lowercase();
     windows.iter().find(|(_, title)| !project.is_empty() && title.to_lowercase().contains(&project)).or(windows.first()).map(|(w, _)| *w)
