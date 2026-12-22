@@ -217,7 +217,7 @@ function WorldClock({ flash }: ToolCtx) {
           </button>
         </div>
         <div className="wc-scrub">
-          <Range label="Move the time" min={-720} max={720} value={slider} onChange={(v) => scrub(Math.round(v / 15) * 15)} />
+          <Range label="Move the time" min={-720} max={720} step={15} value={slider} onChange={scrub} />
           <span className="faint wc-scrub-note num">{pinned == null ? "Drag to try another time" : ahead === 0 ? "Now" : `${diffLabel(ahead)} from now`}</span>
         </div>
       </section>
@@ -253,10 +253,10 @@ function WorldClock({ flash }: ToolCtx) {
                 </span>
                 <span className="wc-card-mid">
                   <span className="wc-card-time num">{timeIn(p.zone, at)}</span>
-                    {dw !== "Today" && (
-                      <span className="wc-day" title={`${dw} there`}>
-                        {dw === "Tomorrow" ? "+1 day" : "−1 day"}
-                      </span>
+                  {dw !== "Today" && (
+                    <span className="wc-day" title={`${dw} there`}>
+                      {dw === "Tomorrow" ? "+1 day" : "−1 day"}
+                    </span>
                   )}
                 </span>
                 <span className="wc-card-foot">
@@ -284,6 +284,7 @@ export const tool: ToolDef = {
   name: "World clock",
   blurb: "Time in any country, and what your time is there.",
   icon: Globe2,
+  group: "Everyday",
   platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["compare time zones", "time zone", "timezone", "time converter", "countries", "clock", "ist", "convert time", "meeting time"],

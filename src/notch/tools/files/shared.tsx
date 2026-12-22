@@ -2,9 +2,11 @@
 // file-templates, file-previews, registry-viewer, hosts-file, env-vars).
 // Owner: thread "Build file tools".
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { FilePlus, FolderPlus, PackageOpen, X } from "lucide-react";
+import { FilePlus, FolderPlus, PackageOpen, X, type LucideIcon } from "lucide-react";
+import { useEffect, type ReactNode } from "react";
 import { api, errText } from "../../../lib/api";
 import { useJsonSetting } from "../../../lib/hooks";
+import { toolFiles } from "../types";
 
 /** Call one of this tool family's Rust actions. */
 export const ft = <T,>(tool: string, action: string, args?: unknown) => api.tool<T>(tool, action, args);
@@ -45,28 +47,31 @@ export async function pickFiles(opts: { folders?: boolean; multiple?: boolean; f
   return Array.isArray(picked) ? picked : picked ? [picked] : [];
 }
 
-/** "Add files · Add folder · From Shelf (n) · Clear" row for tools that work on a list of files. */
-export function PathPicker({
-  paths,
-  onChange,
-  folders = true,
-  files = true,
-  single = false,
-  label = "Add files",
-}: {
+type PickerProps = {
   paths: string[];
   onChange: (p: string[]) => void;
   folders?: boolean;
   files?: boolean;
   single?: boolean;
   label?: string;
-}) {
+};
+
+/** `more` added to `paths` without repeats; `single` tools swap to the first new one. */
+const withPaths = ({ paths, single }: PickerProps, more: string[]) => (single ? more.slice(0, 1) : [...paths, ...more.filter((m) => !paths.includes(m))]);
+
+/** "Add files · Add folder · From Shelf (n) · Clear" row for tools that work
+ *  on a list of files. Also takes files dropped on the notch meanwhile. */
+export function PathPicker(props: PickerProps & { children?: ReactNode }) {
+  const { paths, onChange, folders = true, files = true, single = false, label = "Add files" } = props;
   const shelf = useShelfFiles();
-  const add = (more: string[]) => {
-    if (!more.length) return;
-    if (single) return onChange(more.slice(0, 1));
-    onChange([...paths, ...more.filter((m) => !paths.includes(m))]);
-  };
+  const add = (more: string[]) => more.length > 0 && onChange(withPaths(props, more));
+  const dropped = toolFiles.use();
+  useEffect(() => {
+    if (!dropped.length || !files) return;
+    toolFiles.set([]);
+    add(dropped);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dropped]);
   return (
     <div className="row wrap ft-pick">
       {files && (
@@ -90,6 +95,22 @@ export function PathPicker({
           <X /> Clear
         </button>
       )}
+      {props.children}
     </div>
+  );
+}
+
+/** The empty state of a file tool: says what it does, and a click picks files. */
+export function PickArea({ icon: Icon, title, hint, ...props }: PickerProps & { icon: LucideIcon; title: string; hint: string }) {
+  const pick = async () => {
+    const more = await pickFiles({ multiple: !props.single });
+    if (more.length) props.onChange(withPaths(props, more));
+  };
+  return (
+    <button className="dropzone ft-drop" onClick={() => void pick()}>
+      <Icon width={26} height={26} aria-hidden />
+      <span>{title}</span>
+      <span className="faint">{hint}</span>
+    </button>
   );
 }

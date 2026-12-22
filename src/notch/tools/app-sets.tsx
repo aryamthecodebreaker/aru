@@ -1,9 +1,11 @@
-import { Camera, Layers, Pencil, Play, Plus, Trash2, X } from "lucide-react";
+import { Camera, Layers, Play, RefreshCw, Trash2, X } from "lucide-react";
 import { useState } from "react";
-import { api, errText } from "../../lib/api";
+import { api } from "../../lib/api";
 import { useJsonSetting } from "../../lib/hooks";
+import { createSession } from "../../lib/store";
 import { IS_MAC } from "../../lib/platform";
 import { Spinner } from "../../ui/controls";
+import { miniMap } from "./wk/layouts";
 import type { ToolCtx, ToolDef } from "./types";
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -23,9 +25,23 @@ export async function launchSet(set: AppSet): Promise<Report> {
   return api.tool<Report>("app-sets", "launch", { apps: set.apps });
 }
 
-function AppSets({ flash }: ToolCtx) {
+/** Where the set's windows sit, drawn small. */
+function SetMap({ apps }: { apps: AppWin[] }) {
+  return (
+    <span className="as-map" aria-hidden>
+      {miniMap(apps.map((a) => a.rect)).map((z, i) => (
+        <i key={i} style={{ left: `${z.x * 100}%`, top: `${z.y * 100}%`, width: `${z.w * 100}%`, height: `${z.h * 100}%` }} />
+      ))}
+    </span>
+  );
+}
+
+const useDraft = createSession<AppSet | null>(null);
+
+function AppSets({ flash, fail }: ToolCtx) {
   const [sets, setSets] = useJsonSetting<AppSet[]>(KEY, []);
-  const [draft, setDraft] = useState<AppSet | null>(null);
+  const [draft, setDraft] = useDraft();
+  const [confirm, setConfirm] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const capture = async (base?: AppSet) => {
@@ -34,7 +50,7 @@ function AppSets({ flash }: ToolCtx) {
       const apps = await api.tool<AppWin[]>("app-sets", "capture");
       setDraft({ id: base?.id ?? String(Date.now()), name: base?.name ?? `Set ${sets.length + 1}`, apps });
     } catch (e) {
-      flash(errText(e));
+      fail(e);
     } finally {
       setBusy(null);
     }
@@ -51,7 +67,7 @@ function AppSets({ flash }: ToolCtx) {
       const [title, body] = launchText(await launchSet(set));
       flash(title, body);
     } catch (e) {
-      flash(errText(e));
+      fail(e);
     } finally {
       setBusy(null);
     }
@@ -61,7 +77,7 @@ function AppSets({ flash }: ToolCtx) {
     return (
       <div className="as">
         <div className="row">
-          <input className="field grow" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label="Set name" placeholder="Name, e.g. Work" autoFocus />
+          <input className="field grow" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label="Set name" placeholder="Name, e.g. Work" autoFocus onFocus={(e) => e.target.select()} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && save()} />
           <button className="btn ghost sm" onClick={() => setDraft(null)}>
             Cancel
           </button>
@@ -91,33 +107,53 @@ function AppSets({ flash }: ToolCtx) {
   return (
     <div className="as">
       <div className="row">
-        <p className="muted grow">Open the apps you want and put their windows where you like, then save them as a set. One click brings the whole set back.</p>
-        <button className="btn primary sm" onClick={() => void capture()} disabled={busy === "capture"}>
+        <span className="muted grow">{sets.length ? `${sets.length} saved` : ""}</span>
+        <button className={`btn sm ${sets.length ? "" : "primary"}`} onClick={() => void capture()} disabled={!!busy}>
           {busy === "capture" ? <Spinner /> : <Camera />} Save what's open
         </button>
       </div>
       <ul className="as-sets">
-        {sets.length === 0 && <li className="muted">No sets yet.</li>}
         {sets.map((set) => (
           <li key={set.id} className="as-set">
             <button className="btn primary sm" onClick={() => void launch(set)} disabled={!!busy} aria-label={`Open ${set.name}`}>
               {busy === set.id ? <Spinner /> : <Play />} Open
             </button>
+            <SetMap apps={set.apps} />
             <span className="grow">
-              <b>{set.name}</b> <span className="faint">{set.apps.map((a) => a.name).join(", ")}</span>
+              <b>{set.name}</b>
+              <span className="faint">{set.apps.map((a) => a.name).join(", ")}</span>
             </span>
             <button className="icon-btn" title="Save what's open now into this set" aria-label={`Update ${set.name} with what's open`} onClick={() => void capture(set)}>
-              <Pencil />
+              {busy === "capture" ? <Spinner size={14} /> : <RefreshCw />}
             </button>
-            <button className="icon-btn" aria-label={`Delete ${set.name}`} onClick={() => void setSets(sets.filter((x) => x.id !== set.id))}>
-              <Trash2 />
-            </button>
+            {confirm === set.id ? (
+              <button className="btn sm danger" autoFocus onBlur={() => setConfirm(null)} onClick={() => (setConfirm(null), void setSets(sets.filter((x) => x.id !== set.id)).catch(fail))}>
+                Delete
+              </button>
+            ) : (
+              <button className="icon-btn" title="Delete" aria-label={`Delete ${set.name}`} onClick={() => setConfirm(set.id)}>
+                <Trash2 />
+              </button>
+            )}
           </li>
         ))}
       </ul>
+      {sets.length === 0 && (
+        <ol className="sk-steps">
+          <li>
+            <b>Open your apps</b> and put their windows where you like them.
+          </li>
+          <li>
+            <b>Save what's open</b> and give it a name, like Work.
+          </li>
+          <li>
+            <b>One click</b> brings them all back, in the same places.
+          </li>
+        </ol>
+      )}
       {sets.length > 0 && (
         <p className="faint">
-          <Plus width={12} /> Apps already open are moved into place; the rest start up.{IS_MAC ? " Placing windows needs Accessibility access for Aru." : ""}
+          Apps already open are moved into place; the rest start up.{IS_MAC ? " Placing windows needs Accessibility access for Aru." : ""}
         </p>
       )}
     </div>
@@ -128,8 +164,9 @@ function AppSets({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "app-sets",
   name: "App sets",
-  blurb: "Open a set of apps in their places with one click.",
+  blurb: "Open your apps in their places, in one click.",
   icon: Layers,
+  group: "Windows",
   platforms: ["windows", "mac"],
   status: "ready",
   words: ["open apps together", "workspaces", "launch set", "open apps", "layout"],

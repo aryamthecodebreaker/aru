@@ -1,6 +1,6 @@
 import { Copy, MonitorSmartphone, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, errText, on } from "../../lib/api";
+import { api, on } from "../../lib/api";
 import { useSettings } from "../../lib/hooks";
 import { Seg, Switch } from "../../ui/controls";
 import type { ToolCtx, ToolDef } from "./types";
@@ -20,7 +20,7 @@ type Status = {
 
 const K = "tool.share-mouse.";
 
-function ShareMouse({ flash }: ToolCtx) {
+function ShareMouse({ flash, fail }: ToolCtx) {
   const { s, set } = useSettings();
   const [st, setSt] = useState<Status | null>(null);
   const [code, setCode] = useState(s[`${K}code`] ?? "");
@@ -42,7 +42,7 @@ function ShareMouse({ flash }: ToolCtx) {
     api
       .tool<Status>("share-mouse", "apply")
       .then(setSt)
-      .catch((e) => flash(errText(e)));
+      .catch(fail);
   const save = async (key: string, v: string, restart = true) => {
     await set(K + key, v);
     if (restart && st?.on) await apply();
@@ -67,48 +67,50 @@ function ShareMouse({ flash }: ToolCtx) {
           : `Linked with ${st.connected}`
       : "Waiting for the other computer…";
 
+  const edge = side === "above" ? "top" : side === "below" ? "bottom" : side;
+
   return (
     <div className="smk">
       <div className="row">
-        <Switch on={!!st?.on} onChange={(v) => void turn(v)} label="Share mouse and keyboard" />
-        <b className={st?.connected ? "amber" : ""}>{status}</b>
+        <Switch on={!!st?.on} onChange={(v) => void turn(v).catch(fail)} label="Share mouse and keyboard" />
+        <b className={st?.connected ? "sm-live" : ""}>{status}</b>
         <span className="grow" />
-        <span className="faint">This PC: {st?.name}</span>
+        {st && <span className="faint">This PC is {st.name}</span>}
       </div>
       {st?.error && <p className="err">{st.error}</p>}
       {st?.side_mismatch && <p className="err">The other computer says it's on the same side as this one. Set them opposite (one Left, one Right).</p>}
-      <div className="sm-grid">
-        <label>
-          <span className="muted">1. Same pairing code on both computers</span>
+      <ol className="sk-steps">
+        <li>
+          <b>Same code on both</b>
           <div className="row">
             <input
               className="field mono grow"
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
-              onBlur={() => void save("code", code.trim())}
+              onBlur={() => void save("code", code.trim()).catch(fail)}
               placeholder="ABCD-EFGH"
               aria-label="Pairing code"
               spellCheck={false}
             />
-            <button className="icon-btn" aria-label="Copy the code" onClick={() => void api.clipCopy(code)}>
+            <button className="icon-btn" aria-label="Copy the code" title="Copy the code" disabled={!code.trim()} onClick={() => void api.clipCopy(code.trim()).then(() => flash("Code copied", "Type it into Aru on the other computer"), fail)}>
               <Copy />
             </button>
             <button
               className="icon-btn"
               aria-label="Make a new code"
               title="Make a new code"
-              onClick={() => void api.tool<string>("share-mouse", "new_code").then((c) => (setCode(c), save("code", c)))}
+              onClick={() => void api.tool<string>("share-mouse", "new_code").then((c) => (setCode(c), save("code", c))).catch(fail)}
             >
               <RefreshCw />
             </button>
           </div>
-        </label>
-        <label>
-          <span className="muted">2. The other computer is on this one's</span>
+        </li>
+        <li>
+          <b>The other PC is on the</b>
           <Seg
             label="Where the other computer is"
             value={side}
-            onChange={(v) => void save("side", v)}
+            onChange={(v) => void save("side", v).catch(fail)}
             options={[
               { value: "left", label: "Left" },
               { value: "right", label: "Right" },
@@ -116,31 +118,32 @@ function ShareMouse({ flash }: ToolCtx) {
               { value: "below", label: "Bottom" },
             ]}
           />
-        </label>
-        <label>
-          <span className="muted">3. Its address (only needed on one of them)</span>
-          <div className="row">
-            <input className="field mono grow" value={peer} onChange={(e) => setPeer(e.target.value)} onBlur={() => void save("peer", peer.trim())} placeholder="192.168.1.20 or its name" aria-label="Other computer's address" spellCheck={false} />
-          </div>
-          {st && st.found.length > 0 && (
-            <div className="sm-found">
-              <span className="faint">Found on your network:</span>
-              {st.found.map((p) => (
-                <button key={p.addr} className="btn ghost sm" onClick={() => (setPeer(p.addr), void save("peer", p.addr))}>
-                  {p.name} <span className="faint">{p.addr}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </label>
-      </div>
+        </li>
+        <li>
+          <b>Its address, on one of them</b>
+          <input
+            className="field mono"
+            value={peer}
+            onChange={(e) => setPeer(e.target.value)}
+            onBlur={() => void save("peer", peer.trim()).catch(fail)}
+            placeholder="192.168.1.20 or its name"
+            aria-label="Other computer's address"
+            spellCheck={false}
+          />
+          {st?.found.map((p) => (
+            <button key={p.addr} className="btn sm" disabled={peer === p.addr} onClick={() => (setPeer(p.addr), void save("peer", p.addr).catch(fail))} title={p.addr}>
+              {peer === p.addr ? `Using ${p.name}` : `Use ${p.name}`}
+            </button>
+          ))}
+        </li>
+      </ol>
       <label className="row">
-        <Switch on={clip} onChange={(v) => void save("clipboard", v ? "1" : "0")} label="Share copied text" />
+        <Switch on={clip} onChange={(v) => void save("clipboard", v ? "1" : "0").catch(fail)} label="Share copied text" />
         <span>Copied text follows the mouse to the other computer</span>
       </label>
       <p className="faint">
-        Push the pointer off the {side === "above" ? "top" : side === "below" ? "bottom" : side} edge to use the other computer; push it back to return. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Home</kbd>{" "}
-        always brings the mouse back. Both PCs need Aru with this switched on; Windows may ask to let Aru use private networks. Everything stays on your network, encrypted with the code.
+        Push the pointer off the {edge} edge to use the other computer, and back to return. <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Home</kbd> always brings the mouse back. Both PCs need Aru with this switched on;
+        Windows may ask to let Aru use private networks. Everything stays on your network, encrypted with the code.
       </p>
     </div>
   );
@@ -150,10 +153,12 @@ function ShareMouse({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "share-mouse",
   name: "Share mouse and keyboard",
-  blurb: "Use one mouse and keyboard across your computers.",
+  blurb: "One mouse and keyboard for two PCs.",
   icon: MonitorSmartphone,
+  group: "Keys",
   platforms: ["windows"],
   status: "ready",
+  isOn: ({ s }) => s["tool.share-mouse.on"] === "1",
   words: ["share keyboard across computers", "mouse without borders", "kvm", "two computers", "synergy", "barrier"],
   Comp: ShareMouse,
 };

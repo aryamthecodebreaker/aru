@@ -5,8 +5,9 @@ import type { ToolDef } from "./types";
 export const tool: ToolDef = {
   id: "image-resizer",
   name: "Image resizer",
-  blurb: "Resize and convert a batch of images at once.",
+  blurb: "Shrink or convert a batch of images.",
   icon: Scaling,
+  group: "Files",
   platforms: ["windows", "mac", "linux"],
   status: "ready",
   panel: "converter",

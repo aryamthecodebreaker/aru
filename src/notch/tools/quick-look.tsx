@@ -1,10 +1,11 @@
-import { ArrowLeft, Code2, Copy, Eye, ExternalLink, File, Folder, FolderOpen } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Code2, Copy, Eye, ExternalLink, File, Folder, FolderOpen } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { renderNote } from "../../lib/note";
 import { FILE_MANAGER } from "../../lib/platform";
+import { createSession } from "../../lib/store";
 import { Notice, Spinner } from "../../ui/controls";
-import { baseName, errText, fmtDate, fmtSize, ft, PathPicker } from "./files/shared";
+import { baseName, errText, fmtDate, fmtSize, ft, PathPicker, PickArea } from "./files/shared";
 import type { ToolCtx, ToolDef } from "./types";
 
 // Owner: thread "Build file tools". Native side: src-tauri/src/tools/quick_look.rs.
@@ -223,7 +224,48 @@ export function Details({ p }: { p: Preview }) {
   return <div className="faint ql-details">{bits.join(" · ")}</div>;
 }
 
+/** Previous and next file in the folder, with the buttons or ← and →. */
+export function Stepper({ files, path, onStep }: { files: string[]; path: string; onStep: (path: string) => void }) {
+  const at = files.indexOf(path);
+  const step = (by: number) => {
+    const next = files[at + by];
+    if (at >= 0 && next) onStep(next);
+  };
+  const latest = useRef(step);
+  latest.current = step;
+  useEffect(() => {
+    const key = (e: globalThis.KeyboardEvent) => {
+      // Text boxes and players use these keys themselves.
+      if (e.ctrlKey || e.altKey || e.metaKey || (e.target instanceof Element && e.target.closest("input, textarea, select, audio, video"))) return;
+      if (e.key === "ArrowRight") latest.current(1);
+      else if (e.key === "ArrowLeft") latest.current(-1);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  if (at < 0 || files.length < 2) return null;
+  return (
+    <span className="ql-step">
+      <button className="icon-btn" aria-label="Previous file" title="Previous (←)" disabled={at === 0} onClick={() => step(-1)}>
+        <ChevronLeft />
+      </button>
+      <span className="faint num">
+        {at + 1} of {files.length}
+      </span>
+      <button className="icon-btn" aria-label="Next file" title="Next (→)" disabled={at === files.length - 1} onClick={() => step(1)}>
+        <ChevronRight />
+      </button>
+    </span>
+  );
+}
+
 export function FileActions({ path, onErr }: { path: string; onErr: (e: string) => void }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(t);
+  }, [copied]);
   return (
     <>
       <button className="btn sm" onClick={() => api.fileOpen(path).catch((e) => onErr(errText(e)))}>
@@ -232,19 +274,25 @@ export function FileActions({ path, onErr }: { path: string; onErr: (e: string) 
       <button className="icon-btn" aria-label={`Show in ${FILE_MANAGER}`} title={`Show in ${FILE_MANAGER}`} onClick={() => api.showInFolder(path).catch((e) => onErr(errText(e)))}>
         <FolderOpen />
       </button>
-      <button className="icon-btn" aria-label="Copy path" title="Copy path" onClick={() => void api.clipCopy(path)}>
-        <Copy />
+      <button className="icon-btn" aria-label="Copy path" title={copied ? "Copied" : "Copy path"} onClick={() => api.clipCopy(path).then(() => setCopied(true), (e) => onErr(errText(e)))}>
+        {copied ? <Check /> : <Copy />}
       </button>
     </>
   );
 }
 
+/** What's open, under it the folders it was opened from. `files`: the
+ *  folder's files, to step through. */
+type Look = { path: string; files: string[] };
+const useStack = createSession<Look[]>([]);
+
 function QuickLook(_: ToolCtx) {
-  const [stack, setStack] = useState<string[]>([]);
+  const [stack, setStack] = useStack();
   const [p, setP] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const cur = stack[stack.length - 1];
+  const top = stack[stack.length - 1] as Look | undefined;
+  const cur = top?.path;
 
   useEffect(() => {
     if (!cur) return setP(null);
@@ -262,11 +310,11 @@ function QuickLook(_: ToolCtx) {
 
   return (
     <div className="ft ql">
-      <PathPicker paths={cur ? [cur] : []} onChange={(ps) => setStack(ps.slice(0, 1))} single label="Pick a file" />
+      <PathPicker paths={cur ? [cur] : []} onChange={(ps) => setStack(ps.slice(0, 1).map((path) => ({ path, files: [] })))} single label="Pick a file" />
       {cur && (
         <div className="row ql-head">
           {stack.length > 1 && (
-            <button className="icon-btn" aria-label="Back" title="Back" onClick={() => setStack((s) => s.slice(0, -1))}>
+            <button className="icon-btn" aria-label="Back to the folder" title="Back to the folder" onClick={() => setStack(stack.slice(0, -1))}>
               <ArrowLeft />
             </button>
           )}
@@ -277,20 +325,24 @@ function QuickLook(_: ToolCtx) {
             {p && <Details p={p} />}
           </div>
           {busy && <Spinner size={14} />}
+          {top && <Stepper files={top.files} path={top.path} onStep={(path) => setStack([...stack.slice(0, -1), { ...top, path }])} />}
           <FileActions path={cur} onErr={setErr} />
         </div>
       )}
       {err && <Notice>{err}</Notice>}
       {!cur ? (
-        <div className="dropzone">
-          <Eye width={26} height={26} />
-          <p>Pick any file to see it here: photos, PDFs, videos, code, Markdown, spreadsheets (CSV), fonts and folders.</p>
-          <p className="faint">Nothing opens in another app, and nothing is changed.</p>
-        </div>
+        <PickArea
+          icon={Eye}
+          single
+          paths={[]}
+          onChange={(ps) => setStack(ps.map((path) => ({ path, files: [] })))}
+          title="Click to pick a file, or drop one on the notch."
+          hint="Photos, PDFs, videos, code, Markdown, CSV tables, fonts and folders. Nothing is changed."
+        />
       ) : (
         p && (
           <div className="ft-scroll">
-            <PreviewView p={p} open={(path) => setStack((s) => [...s, path])} />
+            <PreviewView p={p} open={(path) => setStack([...stack, { path, files: (p.entries ?? []).filter((e) => !e.dir).map((e) => e.path) }])} />
           </div>
         )
       )}
@@ -303,8 +355,10 @@ export const tool: ToolDef = {
   name: "Quick look",
   blurb: "Preview any file without opening an app.",
   icon: Eye,
+  group: "Files",
   platforms: ["windows", "mac", "linux"],
   status: "ready",
+  takesFiles: true,
   words: ["preview a file", "peek", "preview", "view file", "open pdf", "see image"],
   Comp: QuickLook,
 };

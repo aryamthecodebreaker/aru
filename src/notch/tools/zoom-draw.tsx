@@ -1,30 +1,37 @@
 import { ZoomIn } from "lucide-react";
-import { act, ShortcutRow, useStatus, type KeyStatus } from "./screen-kit";
+import { act, Keys, StartCard, useStatus, type KeyStatus } from "./screen-kit";
 import type { ToolCtx, ToolDef } from "./types";
 
-function ZoomScreen({ flash }: ToolCtx) {
+function ZoomScreen({ fail }: ToolCtx) {
   const st = useStatus<{ shortcut: KeyStatus }>("zoom-draw");
   return (
     <div className="sk">
-      <p className="muted">Zoom into the screen around your pointer and draw on it. Handy on calls, demos and screen recordings.</p>
-      <div className="row">
-        <button className="btn" onClick={() => void act("zoom-draw", "open", flash)}>
-          <ZoomIn /> Zoom now
-        </button>
-      </div>
-      <ShortcutRow label="Shortcut" status={st.data?.shortcut} />
-      <ul className="sk-keys muted">
-        <li>Scroll or <kbd>↑</kbd> <kbd>↓</kbd> to zoom; move the pointer to look around</li>
-        <li>
-          Drag to draw · <kbd>Shift</kbd> line · <kbd>Ctrl</kbd> box · <kbd>Ctrl</kbd>+<kbd>Shift</kbd> arrow · <kbd>T</kbd> type text
-        </li>
-        <li>
-          Colours <kbd>R</kbd> <kbd>G</kbd> <kbd>B</kbd> <kbd>Y</kbd> <kbd>O</kbd> <kbd>P</kbd> <kbd>W</kbd> <kbd>K</kbd> · <kbd>[</kbd> <kbd>]</kbd> pen size
-        </li>
-        <li>
-          <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>E</kbd> clear · <kbd>Ctrl</kbd>+<kbd>C</kbd> copy picture · <kbd>Esc</kbd> or right-click to finish
-        </li>
-      </ul>
+      <StartCard
+        status={st.data?.shortcut}
+        button={
+          <button className="btn primary" onClick={() => void act("zoom-draw", "open", fail)}>
+            <ZoomIn /> Zoom now
+          </button>
+        }
+      >
+        Zooms into the screen around your pointer and lets you draw on it, for calls, demos and recordings. Colours, undo and copy are on a bar at the top.
+      </StartCard>
+      <Keys
+        rows={[
+          [["Scroll"], "or ↑ ↓: zoom in and out"],
+          [["Ctrl", "Z"], "Undo"],
+          [["Drag"], "Draw freely"],
+          [["E"], "Clear the drawing"],
+          [["Shift", "Drag"], "Straight line"],
+          [["Ctrl", "C"], "Copy the picture"],
+          [["Ctrl", "Drag"], "Box"],
+          [["[", "]"], "Thinner or thicker pen"],
+          [["Ctrl", "Shift", "Drag"], "Arrow"],
+          [["R", "G", "B", "Y"], "Colours (also O P W K)"],
+          [["T"], "Type text"],
+          [["Esc"], "or right-click: done"],
+        ]}
+      />
     </div>
   );
 }
@@ -33,8 +40,9 @@ function ZoomScreen({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "zoom-draw",
   name: "Zoom & draw",
-  blurb: "Zoom into the screen and draw on it for demos and calls.",
+  blurb: "Zoom in and draw on the screen.",
   icon: ZoomIn,
+  group: "Screen",
   platforms: ["windows", "mac"],
   status: "ready",
   words: ["draw on screen", "zoom", "magnify", "annotate", "draw", "presentation", "pen"],

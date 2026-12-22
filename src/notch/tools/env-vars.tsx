@@ -1,7 +1,9 @@
-import { ArrowDown, ArrowUp, History, Layers, Plus, Search, Trash2, Undo2, Variable, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Copy, History, Layers, Plus, Search, Trash2, Undo2, Variable, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../../lib/api";
 import { useJsonSetting } from "../../lib/hooks";
 import { Notice, Seg, Spinner, Switch } from "../../ui/controls";
+import { repeats } from "./files/names";
 import { errText, fmtDate, ft } from "./files/shared";
 import type { ToolCtx, ToolDef } from "./types";
 
@@ -23,6 +25,12 @@ function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Sco
   const [asList, setAsList] = useState(init ? isList(init.name, init.value) : false);
   const [busy, setBusy] = useState(false);
   const parts = value.split(";");
+  const twice = useMemo(() => (asList ? repeats(value.split(";")) : new Set<number>()), [asList, value]);
+  const last = useRef<HTMLUListElement>(null);
+  const [added, setAdded] = useState(0);
+  useEffect(() => {
+    if (added) last.current?.querySelector<HTMLInputElement>("li:nth-last-child(2) input")?.focus();
+  }, [added]);
   const setPart = (i: number, s: string) => setValue(parts.map((p, j) => (j === i ? s : p)).join(";"));
   const move = (i: number, d: number) => {
     const p = [...parts];
@@ -41,10 +49,11 @@ function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Sco
         </label>
       </div>
       {asList ? (
-        <ul className="list env-parts ft-scroll">
+        <ul className="list env-parts ft-scroll" ref={last}>
           {parts.map((p, i) => (
             <li key={i} className="row">
               <input className="field grow" value={p} onChange={(e) => setPart(i, e.target.value)} aria-label={`Entry ${i + 1}`} spellCheck={false} />
+              {twice.has(i) && <span className="reg-chip chg">Repeated</span>}
               <button className="icon-btn" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
                 <ArrowUp />
               </button>
@@ -56,10 +65,15 @@ function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Sco
               </button>
             </li>
           ))}
-          <li>
-            <button className="btn sm ghost" onClick={() => setValue(value ? `${value};` : "")}>
+          <li className="row">
+            <button className="btn sm ghost" onClick={() => (setValue(value ? `${value};` : ""), setAdded(added + 1))}>
               <Plus /> Add entry
             </button>
+            {twice.size > 0 && (
+              <button className="btn sm ghost" onClick={() => setValue(parts.filter((_, i) => !twice.has(i)).join(";"))}>
+                <X /> Remove {twice.size} repeated
+              </button>
+            )}
           </li>
         </ul>
       ) : (
@@ -104,7 +118,7 @@ function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Sco
   );
 }
 
-function EnvVars({ flash }: ToolCtx) {
+function EnvVars({ flash, fail }: ToolCtx) {
   const [vars, setVars] = useState<Vars | null>(null);
   const [scope, setScope] = useState<Scope>("user");
   const [view, setView] = useState<"vars" | "profiles" | "history">("vars");
@@ -219,10 +233,13 @@ function EnvVars({ flash }: ToolCtx) {
             </div>
             <ul className="list ft-scroll env-list">
               {list.map((v) => (
-                <li key={v.name}>
+                <li key={v.name} className="env-li">
                   <button className="env-row" onClick={() => setEditing(v)} title={v.value}>
                     <span className="env-name truncate">{v.name}</span>
                     <span className="faint truncate">{isList(v.name, v.value) ? `${v.value.split(";").filter(Boolean).length} entries · ${v.value}` : v.value || "(empty)"}</span>
+                  </button>
+                  <button className="icon-btn" aria-label={`Copy the value of ${v.name}`} title="Copy value" onClick={() => void api.clipCopy(v.value).then(() => flash(`Copied ${v.name}`), fail)}>
+                    <Copy />
                   </button>
                 </li>
               ))}
@@ -312,8 +329,9 @@ function EnvVars({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "env-vars",
   name: "Environment variables",
-  blurb: "See and edit environment variables, with profiles.",
+  blurb: "Edit PATH and friends, with undo.",
   icon: Variable,
+  group: "Developer",
   platforms: ["windows"],
   status: "ready",
   words: ["edit path", "env", "path variable", "environment", "java home", "system variables"],

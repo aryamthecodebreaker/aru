@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appSheet, filterGroups, MAC, WINDOWS } from "./sheet";
+import { appSheet, filterGroups, keycaps, MAC, WINDOWS } from "./sheet";
 
 describe("shortcut sheet", () => {
   it("finds the sheet for the app in front", () => {
@@ -14,4 +14,11 @@ describe("shortcut sheet", () => {
     expect(filterGroups(MAC, "zzzz")).toEqual([]);
     expect(filterGroups(MAC, "")).toBe(MAC);
   });
+});
+
+it("splits shortcuts into keycaps", () => {
+  expect(keycaps("Ctrl + Shift + P")).toEqual([["Ctrl"], ["Shift"], ["P"]]);
+  expect(keycaps("Ctrl + C / X / V")).toEqual([["Ctrl"], ["C", "X", "V"]]);
+  // The slash key itself.
+  expect(keycaps("Ctrl + /")).toEqual([["Ctrl"], ["/"]]);
 });

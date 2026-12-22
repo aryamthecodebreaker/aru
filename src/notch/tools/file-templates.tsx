@@ -4,7 +4,8 @@ import { api } from "../../lib/api";
 import { useJsonSetting } from "../../lib/hooks";
 import { FILE_MANAGER } from "../../lib/platform";
 import { Notice, Spinner } from "../../ui/controls";
-import { baseName, errText, fmtSize, ft, pickFiles, PathPicker } from "./files/shared";
+import { filledName } from "./files/names";
+import { baseName, errText, fmtSize, ft, pickFiles } from "./files/shared";
 import type { ToolCtx, ToolDef } from "./types";
 
 // Owner: thread "Build file tools". Native side: src-tauri/src/tools/file_templates.rs.
@@ -23,14 +24,20 @@ function FileTemplates({ flash }: ToolCtx) {
   const load = useCallback(() => ft<List>("file-templates", "list").then(setList).catch((e) => setErr(errText(e))), []);
   useEffect(() => void load(), [load]);
 
+  const pickTarget = async () => {
+    const [p] = await pickFiles({ folders: true, multiple: false });
+    if (p) await setTarget(p);
+    return p;
+  };
   const create = async (t: Template) => {
-    if (!target) return setErr("Pick the folder to make it in first.");
     setErr(null);
     try {
-      const path = await ft<string>("file-templates", "create", { template: t.path, target, name: names[t.path]?.trim() || null });
+      // No folder yet: ask for one, then go straight on.
+      const into = target || (await pickTarget());
+      if (!into) return;
+      const path = await ft<string>("file-templates", "create", { template: t.path, target: into, name: names[t.path]?.trim() || null });
       setMade(path);
       setNames((n) => ({ ...n, [t.path]: "" }));
-      flash(`Made ${baseName(path)}`, `in ${baseName(target)}`);
     } catch (e) {
       setErr(errText(e));
     }
@@ -60,10 +67,12 @@ function FileTemplates({ flash }: ToolCtx) {
       <div className="row">
         <span className="faint">Make it in</span>
         <strong className="truncate grow" title={target}>
-          {target ? baseName(target) : "no folder picked yet"}
+          {target ? baseName(target) : "a folder you pick"}
         </strong>
+        <button className="btn sm" onClick={() => void pickTarget().catch((e) => setErr(errText(e)))}>
+          <FolderOpen /> {target ? "Change" : "Pick folder"}
+        </button>
       </div>
-      <PathPicker paths={target ? [target] : []} onChange={(p) => void setTarget(p[0] ?? "")} single files={false} />
       {err && <Notice>{err}</Notice>}
       {made && (
         <Notice info>
@@ -93,17 +102,17 @@ function FileTemplates({ flash }: ToolCtx) {
               </div>
               <input
                 className="field ft-tpl-name"
-                placeholder="Name (optional)"
+                placeholder={filledName(t.name)}
                 value={names[t.path] ?? ""}
                 onChange={(e) => setNames((n) => ({ ...n, [t.path]: e.target.value }))}
                 onKeyDown={(e) => e.key === "Enter" && void create(t)}
                 aria-label={`Name for the new ${t.name}`}
               />
-              <button className="btn sm primary" onClick={() => void create(t)} disabled={!target}>
+              <button className="btn sm" onClick={() => void create(t)}>
                 <Plus /> Make
               </button>
               {confirm === t.path ? (
-                <button className="btn sm danger" onClick={() => void remove(t)}>
+                <button className="btn sm danger" autoFocus onBlur={() => setConfirm(null)} onClick={() => void remove(t)}>
                   Remove
                 </button>
               ) : (
@@ -116,12 +125,13 @@ function FileTemplates({ flash }: ToolCtx) {
           {list.items.length === 0 && <li className="faint">No templates yet. Add a file or folder below.</li>}
         </ul>
       )}
-      <div className="row wrap">
+      <div className="row">
+        <span className="faint">New template</span>
         <button className="btn sm" onClick={() => void addTemplate(false)}>
-          <FilePlus /> Add file as template
+          <FilePlus /> Add a file
         </button>
         <button className="btn sm" onClick={() => void addTemplate(true)}>
-          <FolderPlus /> Add folder as template
+          <FolderPlus /> Add a folder
         </button>
         <span className="grow" />
         {list && (
@@ -131,7 +141,7 @@ function FileTemplates({ flash }: ToolCtx) {
         )}
       </div>
       <p className="faint">
-        Names can hold $YYYY, $MM, $DD, $hh, $mm and $USER: “Notes $YYYY-$MM-$DD.md” becomes today's date. If the name is taken, Aru adds (2).
+        A template's own name can hold $YYYY, $MM, $DD, $hh, $mm and $USER. If the new name is taken, Aru adds (2).
       </p>
     </div>
   );
@@ -140,8 +150,9 @@ function FileTemplates({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "file-templates",
   name: "File templates",
-  blurb: "Make new files and folders from your own templates.",
+  blurb: "Make new files from your own templates.",
   icon: FilePlus,
+  group: "Files",
   platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["create from template", "new plus", "new file", "template", "new folder", "starter project"],

@@ -1,31 +1,46 @@
 import { Languages } from "lucide-react";
+import { api } from "../../lib/api";
 import { ToggleRow } from "./screen-kit";
-import type { ToolDef } from "./types";
+import type { ToolCtx, ToolDef } from "./types";
 
+// The common ones from screen_kit/accents.rs, most used first.
 const SAMPLE: [string, string][] = [
-  ["a", "à á â ä ã å æ"],
-  ["e", "è é ê ë ē €"],
-  ["n", "ñ ń ň"],
-  ["o", "ò ó ô ö õ ø œ"],
-  ["u", "ù ú û ü"],
-  ["4", "₹ € £ ¥ ¢ $"],
-  ["-", "– — − ±"],
+  ["a", "àáâäãåæ"],
+  ["e", "èéêëēę€"],
+  ["i", "ìíîïīı"],
+  ["o", "òóôöõøœ"],
+  ["u", "ùúûüūů"],
+  ["c", "çćč©"],
+  ["n", "ñńňņ"],
+  ["s", "ßśšş§"],
+  ["4", "₹€£¥¢"],
+  ["-", "–—−±"],
+  ["/", "¿÷"],
+  ["0", "°∅"],
 ];
 
-function AccentScreen() {
+function AccentScreen({ flash, fail }: ToolCtx) {
+  const copy = (c: string) => void api.clipCopy(c).then(() => flash(`Copied ${c}`), fail);
   return (
     <div className="sk">
-      <ToggleRow setting="tool.accent-picker.on" label="Accent keys">
-        Hold a letter, then tap Space (or ←/→) to pick é, ñ, ü and friends from a strip at the top of the screen. Let go of the letter to type it.
-      </ToggleRow>
-      <ul className="sk-keys muted">
-        {SAMPLE.map(([k, v]) => (
-          <li key={k}>
-            <kbd>{k.toUpperCase()}</kbd> {v}
-          </li>
+      <div className="sk-card">
+        <ToggleRow setting="tool.accent-picker.on" label="Accent keys">
+          Hold a letter and tap <kbd>Space</kbd> until the one you want is lit, then let go. <kbd>Shift</kbd> gives capitals, <kbd>Esc</kbd> cancels.
+        </ToggleRow>
+      </div>
+      <div className="accents">
+        {SAMPLE.map(([k, list]) => (
+          <div key={k}>
+            <kbd>{k.toUpperCase()}</kbd>
+            {[...list].map((c) => (
+              <button key={c} onClick={() => copy(c)} title={`Copy ${c}`}>
+                {c}
+              </button>
+            ))}
+          </div>
         ))}
-        <li>Hold Shift with the letter for capitals. Esc cancels.</li>
-      </ul>
+      </div>
+      <p className="faint">Need just one? Click it to copy.</p>
     </div>
   );
 }
@@ -35,10 +50,12 @@ function AccentScreen() {
 export const tool: ToolDef = {
   id: "accent-picker",
   name: "Accent keys",
-  blurb: "Hold a letter and tap Space to type é, ñ, ü and more.",
+  blurb: "Hold a letter, tap Space for é, ñ, ü.",
   icon: Languages,
+  group: "Text",
   platforms: ["windows"],
   status: "ready",
+  isOn: ({ s }) => s["tool.accent-picker.on"] === "1",
   words: ["type accented letters", "accent", "diacritic", "umlaut", "special characters", "rupee"],
   Comp: AccentScreen,
 };

@@ -1,8 +1,8 @@
-// A key-or-shortcut picker: modifier toggles, a key list, and "press it".
+// A key-or-shortcut picker: press it, or pick it from the modifiers and the key list.
 import { Keyboard } from "lucide-react";
 import { useState } from "react";
 import { IS_MAC } from "../../../lib/platform";
-import { comboFromEvent, DISABLED, KEY_CODES, keyName, type Combo } from "./keys";
+import { comboFromEvent, comboName, DISABLED, KEY_CODES, keyName, type Combo } from "./keys";
 
 export function ComboPicker({ value, onChange, label, allowOff, keysOnly }: { value: Combo; onChange: (c: Combo) => void; label: string; allowOff?: boolean; keysOnly?: boolean }) {
   const [listening, setListening] = useState(false);
@@ -12,6 +12,26 @@ export function ComboPicker({ value, onChange, label, allowOff, keysOnly }: { va
   const off = value.key === DISABLED;
   return (
     <div className="kr-pick" role="group" aria-label={label}>
+      <button
+        type="button"
+        className={`btn sm kr-press ${listening ? "listening" : ""}`}
+        title="Click, then press the key or shortcut"
+        onClick={() => setListening(true)}
+        onBlur={() => setListening(false)}
+        onKeyDown={(e) => {
+          if (!listening) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const c = comboFromEvent(e);
+          if (!c) return;
+          // Wait for a real key when only modifiers are down.
+          if (/^(Control|Shift|Alt|Meta)/.test(c.key) && (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) && !keysOnly) return;
+          onChange(keysOnly ? { key: c.key } : c);
+          setListening(false);
+        }}
+      >
+        <Keyboard /> {listening ? "Press it now…" : value.key ? <kbd>{off ? "nothing" : comboName(value, IS_MAC)}</kbd> : "Press a key"}
+      </button>
       {!keysOnly &&
         mods.map(([m, name]) => (
           <button
@@ -34,26 +54,6 @@ export function ComboPicker({ value, onChange, label, allowOff, keysOnly }: { va
           </option>
         ))}
       </select>
-      <button
-        type="button"
-        className={`btn sm ${listening ? "primary" : "ghost"}`}
-        title="Press the key or shortcut instead of picking it"
-        onClick={() => setListening(true)}
-        onBlur={() => setListening(false)}
-        onKeyDown={(e) => {
-          if (!listening) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const c = comboFromEvent(e);
-          if (!c) return;
-          // Wait for a real key when only modifiers are down.
-          if (/^(Control|Shift|Alt|Meta)/.test(c.key) && (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) && !keysOnly) return;
-          onChange(keysOnly ? { key: c.key } : c);
-          setListening(false);
-        }}
-      >
-        <Keyboard /> {listening ? "Press it now…" : "Press"}
-      </button>
     </div>
   );
 }

@@ -33,8 +33,9 @@ const record = (id, ok, detail = "") => {
 
 const browser = await chromium.launch();
 
-async function open(query, viewport = { width: 1280, height: 800 }) {
-  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+async function open(query, viewport = { width: 1280, height: 800 }, os) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, ...(os && { userAgent: os.agent }) });
+  if (os) await ctx.addInitScript((p) => Object.defineProperty(navigator, "platform", { get: () => p }), os.platform);
   const page = await ctx.newPage();
   await page.clock.install({ time: CLOCK });
   const errors = [];
@@ -53,8 +54,8 @@ async function unknownOf(page) {
   return page.evaluate(() => [...(window.__aruUnknown ?? [])]);
 }
 
-async function check(id, run, query = "", viewport) {
-  const { page, ctx, errors } = await open(query, viewport);
+async function check(id, run, query = "", viewport, os) {
+  const { page, ctx, errors } = await open(query, viewport, os);
   let fail = "";
   try {
     fail = (await run(page)) || "";
@@ -98,6 +99,74 @@ await check("notch-panels", (p) => boardPanels(p, "notch"), "w=notch");
 await check("notch-panels-narrow", (p) => boardPanels(p, "narrow"), "w=notch", { width: 900, height: 640 });
 await check("notch-fresh", (p) => boardPanels(p, "fresh"), "w=notch&fresh");
 
+async function openBoard(page, panel) {
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.waitForTimeout(400);
+  if (panel) {
+    await page.locator("button.apps-btn").click();
+    await page.locator(".apps-grid .app-tile", { hasText: panel }).first().click();
+    await page.waitForTimeout(300);
+  }
+}
+
+// ---- Tools: every tool, as each system lists them
+const SYSTEMS = {
+  windows: { platform: "Win32", agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140" },
+  mac: { platform: "MacIntel", agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15" },
+  linux: { platform: "Linux x86_64", agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15" },
+};
+async function everyTool(page, os) {
+  await openBoard(page, "Tools");
+  const clipped = await page.locator(".tool-blurb").evaluateAll((all) => all.filter((b) => b.scrollHeight > b.clientHeight + 1).map((b) => b.textContent));
+  if (clipped.length) return `text cut off on tiles: ${clipped.join(" | ")}`;
+  const ids = await page.locator(".tool-tile:enabled").evaluateAll((all) => all.map((t) => t.dataset.tool));
+  if (!ids.length) return "no tools listed";
+  for (const id of ids) {
+    await page.locator(`[data-tool="${id}"]`).click();
+    await page.waitForTimeout(250);
+    // Some tools run at once or jump to another panel: back to the grid.
+    const body = page.locator(".tool-screen-body");
+    if (!(await body.count())) {
+      await page.evaluate(() => {
+        window.__aruEmit("color:cancelled", null);
+        window.__aruEmit("notch:command", false);
+        window.__aruEmit("notch:hover", false);
+      });
+      await page.clock.runFor(2000);
+      await openBoard(page, "Tools");
+      continue;
+    }
+    await page.screenshot({ path: `${OUT}/tool-${os}-${id}.png` });
+    if (await body.evaluate((b) => b.scrollWidth > b.clientWidth)) return `${id}: wider than the board`;
+    if (await page.locator(".tool-screen > .notice:not(.info)").count()) return `${id}: opens with an error`;
+    await page.keyboard.press("Escape");
+    if (await body.count()) await page.keyboard.press("Escape");
+    if (await body.count()) return `${id}: Esc doesn't go back`;
+  }
+  return "";
+}
+for (const [os, as] of Object.entries(SYSTEMS)) await check(`tools-${os}`, (p) => everyTool(p, os), "w=notch", undefined, as);
+
+// The board closes when the pointer leaves it: what you typed must be there
+// when it opens again.
+await check(
+  "tools-keep-work",
+  async (page) => {
+    await openBoard(page, "Tools");
+    await page.locator('[data-tool="translate"]').click();
+    await page.getByRole("textbox", { name: "Text to translate" }).fill("good morning");
+    await page.locator("body").click({ position: { x: 5, y: 700 } });
+    await page.evaluate(() => window.__aruEmit("notch:hover", false));
+    await page.clock.runFor(2000);
+    await page.locator(".tool-screen").waitFor({ state: "detached", timeout: 3000 });
+    await openBoard(page, "Tools");
+    if (!(await page.locator(".tool-screen").count())) await page.locator('[data-tool="translate"]').click();
+    const text = await page.getByRole("textbox", { name: "Text to translate" }).inputValue();
+    return text === "good morning" ? "" : `the text is gone (now "${text}")`;
+  },
+  "w=notch",
+);
+
 // ---- main window: every section
 async function mainSections(page, shotPrefix) {
   const names = await page.locator("nav.rail .rail-btn .grow").allInnerTexts();
@@ -133,15 +202,6 @@ async function scenario(id, query, run, gap) {
   else record(id, fail ? false : true, fail);
   return snap;
 }
-const openBoard = async (page, panel) => {
-  await page.evaluate(() => window.__aruEmit("notch:hover", true));
-  await page.waitForTimeout(400);
-  if (panel) {
-    await page.locator("button.apps-btn").click();
-    await page.locator(".apps-grid .app-tile", { hasText: panel }).first().click();
-    await page.waitForTimeout(300);
-  }
-};
 const step = async (page) => {
   await page.evaluate(() => window.__aruStep());
   await page.clock.runFor(1000);

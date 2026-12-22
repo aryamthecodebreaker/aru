@@ -39,6 +39,8 @@ import { createStore } from "../lib/store";
 import { PANELS, panelById } from "./panels";
 import { COMPACT, DOCK_KEY, dockIds, togglePin } from "./dock";
 import { droppedFiles } from "./panels/tools";
+import { toolTakesFiles } from "./tools";
+import { toolFiles } from "./tools/types";
 import { statsPace } from "./pace";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
@@ -395,15 +397,17 @@ function Notch() {
     getCurrentWebview()
       .onDragDropEvent((e) => {
         // Files carried onto the pill open the board, on the Shelf unless the
-        // image converter is up, so you can see where they'll land.
+        // image converter or a file tool is up, so you can see where they'll land.
+        const toTool = panelRef.current === "tools" && toolTakesFiles();
         if (e.payload.type === "enter") {
-          if (panelRef.current !== "converter") setOverride("shelf");
+          if (panelRef.current !== "converter" && !toTool) setOverride("shelf");
           void api.notchOpen().catch(() => {});
           return;
         }
         if (e.payload.type !== "drop" || e.payload.paths.length === 0) return;
         const paths = [...new Set(e.payload.paths)];
         if (panelRef.current === "converter") droppedFiles.set((f) => [...f, ...paths.filter((p) => !f.includes(p))]);
+        else if (toTool) toolFiles.set(paths);
         else {
           void addToShelf(paths);
           void set("notch.panel", "shelf");

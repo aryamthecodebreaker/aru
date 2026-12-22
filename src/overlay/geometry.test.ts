@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findEdges, rectOf, screenToImage, toGlobal, toLocal, viewOrigin } from "./geometry";
+import { besidePointer, findEdges, rectOf, screenToImage, toGlobal, toLocal, viewOrigin } from "./geometry";
 
 function img(w: number, h: number, paint: (x: number, y: number) => number) {
   const d = new Uint8ClampedArray(w * h * 4);
@@ -44,4 +44,9 @@ describe("coordinates", () => {
   it("normalises rectangles", () => {
     expect(rectOf({ x: 10, y: 5 }, { x: 2, y: 9 })).toEqual({ x: 2, y: 5, w: 8, h: 4 });
   });
+});
+
+it("keeps a label by the pointer on the screen", () => {
+  expect(besidePointer({ x: 100, y: 100 }, 80, 30, 1920, 1080)).toEqual({ left: 116, top: 118 });
+  expect(besidePointer({ x: 1900, y: 1070 }, 80, 30, 1920, 1080)).toEqual({ left: 1804, top: 1022 });
 });

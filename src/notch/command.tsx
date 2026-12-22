@@ -437,7 +437,7 @@ export function CommandBar(props: {
     else if (t.run) {
       done();
       const flash = (title: string, body = "") => props.flash(title, body);
-      void Promise.resolve(t.run({ go: props.onPanel, pickColor: props.onPickColor, pickFont: props.onPickFont, flash })).catch((e) => flash(t.name, errText(e)));
+      void Promise.resolve(t.run({ go: props.onPanel, pickColor: props.onPickColor, pickFont: props.onPickFont, flash, fail: (e) => flash(t.name, errText(e)) })).catch((e) => flash(t.name, errText(e)));
     }
   }
 

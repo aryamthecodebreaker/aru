@@ -1,7 +1,7 @@
 // Every tool in the Tools panel, in the order they show. One file per tool
 // (./<id>.tsx) plus, if it needs native code, src-tauri/src/tools/<id>.rs.
 // See ./README.md.
-import type { ToolDef } from "./types";
+import { openTool, type ToolDef } from "./types";
 import { tool as textGrab } from "./text-grab";
 import { tool as pasteAs } from "./paste-as";
 import { tool as autoDark } from "./auto-dark";
@@ -73,3 +73,6 @@ export const TOOLS: ToolDef[] = [
 ];
 
 export const toolById = (id: string | undefined) => TOOLS.find((t) => t.id === id);
+
+/** Whether files dropped on the notch now belong to the open tool. */
+export const toolTakesFiles = () => !!toolById(openTool.get() ?? undefined)?.takesFiles;

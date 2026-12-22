@@ -1,9 +1,9 @@
-import { ArrowLeft, ArrowUp, File, FileSearch, Folder, Music, Film, Type, FileText } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ArrowUp, File, FolderOpen, FileSearch, Folder, Music, Film, Type, FileText } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAsync, useJsonSetting } from "../../lib/hooks";
 import { Notice, Seg, Spinner } from "../../ui/controls";
-import { baseName, errText, fmtSize, ft, PathPicker } from "./files/shared";
-import { Details, FileActions, PreviewView, type Preview } from "./quick-look";
+import { baseName, errText, fmtSize, ft, pickFiles } from "./files/shared";
+import { Details, FileActions, PreviewView, Stepper, type Preview } from "./quick-look";
 import type { ToolCtx, ToolDef } from "./types";
 
 // Owner: thread "Build file tools". Native side: src-tauri/src/tools/file_previews.rs.
@@ -16,6 +16,9 @@ type Faces = { thumbs: Record<string, string>; snippets: Record<string, string> 
 type Filter = "all" | "images" | "docs" | "code";
 
 const PAGE = 60;
+/** The most entries the Rust side lists (file_previews.rs). */
+const MOST = 2000;
+const FILTER_NAME: Record<Filter, string> = { all: "Everything", images: "Images", docs: "Documents", code: "Code" };
 const FILTERS: Record<Filter, (c: Card) => boolean> = {
   all: () => true,
   images: (c) => c.dir || c.kind === "image" || c.kind === "svg",
@@ -60,6 +63,11 @@ function FilePreviews(_: ToolCtx) {
   const err = localErr ?? (folder && !gallery.loading ? gallery.error : null);
 
   const cards = useMemo(() => (g?.cards ?? []).filter(FILTERS[filter]), [g, filter]);
+  // How many files each filter would leave (folders always show).
+  const counts = useMemo(() => {
+    const all = (g?.cards ?? []).filter((c) => !c.dir);
+    return Object.fromEntries((Object.keys(FILTERS) as Filter[]).map((f) => [f, all.filter(FILTERS[f]).length])) as Record<Filter, number>;
+  }, [g]);
   const visible = cards.slice(0, shown);
 
   // Thumbnails and first lines for the cards on screen, a page at a time.
@@ -81,26 +89,40 @@ function FilePreviews(_: ToolCtx) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible.length, g, filter]);
 
-  const pick = async (c: Card) => {
-    if (c.dir) return void setFolder(c.path);
+  const files = useMemo(() => cards.filter((c) => !c.dir).map((c) => c.path), [cards]);
+  // Stepping fast: only the last file asked for may open.
+  const asked = useRef("");
+  const look = async (path: string) => {
+    asked.current = path;
+    setLocalErr(null);
     try {
-      setOpen(await ft<Preview>("quick-look", "preview", { path: c.path }));
+      const p = await ft<Preview>("quick-look", "preview", { path });
+      if (asked.current === path) setOpen(p);
     } catch (e) {
-      setLocalErr(errText(e));
+      if (asked.current === path) setLocalErr(errText(e));
     }
+  };
+  const close = () => {
+    asked.current = "";
+    setOpen(null);
+  };
+  const pickFolder = async () => {
+    const [p] = await pickFiles({ folders: true, multiple: false });
+    if (p) void setFolder(p);
   };
 
   if (open)
     return (
       <div className="ft ql">
         <div className="row ql-head">
-          <button className="icon-btn" aria-label="Back to the folder" title="Back to the folder" onClick={() => setOpen(null)}>
+          <button className="icon-btn" aria-label="Back to the folder" title="Back to the folder" onClick={close}>
             <ArrowLeft />
           </button>
           <div className="grow ft-holder-main">
             <strong className="truncate">{open.name}</strong>
             <Details p={open} />
           </div>
+          <Stepper files={files} path={open.path} onStep={(p) => void look(p)} />
           <FileActions path={open.path} onErr={setLocalErr} />
         </div>
         {err && <Notice>{err}</Notice>}
@@ -112,8 +134,7 @@ function FilePreviews(_: ToolCtx) {
 
   return (
     <div className="ft">
-      <PathPicker paths={folder ? [folder] : []} onChange={(p) => void setFolder(p[0] ?? "")} single files={false} />
-      <div className="row wrap">
+      <div className="row">
         {g?.parent && (
           <button className="icon-btn" aria-label="Up one folder" title="Up one folder" onClick={() => void setFolder(g.parent!)}>
             <ArrowUp />
@@ -127,22 +148,30 @@ function FilePreviews(_: ToolCtx) {
             {n}
           </button>
         ))}
+        <button className="btn sm" onClick={() => void pickFolder()}>
+          <FolderOpen /> Other…
+        </button>
       </div>
-      {g && <Seg label="Show" value={filter} onChange={setFilter} options={[{ value: "all", label: "Everything" }, { value: "images", label: "Images" }, { value: "docs", label: "Documents" }, { value: "code", label: "Code" }]} />}
+      {g && (
+        <div className="row">
+          <Seg label="Show" value={filter} onChange={(f) => (setFilter(f), setShown(PAGE))} options={(Object.keys(FILTERS) as Filter[]).map((f) => ({ value: f, label: `${FILTER_NAME[f]} ${counts[f]}` }))} />
+          {g.total > MOST && <span className="faint">The first {MOST.toLocaleString()} of {g.total.toLocaleString()}</span>}
+        </div>
+      )}
       {err && <Notice>{err}</Notice>}
       {!folder ? (
-        <div className="dropzone">
-          <FileSearch width={26} height={26} />
-          <p>See a folder as previews: photos and SVGs as thumbnails, and the first lines of text, code, Markdown and CSV files.</p>
-          <p className="faint">Click a file for the full preview, including PDFs, video, audio and fonts.</p>
-        </div>
+        <button className="dropzone ft-drop" onClick={() => void pickFolder()}>
+          <FileSearch width={26} height={26} aria-hidden />
+          <span>Pick a folder above, or click here for another one.</span>
+          <span className="faint">Photos show as thumbnails, text and code as their first lines. Click a file to see all of it.</span>
+        </button>
       ) : busy ? (
         <Spinner />
       ) : (
         <div className="ft-scroll">
           <div className="fp-grid">
             {visible.map((c) => (
-              <button key={c.path} className="fp-card" onClick={() => void pick(c)} title={c.name}>
+              <button key={c.path} className="fp-card" onClick={() => (c.dir ? void setFolder(c.path) : void look(c.path))} title={c.name}>
                 <div className="fp-face">
                   <CardFace c={c} faces={faces} />
                 </div>
@@ -166,8 +195,9 @@ function FilePreviews(_: ToolCtx) {
 export const tool: ToolDef = {
   id: "file-previews",
   name: "File previews",
-  blurb: "See a folder as thumbnails and first lines, for more file types.",
+  blurb: "See a folder as thumbnails.",
   icon: FileSearch,
+  group: "Files",
   platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["browse folder thumbnails", "explorer add-ons", "preview pane", "thumbnails", "svg preview", "markdown preview", "gallery"],

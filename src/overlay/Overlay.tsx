@@ -3,8 +3,9 @@
 // effects (click rings, crosshairs, spotlight, accent strip) and becomes
 // interactive for the ruler, zoom and draw, cursor jump and window crop.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Copy, Eraser, Minus, MoveUpRight, Pencil, Square, Type, Undo2, type LucideIcon } from "lucide-react";
 import { api, errText, on } from "../lib/api";
-import { clamp, findEdges, rectOf, screenToImage, toGlobal, toLocal, viewOrigin, type Mon } from "./geometry";
+import { besidePointer, clamp, findEdges, rectOf, screenToImage, toGlobal, toLocal, viewOrigin, type Mon } from "./geometry";
 
 type Mode = { kind: "none" } | { kind: "ruler" } | { kind: "zoom" } | { kind: "jump" } | { kind: "crop"; x: number; y: number; w: number; h: number; title: string };
 type Fx = { rings: boolean; cross: boolean; spot: boolean; accent: [string[], number] | null; accent_mon: number };
@@ -212,8 +213,11 @@ function Ruler({ mon, mac }: { mon: Mon; mac: boolean }) {
   const [p, setP] = useState<{ x: number; y: number } | null>(null);
   const [box, setBox] = useState<{ a: { x: number; y: number }; b: { x: number; y: number }; done: boolean } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const copiedTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
   const data = useRef<ImageData | null>(null);
   const cw = mon.w / mon.unit;
+  const ch = mon.h / mon.unit;
   // Image pixels per CSS px, and per displayed unit (px on Windows, points on a Mac).
   const k = shot ? shot.w / cw : 1;
   const perUnit = shot ? shot.w / mon.w : 1;
@@ -237,12 +241,13 @@ function Ruler({ mon, mac }: { mon: Mon; mac: boolean }) {
   const copy = (text: string) => {
     void api.clipCopy(text).then(() => {
       setCopied(text);
-      window.setTimeout(() => setCopied(null), 1200);
+      window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(null), 1200);
     });
   };
   useExit((e) => {
     const t = RULER_TOOLS.find((x) => x.key === e.key);
-    if (t) setTool(t.id);
+    if (t) (setTool(t.id), setBox(null));
     if (e.key === "+" || e.key === "=") setTol((v) => Math.min(120, v + 6));
     if (e.key === "-") setTol((v) => Math.max(0, v - 6));
   });
@@ -275,9 +280,15 @@ function Ruler({ mon, mac }: { mon: Mon; mac: boolean }) {
         if (tool === "box") setBox({ a: { x: e.clientX, y: e.clientY }, b: { x: e.clientX, y: e.clientY }, done: false });
       }}
       onMouseUp={() => {
-        if (tool === "box" && box && !box.done) setBox({ ...box, done: true });
-        else if (text) copy(text);
+        // A finished box copies its size too; a click without a drag is no box.
+        if (tool === "box") {
+          if (!box || box.done) return;
+          if (!r || r.w < 2 || r.h < 2) return setBox(null);
+          setBox({ ...box, done: true });
+        }
+        if (text) copy(text);
       }}
+      onWheel={(e) => setTol((v) => clamp(v + (e.deltaY < 0 ? 6 : -6), 0, 120))}
       onContextMenu={(e) => e.preventDefault()}
     >
       {shot && <img className="ovl-shot" src={shot.url} alt="" draggable={false} />}
@@ -290,17 +301,17 @@ function Ruler({ mon, mac }: { mon: Mon; mac: boolean }) {
       )}
       {r && <div className="ovl-box" style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />}
       {p && text && (
-        <div className="ovl-tag" style={{ left: clamp(p.x + 16, 0, cw - 140), top: Math.max(0, p.y + 18) }}>
+        <div className="ovl-tag" style={besidePointer(p, 130, 28, cw, ch)}>
           {copied === text ? "Copied" : `${text} ${mac ? "pt" : "px"}`}
         </div>
       )}
       <div className="ovl-bar" onMouseDown={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()}>
         {RULER_TOOLS.map((t) => (
-          <button key={t.id} className={tool === t.id ? "on" : ""} onClick={() => setTool(t.id)} title={`${t.label} (${t.key})`}>
-            {t.label}
+          <button key={t.id} className={tool === t.id ? "on" : ""} onClick={() => (setTool(t.id), setBox(null))} title={`${t.label} (${t.key})`}>
+            {t.label} <kbd>{t.key}</kbd>
           </button>
         ))}
-        <span className="ovl-bar-note">Edge sense {tol} · +/−</span>
+        <span className="ovl-bar-note">{tool === "box" ? "Drag a box" : `Scroll to tune edges · ${tol}`}</span>
         <button onClick={close} title="Close (Esc)">
           Done
         </button>
@@ -313,6 +324,13 @@ function Ruler({ mon, mac }: { mon: Mon; mac: boolean }) {
 
 type Pt = { x: number; y: number };
 type Mark = { kind: "pen" | "line" | "rect" | "arrow" | "text"; color: string; size: number; pts: Pt[]; text?: string };
+type Shape = Exclude<Mark["kind"], "text">;
+const SHAPES: { id: Shape; label: string; icon: LucideIcon; keys: string }[] = [
+  { id: "pen", label: "Pen", icon: Pencil, keys: "drag" },
+  { id: "line", label: "Line", icon: Minus, keys: "Shift and drag" },
+  { id: "rect", label: "Box", icon: Square, keys: "Ctrl and drag" },
+  { id: "arrow", label: "Arrow", icon: MoveUpRight, keys: "Ctrl, Shift and drag" },
+];
 const COLORS: Record<string, string> = { r: "#ff4d4d", g: "#38d66b", b: "#3d9bff", y: "#ffd23f", o: "#ffb23f", p: "#ff5fd2", w: "#ffffff", k: "#111111" };
 
 function Zoom({ mon }: { mon: Mon }) {
@@ -326,7 +344,9 @@ function Zoom({ mon }: { mon: Mon }) {
   const [color, setColor] = useState("#ffb23f");
   const [size, setSize] = useState(4);
   const [typing, setTyping] = useState<Mark | null>(null);
-  const [hint, setHint] = useState(true);
+  const [shape, setShape] = useState<Shape>("pen");
+  // The bar hides (H) so it isn't in a recording.
+  const [bar, setBar] = useState(true);
   const [flash, setFlash] = useState<string | null>(null);
   const frozen = useRef<Pt | null>(null);
   const flashTimer = useRef<number | undefined>(undefined);
@@ -334,10 +354,6 @@ function Zoom({ mon }: { mon: Mon }) {
   const cw = mon.w / mon.unit;
   const ch = mon.h / mon.unit;
 
-  useEffect(() => {
-    const t = window.setTimeout(() => setHint(false), 4000);
-    return () => window.clearTimeout(t);
-  }, []);
   useEffect(() => {
     if (!shot) return;
     const im = new Image();
@@ -373,6 +389,7 @@ function Zoom({ mon }: { mon: Mon }) {
   }, [cw, ch, z, ox, oy, marks, draft, typing]);
   useEffect(paint, [paint]);
 
+  const startText = (at: Pt) => setTyping({ kind: "text", color, size: (size * 6) / z, pts: [toImg(at)], text: "" });
   const keys = (e: KeyboardEvent) => {
     if (typing) {
       if (e.key === "Enter") {
@@ -388,14 +405,12 @@ function Zoom({ mon }: { mon: Mon }) {
     else if ((e.ctrlKey || e.metaKey) && k === "c") void copyView();
     else if (COLORS[k] && !e.ctrlKey && !e.metaKey) setColor(COLORS[k]);
     else if (k === "e") setMarks([]);
-    else if (k === "t") {
-      const at = toImg(c);
-      setTyping({ kind: "text", color, size: (size * 6) / z, pts: [at], text: "" });
-    } else if (k === "arrowup" || k === "=" || k === "+") setZ((v) => clamp(v * 1.25, 1, 10));
+    else if (k === "t") startText(c);
+    else if (k === "arrowup" || k === "=" || k === "+") setZ((v) => clamp(v * 1.25, 1, 10));
     else if (k === "arrowdown" || k === "-") setZ((v) => clamp(v / 1.25, 1, 10));
     else if (k === "]") setSize((v) => clamp(v + 1, 1, 24));
     else if (k === "[") setSize((v) => clamp(v - 1, 1, 24));
-    else if (k === "h" || k === "?") setHint((v) => !v);
+    else if (k === "h" || k === "?") setBar((v) => !v);
   };
   useExit(keys);
 
@@ -432,7 +447,7 @@ function Zoom({ mon }: { mon: Mon }) {
           setTyping(null);
         }
         frozen.current = { x: e.clientX, y: e.clientY };
-        const kind: Mark["kind"] = e.ctrlKey && e.shiftKey ? "arrow" : e.ctrlKey ? "rect" : e.shiftKey ? "line" : "pen";
+        const kind: Mark["kind"] = e.ctrlKey && e.shiftKey ? "arrow" : e.ctrlKey ? "rect" : e.shiftKey ? "line" : shape;
         const ip = toImg({ x: e.clientX, y: e.clientY });
         setDraft({ kind, color, size: size / z, pts: [ip, ip] });
       }}
@@ -447,15 +462,42 @@ function Zoom({ mon }: { mon: Mon }) {
       <canvas ref={canvas} className="ovl-canvas" style={{ width: cw, height: ch, cursor: "crosshair" }} />
       {err && <Hint>{err}</Hint>}
       {flash && <Hint>{flash}</Hint>}
-      {hint && !flash && (
-        <Hint>
-          Scroll or ↑↓ to zoom · drag to draw (Shift line, Ctrl box, Ctrl+Shift arrow) · T text · R G B Y O P W K colour · [ ] size · Ctrl+Z undo · E clear ·
-          Ctrl+C copy · Esc done
-        </Hint>
+      {typing && !flash && <Hint>Type, then Enter. Click somewhere else to keep it too.</Hint>}
+      {bar && (
+        // Its clicks and wheel are its own: they must not draw or zoom.
+        <div className="ovl-bar" onMouseDown={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+          {SHAPES.map((t) => (
+            <button key={t.id} className={shape === t.id ? "on" : ""} aria-pressed={shape === t.id} aria-label={t.label} title={`${t.label} (${t.keys})`} onClick={() => setShape(t.id)}>
+              <t.icon />
+            </button>
+          ))}
+          <button aria-label="Type text" title="Type text in the middle (T types at the pointer)" className={typing ? "on" : ""} onClick={() => startText({ x: cw / 2, y: ch / 2 })}>
+            <Type />
+          </button>
+          <i />
+          {Object.entries(COLORS).map(([key, hex]) => (
+            <button key={key} className={`ovl-dot ${color === hex ? "on" : ""}`} aria-label={`Colour ${key.toUpperCase()}`} aria-pressed={color === hex} title={`Key ${key.toUpperCase()}`} onClick={() => setColor(hex)}>
+              <span style={{ background: hex }} />
+            </button>
+          ))}
+          <i />
+          <button aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!marks.length} onClick={() => setMarks((m) => m.slice(0, -1))}>
+            <Undo2 />
+          </button>
+          <button aria-label="Clear the drawing" title="Clear (E)" disabled={!marks.length} onClick={() => setMarks([])}>
+            <Eraser />
+          </button>
+          <button aria-label="Copy the picture" title="Copy the picture (Ctrl+C)" onClick={() => void copyView()}>
+            <Copy />
+          </button>
+          <span className="ovl-bar-note" title="Scroll, or ↑ and ↓">
+            {z.toFixed(1)}× · H hides this
+          </span>
+          <button onClick={close} title="Close (Esc)">
+            Done
+          </button>
+        </div>
       )}
-      <div className="ovl-zoom-chip">
-        <span className="dot" style={{ background: color }} /> {z.toFixed(1)}×
-      </div>
     </div>
   );
 }
@@ -592,6 +634,11 @@ function Crop({ mon, mode }: { mon: Mon; mode: Extract<Mode, { kind: "crop" }> }
       {shot && <img className="ovl-shot" src={shot.url} alt="" draggable={false} />}
       <div className="ovl-crop-win" style={{ left: win.x, top: win.y, width: win.w, height: win.h }} />
       {r && <div className="ovl-box crop" style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />}
+      {r && b && r.w > 8 && r.h > 8 && (
+        <div className="ovl-tag" style={besidePointer(b, 110, 28, mon.w / mon.unit, mon.h / mon.unit)}>
+          {Math.round(r.w * mon.unit)} × {Math.round(r.h * mon.unit)}
+        </div>
+      )}
       <Hint>{err ?? msg ?? `Drag over the part of “${mode.title || "this window"}” to keep in view · Esc to cancel`}</Hint>
     </div>
   );

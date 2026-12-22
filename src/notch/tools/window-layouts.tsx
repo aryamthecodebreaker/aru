@@ -1,11 +1,11 @@
-import { LayoutDashboard, Rows3 } from "lucide-react";
+import { LayoutDashboard } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, errText } from "../../lib/api";
+import { api } from "../../lib/api";
 import { useSettings } from "../../lib/hooks";
 import { IS_MAC } from "../../lib/platform";
 import { Range, Switch } from "../../ui/controls";
 import type { ToolCtx, ToolDef } from "./types";
-import { DEFAULT_LAYOUT, grid, PRESETS, presetOf, zoneStyle, type Zone } from "./wk/layouts";
+import { DEFAULT_LAYOUT, grid, gridOf, MAX_GRID, PRESETS, presetOf, zoneStyle, type Zone } from "./wk/layouts";
 
 const K = "tool.window-layouts.";
 const MOD = IS_MAC ? "Ctrl+Option+Cmd" : "Ctrl+Alt+Win";
@@ -23,7 +23,7 @@ function Mini({ zones, active, onPick, label }: { zones: Zone[]; active?: boolea
   );
 }
 
-function WindowLayouts({ flash }: ToolCtx) {
+function WindowLayouts({ flash, fail }: ToolCtx) {
   const { s, set } = useSettings();
   let zones: Zone[] = DEFAULT_LAYOUT.zones;
   try {
@@ -36,7 +36,7 @@ function WindowLayouts({ flash }: ToolCtx) {
   const drag = s[`${K}drag`] !== "0";
   const keys = s[`${K}keys`] !== "0";
   const preset = presetOf(zones);
-  const [custom, setCustom] = useState<[number, number]>([3, 2]);
+  const own = gridOf(zones);
   const [aspect, setAspect] = useState(16 / 9);
 
   useEffect(() => {
@@ -48,19 +48,19 @@ function WindowLayouts({ flash }: ToolCtx) {
 
   const save = async (key: string, value: string) => {
     await set(K + key, value);
-    await api.tool("window-layouts", "apply").catch(() => {});
+    await api.tool("window-layouts", "apply").catch(fail);
   };
   const useZones = (z: Zone[]) => void save("zones", JSON.stringify(z));
   const snap = (i: number) =>
     void api
       .tool<{ app: string }>("window-layouts", "snap", { index: i })
       .then((r) => flash(`Moved ${r.app}`, `into zone ${i + 1}`))
-      .catch((e) => flash(errText(e)));
+      .catch(fail);
   const fill = () =>
     void api
       .tool<{ placed: number }>("window-layouts", "fill")
       .then((r) => flash(`Arranged ${r.placed} window${r.placed === 1 ? "" : "s"}`))
-      .catch((e) => flash(errText(e)));
+      .catch(fail);
 
   return (
     <div className="wl">
@@ -68,31 +68,21 @@ function WindowLayouts({ flash }: ToolCtx) {
         {PRESETS.map((p) => (
           <Mini key={p.id} zones={p.zones} label={p.name} active={preset?.id === p.id} onPick={() => useZones(p.zones)} />
         ))}
-        <div className={`wl-mini wl-custom ${!preset ? "on" : ""}`}>
+        <div className={`wl-mini wl-custom ${own && !preset ? "on" : ""}`}>
           <span className="wl-mini-name">Your own grid</span>
           <div className="row">
-            <input
-              className="field num"
-              type="number"
-              min={1}
-              max={4}
-              value={custom[0]}
-              aria-label="Columns"
-              onChange={(e) => setCustom([Math.min(4, Math.max(1, Number(e.target.value) || 1)), custom[1]])}
-            />
-            ×
-            <input
-              className="field num"
-              type="number"
-              min={1}
-              max={3}
-              value={custom[1]}
-              aria-label="Rows"
-              onChange={(e) => setCustom([custom[0], Math.min(3, Math.max(1, Number(e.target.value) || 1))])}
-            />
-            <button className="btn sm" onClick={() => useZones(grid(custom[0], custom[1]))}>
-              <Rows3 /> Use
-            </button>
+            {(["Columns", "Rows"] as const).map((label, side) => (
+              <div key={label} className="row" role="group" aria-label={label}>
+                <span className="faint">{label}</span>
+                <span className="seg">
+                  {Array.from({ length: MAX_GRID[side] }, (_, i) => i + 1).map((n) => (
+                    <button key={n} aria-label={`${n} ${label.toLowerCase()}`} aria-pressed={own?.[side] === n} onClick={() => useZones(side === 0 ? grid(n, own?.[1] ?? 1) : grid(own?.[0] ?? 1, n))}>
+                      {n}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       </div>
@@ -104,7 +94,12 @@ function WindowLayouts({ flash }: ToolCtx) {
             </button>
           ))}
         </div>
-        <p className="faint">Click a zone to put the window you were just using there.</p>
+        <p className="faint row">
+          <span className="grow">Click a zone to move your last window there.</span>
+          <button className="btn sm" onClick={fill} title="Put the open windows on this screen into the zones, front window first">
+            Fill with open windows
+          </button>
+        </p>
         <div className="wl-settings">
           {!IS_MAC && (
             <label className="row">
@@ -117,7 +112,7 @@ function WindowLayouts({ flash }: ToolCtx) {
           <label className="row">
             <Switch on={keys} onChange={(v) => void save("keys", v ? "1" : "0")} label="Zone shortcuts" />
             <span>
-              <kbd>{MOD}</kbd> + <kbd>1</kbd>–<kbd>9</kbd> puts the window in front in that zone, <kbd>←</kbd> <kbd>→</kbd> moves it along
+              <kbd>{MOD}</kbd> + <kbd>1</kbd>–<kbd>9</kbd> for a zone, <kbd>←</kbd> <kbd>→</kbd> to move along
             </span>
           </label>
           <div className="row">
@@ -128,13 +123,9 @@ function WindowLayouts({ flash }: ToolCtx) {
               max={24}
               value={gap}
               onChange={(v) => void set(`${K}gap`, String(v))}
-              onCommit={() => void api.tool("window-layouts", "apply").catch(() => {})}
+              onCommit={() => void api.tool("window-layouts", "apply").catch(fail)}
             />
             <span className="num muted">{gap} px</span>
-            <span className="grow" />
-            <button className="btn sm" onClick={fill} title="Put the open windows on this screen into the zones, front window first">
-              Fill zones with open windows
-            </button>
           </div>
           {IS_MAC && <p className="faint">Moving windows needs Aru allowed under System Settings › Privacy & Security › Accessibility.</p>}
         </div>
@@ -149,6 +140,7 @@ export const tool: ToolDef = {
   name: "Window layouts",
   blurb: "Snap windows into layouts you design.",
   icon: LayoutDashboard,
+  group: "Windows",
   platforms: ["windows", "mac"],
   status: "ready",
   words: ["arrange windows", "fancyzones", "snap", "zones", "tile windows", "rectangle", "split screen"],

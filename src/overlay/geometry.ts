@@ -40,6 +40,14 @@ export const screenToImage = (s: number, origin: number, z: number) => origin + 
 
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+/** Where a label `w` × `h` goes next to the pointer: below and to the right,
+ *  or on the other side where that would leave the screen. */
+export function besidePointer(p: { x: number; y: number }, w: number, h: number, screenW: number, screenH: number) {
+  const x = p.x + 16 + w <= screenW ? p.x + 16 : p.x - 16 - w;
+  const y = p.y + 18 + h <= screenH ? p.y + 18 : p.y - 18 - h;
+  return { left: Math.max(0, x), top: Math.max(0, y) };
+}
+
 /** Normalised rectangle from two corners. */
 export function rectOf(a: { x: number; y: number }, b: { x: number; y: number }) {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };

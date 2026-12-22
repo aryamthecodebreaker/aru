@@ -1,6 +1,7 @@
-import { AlertTriangle, ExternalLink, FileCode, FolderOpen, Import, KeyRound } from "lucide-react";
+import { AlertTriangle, ArrowRight, ExternalLink, FileCode, FolderOpen, Import, KeyRound } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Notice, Seg, Spinner } from "../../ui/controls";
+import { createSession } from "../../lib/store";
+import { Notice, Seg, Spinner, Switch } from "../../ui/controls";
 import { baseName, errText, ft, pickFiles } from "./files/shared";
 import type { ToolCtx, ToolDef } from "./types";
 
@@ -23,9 +24,12 @@ function status(k: Key, v?: Value): { label: string; cls: string } {
   return { label: "", cls: "" };
 }
 
+const useFile = createSession<string | null>(null);
+const useText = createSession("");
+
 function RegistryViewer({ flash }: ToolCtx) {
-  const [file, setFile] = useState<string | null>(null);
-  const [text, setText] = useState("");
+  const [file, setFile] = useFile();
+  const [text, setText] = useText();
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const [view, setView] = useState<"preview" | "text">("preview");
   const [err, setErr] = useState<string | null>(null);
@@ -82,7 +86,13 @@ function RegistryViewer({ flash }: ToolCtx) {
         <strong className="truncate grow" title={file ?? ""}>
           {file ? baseName(file) : text ? "Pasted text" : ""}
         </strong>
-        <Seg label="View" value={view} onChange={setView} options={[{ value: "preview", label: "Preview" }, { value: "text", label: "Text" }]} />
+        {text && view === "preview" && (
+          <label className="row ft-toggle">
+            <Switch on={onlyChanges} onChange={setOnlyChanges} label="Only what would change" />
+            <span>Only what would change</span>
+          </label>
+        )}
+        {text && <Seg label="View" value={view} onChange={setView} options={[{ value: "preview", label: "Preview" }, { value: "text", label: "Text" }]} />}
       </div>
       {err && <Notice>{err}</Notice>}
       {parsed && parsed.problems.length > 0 && (
@@ -104,9 +114,6 @@ function RegistryViewer({ flash }: ToolCtx) {
         <Spinner />
       ) : (
         <div className="ft-scroll reg-keys">
-          <label className="row ft-toggle faint">
-            <input type="checkbox" checked={onlyChanges} onChange={(e) => setOnlyChanges(e.target.checked)} /> Only what would change
-          </label>
           {parsed.keys.map((k, i) => {
             const ks = status(k);
             const vals = k.values.filter((v) => !onlyChanges || !["same"].includes(status(k, v).cls));
@@ -133,8 +140,13 @@ function RegistryViewer({ flash }: ToolCtx) {
                             <td className="reg-name">{v.name || "(Default)"}</td>
                             <td className="faint">{v.delete ? "" : v.kind}</td>
                             <td className="reg-data">
-                              <span className="pre">{v.delete ? "—" : v.data}</span>
-                              {s.cls === "chg" && <div className="faint pre">now: {v.current}</div>}
+                              {(s.cls === "chg" || s.cls === "del") && v.current != null && (
+                                <>
+                                  <s className="faint pre">{v.current}</s>
+                                  {s.cls === "chg" && <ArrowRight width={12} aria-label="becomes" />}
+                                </>
+                              )}
+                              {!v.delete && <span className="pre">{v.data}</span>}
                             </td>
                             <td>{s.label && <span className={`reg-chip ${s.cls}`}>{s.label}</span>}</td>
                           </tr>
@@ -147,14 +159,15 @@ function RegistryViewer({ flash }: ToolCtx) {
             );
           })}
           {parsed.keys.length === 0 && <p className="muted">No keys in this file.</p>}
+          {onlyChanges && changes === 0 && parsed.keys.length > 0 && <p className="muted">Nothing would change: your registry already matches this file.</p>}
         </div>
       )}
       <div className="row">
         <span className="faint grow">{parsed ? `${parsed.keys.length} keys · ${values} values · ${changes} changes${parsed.needs_admin ? " · needs administrator" : ""}` : "Nothing is changed until you press Import."}</span>
         {confirm ? (
           <>
-            <span className="amber">Change the registry?</span>
-            <button className="btn sm danger" onClick={() => void importNow()}>
+            <span className="err">Make {changes} {changes === 1 ? "change" : "changes"} to the registry?</span>
+            <button className="btn sm danger" autoFocus onClick={() => void importNow()}>
               Yes, import
             </button>
             <button className="btn sm ghost" onClick={() => setConfirm(false)}>
@@ -176,6 +189,7 @@ export const tool: ToolDef = {
   name: "Registry file viewer",
   blurb: "Look inside .reg files before you run them.",
   icon: FileCode,
+  group: "Developer",
   platforms: ["windows"],
   status: "ready",
   words: ["inspect reg files", "registry preview", "reg file", "regedit", "registry editor"],
