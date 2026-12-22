@@ -39,6 +39,7 @@ InstallerType: nullsoft
 Scope: user
 MinimumOSVersion: 10.0.17763.0
 UpgradeBehavior: install
+ProductCode: Aru
 Installers:
 - Architecture: x64
   InstallerUrl: ${base}/${setup}

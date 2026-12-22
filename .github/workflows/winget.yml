@@ -59,8 +59,10 @@ jobs:
         shell: pwsh
         run: |
           $key = Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Aru'
-          $key | Format-List DisplayName, DisplayVersion, Publisher, InstallLocation, UninstallString
+          $key | Format-List PSChildName, DisplayName, DisplayVersion, Publisher, InstallLocation, UninstallString
           if (-not $key) { throw "Aru isn't in the installed apps list" }
+          # winget finds an installed app again by this key's name.
+          if (-not (Select-String -Path "$env:DIR/*.installer.yaml" -SimpleMatch "ProductCode: $($key.PSChildName)")) { throw "the manifest's ProductCode isn't '$($key.PSChildName)'" }
           if ($key.DisplayVersion -ne (Split-Path $env:DIR -Leaf)) { throw "installed version is $($key.DisplayVersion)" }
           $publisher = (Select-String -Path "$env:DIR/*.locale.en-US.yaml" -Pattern '^Publisher: (.+)$').Matches[0].Groups[1].Value
           if ($key.Publisher -ne $publisher) { throw "the installer says publisher '$($key.Publisher)', the manifest '$publisher'" }
