@@ -39,23 +39,3 @@ jobs:
         run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
       - name: Open the main window from the notch
         run: node scripts/open_main_smoke.mjs src-tauri/target/debug/aru.exe
-
-  before:
-    name: Proof on the published 0.3.16
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - run: npm install --no-save --ignore-scripts playwright-core@1
-      - name: Install Aru 0.3.16
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v0.3.16 -p "*x64-setup.exe" -D dl
-          Start-Process (Get-Item dl\*.exe).FullName -ArgumentList "/S" -Wait
-          taskkill /IM aru.exe /F /T 2>$null; $global:LASTEXITCODE = 0
-          Get-Item "$env:LOCALAPPDATA\Aru\aru.exe"
-      - name: Open the main window from the notch
-        shell: pwsh
-        run: node scripts/open_main_smoke.mjs "$env:LOCALAPPDATA\Aru\aru.exe"

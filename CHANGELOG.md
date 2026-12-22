@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.17](docs/releases/v0.3.17.md)
+
 - **Clicking an email or "Open" in the notch no longer jams Aru on Windows.** Opening the main window from the notch could leave both stuck until Aru was restarted.
 
 ## [0.3.16](docs/releases/v0.3.16.md)
