@@ -1,14 +1,14 @@
 import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { CalendarPlus, ChevronLeft, ChevronRight, ExternalLink, MapPin, Pencil, Plus, Repeat, Trash2, Video, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, errText, MY_EVENTS, type Account, type CalEvent, type MyEvent } from "../lib/api";
-import { addDays, dayLong, dayMonthShort, mondayOf, startOfDay, time, wallHours, weekDays, weekdayShort } from "../lib/format";
-import { useAsync, useEvent, useJsonSetting, useNow } from "../lib/hooks";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { api, errText, MY_EVENTS, type Account, type CalEvent, type EventsPage, type MyEvent } from "../lib/api";
+import { addDays, dayMonthShort, mondayOf, relative, startOfDay, time, wallHours, weekDays, weekdayShort } from "../lib/format";
+import { useAsync, useCached, useEvent, useJsonSetting, useNow } from "../lib/hooks";
 import { calendarShortcut } from "../lib/calendar-shortcuts";
 import { eventDescriptionText, meetingUrl } from "../lib/links";
 import { editorTimes, fromInputs, myEventId, toInputs } from "../lib/myevents";
-import { eventLength } from "../lib/event-times";
+import { eventLength, eventWhen, lengthText } from "../lib/event-times";
 import { CopyLink, Linked } from "../ui/links";
 import { Notice, Spinner, Switch } from "../ui/controls";
 import { SyncNotice } from "./SyncNotice";
@@ -16,6 +16,11 @@ import { friendlySyncError, needsSignIn } from "../lib/syncerror";
 import { AddAccount, CalendarStep } from "./AddAccount";
 
 const HOUR_PX = 48;
+
+/** Below this an event has one line: the title, with the time beside it if it fits. */
+const ONE_LINE_PX = 33;
+/** From this there's room for the whole time range and the place. */
+const ROOMY_PX = 62;
 
 /** Side-by-side lanes for overlapping events within one day. */
 function lanes(evs: CalEvent[]) {
@@ -52,12 +57,14 @@ function hasCalendar(a: Account) {
 export function CalendarView({ goSettings }: { goSettings: () => void }) {
   const now = useNow(60_000);
   const [week, setWeek] = useState(() => mondayOf(Date.now()));
-  const accounts = useAsync(() => api.accounts(), []);
+  const accounts = useCached("accounts", () => api.accounts());
   const [hidden, setHidden] = useJsonSetting<string[]>("calendar.hidden", []);
   const [enableLater, setEnableLater] = useJsonSetting<boolean>("calendar.enable_later", false);
   const mineOn = !hidden.includes(MY_EVENTS);
   const shown = [...(accounts.data ?? []).filter((a) => !hidden.includes(a.email)).map((a) => a.email), ...(mineOn ? [MY_EVENTS] : [])];
-  const page = useAsync(() => (shown.length ? api.calendarEvents(shown, week / 1000, addDays(week, 7) / 1000) : Promise.resolve({ events: [], errors: {} })), [week, shown.join(",")]);
+  const page = useCached<EventsPage>(`calendar:${week}:${shown.join(",")}`, () =>
+    shown.length ? api.calendarEvents(shown, week / 1000, addDays(week, 7) / 1000) : Promise.resolve({ events: [], errors: {} }),
+  );
   useEvent("calendar:changed", () => void page.reload());
   useEvent("accounts:changed", () => void accounts.reload());
   const [sel, setSel] = useState<CalEvent | null>(null);
@@ -147,13 +154,13 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
       <header className="view-head">
         <h1>Calendar</h1>
         <div className="row">
-          <button className="btn sm" onClick={() => setWeek(mondayOf(Date.now()))} disabled={week === mondayOf(now)}>
+          <button className="btn sm" onClick={() => setWeek(mondayOf(Date.now()))} disabled={week === mondayOf(now)} title="Back to this week (T)">
             This week
           </button>
-          <button className="icon-btn" aria-label="Previous week" onClick={() => setWeek((w) => addDays(w, -7))}>
+          <button className="icon-btn" aria-label="Previous week" title="Previous week (←)" onClick={() => setWeek((w) => addDays(w, -7))}>
             <ChevronLeft />
           </button>
-          <button className="icon-btn" aria-label="Next week" onClick={() => setWeek((w) => addDays(w, 7))}>
+          <button className="icon-btn" aria-label="Next week" title="Next week (→)" onClick={() => setWeek((w) => addDays(w, 7))}>
             <ChevronRight />
           </button>
           <span className="cal-range num">{label}</span>
@@ -223,7 +230,7 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
         <div className="week-head">
           <span />
           {days.map((d, i) => (
-            <div key={d} className={`wday ${d === today ? "today" : ""}`}>
+            <div key={d} className={`wday ${d === today ? "today" : d < today ? "gone" : ""}`} aria-current={d === today ? "date" : undefined}>
               <span className="faint">{weekdayShort(d)}</span>
               <span className="wday-n num">{new Date(d).getDate()}</span>
               <div className="allday">
@@ -251,13 +258,16 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
                 key={d}
                 className={`wcol ${d === today ? "today" : ""}`}
                 style={{ height: 24 * HOUR_PX }}
-                title="Click to add an event"
+                onMouseMove={(ev) => {
+                  // The slot a click would fill, drawn by CSS (.wcol::after).
+                  // Set on the element, so moving the mouse renders nothing.
+                  const half = halfHourAt(ev);
+                  ev.currentTarget.style.setProperty("--slot", `${(half * HOUR_PX) / 2}px`);
+                  ev.currentTarget.dataset.slot = `+ ${time(atHalfHour(d, half))}`;
+                }}
                 onClick={(ev) => {
                   // Only a click on empty space: events stop here themselves.
-                  if (ev.target !== ev.currentTarget) return;
-                  const y = ev.clientY - ev.currentTarget.getBoundingClientRect().top;
-                  const half = Math.max(0, Math.min(47, Math.floor(y / (HOUR_PX / 2))));
-                  newEvent(atHalfHour(d, half));
+                  if (ev.target === ev.currentTarget) newEvent(atHalfHour(d, halfHourAt(ev)));
                 }}
               >
                 {byDay[i].timed.map((e) => {
@@ -271,12 +281,17 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
                   return (
                     <button
                       key={e.account + e.id}
-                      className={`ev ${live ? "live" : ""} ${e.end * 1000 < now ? "past" : ""}`}
+                      className={`ev ${live ? "live" : ""} ${e.end * 1000 < now ? "past" : ""} ${h < ONE_LINE_PX ? "one-line" : ""}`}
+                      title={`${e.title || "(no title)"}\n${eventWhen(e)}${e.location ? `\n${e.location}` : ""}`}
                       style={{ top, height: h, left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)`, ["--c" as string]: e.color }}
                       onClick={() => setSel(e)}
                     >
                       <span className="ev-t truncate">{e.title || "(no title)"}</span>
-                      {h > 34 && <span className="ev-time num">{time(e.start * 1000)}</span>}
+                      <span className="ev-time num truncate">
+                        {time(e.start * 1000)}
+                        {h >= ROOMY_PX && ` – ${time(e.end * 1000)}`}
+                      </span>
+                      {h >= ROOMY_PX && e.location && <span className="ev-time truncate">{e.location}</span>}
                     </button>
                   );
                 })}
@@ -318,6 +333,12 @@ const REPEATS: { value: MyEvent["repeat"]; label: string }[] = [
 function atHalfHour(dayMs: number, half: number) {
   const d = new Date(dayMs);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(half / 2), (half % 2) * 30).getTime();
+}
+
+/** Which half-hour of the day (0 to 47) the pointer is over in a day column. */
+function halfHourAt(ev: ReactMouseEvent<HTMLElement>): number {
+  const y = ev.clientY - ev.currentTarget.getBoundingClientRect().top;
+  return Math.max(0, Math.min(47, Math.floor(y / (HOUR_PX / 2))));
 }
 
 function blankEvent(startMs: number): MyEvent {
@@ -389,6 +410,11 @@ function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => vo
     if (!Number.isNaN(ns) && len > 0) setTo(toInputs(ns + len).time);
   };
 
+  // A click outside closes an untouched form, but never throws away typing.
+  const typed =
+    title !== initial.title || link !== initial.link || location !== initial.location || notes !== initial.notes || date !== s.date || endDate !== lastDay || from !== s.time || to !== e.time || allDay !== initial.all_day || repeat !== initial.repeat || color !== (initial.color || MY_COLOR);
+  const length = eventLength(date, from, to);
+
   const save = async () => {
     if (busy) return;
     const { start, end } = editorTimes({ date, endDate, from, to, allDay });
@@ -428,7 +454,7 @@ function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => vo
   };
 
   return (
-    <div className="scrim" onClick={onClose}>
+    <div className="scrim" onClick={() => !typed && onClose()}>
       <form
         className="ev-card ev-edit"
         role="dialog"
@@ -459,6 +485,12 @@ function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => vo
               <input className="field" type="time" value={from} onChange={(x) => moveFrom(x.target.value)} aria-label="Starts" required />
               <span className="faint">to</span>
               <input className="field" type="time" value={to} onChange={(x) => setTo(x.target.value)} aria-label="Ends" required />
+              {length > 0 && (
+                <span className="faint num ev-len">
+                  {lengthText(length)}
+                  {to < from ? ", ends next day" : ""}
+                </span>
+              )}
             </>
           )}
         </div>
@@ -629,9 +661,9 @@ function EnableCalendar({ accounts, onClose, onDone, goSettings }: { accounts: A
 
 function EventCard({ e, onClose, onEdit }: { e: CalEvent; onClose: () => void; onEdit?: () => void }) {
   useEscape(onClose);
-  const when = e.all_day
-    ? dayLong(e.start * 1000)
-    : `${dayLong(e.start * 1000)} · ${time(e.start * 1000)} – ${time(e.end * 1000)}`;
+  const now = useNow(30_000);
+  const live = !e.all_day && e.start * 1000 <= now && now < e.end * 1000;
+  const soon = !e.all_day && !live && e.start * 1000 > now && e.start * 1000 - now < 86_400_000;
   const join = meetingUrl(e);
   return (
     <div className="scrim" onClick={onClose}>
@@ -643,7 +675,11 @@ function EventCard({ e, onClose, onEdit }: { e: CalEvent; onClose: () => void; o
             <X />
           </button>
         </div>
-        <p className="muted">{when}</p>
+        <p className="muted">
+          {eventWhen(e)}
+          {live && <span className="ev-now"> · on now</span>}
+          {soon && ` · ${relative(e.start * 1000, now)}`}
+        </p>
         <p className="faint">{onEdit ? "My events · on this computer" : `${e.calendar ? `${e.calendar} · ` : ""}${e.account}`}</p>
         {e.location && (
           <p className="row">

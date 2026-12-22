@@ -1,10 +1,12 @@
 import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Archive, ExternalLink, MailOpen, Paperclip, Plus, RefreshCw, Search, Star, Trash2 } from "lucide-react";
+import { Archive, ExternalLink, MailOpen, Paperclip, Plus, RefreshCw, Search, Star, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errText, type FullMessage, type MessageSummary, type Unread } from "../lib/api";
-import { mailDate } from "../lib/format";
-import { useAsync, useDebounced, useEvent, useNow, useSettings } from "../lib/hooks";
+import { createCache } from "../lib/cache";
+import { mailHeading, runs } from "../lib/daygroups";
+import { dayShort, initials, mailDate, time } from "../lib/format";
+import { remember, useCached, useDebounced, useEvent, useNow, useSettings } from "../lib/hooks";
 import { hasRemoteContent, mailCsp } from "../lib/mailbody";
 import { Notice, Seg, Spinner } from "../ui/controls";
 import { SyncNotice } from "./SyncNotice";
@@ -19,10 +21,25 @@ const FOLDERS = [
   { value: "is:starred", label: "Starred" },
 ];
 
-type Props = { account: string; unread: Unread[]; onAccount: (a: string) => void; goSettings: () => void };
+/** One list as last loaded: `key` says which accounts and search it answers. */
+type Page = { key: string; msgs: MessageSummary[]; pages: Record<string, string> };
+/** Recent lists, so switching account, folder or section shows mail at once. */
+const lists = createCache<Page>(12);
 
-export function InboxView({ account, unread, onAccount, goSettings }: Props) {
-  const accounts = useAsync(() => api.accounts(), []);
+type Props = {
+  account: string;
+  /** A message to open, from a link elsewhere in Aru. */
+  message: string | null;
+  unread: Unread[];
+  /** Mail was read (-1) or marked unread (+1) here: keep the counts in step. */
+  onCount: (account: string, by: number) => void;
+  onAccount: (a: string) => void;
+  goSettings: () => void;
+};
+
+export function InboxView({ account, message, unread, onCount, onAccount, goSettings }: Props) {
+  const accounts = useCached("accounts", () => api.accounts());
+  const [folder, setFolder] = useState(FOLDERS[0].value);
   useEvent("accounts:changed", () => void accounts.reload());
 
   // First launch: connect an email right here. Stays up after mail connects
@@ -94,23 +111,53 @@ export function InboxView({ account, unread, onAccount, goSettings }: Props) {
           <span className="grow">Add account</span>
         </button>
       </aside>
-      {accounts.data && <MailPane key={selected.join(",")} accounts={selected} colors={Object.fromEntries(list.map((a) => [a.email, a.color]))} showAccount={selected.length > 1} />}
+      {accounts.data && (
+        <MailPane
+          key={selected.join(",")}
+          accounts={selected}
+          colors={Object.fromEntries(list.map((a) => [a.email, a.color]))}
+          showAccount={selected.length > 1}
+          folder={folder}
+          onFolder={setFolder}
+          message={message}
+          onOpened={() => onAccount(account)}
+          onCount={onCount}
+        />
+      )}
     </div>
   );
 }
 
-function MailPane({ accounts, colors, showAccount }: { accounts: string[]; colors: Record<string, string>; showAccount: boolean }) {
-  const [folder, setFolder] = useState(FOLDERS[0].value);
+type PaneProps = {
+  accounts: string[];
+  colors: Record<string, string>;
+  showAccount: boolean;
+  folder: string;
+  onFolder: (f: string) => void;
+  message: string | null;
+  onOpened: () => void;
+  onCount: (account: string, by: number) => void;
+};
+
+function MailPane({ accounts, colors, showAccount, folder, onFolder, message, onOpened, onCount }: PaneProps) {
   const [q, setQ] = useState("");
   const query = [folder, useDebounced(q.trim(), 400)].filter(Boolean).join(" ");
-  const [msgs, setMsgs] = useState<MessageSummary[]>([]);
-  const [pages, setPages] = useState<Record<string, string>>({});
+  const key = `${accounts.join(",")}|${query}`;
+  const [page, setPage] = useState<Page>(() => lists.get(key) ?? { key, msgs: [], pages: {} });
+  const { msgs, pages } = page;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [more, setMore] = useState(false);
   const [open, setOpen] = useState<MessageSummary | null>(null);
   const seq = useRef(0);
+  const search = useRef<HTMLInputElement>(null);
+  const rows = useRef<HTMLUListElement>(null);
   const now = useNow(60_000);
+
+  useEffect(() => {
+    // Not before the first answer: an empty list isn't an empty inbox yet.
+    if (page.msgs.length || lists.get(page.key)) lists.set(page.key, page);
+  }, [page]);
 
   const load = async () => {
     const n = ++seq.current;
@@ -118,8 +165,7 @@ function MailPane({ accounts, colors, showAccount }: { accounts: string[]; color
     try {
       const p = await api.mailList(accounts, query, {});
       if (n !== seq.current) return;
-      setMsgs(p.messages);
-      setPages(p.pages);
+      setPage({ key, msgs: p.messages, pages: p.pages });
       setErrors(p.errors);
     } catch (e) {
       if (n === seq.current) setErrors({ "": errText(e) });
@@ -127,15 +173,34 @@ function MailPane({ accounts, colors, showAccount }: { accounts: string[]; color
       if (n === seq.current) setLoading(false);
     }
   };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => void load(), [query]);
+  useEffect(() => {
+    const seen = lists.get(key);
+    if (seen) setPage(seen);
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  // New mail arrived (Aru checks in the background): show it, unless older
+  // pages are loaded, which a fresh first page would throw away.
+  const older = useRef(false);
+  useEffect(() => {
+    older.current = false;
+  }, [key]);
+  const known = useRef<number | null>(null);
+  useEvent<Unread[]>("mail:unread", (all) => {
+    const n = all.filter((u) => accounts.includes(u.account)).reduce((sum, u) => sum + u.inbox, 0);
+    if (known.current != null && n > known.current && !older.current) void load();
+    known.current = n;
+  });
 
   const loadMore = async () => {
+    const n = seq.current;
     setMore(true);
     try {
       const p = await api.mailList(Object.keys(pages), query, pages);
-      setMsgs((m) => [...m, ...p.messages.filter((x) => !m.some((y) => y.id === x.id))].sort((a, b) => b.date - a.date));
-      setPages(p.pages);
+      if (n !== seq.current) return;
+      older.current = true;
+      setPage((c) => ({ ...c, msgs: byDate([...c.msgs, ...p.messages.filter((x) => !c.msgs.some((y) => sameMail(x, y)))]), pages: p.pages }));
       setErrors(p.errors);
     } catch (e) {
       setErrors({ "": errText(e) });
@@ -144,24 +209,72 @@ function MailPane({ accounts, colors, showAccount }: { accounts: string[]; color
     }
   };
 
-  const patch = (id: string, f: Partial<MessageSummary>) => {
-    setMsgs((m) => m.map((x) => (x.id === id ? { ...x, ...f } : x)));
-    setOpen((o) => (o && o.id === id ? { ...o, ...f } : o));
+  // A link to one message: from the list if it's there, else fetched.
+  useEffect(() => {
+    if (!message) return;
+    const here = msgs.find((m) => m.id === message && accounts.includes(m.account));
+    if (here) setOpen(here);
+    else
+      void api
+        .mailGet(accounts[0], message)
+        .then((f) => {
+          remember(bodyKey(f.summary), f);
+          setOpen(f.summary);
+        })
+        .catch((e) => setErrors({ "": errText(e) }));
+    onOpened();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [message]);
+
+  const patch = (m: MessageSummary, f: Partial<MessageSummary>) => {
+    setPage((p) => ({ ...p, msgs: p.msgs.map((x) => (sameMail(x, m) ? { ...x, ...f } : x)) }));
+    setOpen((o) => (o && sameMail(o, m) ? { ...o, ...f } : o));
   };
   const drop = (m: MessageSummary) => {
-    const i = msgs.findIndex((x) => x.id === m.id);
-    const rest = msgs.filter((x) => x.id !== m.id);
-    setMsgs(rest);
-    setOpen(rest[Math.min(i, rest.length - 1)] ?? null);
+    const i = msgs.findIndex((x) => sameMail(x, m));
+    const rest = msgs.filter((x) => !sameMail(x, m));
+    setPage((p) => ({ ...p, msgs: p.msgs.filter((x) => !sameMail(x, m)) }));
+    setOpen(rest[Math.min(Math.max(i, 0), rest.length - 1)] ?? null);
   };
+  /** Changes show at once; one the mail server refuses is put back. */
+  const change = (m: MessageSummary, add: string[], remove: string[], undo: () => void) =>
+    api.mailModify(m.account, m.id, add, remove).catch((e) => {
+      undo();
+      setErrors({ "": errText(e) });
+    });
+  const putBack = (m: MessageSummary) => () => setPage((p) => (p.key !== key || p.msgs.some((x) => sameMail(x, m)) ? p : { ...p, msgs: byDate([...p.msgs, m]) }));
+  // Only Primary mail is in the counts, and only this folder is sure to be it.
+  const count = (m: MessageSummary, by: number) => folder === FOLDERS[0].value && onCount(m.account, by);
   const act = {
-    archive: (m: MessageSummary) => (drop(m), api.mailModify(m.account, m.id, [], ["INBOX"]).catch((e) => setErrors({ "": errText(e) }))),
-    trash: (m: MessageSummary) => (drop(m), api.mailModify(m.account, m.id, ["TRASH"], []).catch((e) => setErrors({ "": errText(e) }))),
-    star: (m: MessageSummary) => (patch(m.id, { starred: !m.starred }), api.mailModify(m.account, m.id, m.starred ? [] : ["STARRED"], m.starred ? ["STARRED"] : [])),
-    unread: (m: MessageSummary) => (patch(m.id, { unread: true }), setOpen(null), api.mailModify(m.account, m.id, ["UNREAD"], [])),
+    archive: (m: MessageSummary) => {
+      drop(m);
+      return change(m, [], ["INBOX"], putBack(m));
+    },
+    trash: (m: MessageSummary) => {
+      drop(m);
+      return change(m, ["TRASH"], [], putBack(m));
+    },
+    star: (m: MessageSummary) => {
+      patch(m, { starred: !m.starred });
+      return change(m, m.starred ? [] : ["STARRED"], m.starred ? ["STARRED"] : [], () => patch(m, { starred: m.starred }));
+    },
+    unread: (m: MessageSummary) => {
+      patch(m, { unread: true });
+      setOpen(null);
+      if (!m.unread) count(m, 1);
+      return change(m, ["UNREAD"], [], () => {
+        patch(m, { unread: m.unread });
+        if (!m.unread) count(m, -1);
+      });
+    },
   };
 
-  // j / k to move, e archive, s star, u unread, # delete. Ignored while typing.
+  // The keyboard can move past the edge of the list: keep the open row in view.
+  useEffect(() => {
+    if (open) rows.current?.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest" });
+  }, [open?.account, open?.id]);
+
+  // j / k to move, / to search, e archive, s star, u unread, # delete. Ignored while typing.
   const keys = useRef({ msgs, open, act, setOpen });
   keys.current = { msgs, open, act, setOpen };
   useEffect(() => {
@@ -170,9 +283,10 @@ function MailPane({ accounts, colors, showAccount }: { accounts: string[]; color
       if (e.defaultPrevented || e.isComposing || t.closest("input, textarea, select, [contenteditable], [role=dialog]") || e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.repeat && ["#", "Delete", "e", "s", "u"].includes(e.key)) return;
       const { msgs, open, act, setOpen } = keys.current;
-      const i = open ? msgs.findIndex((m) => m.id === open.id) : -1;
+      const i = open ? msgs.findIndex((m) => sameMail(m, open)) : -1;
       if (e.key === "j" || e.key === "ArrowDown") setOpen(msgs[Math.min(i + 1, msgs.length - 1)] ?? null);
       else if (e.key === "k" || e.key === "ArrowUp") setOpen(msgs[Math.max(i - 1, 0)] ?? null);
+      else if (e.key === "/") search.current?.focus();
       else if (!open) return;
       else if (e.key === "e") void act.archive(open);
       else if (e.key === "s") void act.star(open);
@@ -186,16 +300,44 @@ function MailPane({ accounts, colors, showAccount }: { accounts: string[]; color
   }, []);
 
   const errs = Object.entries(errors);
+  // Still showing the last list while a new search or folder loads.
+  const stale = page.key !== key;
   return (
     <>
       <section className="mail-list" aria-label="Messages">
         <div className="mail-tools">
           <div className="search">
             <Search width={15} />
-            <input className="field" placeholder="Search mail, e.g. from:amazon invoice" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search mail" />
+            <input
+              ref={search}
+              className="field"
+              placeholder="Search mail, e.g. from:amazon invoice"
+              title="Press / to search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                if (q) setQ("");
+                else e.currentTarget.blur();
+              }}
+              aria-label="Search mail"
+            />
+            {q && (
+              <button
+                className="search-clear"
+                aria-label="Clear search"
+                title="Clear (Esc)"
+                onClick={() => {
+                  setQ("");
+                  search.current?.focus();
+                }}
+              >
+                <X />
+              </button>
+            )}
           </div>
           <div className="row">
-            <Seg label="Folder" value={folder} onChange={setFolder} options={FOLDERS} />
+            <Seg label="Folder" value={folder} onChange={onFolder} options={FOLDERS} />
             <span className="grow" />
             <button className="icon-btn" aria-label="Refresh" title="Refresh" onClick={() => void load()} disabled={loading}>
               <RefreshCw className={loading ? "spin" : ""} />
@@ -205,30 +347,36 @@ function MailPane({ accounts, colors, showAccount }: { accounts: string[]; color
         {errs.map(([a, e]) => (
           <SyncNotice key={a} account={a} error={e} onSignedIn={() => void load()} />
         ))}
-        <ul className="mail-rows">
-          {loading && msgs.length === 0 && (
-            <li className="empty">
-              <Spinner />
-            </li>
-          )}
+        <ul className={`mail-rows ${stale ? "stale" : ""}`} ref={rows} aria-busy={loading}>
+          {loading && msgs.length === 0 && <MailSkeleton />}
           {!loading && msgs.length === 0 && errs.length === 0 && (
             <li className="empty">
               <p>{q ? `Nothing matches “${q}”.` : "Nothing here. Inbox zero, or close to it."}</p>
             </li>
           )}
-          {msgs.map((m) => (
-            <li key={m.account + m.id}>
-              <button className={`mail-row ${m.unread ? "unread" : ""} ${open?.id === m.id ? "on" : ""}`} onClick={() => setOpen(m)}>
-                {showAccount && <span className="acct-bar" style={{ background: colors[m.account] }} aria-hidden />}
-                <span className="mail-from truncate">{m.from_name || m.from}</span>
-                <span className="mail-date num">{mailDate(m.date, now)}</span>
-                <span className="mail-subj truncate">
-                  {m.starred && <Star className="star" aria-label="Starred" />}
-                  {m.has_attachment && <Paperclip className="faint clip-ic" aria-label="Has attachment" />}
-                  {m.subject || "(no subject)"}
-                </span>
-                <span className="mail-snip truncate">{m.snippet}</span>
-              </button>
+          {runs(msgs, (m) => mailHeading(m.date, now)).map((g) => (
+            <li key={g.heading + g.items[0].account + g.items[0].id}>
+              <h3 className="day-h">{g.heading}</h3>
+              <ul>
+                {g.items.map((m) => {
+                  const on = !!open && sameMail(m, open);
+                  return (
+                    <li key={m.account + m.id}>
+                      <button className={`mail-row ${m.unread ? "unread" : ""} ${on ? "on" : ""}`} aria-current={on} onClick={() => setOpen(m)}>
+                        {showAccount && <span className="acct-bar" style={{ background: colors[m.account] }} title={m.account} />}
+                        <span className="mail-from truncate">{m.from_name || m.from}</span>
+                        <span className="mail-date num">{mailDate(m.date, now)}</span>
+                        <span className="mail-subj truncate">
+                          {m.starred && <Star className="star" aria-label="Starred" />}
+                          {m.has_attachment && <Paperclip className="faint clip-ic" aria-label="Has attachment" />}
+                          {m.subject || "(no subject)"}
+                        </span>
+                        <span className="mail-snip truncate">{m.snippet}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             </li>
           ))}
           {Object.keys(pages).length > 0 && msgs.length > 0 && (
@@ -242,15 +390,59 @@ function MailPane({ accounts, colors, showAccount }: { accounts: string[]; color
       </section>
       <section className="reader" aria-label="Message">
         {open ? (
-          <Reader key={open.account + open.id} m={open} act={act} onRead={() => patch(open.id, { unread: false })} />
+          <Reader
+            key={open.account + open.id}
+            m={open}
+            act={act}
+            onRead={() => {
+              if (open.unread) count(open, -1);
+              patch(open, { unread: false });
+            }}
+          />
         ) : (
           <div className="empty faint">
             <MailOpen width={28} height={28} />
-            <p>Pick a message. J and K move, E archives, S stars, U marks unread.</p>
+            <p>Pick a message to read it here.</p>
+            <ul className="keys" aria-label="Keyboard shortcuts">
+              {SHORTCUTS.map(([k, what]) => (
+                <li key={what}>
+                  <kbd>{k}</kbd> {what}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </section>
     </>
+  );
+}
+
+const SHORTCUTS = [
+  ["J", "next"],
+  ["K", "previous"],
+  ["E", "archive"],
+  ["S", "star"],
+  ["U", "mark unread"],
+  ["#", "bin"],
+  ["/", "search"],
+];
+
+const sameMail = (a: MessageSummary, b: MessageSummary) => a.id === b.id && a.account === b.account;
+const bodyKey = (m: MessageSummary) => `mail:${m.account}:${m.id}`;
+const byDate = (list: MessageSummary[]) => list.sort((a, b) => b.date - a.date);
+
+/** Row-shaped placeholders, so the list doesn't jump when mail arrives. */
+function MailSkeleton() {
+  return (
+    <li className="skeleton" role="status" aria-label="Loading mail">
+      {Array.from({ length: 7 }, (_, i) => (
+        <div key={i} className="mail-row">
+          <i style={{ width: `${38 + ((i * 17) % 25)}%` }} />
+          <i style={{ width: `${62 + ((i * 23) % 30)}%` }} />
+          <i style={{ width: "92%" }} />
+        </div>
+      ))}
+    </li>
   );
 }
 
@@ -266,11 +458,11 @@ function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: (
       live.current = false;
     };
   }, []);
-  const full = useAsync<FullMessage>(async () => {
+  const full = useCached<FullMessage>(bodyKey(m), async () => {
     const f = await api.mailGet(m.account, m.id);
     if (live.current) onRead();
     return f;
-  }, []);
+  });
   const f = full.data;
   return (
     <article className="msg">
@@ -298,7 +490,7 @@ function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: (
         <h1 className="msg-subj">{m.subject || "(no subject)"}</h1>
         <div className="msg-meta">
           <span className="msg-avatar" aria-hidden>
-            {(m.from_name || m.from).slice(0, 1).toUpperCase()}
+            {initials(m.from_name || m.from)}
           </span>
           <div className="grow">
             <div className="truncate">
@@ -309,7 +501,7 @@ function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: (
               {f?.cc ? `, cc ${f.cc}` : ""}
             </div>
           </div>
-          <span className="faint num">{new Date(m.date).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>
+          <span className="faint num">{`${dayShort(m.date)}, ${time(m.date)}`}</span>
         </div>
         {f && f.attachments.length > 0 && (
           <div className="msg-files">
@@ -322,7 +514,7 @@ function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: (
           </div>
         )}
       </header>
-      {full.error && <Notice>{friendlySyncError(full.error)}</Notice>}
+      {full.error && !f && <Notice>{friendlySyncError(full.error)}</Notice>}
       {!f && !full.error && (
         <div className="empty">
           <Spinner />
@@ -341,7 +533,8 @@ const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt
  *  senders can't tell when you opened their email. */
 function MailBody({ html, text, from }: { html: string; text: string; from: string }) {
   const ref = useRef<HTMLIFrameElement>(null);
-  const [h, setH] = useState(400);
+  const watch = useRef<ResizeObserver | null>(null);
+  const [h, setH] = useState(120);
   const { s, set } = useSettings();
   const trusted: string[] = (() => {
     try {
@@ -369,10 +562,16 @@ function MailBody({ html, text, from }: { html: string; text: string; from: stri
       const href = a.getAttribute("href") ?? "";
       if (/^(https?:|mailto:)/i.test(href)) void openUrl(href);
     });
-    const fit = () => setH(Math.max(200, d.documentElement.scrollHeight));
+    // The body's own height, not the document's: that is never less than the
+    // frame, so a short email would keep the tall frame it started with. The
+    // observer follows images loading and the window changing width.
+    const fit = () => setH(Math.max(120, Math.ceil(d.body.getBoundingClientRect().height)));
     fit();
-    d.querySelectorAll("img").forEach((img) => img.addEventListener("load", fit));
+    watch.current?.disconnect();
+    watch.current = new ResizeObserver(fit);
+    watch.current.observe(d.body);
   };
+  useEffect(() => () => watch.current?.disconnect(), []);
   return (
     <>
       {remote && !load && (

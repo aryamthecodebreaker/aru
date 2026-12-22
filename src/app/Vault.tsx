@@ -5,11 +5,12 @@ import { renderNote } from "../lib/note";
 import { ChevronRight, Eye, FileText, Folder, FolderMinus, FolderOpen, FolderPlus, PenLine, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errText, type VaultNode } from "../lib/api";
-import { useAsync, useDebounced, useSettings } from "../lib/hooks";
+import { useAsync, useCached, useDebounced, useSettings } from "../lib/hooks";
+import { IS_MAC } from "../lib/platform";
 import { Notice, Spinner } from "../ui/controls";
 
 export function VaultView() {
-  const vaults = useAsync(() => api.vaultList(), []);
+  const vaults = useCached("vaults", () => api.vaultList());
   const { s, set } = useSettings();
   const list = vaults.data ?? [];
   // The vault you last had open, else the first one.
@@ -63,10 +64,30 @@ export function VaultView() {
   );
 }
 
+const SWITCH_HINT = `Switch between reading and editing (${IS_MAC ? "⌘E" : "Ctrl+E"})`;
+
+const lastNoteKey = (root: string) => `aru.vaultNote:${root}`;
+
+const hasNote = (nodes: VaultNode[], rel: string): boolean => nodes.some((n) => (n.dir ? hasNote(n.children, rel) : n.rel === rel));
+
 /** Tree, search and editor for one vault. Keyed by the vault, so switching starts fresh. */
 function VaultPane({ root, onRemove, children }: { root: string; onRemove: () => void; children: ReactNode }) {
-  const tree = useAsync(() => api.vaultTree(root), [root]);
+  const tree = useCached(`vault:${root}`, () => api.vaultTree(root));
   const [picked, setPicked] = useState<string | null>(null);
+  // A note just made here opens ready to type in; any other opens to read.
+  const [made, setMade] = useState<string | null>(null);
+  const pick = (rel: string) => {
+    setPicked(rel);
+    localStorage.setItem(lastNoteKey(root), rel);
+  };
+  // Back to the note that was open last time, if it's still there.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!tree.data || resumed.current) return;
+    resumed.current = true;
+    const last = localStorage.getItem(lastNoteKey(root));
+    if (last && hasNote(tree.data, last)) setPicked((now) => now ?? last);
+  }, [tree.data, root]);
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim(), 300);
   const hits = useAsync(() => (dq ? api.vaultSearch(root, dq) : Promise.resolve([])), [dq, root]);
@@ -108,7 +129,8 @@ function VaultPane({ root, onRemove, children }: { root: string; onRemove: () =>
             setCreating(false);
             if (!rel) return;
             await tree.reload();
-            setPicked(rel);
+            setMade(rel);
+            pick(rel);
           }}
         />
       )}
@@ -122,22 +144,22 @@ function VaultPane({ root, onRemove, children }: { root: string; onRemove: () =>
             {!hits.loading && !hits.error && q.trim() === dq && hits.data?.length === 0 && <li className="muted pad">No notes mention “{dq}”.</li>}
             {!hits.loading && !hits.error && q.trim() === dq && hits.data?.map((h, i) => (
               <li key={h.rel + i}>
-                <button className={`hit ${picked === h.rel ? "on" : ""}`} onClick={() => setPicked(h.rel)}>
+                <button className={`hit ${picked === h.rel ? "on" : ""}`} onClick={() => pick(h.rel)}>
                   <span className="truncate">{h.rel.replace(/\.md$/i, "")}</span>
-                  <span className="faint hit-line">{h.line}</span>
+                  <span className="faint hit-line"><Marked text={h.line} find={dq} /></span>
                 </button>
               </li>
             ))}
           </ul>
         ) : tree.data ? (
-          <Tree nodes={tree.data} picked={picked} onPick={setPicked} depth={0} />
+          <Tree nodes={tree.data} picked={picked} onPick={pick} depth={0} />
         ) : (
           <Spinner />
         )}
       </div>
       </aside>
       {picked ? (
-        <Editor key={picked} root={root} rel={picked} />
+        <Editor key={picked} root={root} rel={picked} start={picked === made ? "edit" : "read"} />
       ) : (
         <div className="empty faint">
           <FileText width={28} height={28} />
@@ -148,23 +170,37 @@ function VaultPane({ root, onRemove, children }: { root: string; onRemove: () =>
   );
 }
 
+/** `text` with each `find` marked, whatever its case. */
+function Marked({ text, find }: { text: string; find: string }) {
+  const safe = find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!safe) return <>{text}</>;
+  // Splitting on a group keeps the matches: they are the odd parts.
+  return (
+    <>
+      {text.split(new RegExp(`(${safe})`, "gi")).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}
+    </>
+  );
+}
+
 function Tree({ nodes, picked, onPick, depth }: { nodes: VaultNode[]; picked: string | null; onPick: (r: string) => void; depth: number }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  // A folder holding the open note starts open, until it's closed by hand.
+  const isOpen = (rel: string) => open[rel] ?? !!picked?.startsWith(`${rel}/`);
   return (
     <ul className="list tree" role={depth === 0 ? "tree" : "group"}>
       {nodes.map((n) =>
         n.dir ? (
-          <li key={n.rel} role="treeitem" aria-expanded={!!open[n.rel]}>
-            <button className="tree-row" style={{ paddingLeft: 6 + depth * 14 }} onClick={() => setOpen((o) => ({ ...o, [n.rel]: !o[n.rel] }))}>
-              <ChevronRight className={`chev ${open[n.rel] ? "open" : ""}`} aria-hidden />
+          <li key={n.rel} role="treeitem" aria-expanded={isOpen(n.rel)}>
+            <button className="tree-row" style={{ paddingLeft: 6 + depth * 14 }} onClick={() => setOpen((o) => ({ ...o, [n.rel]: !isOpen(n.rel) }))}>
+              <ChevronRight className={`chev ${isOpen(n.rel) ? "open" : ""}`} aria-hidden />
               <Folder aria-hidden className="faint" />
               <span className="truncate">{n.name}</span>
             </button>
-            {open[n.rel] && <Tree nodes={n.children} picked={picked} onPick={onPick} depth={depth + 1} />}
+            {isOpen(n.rel) && <Tree nodes={n.children} picked={picked} onPick={onPick} depth={depth + 1} />}
           </li>
         ) : (
           <li key={n.rel} role="treeitem">
-            <button className={`tree-row ${picked === n.rel ? "on" : ""}`} style={{ paddingLeft: 26 + depth * 14 }} onClick={() => onPick(n.rel)}>
+            <button className={`tree-row ${picked === n.rel ? "on" : ""}`} style={{ paddingLeft: 26 + depth * 14 }} aria-current={picked === n.rel} onClick={() => onPick(n.rel)}>
               <span className="truncate">{n.name}</span>
             </button>
           </li>
@@ -199,10 +235,10 @@ function NewNote({ root, onDone }: { root: string; onDone: (rel: string | null) 
   );
 }
 
-function Editor({ root, rel }: { root: string; rel: string }) {
+function Editor({ root, rel, start }: { root: string; rel: string; start: "edit" | "read" }) {
   const file = useAsync(() => api.vaultRead(root, rel), []);
   const [body, setBody] = useState<string | null>(null);
-  const [mode, setMode] = useState<"edit" | "read">("read");
+  const [mode, setMode] = useState(start);
   const [state, setState] = useState<"saved" | "saving" | "error">("saved");
   const [err, setErr] = useState<string | null>(null);
   const text = body ?? file.data ?? "";
@@ -252,6 +288,16 @@ function Editor({ root, rel }: { root: string; rel: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "e" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      setMode((m) => (m === "edit" ? "read" : "edit"));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const html = useMemo(() => (mode === "read" ? renderNote(text) : ""), [text, mode]);
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
 
@@ -270,13 +316,13 @@ function Editor({ root, rel }: { root: string; rel: string }) {
             ))}
         </span>
         <span className="faint num">
-          {words} words · {state === "saving" ? "saving" : state === "error" ? <span className="err">not saved</span> : "saved"}
+          {words} {words === 1 ? "word" : "words"} · {state === "saving" ? "saving" : state === "error" ? <span className="err">not saved</span> : "saved"}
         </span>
         <div className="seg" role="group" aria-label="Mode">
-          <button aria-pressed={mode === "read"} onClick={() => setMode("read")}>
+          <button aria-pressed={mode === "read"} title={SWITCH_HINT} onClick={() => setMode("read")}>
             <Eye width={14} /> Read
           </button>
-          <button aria-pressed={mode === "edit"} onClick={() => setMode("edit")}>
+          <button aria-pressed={mode === "edit"} title={SWITCH_HINT} onClick={() => setMode("edit")}>
             <PenLine width={14} /> Edit
           </button>
         </div>
