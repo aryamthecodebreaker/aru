@@ -144,7 +144,7 @@ export function CommandBar(props: {
   flash: (title: string, body: string) => void;
 }) {
   const { agents, events, accounts } = useNotch();
-  const [q, setQ] = useState("");
+  const [q, setQuery] = useState("");
   // Commands nobody knows about don't exist: rotate one example at a time
   // through the placeholder and the footer while the box is empty.
   const [tip, setTip] = useState(() => Math.floor(Math.random() * TRY.length));
@@ -561,10 +561,11 @@ export function CommandBar(props: {
   const ids = items.map((it) => it.id);
   const sel = selectedIndex(ids, pick);
   // A new or edited query starts fresh at the top result.
-  useEffect(() => {
+  const setQ = (value: string) => {
+    setQuery(value);
     setPick(NO_PICK);
     setNotice("");
-  }, [q]);
+  };
   // Results re-ranked under a deliberate choice: follow it by id, or drop it.
   useEffect(() => {
     const next = reconcile(ids, pick);

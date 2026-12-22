@@ -18,7 +18,11 @@ const HOST = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
 
 function HostsEditor({ flash }: ToolCtx) {
   const [file, setFile] = useState<HostsFile | null>(null);
-  const [lines, setLines] = useState<Line[]>([]);
+  const [draft, setLines] = useState<Line[]>([]);
+  // Keep unfinished separators in the input, but never validate or save empty aliases.
+  const lines = useMemo(() => draft.map((line) =>
+    line.kind === "entry" ? { ...line, names: line.names.filter(Boolean) } : line
+  ), [draft]);
   const [q, setQ] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -98,9 +102,9 @@ function HostsEditor({ flash }: ToolCtx) {
             <input className={`field hosts-ip ${looksIp(e.address.trim()) ? "" : "bad"}`} value={e.address} onChange={(ev) => edit(i, { address: ev.target.value.trim() })} aria-label="Address" spellCheck={false} />
             <input
               className="field grow"
-              value={e.names.join(" ")}
+              value={draft[i].kind === "entry" ? draft[i].names.join(" ") : ""}
               placeholder="host names, space between"
-              onChange={(ev) => edit(i, { names: ev.target.value.split(/\s+/).filter(Boolean) })}
+              onChange={(ev) => edit(i, { names: ev.target.value.split(/\s/) })}
               aria-label="Host names"
               spellCheck={false}
             />

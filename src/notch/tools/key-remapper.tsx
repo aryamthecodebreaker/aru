@@ -31,8 +31,21 @@ function KeyRemapper({ flash }: ToolCtx) {
 
   const apply = () => api.tool("key-remapper", "apply").catch((e) => flash(errText(e)));
   const save = async (next: Rule[]) => {
-    await setRules(next);
-    await apply();
+    try {
+      await setRules(next);
+      await apply();
+    } catch (e) {
+      flash(errText(e));
+    }
+  };
+  const remove = (index: number) => {
+    if (editing === index) {
+      setDraft(blank);
+      setEditing(null);
+    } else if (editing != null && index < editing) {
+      setEditing(editing - 1);
+    }
+    void save(rules.filter((_, i) => i !== index));
   };
   const problem = draft.from.key || draft.to.key ? ruleProblem(draft, rules, editing, IS_MAC) : null;
   const add = () => {
@@ -46,7 +59,7 @@ function KeyRemapper({ flash }: ToolCtx) {
   return (
     <div className="kr">
       <div className="row">
-        <Switch on={on} onChange={(v) => void set(`${K}on`, v ? "1" : "0").then(apply)} label="Remaps on" />
+        <Switch on={on} onChange={(v) => void set(`${K}on`, v ? "1" : "0").then(apply).catch((e) => flash(errText(e)))} label="Remaps on" />
         <span className="muted grow">{on ? "Remaps are on" : "Remaps are paused"}</span>
         {rules.length === 0 &&
           IDEAS.map((i) => (
@@ -91,7 +104,7 @@ function KeyRemapper({ flash }: ToolCtx) {
               <span className="faint">{r.app ? `only in ${r.app}` : "everywhere"}</span>
               {isPlain(r.from) && !isPlain(r.to) && <span className="faint">(held keys hold the shortcut)</span>}
             </button>
-            <button className="icon-btn" aria-label={`Delete ${comboName(r.from, IS_MAC)}`} onClick={() => void save(rules.filter((_, j) => j !== i))}>
+            <button className="icon-btn" aria-label={`Delete ${comboName(r.from, IS_MAC)}`} onClick={() => remove(i)}>
               <Trash2 />
             </button>
           </li>
