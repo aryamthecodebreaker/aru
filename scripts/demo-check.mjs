@@ -232,6 +232,8 @@ await scenario("update-retry", "w=notch&fixture=update-retry", async (page) => {
   const wait = (label) => version.filter({ hasText: label }).waitFor({ timeout: 2500 });
   await version.click();
   await wait("Retry check");
+  // Aru's own tooltip holds the title while the pointer is on it.
+  await page.mouse.move(5, 700);
   if (!(await version.getAttribute("title")).includes("GitHub")) return "check failure has no explanation";
   await version.click();
   await wait("Update to v0.2.5");

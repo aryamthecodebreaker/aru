@@ -3,7 +3,7 @@ import { Music, Video, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { joinableCalls, nowOrNext, revalidate, type Call } from "../../lib/calls";
 import { TOOLS } from "../tools";
-import { listedHere, runsHere } from "../tools/types";
+import { runsHere } from "../tools/types";
 import { AGENT_APP, api } from "../../lib/api";
 import { duration, money, relative, time } from "../../lib/format";
 import { dayBounds, todayMoney } from "../../lib/moneytoday";
@@ -80,7 +80,7 @@ export function HomePanel({ go }: PanelProps) {
               </p>
             </>
           ) : (
-            <p className="muted">{d.accounts.length ? (d.calStatus?.attention.length ? "Nothing on the calendars that loaded." : "No meetings in the next 7 days.") : "Nothing coming up. Add events in Calendar, or connect your email."}</p>
+            <p className="muted">{d.accounts.length ? (d.calStatus?.attention.length ? "Nothing on the calendars that loaded." : "No meetings in the next 7 days.") : "Nothing planned. Add an event or connect your calendar."}</p>
           )}
           {!!d.calStatus?.attention.length && <p className="faint">{needsAttention(d.calStatus.attention.length)}: open to fix</p>}
         </button>
@@ -108,7 +108,7 @@ export function HomePanel({ go }: PanelProps) {
       <button className="bay" onClick={() => go("money")}>
         <h2 className="bay-h">Today's money</h2>
         {!d.accounts.length ? (
-          <p className="muted">Add your email in Settings to read receipts.</p>
+          <p className="muted">Shows what you spent today once your email is connected.</p>
         ) : daySum.error ? (
           <p className="muted">Today's total is unavailable.</p>
         ) : today ? (
@@ -164,7 +164,7 @@ export function HomePanel({ go }: PanelProps) {
             ))}
         </div>
         <p className="muted">
-          <Wrench width={12} height={12} /> {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id)).length} of {TOOLS.filter((t) => listedHere(t) && features.toolOn(t.id)).length} ready
+          <Wrench width={12} height={12} /> {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id)).length} small tools for your desktop
         </p>
       </button>
       <div className="home-look" role="group" aria-label="Notch style">

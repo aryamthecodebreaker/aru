@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { canDraw } from "../../lib/emoji";
 import { api, errText, type Clip, type Converted, type FontInfo } from "../../lib/api";
 import { fontCss, fontDetail, fontStyle } from "../../lib/font";
 import { isUrl, relative, textMeta } from "../../lib/format";
@@ -499,8 +500,8 @@ export function EmojiPanel() {
   const shown = useMemo(() => {
     if (!all) return [];
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (words.length) return all.filter((e) => words.every((w) => e.label.toLowerCase().includes(w) || e.tags?.some((x) => x.startsWith(w)))).slice(0, 160);
-    return all.filter((e) => e.group === group);
+    if (words.length) return all.filter((e) => words.every((w) => e.label.toLowerCase().includes(w) || e.tags?.some((x) => x.startsWith(w))) && canDraw(e.unicode)).slice(0, 160);
+    return all.filter((e) => e.group === group && canDraw(e.unicode));
   }, [all, q, group]);
   const pick = async (u: string) => {
     if (await copy(u)) void setRecent([u, ...recent.filter((x) => x !== u)].slice(0, 24));

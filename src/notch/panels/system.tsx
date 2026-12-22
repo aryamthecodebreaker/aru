@@ -938,6 +938,16 @@ export function WeatherPanel() {
   );
 }
 
+/** Cities to offer before anything is typed, guessed from the clock's time
+ *  zone alone: nothing is looked up until one is clicked. */
+function nearCities(): string[] {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // One zone, many big cities: naming only Kolkata would miss most of India.
+  if (zone === "Asia/Kolkata" || zone === "Asia/Calcutta") return ["Delhi", "Mumbai", "Bengaluru", "Hyderabad", "Chennai", "Kolkata", "Pune"];
+  const city = /^(?!Etc\/).+\/(.+)$/.exec(zone ?? "")?.[1];
+  return city ? [city.replace(/_/g, " ")] : [];
+}
+
 export function CitySearch({
   onDone,
   onCancel,
@@ -973,6 +983,15 @@ export function CitySearch({
           </button>
         )}
       </div>
+      {!q.trim() && (
+        <div className="row city-near">
+          {nearCities().map((c) => (
+            <button key={c} className="btn sm" onClick={() => setQ(c)}>
+              {c}
+            </button>
+          ))}
+        </div>
+      )}
       {q.trim().length >= 2 && (!current || res.loading) && <Spinner />}
       {(err || (current && res.error)) && <Notice>{err ?? res.error}</Notice>}
       {current && !res.loading && !res.error && res.data?.query === dq && res.data.places.length === 0 && (

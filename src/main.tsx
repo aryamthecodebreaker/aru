@@ -1,11 +1,13 @@
 import { createRoot } from "react-dom/client";
 import "./styles/base.css";
+import { installTips } from "./ui/tips";
 
 // One bundle, two windows: the notch loads `index.html?w=notch`.
 const which = new URLSearchParams(location.search).get("w");
 const notch = which === "notch";
 const root = createRoot(document.getElementById("root")!);
 
+if (which !== "overlay") installTips();
 if (which === "overlay") {
   // See-through window over a screen for the screen and mouse tools.
   document.documentElement.classList.add("overlay");

@@ -662,6 +662,9 @@ button.dropzone:hover {
   background: var(--ink-2);
 }
 .heat i.today {
+  box-shadow: inset 0 0 0 1px var(--amber);
+}
+.heat i.on.today {
   background: var(--amber);
   opacity: 1;
 }
@@ -921,6 +924,9 @@ button.dropzone:hover {
   display: grid;
   gap: 10px;
   max-width: 460px;
+}
+.city-near {
+  flex-wrap: wrap;
 }
 .city-opt {
   width: 100%;

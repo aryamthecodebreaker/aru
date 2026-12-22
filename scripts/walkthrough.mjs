@@ -161,6 +161,10 @@ try {
   const openTools = async () => {
     await notch.locator("button.apps-btn").click();
     await notch.locator(".apps-grid .app-tile").filter({ has: notch.getByText("Tools", { exact: true }) }).click();
+    await sleep(400);
+    // Tools comes back to the tool you had open.
+    const back = notch.getByRole("button", { name: "All tools", exact: true });
+    if (await back.count()) await back.click();
     await notch.locator(".tool-tile").first().waitFor({ timeout: 5000 });
   };
   await openTools();
@@ -173,7 +177,7 @@ try {
       if (await notch.locator(".tool-screen-body").count()) {
         for (const f of await look(notch, ".board")) problem(`tool ${id}`, f);
         await picture(notch, `05-tool-${id}`, ".board");
-        await notch.locator(".tool-screen-body").press("Escape");
+        await notch.getByRole("button", { name: "All tools", exact: true }).click();
       } else {
         // It ran at once or jumped to another panel: show what a person sees.
         desktop("shot", `${OUT}/05-tool-${id}-screen.jpg`);

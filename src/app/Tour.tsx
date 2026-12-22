@@ -1,37 +1,13 @@
 import { emit } from "@tauri-apps/api/event";
-import {
-  ArrowUp,
-  Bot,
-  CalendarDays,
-  Check,
-  ClipboardList,
-  Gauge,
-  House,
-  IndianRupee,
-  Inbox,
-  LayoutGrid,
-  Music,
-  NotebookPen,
-  PackageOpen,
-  Pin,
-  Pipette,
-  Search,
-  Settings,
-  StickyNote,
-  Timer,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowUp, Bot, Check, Inbox, LayoutGrid, Pin, Search, Timer } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { useEvent } from "../lib/hooks";
-import { createStore } from "../lib/store";
+import { THIS_COMPUTER } from "../lib/platform";
 import { prettyHotkey } from "../notch/command";
+import { PANELS, panelById } from "../notch/panels";
+import { ConnectClaude } from "../notch/panels/ai";
 import { Led } from "../ui/Led";
-
-/** Open from anywhere (Settings has "Show the tour again"). */
-export const tourOpen = createStore(false);
-
-export const TOUR_DONE = "tour.done";
 
 const mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent);
 const TRAY = mac ? "menu bar icon" : "tray icon";
@@ -42,32 +18,22 @@ type Step = { id: string; board: string; title: string; body: ReactNode };
 /** Pokes the notch so it shows a short LED message, as if it's waving. */
 const wave = (title: string, body: string) => void emit("notch:alert", { kind: "tour", title, body, art: null }).catch(() => {});
 
-const PANELS: [LucideIcon, string, string][] = [
-  [House, "Home", "Your day at a glance"],
-  [Bot, "Agents", "Claude Code, Codex, Antigravity, T3 Code, ZCode: working, waiting on you, done"],
-  [Music, "Now playing", "Controls for whatever is playing"],
-  [Timer, "Timers", "Countdowns, focus blocks, water"],
-  [ClipboardList, "Clipboard", "Everything you copied lately"],
-  [PackageOpen, "Shelf", "Drop files on the notch to keep them handy"],
-  [StickyNote, "Notes", "Scratchpad, notes and snippets"],
-  [Pipette, "Colour picker", "Grab any colour on screen"],
-  [Gauge, "AI usage", "Claude and Codex limits"],
-];
-
-const VIEWS: [LucideIcon, string, string][] = [
-  [Inbox, "Inbox", "All your mail in one list"],
-  [CalendarDays, "Calendar", "Your week, from any calendar link"],
-  [IndianRupee, "Money", "Spending, read from bank emails"],
-  [Gauge, "AI usage", "How much of your AI plans you've used"],
-  [NotebookPen, "Vault", "Your Obsidian notes"],
-  [Settings, "Settings", "Notch position, alerts, accounts"],
+/** A few to start with, minus any this system leaves out. */
+const FIRST: [id: string, what: string][] = [
+  ["home", "Your day at a glance"],
+  ["agents", "Claude Code, Codex and others: when they need you"],
+  ["media", "Controls for whatever is playing"],
+  ["timers", "Countdowns, focus blocks, water"],
+  ["clipboard", "Everything you copied lately"],
+  ["shelf", "Drop files on the notch to keep them handy"],
+  ["tools", "Small power tools: text grab, colour picker, window layouts"],
 ];
 
 /**
  * First-run tour: a small departure board over the main window that points
- * at the notch, waits for one hover, shows the panels and this window, and
- * ends on optional first things to try (a timer, Agents, email). Skip and
- * Esc just close it; email setup opens only when asked for.
+ * at the notch, waits for one hover, shows the panels and the search, and
+ * ends on optional first things to set up (a timer, email, Claude Code). Skip
+ * and Esc just close it; email setup opens only when asked for.
  */
 export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
   const [i, setI] = useState(0);
@@ -92,6 +58,7 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
   const next = useRef<HTMLButtonElement>(null);
   useEvent("tour:notch-opened", () => setOpened(true));
   // The command bar's shortcut is whichever one was free on this PC.
+  const [claude, setClaude] = useState(false);
   const [hotkey, setHotkey] = useState<string | null>(null);
   useEffect(() => {
     api
@@ -102,24 +69,13 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
 
   const steps: Step[] = [
     {
-      id: "welcome",
-      board: "WELCOME",
-      title: "Aru lives at the top of your screen",
-      body: (
-        <p>
-          Aru is a small notch that hangs from the top edge of your screen. Glance at it for the time, weather, your next meeting and what's playing. Hover it for quick
-          tools. This window holds the bigger things. The tour takes under a minute.
-        </p>
-      ),
-    },
-    {
       id: "notch",
       board: "LOOK UP",
-      title: "That black pill at the top is the notch",
+      title: "Aru lives at the top of your screen",
       body: (
         <>
           <p className="tour-up">
-            <ArrowUp aria-hidden /> It's waving at you right now. It flips through the time, weather, battery and what's next on its own.
+            <ArrowUp aria-hidden /> See the black pill waving at you? That's the notch. It shows the time, weather, what's playing and what's next on its own.
           </p>
           <ul className="tour-tips">
             <li>Drag it along the top edge to move it.</li>
@@ -132,10 +88,10 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
     {
       id: "hover",
       board: "HOVER TO OPEN",
-      title: "Rest your mouse on the notch",
+      title: "Rest your mouse on it",
       body: (
         <>
-          <p>Move your pointer onto the pill and hold it there for a moment. A board drops down. Move away and it folds back up.</p>
+          <p>Hold your pointer on the pill for a moment and a board drops down. Move away and it folds back up.</p>
           <div className={`tour-status ${opened ? "ok" : ""}`} role="status">
             {opened ? (
               <>
@@ -151,9 +107,6 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
             <li>
               <Pin aria-hidden /> Pin keeps the board open while you work in it.
             </li>
-            <li>
-              <LayoutGrid aria-hidden /> Apps shows every panel at once.
-            </li>
           </ul>
         </>
       ),
@@ -164,8 +117,21 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
       title: "The board has a panel for everything small",
       body: (
         <>
-          <p>Switch panels from the dock along the bottom of the board. A few to start with:</p>
-          <List rows={PANELS} />
+          <p>
+            Switch with the icons along the bottom. <LayoutGrid aria-hidden className="tour-inline" /> Apps shows all {PANELS.length}, and pins your favourites there.
+          </p>
+          <ul className="tour-list">
+            {FIRST.map(([id, what]) => {
+              const p = panelById(id);
+              return p && (
+                <li key={id}>
+                  <p.icon aria-hidden />
+                  <b>{p.title}</b>
+                  <span className="faint">{what}</span>
+                </li>
+              );
+            })}
+          </ul>
         </>
       ),
     },
@@ -185,59 +151,75 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
                 Click <Search aria-hidden className="tour-inline" /> on the board and the notch turns into a search box.
               </>
             )}{" "}
-            Type to open an app, do a sum, start a timer or jump to a panel. Esc closes it.
+            Type an app's name to open it, or:
           </p>
-          <ul className="tour-tips">
-            <li>12*7 or 15% of 80 gives the answer; Enter copies it.</li>
-            <li>tea 5m starts a five minute timer.</li>
-            <li>:fire finds an emoji, note buy milk saves a note.</li>
+          <ul className="tour-list tour-type">
+            <li>
+              <b>12*7</b>
+              <span className="faint">does the sum; Enter copies it</span>
+            </li>
+            <li>
+              <b>tea 5m</b>
+              <span className="faint">starts a five minute timer</span>
+            </li>
+            <li>
+              <b>note buy milk</b>
+              <span className="faint">saves a note</span>
+            </li>
+            <li>
+              <b>:fire</b>
+              <span className="faint">finds an emoji</span>
+            </li>
           </ul>
-        </>
-      ),
-    },
-    {
-      id: "window",
-      board: "THIS WINDOW",
-      title: "This window is for the bigger things",
-      body: (
-        <>
-          <List rows={VIEWS} />
-          <p className="faint">
-            Open it from the Aru {TRAY} or the gear on the board. Closing it keeps Aru running.
-          </p>
         </>
       ),
     },
     {
       id: "start",
       board: "TRY IT",
-      title: "Try one thing, or just start",
+      title: "Set up what you want, or just start",
       body: (
         <>
-          <p>Everything you've seen works without an account. Pick something to try now, or press Done. You can do any of these later.</p>
-          <div className="tour-try">
-            {trial == null ? (
-              <button className="btn" onClick={() => void startTrial()}>
-                <Timer aria-hidden /> Start a 1-minute timer
-              </button>
-            ) : (
-              <div className="tour-status ok" role="status">
-                <Check aria-hidden /> Running. Look up: the notch counts it down, and it lives in the Timers panel.{" "}
-                <button className="btn ghost sm" onClick={() => void api.timerAction(trial, "cancel").then(() => setTrial(null)).catch(() => setTrial(null))}>
+          <p>All of this is optional, and stays on {THIS_COMPUTER}. You can do it later too.</p>
+          <ul className="tour-setup">
+            <li>
+              <Timer aria-hidden />
+              <div className="grow">
+                <b>Try a timer</b>
+                <span className="faint">{trial == null ? "One minute, counted down on the notch." : "Running. Look up: the notch counts it down."}</span>
+              </div>
+              {trial == null ? (
+                <button className="btn sm" onClick={() => void startTrial()}>
+                  Start
+                </button>
+              ) : (
+                <button className="btn sm" onClick={() => void api.timerAction(trial, "cancel").then(() => setTrial(null)).catch(() => setTrial(null))}>
                   Cancel it
                 </button>
-              </div>
-            )}
-          </div>
-          <ul className="tour-tips">
-            <li>
-              <Bot aria-hidden /> Coding with Claude Code, Codex or another agent app? Hover the notch and open Agents to see your sessions.
+              )}
             </li>
             <li>
-              <Inbox aria-hidden /> Want mail, calendar and money on the board? Connect email: Gmail signs in with Google, other mail uses an app password. It stays on
-              this computer. Later: Settings, Email accounts.
+              <Inbox aria-hidden />
+              <div className="grow">
+                <b>Mail, calendar and money</b>
+                <span className="faint">Gmail, Outlook, iCloud or any other mail.</span>
+              </div>
+              <button className="btn sm" onClick={() => onClose(true)}>
+                Connect email
+              </button>
+            </li>
+            <li>
+              <Bot aria-hidden />
+              <div className="grow">
+                <b>Coding with Claude Code?</b>
+                <span className="faint">
+                  {claude ? "Connected. Your sessions show in Agents." : "See your sessions and limits on the notch."}
+                </span>
+              </div>
+              {claude ? <Check aria-hidden /> : <ConnectClaude onDone={() => setClaude(true)} />}
             </li>
           </ul>
+          <p className="faint">Closing this window keeps Aru running. The gear on the board brings it back.</p>
         </>
       ),
     },
@@ -300,17 +282,12 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
             </button>
           )}
           {last ? (
-            <>
-              <button className="btn" onClick={() => onClose(true)}>
-                Connect email
-              </button>
-              <button ref={next} className="btn primary" onClick={() => onClose(false)}>
-                Done
-              </button>
-            </>
+            <button ref={next} className="btn primary" onClick={() => onClose(false)}>
+              Done
+            </button>
           ) : (
             <button ref={next} className="btn primary" onClick={() => setI(i + 1)}>
-              {i === 0 ? "Show me" : "Next"}
+              Next
             </button>
           )}
         </footer>
@@ -319,16 +296,3 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
   );
 }
 
-function List({ rows }: { rows: [LucideIcon, string, string][] }) {
-  return (
-    <ul className="tour-list">
-      {rows.map(([Icon, name, what]) => (
-        <li key={name}>
-          <Icon aria-hidden />
-          <b>{name}</b>
-          <span className="faint">{what}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}

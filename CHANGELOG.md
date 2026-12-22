@@ -4,6 +4,11 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Setting up Aru takes less reading.** The tour is five short steps instead of seven and ends with three things you can switch on right there: a timer, your email, Claude Code. New installs start with thirteen icons in the dock instead of every panel; Apps still shows them all, and your own dock stays as it is.
+- **Tooltips look like Aru and stay out of the way.** They no longer cover the button below or, on Linux, take its click.
+- Empty panels have a button that does the next thing. Mail and Money open the email setup itself, Calendar lets you add an event without an account, Weather suggests cities near you, and AI usage explains itself instead of showing zeros.
+- Emoji your system can't draw are left out instead of showing an empty box.
+
 ## [0.3.18](docs/releases/v0.3.18.md)
 
 - **Every tool in Tools is nicer to look at and quicker to use.** Tools sit in groups, tiles show what's switched on, arrow keys, Enter and Esc work, more tools fit without scrolling, and many keep what you typed when the notch closes.

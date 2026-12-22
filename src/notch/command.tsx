@@ -46,6 +46,7 @@ import { joinableCalls, revalidate, type Call } from "../lib/calls";
 import { parseTranslate } from "../lib/translate";
 import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
+import { canDraw } from "../lib/emoji";
 import { dropGuesses, emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useFeatures } from "../lib/features";
@@ -256,7 +257,7 @@ export function CommandBar(props: {
     // Emoji: ":fire"
     if (text.startsWith(":")) {
       const t = text.slice(1).toLowerCase();
-      const found = t ? (emoji ?? []).map((e) => ({ e, s: emojiScore(e, t) })).filter((x) => x.s > 0) : [];
+      const found = t ? (emoji ?? []).map((e) => ({ e, s: emojiScore(e, t) })).filter((x) => x.s > 0 && canDraw(x.e.unicode)) : [];
       // Best match first: ":fire" is 🔥, not "heart on fire".
       found.sort((a, b) => b.s - a.s || a.e.label.length - b.e.label.length);
       for (const { e, s } of found.slice(0, 30)) {

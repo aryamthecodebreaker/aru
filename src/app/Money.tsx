@@ -8,6 +8,7 @@ import { money, monthYear, time } from "../lib/format";
 import { useCached, useEvent, useNow, useSettings } from "../lib/hooks";
 import { Notice, Seg, Spinner } from "../ui/controls";
 import { Led } from "../ui/Led";
+import { setupOpen } from "./EmailSetup";
 
 const CATEGORIES = [
   "AI & software",
@@ -33,7 +34,7 @@ function monthRange(offset: number) {
   return { from: from.getTime() / 1000, to: to.getTime() / 1000, label: monthYear(from) };
 }
 
-export function MoneyView({ goSettings }: { goSettings: () => void }) {
+export function MoneyView() {
   const { s } = useSettings();
   const now = useNow(60_000);
   const [offset, setOffset] = useState(0);
@@ -42,6 +43,7 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
   const txns = useCached(`txns:${r.from}`, () => api.moneyList(r.from, r.to));
   const subs = useCached("subs", () => api.subs());
   const accounts = useCached("accounts", () => api.accounts());
+  useEvent("accounts:changed", () => void accounts.reload());
   const reload = () => void Promise.all([summary.reload(), txns.reload(), subs.reload()]);
   useEvent("money:changed", reload);
   const [syncing, setSyncing] = useState(false);
@@ -83,8 +85,8 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
       <div className="empty">
         <h3>Money comes from your inbox</h3>
         <p>Aru reads bank alerts, UPI receipts and invoices in your main inbox and turns them into a ledger. Nothing is sent anywhere.</p>
-        <button className="btn primary" onClick={goSettings}>
-          Add your email in Settings
+        <button className="btn primary" onClick={() => setupOpen.set(true)}>
+          Connect email
         </button>
       </div>
     );

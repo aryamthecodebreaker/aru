@@ -713,7 +713,7 @@ const FRESH_EMPTY: Record<string, unknown> = {
   money_recent: [],
   subs_list: [],
   usage_snapshot: { claude: null, codex: null, claude_connected: false, claude_plan: null, antigravity: null },
-  claude_stats: null,
+  claude_stats: { today: { messages: 0, input: 0, output: 0, cache_read: 0, tool_calls: 0 }, sessions_today: 0, days: [], streak: 0, active_days: 0, busiest: null, projects_week: [], projects_today: [] },
   clip_history: [],
   notes_list: [],
   water_get: { today: 0, goal: 8 },
