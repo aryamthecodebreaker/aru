@@ -4,6 +4,11 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **The main window feels quicker.** Inbox, Calendar and AI usage show what they last loaded straight away and refresh behind it. Switch sections with Ctrl+1 to Ctrl+6 (⌘ on Mac).
+- Inbox groups mail by day, sizes each message to its content and puts a message back if a change is refused. Calendar shows event times and lengths more clearly and keeps your draft when you click outside it.
+- Money groups purchases by day and shows monthly subscriptions per currency. Notes reopens the last note you had open.
+- Settings has a list of sections to jump to, setup and email sign-in steps are clearer, and the command bar opens with suggestions and hides unrelated matches.
+
 ## [0.3.16](docs/releases/v0.3.16.md)
 
 - **Tools look right again.** A broken stylesheet rule had stripped the layout from Window layouts, App sets, Key remapper, Share mouse, Command helper, Monitor controls, Window hopper, Hosts file, Registry viewer and Environment variables.
