@@ -180,6 +180,66 @@ await scenario("write-note-retry", "w=notch&fixture=note-retry", async (page) =>
   return "";
 });
 
+// Answers `command` `ms` later than the mock does, like a slow network.
+const slow = (page, command, ms) =>
+  page.evaluate(
+    ([command, ms]) => {
+      const tauri = window.__TAURI_INTERNALS__;
+      const invoke = tauri.invoke.bind(tauri);
+      window.__aruCalls = [];
+      tauri.invoke = async (cmd, args, options) => {
+        if (cmd === command) {
+          window.__aruCalls.push(args);
+          await new Promise((r) => setTimeout(r, ms));
+        }
+        return invoke(cmd, args, options);
+      };
+    },
+    [command, ms],
+  );
+
+// The Mail panel shows what the background check already loaded, however
+// slow the mail server is, and asks for no more than it can show.
+await scenario("M02-mail-opens-at-once", "w=notch", async (page) => {
+  await slow(page, "mail_list", 60_000);
+  await openBoard(page, "Mail");
+  if ((await page.locator(".mailp-row").count()) !== 6) return "the list isn't there as soon as Mail opens";
+  // A check that finds one more loads it behind the list you're reading.
+  await page.evaluate(() => window.__aruEmit("mail:unread", [{ account: "alex@example.com", primary: 4, inbox: 42, error: null }, { account: "alex.studio@example.com", primary: 1, inbox: 12, error: null }]));
+  await page.waitForTimeout(200);
+  if ((await page.locator(".mailp-row").count()) !== 6) return "the list went away while a newer one was loading";
+  const limits = await page.evaluate(() => window.__aruCalls.map((c) => c.limit));
+  if (!limits.length) return "a new unread count didn't load the newer mail";
+  return limits.every((n) => n === 6) ? "" : `asked for ${limits} messages per account`;
+});
+
+// Pause answers the click, not the player's report of it.
+await scenario("media-pause-at-once", "w=notch", async (page) => {
+  await openBoard(page, "Now playing");
+  await slow(page, "media_control", 60_000);
+  await page.locator(".np-play[aria-label=Pause]").click();
+  await page.waitForTimeout(100);
+  return (await page.locator(".np-play[aria-label=Play]").count()) ? "" : "Pause still shown after clicking it";
+});
+
+await scenario("write-undo", "w=notch", async (page) => {
+  await openBoard(page, "Notes");
+  const note = page.locator(".note", { hasText: "Book recs from Priya" });
+  await note.hover();
+  await note.getByRole("button", { name: "Delete note" }).click();
+  await note.waitFor({ state: "detached", timeout: 2000 });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await note.waitFor({ timeout: 2000 });
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "Scratchpad" }).click();
+  const pad = page.locator(".scratch textarea");
+  const before = await pad.inputValue();
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  if (await pad.inputValue()) return "Clear left text behind";
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  return (await pad.inputValue()) === before ? "" : "Undo didn't bring the scratchpad back";
+});
+
 await scenario("system-delete-in-search", "w=notch", async (page) => {
   await openBoard(page, "System");
   await page.locator("button.tm-row", { hasText: "Browser" }).first().click();

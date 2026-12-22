@@ -2,12 +2,13 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowDownLeft, ArrowUpRight, Video } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errText, MY_EVENTS, type Account, type CalEvent, type CalStatus } from "../../lib/api";
-import { addDays, dayMonth, money, moneyShort, relative, startOfDay, time, weekdayLong } from "../../lib/format";
+import { addDays, dayMonth, hoursMinutes, money, moneyShort, relative, startOfDay, time, weekdayLong } from "../../lib/format";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
 import { CopyLink, Linked } from "../../ui/links";
 import { meetingUrl } from "../../lib/links";
 import { useNotch } from "../data";
+import { LATEST_MAX } from "../latestmail";
 import { friendlyGoogleSignInError, friendlySyncError, missingPermission, needsSignIn } from "../../lib/syncerror";
 import { mailCopy } from "../../lib/mailsummary";
 
@@ -26,27 +27,16 @@ function NotConnected({ what }: { what: string }) {
 // --------------------------------------------------------------------- mail
 
 export function MailPanel() {
-  const { accounts, unread, mail, mailGen } = useNotch();
+  const { accounts, unread, mail, latestMail } = useNotch();
   const total = mail.total;
   const copy = mailCopy(mail, time);
-  const ok = accounts.filter((a) => !a.needs_auth && !mail.failing.includes(a.email)).map((a) => a.email);
-  // The newest unread mail itself, not only counts. Reloads after every
-  // check (reading one mail while another arrives leaves the total the
-  // same), at most once every 20 seconds so bursts of events don't pile up calls.
-  const [gen, setGen] = useState(mailGen);
-  useEffect(() => {
-    const id = window.setTimeout(() => setGen(mailGen), gen === 0 ? 0 : 20_000);
-    return () => window.clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mailGen]);
-  const latest = useAsync(
-    () => (ok.length ? api.mailList(ok, "in:inbox category:primary is:unread", {}) : Promise.resolve({ messages: [], pages: {}, errors: {} })),
-    [ok.join(","), gen],
-  );
+  // The list is already loaded (latestmail.ts); opening the panel only checks
+  // for anything newer behind it.
+  const { refresh, failed } = latestMail;
+  useEffect(() => refresh(), [refresh]);
   if (!accounts.length) return <NotConnected what="your unread mail" />;
   const colors = Object.fromEntries(accounts.map((a) => [a.email, a.color]));
-  const msgs = (latest.data?.messages ?? []).filter((m) => ok.includes(m.account)).slice(0, 6);
-  const failed = latest.error || Object.keys(latest.data?.errors ?? {}).some((email) => ok.includes(email));
+  const msgs = (latestMail.messages ?? []).slice(0, LATEST_MAX);
   return (
     <div className="mailp">
       <div className="mailp-total">
@@ -63,23 +53,26 @@ export function MailPanel() {
         </ul>
       </div>
       <ul className="list mailp-msgs" aria-label="Newest unread mail">
-        {failed && <li role="alert">Some messages couldn’t load. <button className="btn sm" disabled={latest.loading} onClick={() => void latest.reload()}>Retry</button></li>}
+        {failed && <li role="alert">Some messages couldn’t load. <button className="btn sm" disabled={latestMail.loading} onClick={() => refresh(true)}>Retry</button></li>}
         {msgs.map((m) => (
           <li key={`${m.account}/${m.id}`}>
-            <button className="mailp-row" onClick={() => void api.openMain(`inbox:${m.account}`)}>
+            <button className="mailp-row" onClick={() => void api.openMain(`inbox:${m.account}#${m.id}`)} title="Open this email">
               <span className="acct-dot" style={{ background: colors[m.account] ?? "var(--ink-3)" }} aria-hidden />
               <span className="grow mailp-text">
                 <span className="mailp-line">
                   <b className="truncate">{m.from_name || m.from}</b>
                   <span className="faint num">{relative(m.date)}</span>
                 </span>
-                <span className="truncate">{m.subject || "(no subject)"}</span>
+                <span className="truncate">
+                  {m.subject || "(no subject)"}
+                  {m.snippet && <span className="faint"> · {m.snippet}</span>}
+                </span>
               </span>
             </button>
           </li>
         ))}
         {!msgs.length && !failed && (
-          <li className="empty faint">{(latest.loading && !latest.data) || mail.state === "checking"
+          <li className="empty faint">{(latestMail.loading && !latestMail.messages) || mail.state === "checking"
               ? "Loading your mail…"
               : mail.state === "unavailable"
                 ? "Mail couldn't be checked. See the accounts on the left."
@@ -251,6 +244,7 @@ export function CalendarPanel() {
                 <li key={e.account + e.id} className={`calp-ev ${live ? "live" : ""}`}>
                   <span className="calp-bar" style={{ background: e.color }} aria-hidden />
                   <span className="calp-time num">{e.all_day ? "All day" : time(e.start * 1000)}</span>
+                  <span className="calp-len num faint">{!e.all_day && e.end > e.start && hoursMinutes(Math.round((e.end - e.start) / 60))}</span>
                   <span className="grow truncate" title={[e.title, e.location].filter(Boolean).join(" · ")}>
                     <Linked text={e.title} />
                     {/* A location that's only the meeting link repeats the Join button. */}
@@ -288,7 +282,7 @@ export function MoneyPanel() {
   const from = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1).getTime() / 1000;
   const to = Math.floor(now / 1000) + 86_400;
   const sum = useAsync(() => api.moneySummary(from, to), [from]);
-  const recent = useAsync(() => api.moneyRecent(8), []);
+  const recent = useAsync(() => api.moneyRecent(12), []);
   const subs = useAsync(() => api.subs(), []);
   useEvent("money:changed", () => {
     void sum.reload();
@@ -327,12 +321,26 @@ export function MoneyPanel() {
           </p>
         ))}
         <button className="btn" onClick={() => void api.openMain("money")}>Open money</button>
+        {renewals.length > 0 && (
+          <div>
+            <h2 className="bay-h">Renewing soon</h2>
+            <ul className="list">
+              {renewals.map((r) => (
+                <li key={r.name} className="moneyp-sub" title={r.name}>
+                  <span className="truncate">{r.name}</span>
+                  <span className="num">{money(r.amount_minor, r.currency)}</span>
+                  <span className="faint">{relative(r.next_renewal * 1000, now)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
       <div className="moneyp-list">
         <h2 className="bay-h">Latest</h2>
         {recent.data?.length === 0 && <p className="muted">No receipts found yet. Aru reads them from your main inbox every 20 minutes.</p>}
         <ul className="list">
-          {(recent.data ?? []).filter((t) => !t.hidden).slice(0, 6).map((t) => (
+          {(recent.data ?? []).filter((t) => !t.hidden).slice(0, 8).map((t) => (
             <li key={t.id} className="txn">
               {t.direction === "in" ? <ArrowDownLeft width={15} /> : <ArrowUpRight className="faint" width={15} />}
               <span className="grow truncate">{t.counterparty}</span>
@@ -341,20 +349,6 @@ export function MoneyPanel() {
             </li>
           ))}
         </ul>
-        {renewals.length > 0 && (
-          <>
-            <h2 className="bay-h">Renewing soon</h2>
-            <ul className="list">
-              {renewals.map((r) => (
-                <li key={r.name} className="txn">
-                  <span className="grow truncate">{r.name}</span>
-                  <span className="faint">{relative(r.next_renewal * 1000, now)}</span>
-                  <span className="num">{money(r.amount_minor, r.currency)}</span>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
       </div>
     </div>
   );

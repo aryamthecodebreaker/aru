@@ -3,11 +3,10 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   ClipboardPaste,
   ClipboardType,
-  Copy,
   FilePlus,
-  FileText,
   FolderOpen,
   ImageUp,
+  PackageOpen,
   Link2,
   Pin,
   PinOff,
@@ -19,7 +18,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, errText, type Clip, type Converted, type FontInfo } from "../../lib/api";
 import { fontCss, fontDetail, fontStyle } from "../../lib/font";
 import { isUrl, relative, textMeta } from "../../lib/format";
@@ -29,6 +28,8 @@ import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
 import { CollectControl } from "../../ui/collect";
 import { collectState } from "../../lib/collect";
 import type { PanelProps } from "./index";
+import { CopyMark, UndoBar, useCopyFeedback, useUndo } from "../feedback";
+import { fileIcon } from "../fileicon";
 import { pasteSource } from "../tools/paste-as";
 import { openTool } from "../tools/types";
 import { FILE_MANAGER, IS_MAC } from "../../lib/platform";
@@ -41,16 +42,18 @@ const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 // ---------------------------------------------------------------- clipboard
 
+/** A copied hex colour shows its swatch. */
+const COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
 export function ClipboardPanel({ go }: PanelProps) {
   const list = useAsync(() => api.clipHistory(), []);
   useEvent("clipboard:changed", () => void list.reload());
   const { s, set } = useSettings();
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<"all" | "text" | "links">("all");
-  const [copied, setCopied] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const copyTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  const { copied, copy: copyText, error: copyError } = useCopyFeedback();
   const now = useNow(30_000);
   const needle = q.trim().toLowerCase();
   const items = (list.data ?? []).filter((c) => {
@@ -59,14 +62,8 @@ export function ClipboardPanel({ go }: PanelProps) {
     return !needle || c.text.toLowerCase().includes(needle);
   });
   const copy = async (c: Clip, text = c.text) => {
-    try {
-      await api.clipCopy(text);
-      setCopied(c.id);
-      window.clearTimeout(copyTimer.current);
-      copyTimer.current = window.setTimeout(() => setCopied(null), 1200);
-    } catch (e) {
-      setErr(errText(e));
-    }
+    setErr(null);
+    if (await copyText(text)) setCopiedId(c.id);
   };
 
   return (
@@ -74,7 +71,7 @@ export function ClipboardPanel({ go }: PanelProps) {
       <div className="row">
         <div className="search grow">
           <Search width={15} />
-          <input className="field" placeholder="Search what you copied" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search clipboard" />
+          <input className="field" placeholder="Search what you copied. Enter copies the top one." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search clipboard" onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && items[0]) void copy(items[0]); }} />
         </div>
         <Seg label="Filter" value={kind} onChange={setKind} options={[{ value: "all", label: "All" }, { value: "text", label: "Text" }, { value: "links", label: "Links" }]} />
         <label className="row">
@@ -83,7 +80,7 @@ export function ClipboardPanel({ go }: PanelProps) {
         </label>
       </div>
       <CollectControl what="Remember what I copy" modeKey="clipboard_history" pauseKey="clipboard_pause_until" />
-      {err && <Notice>{err}</Notice>}
+      {(err || copyError) && <Notice>{err ?? copyError}</Notice>}
       {collectState(s["clipboard_history"], s["clipboard_pause_until"], now).kind !== "on" && (
         <p className="faint">
           Aru isn't reading your clipboard{s["clipboard_history"] === "off" ? "" : " until the pause ends"}, and link cleaning is paused too. What's below
@@ -100,9 +97,10 @@ export function ClipboardPanel({ go }: PanelProps) {
           return (
             <li key={c.id} className="clip">
               <button className="clip-body" onClick={() => void copy(c)} title="Copy again">
+                {COLOUR.test(c.text.trim()) && <span className="clip-swatch" style={{ background: c.text.trim() }} aria-hidden />}
                 <span className={`clip-text ${link ? "link" : ""}`}>{c.text.slice(0, 400)}</span>
-                <span className="faint clip-meta">
-                  {copied === c.id ? <span className="amber">Copied</span> : relative(c.at * 1000, now)} · {link ? "link" : `${m.words} words · ${m.chars} chars`}
+                <span className="faint clip-meta" title={link ? "Link" : `${m.words} words · ${m.chars} chars`}>
+                  {copied != null && copiedId === c.id ? <span className="amber">Copied</span> : relative(c.at * 1000, now)}
                 </span>
               </button>
               <div className="clip-actions">
@@ -158,24 +156,27 @@ type ShelfItem = { kind: "file" | "text"; value: string; at: number };
 export function ShelfPanel() {
   const [items, setItems] = useJsonSetting<ShelfItem[]>("shelf.items", []);
   const [err, setErr] = useState<string | null>(null);
+  const { copied, copy, error: copyError } = useCopyFeedback();
+  const { undo, offerUndo, clearUndo } = useUndo();
+  const put = (next: ShelfItem[]) => {
+    setErr(null);
+    return setItems(next).catch((e) => setErr(errText(e)));
+  };
+  const addFiles = async () => {
+    const picked = await openDialog({ multiple: true });
+    const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
+    if (paths.length) add(paths.map((p) => ({ kind: "file", value: p, at: Date.now() })));
+  };
   const add = (next: ShelfItem[]) => {
     const seen = new Set(items.map((i) => i.value));
     const fresh = next.filter((i) => !seen.has(i.value) && seen.add(i.value));
     if (!fresh.length) return setErr("Already on the shelf.");
-    setErr(null);
-    void setItems([...fresh, ...items]).catch((e) => setErr(errText(e)));
+    void put([...fresh, ...items]);
   };
   return (
     <div className="shelf">
       <div className="row">
-        <button
-          className="btn sm"
-          onClick={async () => {
-            const picked = await openDialog({ multiple: true });
-            const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
-            if (paths.length) add(paths.map((p) => ({ kind: "file", value: p, at: Date.now() })));
-          }}
-        >
+        <button className="btn sm" onClick={() => void addFiles()}>
           <FilePlus /> Add files
         </button>
         <button
@@ -190,45 +191,51 @@ export function ShelfPanel() {
         </button>
         <span className="grow" />
         {items.length > 0 && (
-          <button className="btn ghost sm" onClick={() => { setErr(null); void setItems([]).catch((e) => setErr(errText(e))); }}>
+          <button className="btn ghost sm" onClick={() => { void put([]); offerUndo("Shelf cleared.", () => void put(items)); }}>
             Clear shelf
           </button>
         )}
       </div>
-      {err && <Notice>{err}</Notice>}
+      {(err || copyError) && <Notice>{err ?? copyError}</Notice>}
+      <UndoBar undo={undo} onDone={clearUndo} />
       {items.length === 0 ? (
-        <div className="dropzone">
-          <ImageUp width={26} height={26} />
-          <p>Drag files onto the notch to park them here.</p>
-          <p className="faint">They stay until you remove them. Nothing is moved or copied.</p>
-        </div>
+        <button className="dropzone" onClick={() => void addFiles()}>
+          <PackageOpen width={26} height={26} />
+          <span>Drag files onto the notch to park them here, or click to choose.</span>
+          <span className="faint">They stay until you remove them. Nothing is moved or copied.</span>
+        </button>
       ) : (
         <ul className="list">
-          {items.map((i) => (
-            <li key={i.value} className="shelf-item">
-              {i.kind === "file" ? <FileText width={16} className="faint" /> : <Link2 width={16} className="faint" />}
-              <span className="truncate grow" title={i.value}>
-                {i.kind === "file" ? baseName(i.value) : i.value}
-              </span>
-              {i.kind === "file" ? (
-                <>
-                  <button className="btn sm" onClick={() => api.fileOpen(i.value).catch((e) => setErr(errText(e)))}>
-                    Open
-                  </button>
-                  <button className="icon-btn" aria-label={`Show in ${FILE_MANAGER}`} title={`Show in ${FILE_MANAGER}`} onClick={() => api.showInFolder(i.value).catch((e) => setErr(errText(e)))}>
-                    <FolderOpen />
-                  </button>
-                </>
-              ) : (
-                <button className="icon-btn" aria-label="Copy" title="Copy" onClick={() => void api.clipCopy(i.value).catch((e) => setErr(errText(e)))}>
-                  <Copy />
+          {items.map((i) => {
+            const Kind = i.kind === "file" ? fileIcon(baseName(i.value)) : isUrl(i.value) ? Link2 : Type;
+            return (
+              <li key={i.value} className="shelf-item">
+                {/* The row itself does the likely thing: open the file, or copy the text. */}
+                <button
+                  className="shelf-main grow"
+                  title={i.kind === "file" ? `Open ${i.value}` : "Copy"}
+                  onClick={() => (i.kind === "file" ? void api.fileOpen(i.value).catch((e) => setErr(errText(e))) : void copy(i.value))}
+                >
+                  <Kind width={16} className="faint" />
+                  <span className="truncate">{i.kind === "file" ? baseName(i.value) : i.value}</span>
                 </button>
-              )}
-              <button className="icon-btn" aria-label="Remove from shelf" title="Remove" onClick={() => void setItems(items.filter((x) => x.value !== i.value))}>
-                <X />
-              </button>
-            </li>
-          ))}
+                {i.kind === "file" ? (
+                  <>
+                    <button className="icon-btn" aria-label={`Show in ${FILE_MANAGER}`} title={`Show in ${FILE_MANAGER}`} onClick={() => api.showInFolder(i.value).catch((e) => setErr(errText(e)))}>
+                      <FolderOpen />
+                    </button>
+                  </>
+                ) : (
+                  <button className="icon-btn" aria-label="Copy" title="Copy" onClick={() => void copy(i.value)}>
+                    <CopyMark done={copied === i.value} />
+                  </button>
+                )}
+                <button className="icon-btn" aria-label="Remove from shelf" title="Remove" onClick={() => void put(items.filter((x) => x.value !== i.value))}>
+                  <X />
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -248,20 +255,17 @@ export function ConverterPanel() {
   const [results, setResults] = useState<Converted[]>([]);
   const images = files.filter((f) => IMAGE_EXT.includes(f.split(".").pop()?.toLowerCase() ?? ""));
   const skipped = files.length - images.length;
+  const addImages = async () => {
+    const picked = await openDialog({ multiple: true, filters: [{ name: "Images", extensions: IMAGE_EXT }] });
+    const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
+    droppedFiles.set((f) => [...new Set([...f, ...paths])]);
+  };
 
   return (
     <div className="conv">
       <div className="conv-files">
         <div className="row">
-          <button
-            className="btn sm"
-            disabled={busy}
-            onClick={async () => {
-              const picked = await openDialog({ multiple: true, filters: [{ name: "Images", extensions: IMAGE_EXT }] });
-              const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
-              droppedFiles.set((f) => [...new Set([...f, ...paths])]);
-            }}
-          >
+          <button className="btn sm" disabled={busy} onClick={() => void addImages()}>
             <Plus /> Add images
           </button>
           {files.length > 0 && (
@@ -271,10 +275,10 @@ export function ConverterPanel() {
           )}
         </div>
         {files.length === 0 ? (
-          <div className="dropzone">
+          <button className="dropzone" onClick={() => void addImages()}>
             <ImageUp width={26} height={26} />
-            <p>Drop images on the notch, or add them.</p>
-          </div>
+            <span>Drop images on the notch, or click to choose.</span>
+          </button>
         ) : (
           <ul className="list">
             {files.map((f) => {
@@ -288,6 +292,9 @@ export function ConverterPanel() {
                     </button>
                   )}
                   {r?.error && <span className="err truncate" title={r.error}>{r.error}</span>}
+                  <button className="icon-btn" disabled={busy} aria-label={`Remove ${baseName(f)}`} title="Remove" onClick={() => droppedFiles.set((all) => all.filter((x) => x !== f))}>
+                    <X />
+                  </button>
                 </li>
               );
             })}
@@ -347,36 +354,13 @@ function hsl(r: number, g: number, b: number) {
   return `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%)`;
 }
 
-// Only report success after the clipboard accepts the text. A previous
-// timeout must not dismiss feedback for a newer copy.
-function useCopyFeedback() {
-  const [copied, setCopied] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  const copy = async (value: string) => {
-    window.clearTimeout(timer.current);
-    setCopied(null);
-    setError(null);
-    try {
-      await api.clipCopy(value);
-      window.clearTimeout(timer.current);
-      setCopied(value);
-      timer.current = window.setTimeout(() => setCopied(null), 1200);
-      return true;
-    } catch (e) {
-      setError(errText(e));
-      return false;
-    }
-  };
-  return { copied, copy, error };
-}
-
 export function ColorPanel({ pickColor }: PanelProps) {
   // Notch.tsx records picks: the board is closed while you point.
   const [recent] = useJsonSetting<string[]>("color.recent", []);
   const { copied, copy, error } = useCopyFeedback();
-  const cur = recent[0];
+  // A recent colour can be brought back to copy its RGB or HSL too.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const cur = chosen && recent.includes(chosen) ? chosen : recent[0];
   const rgb = cur ? [1, 3, 5].map((i) => parseInt(cur.slice(i, i + 2), 16)) : null;
   return (
     <div className="colp">
@@ -393,7 +377,7 @@ export function ColorPanel({ pickColor }: PanelProps) {
                 <dt>{k}</dt>
                 <dd className="num">{v}</dd>
                 <button className="icon-btn" aria-label={`Copy ${v}`} onClick={() => copy(v)}>
-                  {copied === v ? <span className="amber">✓</span> : <Copy />}
+                  <CopyMark done={copied === v} />
                 </button>
               </div>
             ))}
@@ -417,7 +401,7 @@ export function ColorPanel({ pickColor }: PanelProps) {
             <h2 className="bay-h">Recent</h2>
             <div className="colp-recent">
               {recent.map((h) => (
-                <button key={h} className="colp-chip" style={{ background: h }} aria-label={`Copy ${h}`} title={h} onClick={() => copy(h)} />
+                <button key={h} className="colp-chip" style={{ background: h }} aria-label={`Copy ${h}`} aria-pressed={h === cur} title={`${h}. Click to copy`} onClick={() => (setChosen(h), void copy(h))} />
               ))}
             </div>
           </>
@@ -433,7 +417,8 @@ export function FontPanel({ pickFont }: PanelProps) {
   // Notch.tsx records finds: the board is closed while you point.
   const [recent] = useJsonSetting<FontInfo[]>("font.recent", []);
   const { copied, copy, error } = useCopyFeedback();
-  const cur = recent[0];
+  const [chosen, setChosen] = useState<string | null>(null);
+  const cur = recent.find((f) => fontCss(f) === chosen) ?? recent[0];
   return (
     <div className="colp">
       <div className="colp-main">
@@ -452,7 +437,7 @@ export function FontPanel({ pickFont }: PanelProps) {
                 <dt>{k}</dt>
                 <dd title={v}>{v}</dd>
                 <button className="icon-btn" aria-label={`Copy ${v}`} onClick={() => copy(v)}>
-                  {copied === v ? <span className="amber">✓</span> : <Copy />}
+                  <CopyMark done={copied === v} />
                 </button>
               </div>
             ))}
@@ -474,8 +459,8 @@ export function FontPanel({ pickFont }: PanelProps) {
           <>
             <h2 className="bay-h">Recent</h2>
             <div className="fontp-recent">
-              {recent.slice(1).map((f) => (
-                <button key={fontCss(f)} className="fontp-chip" style={fontStyle(f)} title={`${f.family} · ${fontDetail(f)}`} onClick={() => copy(f.family)}>
+              {recent.map((f) => (
+                <button key={fontCss(f)} className="fontp-chip" style={fontStyle(f)} aria-pressed={f === cur} title={`${f.family} · ${fontDetail(f)}. Click to copy its name`} onClick={() => (setChosen(fontCss(f)), void copy(f.family))}>
                   {f.family}
                 </button>
               ))}
@@ -513,8 +498,8 @@ export function EmojiPanel() {
   }, []);
   const shown = useMemo(() => {
     if (!all) return [];
-    const t = q.trim().toLowerCase();
-    if (t) return all.filter((e) => e.label.toLowerCase().includes(t) || e.tags?.some((x) => x.startsWith(t))).slice(0, 160);
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length) return all.filter((e) => words.every((w) => e.label.toLowerCase().includes(w) || e.tags?.some((x) => x.startsWith(w)))).slice(0, 160);
     return all.filter((e) => e.group === group);
   }, [all, q, group]);
   const pick = async (u: string) => {
@@ -525,7 +510,7 @@ export function EmojiPanel() {
       <div className="row">
         <div className="search grow">
           <Search width={15} />
-          <input className="field" placeholder="Search emoji, e.g. heart, fire, cat" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search emoji" />
+          <input className="field" placeholder="Search emoji, e.g. heart, fire, cat" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search emoji" onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && q.trim() && shown[0]) void pick(shown[0].unicode); }} />
         </div>
         <div className="emo-groups" role="tablist" aria-label="Emoji groups">
           {GROUPS.map((g) => (
@@ -539,7 +524,7 @@ export function EmojiPanel() {
         <div className="emo-recent">
           <span className="faint">Recent</span>
           {recent.map((u) => (
-            <button key={u} onClick={() => pick(u)} aria-label={`Copy ${u}`}>
+            <button key={u} onClick={() => pick(u)} aria-label={`Copy ${u}`} className={copied === u ? "copied" : ""}>
               {u}
             </button>
           ))}
@@ -584,7 +569,7 @@ export function LinksPanel() {
   const { s, set } = useSettings();
   const profiles = useChromeProfiles();
   const showChrome = !!profiles && s["links.chrome"] !== "hidden";
-  const [engine, setEngine] = useState("google");
+  const engine = s["links.engine"] || "google";
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
@@ -623,7 +608,7 @@ export function LinksPanel() {
             .catch((x) => setErr(errText(x)));
         }}
       >
-        <Seg label="Search engine" value={engine} onChange={setEngine} options={ENGINES.map((x) => ({ value: x.id, label: x.label }))} />
+        <Seg label="Search engine" value={engine} onChange={(v) => void set("links.engine", v)} options={ENGINES.map((x) => ({ value: x.id, label: x.label }))} />
         <div className="row">
           <input className="field" placeholder={`Search ${e.label}`} value={q} onChange={(ev) => setQ(ev.target.value)} aria-label={`Search ${e.label}`} />
           <button className="btn primary" disabled={!q.trim()}>Search</button>

@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Mail in the notch opens at once.** The newest unread mail loads quietly in the background, so the list is there when you open it. It also downloads faster (six messages an account instead of 25, all over one connection), and Home shows who wrote last.
+- **Every notch panel is a little better.** Highlights: Pause answers the click straight away, volume sliders no longer jump while you drag, deleted notes, snippets and cleared text can be undone, agents that need you come first, timers show how much is left, all panels fit on the Apps page without scrolling, and Links remembers your search engine.
 - **Tools look right again.** A broken stylesheet rule had stripped the layout from Window layouts, App sets, Key remapper, Share mouse, Command helper, Monitor controls, Window hopper, Hosts file, Registry viewer and Environment variables.
 - If Aru's main thread freezes, it now always ends and restarts itself after 60 seconds.
 

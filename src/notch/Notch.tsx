@@ -40,6 +40,7 @@ import { PANELS, panelById } from "./panels";
 import { COMPACT, DOCK_KEY, dockIds, togglePin } from "./dock";
 import { droppedFiles } from "./panels/tools";
 import { statsPace } from "./pace";
+import { soundState } from "./sounds";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
 import { CLICK_OPEN_KEY, WAVE_KEY } from "./look";
@@ -638,6 +639,12 @@ function Board(props: {
   const dock = docked.map((id) => panelById(id)!).filter(Boolean);
   // A panel that isn't pinned still gets a dock button while it's open.
   if (!props.apps && !docked.includes(p.id)) dock.push(p);
+  // A lamp on the dock where something is happening right now.
+  const sounds = soundState.use();
+  const live = new Set<string>();
+  if (d.agents.some((a) => a.state === "waiting")) live.add("agents");
+  if (d.timers.some((t) => t.ends_at != null)) live.add("timers");
+  if (sounds.on.length) live.add("sounds");
   const pin = (id: string) => void setSetting(DOCK_KEY, JSON.stringify(togglePin(settings[DOCK_KEY], ids, id)));
   return (
     <div className="board">
@@ -652,7 +659,8 @@ function Board(props: {
           <h1>{props.apps ? "All panels" : p.title}</h1>
           {!props.apps && <span className="guide">{guide}</span>}
         </div>
-        <MiniPlayer />
+        {/* The player panel already has these controls, larger. */}
+        {p.id !== "media" && <MiniPlayer />}
         {d.stats?.battery != null && (
           <span className="batt" title={d.stats.charging ? "Charging" : "On battery"}>
             {d.stats.battery}%<i style={{ width: `${d.stats.battery}%` }} className={d.stats.charging ? "chg" : ""} />
@@ -721,6 +729,7 @@ function Board(props: {
             data-tip={x.title}
           >
             <x.icon />
+            {live.has(x.id) && <i className="dock-lamp" aria-hidden />}
           </button>
         ))}
       </nav>
@@ -809,20 +818,21 @@ function Version() {
 
 /** Transport controls in the header whenever something is playing. */
 function MiniPlayer() {
-  const { media } = useNotch();
+  const { media, controlMedia } = useNotch();
   if (!media?.title) return null;
+  const control = (action: "prev" | "toggle" | "next") => void controlMedia(action).catch(() => {});
   return (
     <div className="mini-player">
       <span className="truncate" title={`${media.title} · ${media.artist}`}>
         {media.title}
       </span>
-      <button className="icon-btn" aria-label="Previous track" onClick={() => void api.mediaControl("prev")}>
+      <button className="icon-btn" aria-label="Previous track" onClick={() => control("prev")}>
         <SkipBack />
       </button>
-      <button className="icon-btn" aria-label={media.playing ? "Pause" : "Play"} onClick={() => void api.mediaControl("toggle")}>
+      <button className="icon-btn" aria-label={media.playing ? "Pause" : "Play"} onClick={() => control("toggle")}>
         {media.playing ? <Pause /> : <Play />}
       </button>
-      <button className="icon-btn" aria-label="Next track" onClick={() => void api.mediaControl("next")}>
+      <button className="icon-btn" aria-label="Next track" onClick={() => control("next")}>
         <SkipForward />
       </button>
     </div>

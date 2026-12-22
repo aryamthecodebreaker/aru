@@ -5,8 +5,6 @@ import {
   CloudLightning,
   CloudRain,
   CloudSun,
-  File,
-  Folder,
   FolderOpen,
   Lock,
   Moon,
@@ -17,7 +15,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   api,
   errText,
@@ -31,6 +29,7 @@ import { Meter, Notice, Seg, Spinner, Switch } from "../../ui/controls";
 import { CollectControl } from "../../ui/collect";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
+import { fileIcon } from "../fileicon";
 import { FILE_MANAGER, IS_LINUX, IS_MAC, OS_NAME } from "../../lib/platform";
 
 // -------------------------------------------------------------------- stats
@@ -56,7 +55,7 @@ function NetGraph({ samples }: { samples: [number, number][] }) {
       const uh = (up / max) * (h / 2 - 2);
       ctx.fillStyle = "#ffb23f";
       ctx.fillRect(x + 1, h / 2 - dh, bw - 2, dh);
-      ctx.fillStyle = "#82d6a6";
+      ctx.fillStyle = "#a8a8b0";
       ctx.fillRect(x + 1, h / 2 + 1, bw - 2, uh);
     });
     ctx.fillStyle = "#26262b";
@@ -83,21 +82,25 @@ export function StatsPanel() {
     localStorage.setItem(VIEW_KEY, v);
     setViewState(v);
   };
+  const tabs = (
+    <Seg
+      label="View"
+      value={view}
+      onChange={setView}
+      options={[
+        { value: "procs", label: "Processes" },
+        { value: "perf", label: "Performance" },
+        { value: "startup", label: IS_MAC ? "Login items" : "Startup apps" },
+      ]}
+    />
+  );
+  // Processes puts the tabs in line with its search box, so the list gets
+  // the height a second row would take.
+  if (view === "procs") return <ProcessesView tabs={tabs} />;
   return (
     <div className="tm">
-      <Seg
-        label="View"
-        value={view}
-        onChange={setView}
-        options={[
-          { value: "procs", label: "Processes" },
-          { value: "perf", label: "Performance" },
-          { value: "startup", label: IS_MAC ? "Login items" : "Startup apps" },
-        ]}
-      />
-      {view === "procs" ? (
-        <ProcessesView />
-      ) : view === "perf" ? (
+      {tabs}
+      {view === "perf" ? (
         <PerformanceView />
       ) : (
         <StartupView />
@@ -157,7 +160,7 @@ export function sortGroups(
   return desc ? out.reverse() : out;
 }
 
-function ProcessesView() {
+function ProcessesView({ tabs }: { tabs: ReactNode }) {
   const { stats } = useNotch();
   const { snap, err: loadErr, refresh } = useProcs(2000);
   const [q, setQ] = useState("");
@@ -178,11 +181,16 @@ function ProcessesView() {
   }, [sure]);
 
   if (!snap)
-    return loadErr ? (
-      <Notice>{loadErr}</Notice>
-    ) : (
-      <div className="empty">
-        <Spinner />
+    return (
+      <div className="tm">
+        {tabs}
+        {loadErr ? (
+          <Notice>{loadErr}</Notice>
+        ) : (
+          <div className="empty">
+            <Spinner />
+          </div>
+        )}
       </div>
     );
 
@@ -277,6 +285,7 @@ function ProcessesView() {
     <div className="tm-procs">
       <div className="tm-top">
         <div className="row">
+          {tabs}
           <label className="search grow">
             <Search width={14} />
             <input
@@ -588,6 +597,7 @@ export function ScreenTimePanel() {
               key={d.day}
               className={`stp-bar ${d.day === day ? "on" : ""}`}
               onClick={() => setDay(d.day)}
+              title={`${dayLong(new Date(d.day + "T00:00"), "short")}: ${duration(d.seconds)}`}
               aria-pressed={d.day === day}
               aria-label={`${d.day}: ${duration(d.seconds)}`}
             >
@@ -634,6 +644,7 @@ export function ScreenTimePanel() {
                   style={{ width: `${(a.seconds / Math.max(1, list[0].seconds)) * 100}%` }}
                 />
               </span>
+              <span className="num faint">{sel > 0 ? `${Math.round((a.seconds / sel) * 100)}%` : ""}</span>
               <span className="num">{duration(a.seconds)}</span>
             </li>
           ))}
@@ -666,7 +677,7 @@ export function ControlsPanel() {
 
   return (
     <div className="ctl">
-      <div className="ctl-row">
+      <div className={`ctl-row ${a !== 0 ? "live" : ""}`}>
         <Sun />
         <div className="grow">
           <h2 className="bay-h">Keep awake</h2>
@@ -764,38 +775,37 @@ export function DownloadsPanel() {
         <p className="muted">Nothing downloaded in this time.</p>
       )}
       <ul className="list">
-        {(list.data ?? []).map((d) => (
-          <li key={d.path} className="dl">
-            <button
-              className="dl-open grow"
-              onClick={() =>
-                api.fileOpen(d.path).catch((e) => setErr(errText(e)))
-              }
-              title={d.path}
-            >
-              {d.is_dir ? (
-                <Folder width={16} className="faint" />
-              ) : (
-                <File width={16} className="faint" />
-              )}
-              <span className="truncate grow">{d.name}</span>
-              <span className="faint num">
-                {d.is_dir ? "Folder" : bytes(d.size)}
-              </span>
-              <span className="faint">{relative(d.modified, now)}</span>
-            </button>
-            <button
-              className="icon-btn"
-              aria-label={`Show ${d.name} in ${FILE_MANAGER}`}
-              title={`Show in ${FILE_MANAGER}`}
-              onClick={() =>
-                api.showInFolder(d.path).catch((e) => setErr(errText(e)))
-              }
-            >
-              <FolderOpen />
-            </button>
-          </li>
-        ))}
+        {(list.data ?? []).map((d) => {
+          const Kind = fileIcon(d.name, d.is_dir);
+          return (
+            <li key={d.path} className="dl">
+              <button
+                className="dl-open grow"
+                onClick={() =>
+                  api.fileOpen(d.path).catch((e) => setErr(errText(e)))
+                }
+                title={d.path}
+              >
+                <Kind width={16} className="faint" />
+                <span className="truncate grow">{d.name}</span>
+                <span className="faint num">
+                  {d.is_dir ? "Folder" : bytes(d.size)}
+                </span>
+                <span className="faint">{relative(d.modified, now)}</span>
+              </button>
+              <button
+                className="icon-btn"
+                aria-label={`Show ${d.name} in ${FILE_MANAGER}`}
+                title={`Show in ${FILE_MANAGER}`}
+                onClick={() =>
+                  api.showInFolder(d.path).catch((e) => setErr(errText(e)))
+                }
+              >
+                <FolderOpen />
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -876,7 +886,7 @@ export function WeatherPanel() {
             <dd>{w.rain_pct}%</dd>
           </div>
         </dl>
-        <button className="btn ghost sm" onClick={() => setSearching(true)}>
+        <button className="btn sm wp-city" onClick={() => setSearching(true)}>
           Change city
         </button>
       </div>

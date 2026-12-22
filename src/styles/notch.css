@@ -164,6 +164,14 @@ html.notch #root {
 }
 .pill-led {
   height: 17px;
+  /* Each new reading rolls in from above, like a split-flap board. */
+  animation: reading-in 260ms var(--ease);
+}
+@keyframes reading-in {
+  from {
+    opacity: 0;
+    transform: translateY(-7px);
+  }
 }
 
 /* A timer ran out: the housing swings like a struck bell and its rim glows
@@ -442,6 +450,13 @@ button.ver:not(.ready):hover:not(:disabled) {
   min-height: 0;
   overflow-y: auto;
   padding: 14px 16px;
+  animation: panel-in 160ms ease-out;
+}
+/* Switching panels: a quick settle, short enough never to wait for. */
+@keyframes panel-in {
+  from {
+    opacity: 0.35;
+  }
 }
 
 .dock {
@@ -478,6 +493,20 @@ button.ver:not(.ready):hover:not(:disabled) {
 .dock-btn.on {
   color: var(--ink);
 }
+.dock-lamp {
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0 2px var(--housing), 0 0 6px var(--amber);
+}
+.dock-btn:active svg,
+.app-tile:active svg {
+  transform: translateY(1px);
+}
 .dock-btn.on::after {
   content: "";
   position: absolute;
@@ -490,14 +519,15 @@ button.ver:not(.ready):hover:not(:disabled) {
 
 .apps-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  /* Seven across: every panel fits without scrolling. */
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
 }
 .app-tile {
   display: grid;
   justify-items: center;
   gap: 8px;
-  padding: 14px 6px 12px;
+  padding: 12px 4px 10px;
   border: 1px solid var(--rule);
   border-radius: var(--r-2);
   background: var(--panel);
@@ -729,16 +759,22 @@ button.ver:not(.ready):hover:not(:disabled) {
   width: 24px;
   height: 24px;
   border-radius: var(--r-1, 6px);
+  background: transparent;
   color: var(--ink-3);
-  opacity: 0.55;
+  opacity: 0;
 }
 .app-pin svg {
   width: 13px;
   height: 13px;
 }
+/* Pinned ones keep a quiet mark; the button shows up when you point at a tile. */
 .app-pin.on {
+  background: transparent;
+  color: var(--ink-3);
+  opacity: 0.6;
+}
+.app-pin:hover {
   color: var(--ink);
-  opacity: 1;
 }
 .app-cell:hover .app-pin,
 .app-pin:focus-visible {
