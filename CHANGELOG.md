@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Every tool in Tools is nicer to look at and quicker to use.** Tools sit in groups, tiles show what's switched on, arrow keys, Enter and Esc work, more tools fit without scrolling, and many keep what you typed when the notch closes.
+- Bulk rename shows its Rename button and highlights each change, the screen ruler copies the size of a box you drag, monitor brightness follows the slider while you drag it, and Paste as shows the result next to your text.
+
 ## [0.3.16](docs/releases/v0.3.16.md)
 
 - **Tools look right again.** A broken stylesheet rule had stripped the layout from Window layouts, App sets, Key remapper, Share mouse, Command helper, Monitor controls, Window hopper, Hosts file, Registry viewer and Environment variables.
