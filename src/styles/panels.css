@@ -3564,6 +3564,7 @@ label.ctl-row {
   margin: 0;
 }
 .tr-quick {
+  flex-wrap: wrap;
   gap: 2px;
 }
 .tr-quick > .muted {

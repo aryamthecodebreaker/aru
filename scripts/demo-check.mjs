@@ -121,6 +121,7 @@ async function everyTool(page, os) {
   if (clipped.length) return `text cut off on tiles: ${clipped.join(" | ")}`;
   const ids = await page.locator(".tool-tile:enabled").evaluateAll((all) => all.map((t) => t.dataset.tool));
   if (!ids.length) return "no tools listed";
+  const bad = [];
   for (const id of ids) {
     await page.locator(`[data-tool="${id}"]`).click();
     await page.waitForTimeout(250);
@@ -137,13 +138,13 @@ async function everyTool(page, os) {
       continue;
     }
     await page.screenshot({ path: `${OUT}/tool-${os}-${id}.png` });
-    if (await body.evaluate((b) => b.scrollWidth > b.clientWidth)) return `${id}: wider than the board`;
-    if (await page.locator(".tool-screen > .notice:not(.info)").count()) return `${id}: opens with an error`;
+    if (await body.evaluate((b) => b.scrollWidth > b.clientWidth)) bad.push(`${id}: wider than the board`);
+    if (await page.locator(".tool-screen > .notice:not(.info)").count()) bad.push(`${id}: opens with an error`);
     await page.keyboard.press("Escape");
     if (await body.count()) await page.keyboard.press("Escape");
     if (await body.count()) return `${id}: Esc doesn't go back`;
   }
-  return "";
+  return bad.join("; ");
 }
 for (const [os, as] of Object.entries(SYSTEMS)) await check(`tools-${os}`, (p) => everyTool(p, os), "w=notch", undefined, as);
 
