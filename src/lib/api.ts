@@ -242,7 +242,19 @@ export type AgentAsk = {
   can_answer: boolean;
   /** Why the notch can't answer it (answer where Claude is asking). */
   why?: string | null;
+  /** Allow or Deny a tool, answer Claude's questions, or start its plan. */
+  kind: "tool" | "question" | "plan";
+  questions: AgentQuestion[];
 };
+export type AgentQuestion = {
+  question: string;
+  /** A word or two, such as "Database". */
+  header: string;
+  /** More than one choice can be picked. */
+  multi: boolean;
+  options: { label: string; description: string; preview?: string | null }[];
+};
+export type PlanChoice = "ask" | "edits" | "keep";
 export type AgentTool = "claude" | "codex" | "antigravity" | "t3code" | "zcode";
 /** Each coding agent app's name as the notch shows it. */
 export const AGENT_APP: Record<AgentTool, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity", t3code: "T3 Code", zcode: "ZCode" };
@@ -258,6 +270,8 @@ export type Agent = {
   since: number;
   updated: number;
   ask: AgentAsk | null;
+  /** What Aru can bring forward for this session; none when it can't. */
+  place?: "terminal" | "app" | "window" | null;
 };
 export type Alert = { kind: string; title: string; body: string; art: string | null };
 export type HitRect = { x: number; y: number; w: number; h: number };
@@ -343,6 +357,11 @@ export const api = {
   agents: () => call<Agent[]>("agents_list"),
   agentsDecide: (id: number, allow: boolean) => call<boolean>("agents_decide", { id, allow }),
   agentsHandOff: (id: number) => call<void>("agents_hand_off", { id }),
+  agentsAnswer: (id: number, answers: Record<string, string[]>) => call<boolean>("agents_answer", { id, answers }),
+  agentsAnswerPlan: (id: number, choice: PlanChoice, note: string) => call<boolean>("agents_answer_plan", { id, choice, note }),
+  agentsShow: (id: string) => call<void>("agents_show", { id }),
+  codexConnect: () => call<void>("codex_connect"),
+  codexDisconnect: () => call<void>("codex_disconnect"),
   agentsSetApprove: (on: boolean, hold?: number) => call<void>("agents_set_approve", { on, hold: hold ?? null }),
 
   clipHistory: () => call<Clip[]>("clip_history"),
@@ -388,6 +407,7 @@ export const api = {
   openMain: (view?: string) => call<void>("open_main", { view: view ?? null }),
   notchTestAlert: () => call<void>("notch_test_alert"),
   notchDragStart: () => call<void>("notch_drag_start"),
+  notchTakeKeys: () => call<void>("notch_take_keys"),
   notchOpen: () => call<void>("notch_open"),
   commandOpen: () => call<void>("command_open"),
   /** One action of a Tools panel tool (src-tauri/src/tools/<tool>.rs). */

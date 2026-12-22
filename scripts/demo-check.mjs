@@ -464,6 +464,35 @@ await scenario("P02-allow-undelivered", "w=notch&fixture=undelivered", async (pa
   return "";
 });
 
+// P03: Claude's questions and plan, and a Codex request, answered from the
+// notch. What is sent must be exactly what was picked and typed.
+await scenario("P03-questions-and-plans", "w=notch&fixture=questions", async (page) => {
+  await openBoard(page, "Agents");
+  const sent = () => page.evaluate(() => JSON.stringify(window.__aruAnswered ?? null));
+  const ask = page.getByRole("region", { name: /website has a question/ });
+  const send = ask.getByRole("button", { name: "Send answers" });
+  await ask.getByRole("button", { name: /SQLite/ }).click();
+  if (!(await send.isDisabled())) return "answers can be sent with a question still open";
+  await ask.getByRole("button", { name: /Postgres/ }).click();
+  await ask.getByRole("button", { name: /Email link/ }).click();
+  await ask.getByLabel("Your own answer to: What should sign-in support?").fill("SMS codes");
+  await send.click();
+  await ask.waitFor({ state: "detached" });
+  if ((await sent()) !== '{"id":11,"answers":{"Where should sessions be stored?":["Postgres"],"What should sign-in support?":["Email link","SMS codes"]}}') return `wrong answers sent: ${await sent()}`;
+  const plan = page.getByRole("region", { name: /aru has a plan ready/ });
+  await plan.getByLabel("What to change in the plan").fill("Start with refunds");
+  if (!(await plan.getByRole("button", { name: "Start, ask before edits" }).isDisabled())) return "starting the plan would drop the typed note";
+  await plan.getByRole("button", { name: "Send changes" }).click();
+  await plan.waitFor({ state: "detached" });
+  if ((await sent()) !== '{"id":12,"choice":"keep","note":"Start with refunds"}') return `wrong plan answer sent: ${await sent()}`;
+  const codex = page.getByRole("region", { name: /api asks for permission/ });
+  await codex.getByRole("button", { name: "Allow once" }).click();
+  await codex.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Show terminal for website" }).click();
+  if ((await page.evaluate(() => window.__aruShown)) !== "a1") return "Show didn't ask for the right session";
+  return "";
+});
+
 // T00: start, pause, resume and stop a timer.
 await scenario("T00-timer-controls", "w=notch", async (page) => {
   await openBoard(page, "Timers");

@@ -15,6 +15,19 @@ fn main() {
         aru_lib::agents::run_hook();
         return;
     }
+    // `aru.exe --aru-codex-hook`: the same for Codex.
+    if args.get(1).map(String::as_str) == Some("--aru-codex-hook") {
+        aru_lib::agents::run_codex_hook();
+        return;
+    }
+    // `aru.exe --aru-console <pid> [title]`: which window a console is in (terminal.rs).
+    #[cfg(windows)]
+    if args.get(1).map(String::as_str) == Some("--aru-console") {
+        if let Some(pid) = args.get(2).and_then(|p| p.parse().ok()) {
+            aru_lib::terminal::run_console_helper(pid, args.get(3).map(String::as_str));
+        }
+        return;
+    }
     // `aru.exe --aru-statusline`: Claude Code's status line on Windows (usage.rs).
     if args.get(1).map(String::as_str) == Some("--aru-statusline") {
         aru_lib::usage::run_statusline();

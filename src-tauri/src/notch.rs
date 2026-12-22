@@ -80,6 +80,9 @@ pub struct NotchState {
     pub reset: AtomicBool,
     /// The window that had the keyboard before the command bar took it.
     pub prev_focus: Mutex<isize>,
+    /// Linux: the window the keyboard came from when the user clicked into a
+    /// text field on the board. It gets it back when the board folds.
+    pub typing_from: Mutex<isize>,
     /// The screen the notch was last placed on, with its scale (x1000), to
     /// notice a monitor being plugged in or out, a resolution or scale
     /// change, or the laptop waking up docked differently.
@@ -101,6 +104,7 @@ impl Default for NotchState {
             panel: Mutex::default(),
             reset: AtomicBool::new(false),
             prev_focus: Mutex::new(0),
+            typing_from: Mutex::new(0),
             placed_on: Mutex::new(None),
         }
     }
@@ -749,6 +753,10 @@ pub fn emit_hover(app: &AppHandle, open: bool) {
     let st = app.state::<NotchState>();
     if !open {
         *st.hit.lock().unwrap_or_else(|e| e.into_inner()) = PILL_HIT;
+        let from = std::mem::take(&mut *st.typing_from.lock().unwrap_or_else(|e| e.into_inner()));
+        if from != 0 {
+            give_focus_back(from);
+        }
     }
     *st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     let _ = app.emit_to(LABEL, "notch:hover", open);
@@ -934,6 +942,39 @@ pub fn command_close(app: &AppHandle, refocus: bool) {
     if refocus {
         give_focus_back(prev);
     }
+}
+
+/// A text field on the board was clicked. Linux window managers don't give the
+/// keyboard to a dock by themselves, so what's typed would go to the window
+/// behind it. Windows and macOS do it on the click.
+pub fn take_keys(app: &AppHandle) {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let st = app.state::<NotchState>();
+    let Some(w) = app.get_webview_window(LABEL) else { return };
+    let from = foreground();
+    if from == 0 || st.command.load(Ordering::SeqCst) || !st.open.load(Ordering::SeqCst) {
+        return;
+    }
+    *st.typing_from.lock().unwrap_or_else(|e| e.into_inner()) = from;
+    let _ = w.set_focus();
+}
+
+/// Fold the open board away without waiting for the pointer to leave it: the
+/// user just went to another window from it.
+pub fn fold(app: &AppHandle) {
+    let st = app.state::<NotchState>();
+    if st.command.load(Ordering::SeqCst) || !st.open.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    st.reset.store(true, Ordering::SeqCst);
+    // The keyboard goes to the window that was just shown.
+    *st.typing_from.lock().unwrap_or_else(|e| e.into_inner()) = 0;
+    if let Some(w) = app.get_webview_window(LABEL) {
+        pass_through(app, &w);
+    }
+    emit_hover(app, false);
 }
 
 /// Cursor poll. Emits `notch:hover` (bool): true once the pointer has rested

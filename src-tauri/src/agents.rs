@@ -13,7 +13,12 @@
 //!   SDK hosts the hook runs alongside the host's own prompt and whichever
 //!   answers first applies (code.claude.com/docs/en/hooks, PermissionRequest),
 //!   so the notch offers Allow there too.
-//! - Codex sessions are read from `~/.codex/sessions` (no hooks needed).
+//! - Claude's own questions (`AskUserQuestion`) and plans (`ExitPlanMode`)
+//!   come through the same hook. They are answered by handing back the tool's
+//!   input with the answers filled in; a plain "allow" is ignored for them.
+//! - Codex sessions are read from `~/.codex/sessions` (no hooks needed). With
+//!   "Approve Codex from the notch" on, Codex's own hooks bring its permission
+//!   requests here too. Codex shows its prompt only after the hook is done.
 //! - Antigravity, T3 Code and ZCode are read from their own databases
 //!   (`agent_apps`). The notch shows them but can't answer their requests.
 //!
@@ -36,12 +41,19 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::notch::alert;
 use crate::judge::{self, Mode, Policy};
+use crate::terminal::{self, Host};
 use crate::AppState;
 
 /// Fixed so the hook URL in Claude Code's settings never needs rewriting.
 pub const PORT: u16 = 47_615;
 /// Default seconds a permission request waits for a click in the notch.
 pub const DEFAULT_HOLD: u64 = 45;
+/// Questions and plans take longer to read than a command. Claude Code shows
+/// its own prompt at the same time, so a longer wait holds nobody up.
+pub const READING_HOLD: u64 = 180;
+/// The timeout in Codex's hooks. Always the same: Codex asks the user to
+/// trust a hook again whenever anything about it changes.
+const CODEX_TIMEOUT: u64 = 320;
 /// A session with no news for this long is dropped from the list.
 const FORGET_AFTER: i64 = 3 * 3600;
 
@@ -64,6 +76,39 @@ pub struct Ask {
     /// Why the notch can't answer, in plain words. None while it can.
     pub why: Option<String>,
     pub judge: Option<judge::Decision>,
+    /// "tool" (Allow or Deny), "question" (Claude asks you something) or
+    /// "plan" (Claude shows its plan before starting).
+    pub kind: Kind,
+    /// Claude's questions, for "question".
+    pub questions: Vec<Question>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Tool,
+    Question,
+    Plan,
+}
+
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
+pub struct Question {
+    pub question: String,
+    #[serde(default)]
+    pub header: String,
+    #[serde(default, rename(deserialize = "multiSelect"))]
+    pub multi: bool,
+    pub options: Vec<Choice>,
+}
+
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
+pub struct Choice {
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    /// A sketch of what this choice looks like, when Claude made one.
+    #[serde(default)]
+    pub preview: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -84,15 +129,30 @@ pub struct Agent {
     pub since: i64,
     pub updated: i64,
     pub ask: Option<Ask>,
+    /// What "Show ..." brings forward: "terminal", "app" or "window". None
+    /// when Aru doesn't know where the agent runs.
+    pub place: Option<&'static str>,
+    #[serde(skip)]
+    pub host: Option<Host>,
+}
+
+/// A permission request the notch can still answer.
+struct Waiting {
+    tx: mpsc::Sender<Reply>,
+    kind: Kind,
+    /// The tool's input as it came, to hand back with the answers in it.
+    input: Value,
 }
 
 #[derive(Default)]
 struct Hub {
     claude: Mutex<HashMap<String, Agent>>,
+    /// Codex sessions as its hooks report them; `codex` is what its logs say.
+    codex_hooked: Mutex<HashMap<String, Agent>>,
     codex: Mutex<Vec<Agent>>,
     /// Antigravity, T3 Code and ZCode.
     apps: Mutex<Vec<Agent>>,
-    waiting: Mutex<HashMap<u64, mpsc::Sender<Reply>>>,
+    waiting: Mutex<HashMap<u64, Waiting>>,
     next: AtomicU64,
     judge: Mutex<judge::State>,
 }
@@ -159,6 +219,8 @@ pub fn describe(tool: &str, input: &Value) -> String {
         "Edit" | "Write" | "MultiEdit" | "Read" | "NotebookEdit" => s("file_path").or(s("notebook_path")),
         "WebFetch" => s("url"),
         "WebSearch" => s("query"),
+        "AskUserQuestion" => input.pointer("/questions/0/question").and_then(Value::as_str),
+        "ExitPlanMode" => s("plan").and_then(|p| p.lines().map(|l| l.trim_start_matches('#').trim()).find(|l| !l.is_empty())),
         _ => None,
     };
     let text = text.map(str::to_string).or_else(|| s("description").map(str::to_string)).unwrap_or_else(|| {
@@ -202,6 +264,28 @@ pub fn review(tool: &str, input: &Value) -> Option<String> {
     (!text.trim().is_empty() && text.chars().count() <= REVIEW_MAX).then_some(text)
 }
 
+/// The longest plan the notch shows. Plans are text to scroll through, so
+/// this is far above `REVIEW_MAX`.
+pub const PLAN_MAX: usize = 20_000;
+
+/// What the notch needs to show one request in full. None when it can't.
+fn card(tool: &str, input: &Value) -> Option<(Kind, String, Vec<Question>)> {
+    match tool {
+        "AskUserQuestion" => {
+            let questions: Vec<Question> = serde_json::from_value(input.get("questions")?.clone()).ok()?;
+            // The question's text is the key of its answer: two alike can't
+            // both be answered.
+            let unique = questions.iter().enumerate().all(|(i, q)| !q.question.is_empty() && questions[..i].iter().all(|p| p.question != q.question));
+            (!questions.is_empty() && unique).then(|| (Kind::Question, String::new(), questions))
+        }
+        "ExitPlanMode" => {
+            let plan = input.get("plan")?.as_str()?.trim();
+            (!plan.is_empty() && plan.chars().count() <= PLAN_MAX).then(|| (Kind::Plan, plan.to_string(), Vec::new()))
+        }
+        _ => review(tool, input).map(|full| (Kind::Tool, full, Vec::new())),
+    }
+}
+
 /// An edit as "- old" / "+ new" lines.
 fn diff(old: &str, new: &str) -> String {
     let side = |sign: char, t: &str| t.lines().map(|l| format!("{sign} {l}")).collect::<Vec<_>>().join("\n");
@@ -211,6 +295,10 @@ fn diff(old: &str, new: &str) -> String {
 /// Apply one Claude Code hook event to the session list. Returns the alert
 /// to show, if any: (title, body).
 fn apply(map: &mut HashMap<String, Agent>, ev: &Value, at: i64) -> Option<(String, String)> {
+    apply_for(map, "claude", ev, at)
+}
+
+fn apply_for(map: &mut HashMap<String, Agent>, tool: &str, ev: &Value, at: i64) -> Option<(String, String)> {
     let id = ev.get("session_id").and_then(Value::as_str)?.to_string();
     let name = ev.get("hook_event_name").and_then(Value::as_str).unwrap_or("");
     let cwd = ev.get("cwd").and_then(Value::as_str).unwrap_or("").to_string();
@@ -220,7 +308,7 @@ fn apply(map: &mut HashMap<String, Agent>, ev: &Value, at: i64) -> Option<(Strin
     }
     let a = map.entry(id.clone()).or_insert_with(|| Agent {
         id,
-        tool: "claude".into(),
+        tool: tool.into(),
         project: project_of(&cwd),
         cwd: cwd.clone(),
         state: "ready".into(),
@@ -230,6 +318,8 @@ fn apply(map: &mut HashMap<String, Agent>, ev: &Value, at: i64) -> Option<(Strin
         since: at,
         updated: at,
         ask: None,
+        place: None,
+        host: None,
     });
     if !cwd.is_empty() && cwd != a.cwd {
         a.project = project_of(&cwd);
@@ -264,6 +354,10 @@ fn apply(map: &mut HashMap<String, Agent>, ev: &Value, at: i64) -> Option<(Strin
             let msg = ev.get("message").and_then(Value::as_str).map(|m| first_line(m, 120));
             match kind {
                 "permission_prompt" | "elicitation_dialog" | "elicitation_url_dialog" | "agent_needs_input" => {
+                    // Its request is already here, with more to say.
+                    if a.ask.as_ref().is_some_and(|k| k.can_answer) {
+                        return None;
+                    }
                     let fresh = a.state != "waiting";
                     set(a, "waiting", msg.clone());
                     if fresh {
@@ -310,9 +404,41 @@ pub fn list() -> Vec<Agent> {
         m.values().cloned().collect()
     };
     out.sort_by_key(|a| std::cmp::Reverse(a.updated));
-    out.extend(lock(&h.codex).iter().cloned());
+    let logs = lock(&h.codex).clone();
+    let hooked = {
+        let mut m = lock(&h.codex_hooked);
+        m.retain(|_, a| at - a.updated < FORGET_AFTER);
+        m.clone()
+    };
+    out.extend(merge_codex(logs, hooked, at));
     let apps = lock(&h.apps).clone();
     out.extend(without_hooked(apps, &out));
+    out
+}
+
+/// Codex's logs say when a turn ends; its hooks say what was asked, what
+/// needs an answer and where it runs. One row per session, from both.
+fn merge_codex(logs: Vec<Agent>, mut hooked: HashMap<String, Agent>, at: i64) -> Vec<Agent> {
+    let mut out: Vec<Agent> = logs
+        .into_iter()
+        .map(|mut a| {
+            let Some(h) = hooked.remove(&a.id) else { return a };
+            a.prompt = h.prompt;
+            a.place = h.place;
+            a.host = h.host;
+            // A turn that ended after the request answered it in Codex.
+            if h.ask.as_ref().is_some_and(|k| !(a.state == "done" && a.since >= k.at)) {
+                a.state = h.state;
+                a.note = h.note;
+                a.since = h.since;
+                a.ask = h.ask;
+            }
+            a
+        })
+        .collect();
+    // A session whose log isn't there yet, or isn't among the newest.
+    out.extend(hooked.into_values().filter(|h| h.ask.is_some() || at - h.updated < 120));
+    out.sort_by_key(|a| std::cmp::Reverse(a.updated));
     out
 }
 
@@ -329,52 +455,135 @@ pub fn changed(app: &AppHandle) {
     let _ = app.emit("agents:changed", visible(app));
 }
 
-/// An Allow/Deny click on its way to the waiting hook, plus where to say
-/// whether Claude Code really got it.
-type Reply = (bool, mpsc::Sender<bool>);
+/// An answer on its way to the waiting hook (the JSON to print), plus where
+/// to say whether the agent really got it.
+type Reply = (String, mpsc::Sender<bool>);
 
-/// What the notch says when an answer can't reach Claude.
-pub const NOT_DELIVERED: &str = "Claude didn't get this answer. Answer it where Claude is asking.";
-pub const GONE: &str = "Claude stopped waiting for Aru. Answer it where Claude is asking.";
-pub const TIMED_OUT: &str = "No answer in time. Answer it where Claude is asking.";
-
-/// Turn this request's card into "answer it there", with the reason.
-fn cannot_answer(app: &AppHandle, id: u64, why: &str) {
-    for a in lock(&hub().claude).values_mut() {
-        if let Some(ask) = a.ask.as_mut().filter(|k| k.id == id) {
-            ask.can_answer = false;
-            ask.why = Some(why.to_string());
-        }
-    }
-    changed(app);
+/// Which agent a hook speaks for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Who {
+    Claude,
+    Codex,
 }
 
-/// The user clicked Allow or Deny. True only once Claude Code's hook has
-/// confirmed it received the answer; never claims a send that didn't happen.
-pub fn decide(app: &AppHandle, id: u64, allow: bool) -> bool {
-    let tx = lock(&hub().waiting).remove(&id);
+impl Who {
+    fn name(self) -> &'static str {
+        match self {
+            Who::Claude => "Claude",
+            Who::Codex => "Codex",
+        }
+    }
+    fn map(self) -> &'static Mutex<HashMap<String, Agent>> {
+        match self {
+            Who::Claude => &hub().claude,
+            Who::Codex => &hub().codex_hooked,
+        }
+    }
+    // What the notch says when an answer can't reach the agent.
+    fn not_delivered(self) -> String {
+        format!("{0} didn't get this answer. Answer it where {0} is asking.", self.name())
+    }
+    fn gone(self) -> String {
+        format!("{0} stopped waiting for Aru. Answer it where {0} is asking.", self.name())
+    }
+    fn timed_out(self) -> String {
+        format!("No answer in time. Answer it where {} is asking.", self.name())
+    }
+}
+
+/// Change the card of one request, whichever agent it came from.
+fn with_ask(id: u64, f: impl Fn(Who, &mut Ask)) {
+    for who in [Who::Claude, Who::Codex] {
+        for a in lock(who.map()).values_mut() {
+            if let Some(ask) = a.ask.as_mut().filter(|k| k.id == id) {
+                f(who, ask);
+            }
+        }
+    }
+}
+
+/// Hand an answer to the waiting hook. True only once the hook has confirmed
+/// it received it; never claims a send that didn't happen.
+fn deliver(app: &AppHandle, id: u64, w: Option<Waiting>, answer: String) -> bool {
     let (done_tx, done_rx) = mpsc::channel();
-    let handed = tx.is_some_and(|tx| tx.send((allow, done_tx)).is_ok());
+    let handed = w.is_some_and(|w| w.tx.send((answer, done_tx)).is_ok());
     // The waiting thread writes the answer and waits up to ACK_WAIT for the
     // hook to confirm; a little longer here covers the hand-over.
     let delivered = handed && done_rx.recv_timeout(ACK_WAIT + Duration::from_secs(2)).unwrap_or(false);
     if !delivered {
-        cannot_answer(app, id, NOT_DELIVERED);
+        with_ask(id, |who, ask| {
+            ask.can_answer = false;
+            ask.why = Some(who.not_delivered());
+        });
+        changed(app);
     }
     delivered
 }
 
+/// Take a request off the waiting list, but only for the kind of answer it
+/// needs: "allow" alone does nothing for a question or a plan.
+fn take(id: u64, kinds: &[Kind]) -> Option<Waiting> {
+    let mut w = lock(&hub().waiting);
+    w.get(&id).is_some_and(|x| kinds.contains(&x.kind)).then(|| w.remove(&id)).flatten()
+}
+
+/// The user clicked Allow or Deny.
+pub fn decide(app: &AppHandle, id: u64, allow: bool) -> bool {
+    deliver(app, id, take(id, &[Kind::Tool]), decision_json(allow))
+}
+
+/// The user answered Claude's questions: the chosen labels, or their own
+/// words, for each question. An answer that is missing is an error, and the
+/// request keeps waiting.
+pub fn answer(app: &AppHandle, id: u64, answers: &HashMap<String, Vec<String>>) -> Result<bool, String> {
+    let body = {
+        let w = lock(&hub().waiting);
+        match w.get(&id) {
+            Some(x) if x.kind == Kind::Question => Some(question_json(&x.input, answers)?),
+            _ => None,
+        }
+    };
+    let Some(body) = body else { return Ok(deliver(app, id, None, String::new())) };
+    Ok(deliver(app, id, take(id, &[Kind::Question]), body))
+}
+
+/// What to do with Claude's plan.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlanChoice {
+    /// Start, and ask before each edit as usual.
+    Ask,
+    /// Start, and make edits without asking (Claude Code's "accept edits").
+    Edits,
+    /// Not yet: keep planning, with the user's note.
+    Keep,
+}
+
+pub fn answer_plan(app: &AppHandle, id: u64, choice: PlanChoice, note: &str) -> bool {
+    let w = take(id, &[Kind::Plan]);
+    let body = w.as_ref().map(|w| plan_json(&w.input, choice, note)).unwrap_or_default();
+    deliver(app, id, w, body)
+}
+
 /// The user chose "Answer in terminal": stop waiting on the notch without
-/// sending Allow or Deny, so Claude Code asks in the terminal as usual.
+/// sending an answer, so the agent asks in the terminal as usual.
 pub fn hand_off(app: &AppHandle, id: u64) {
     // Dropping the sender ends the wait with no answer.
     drop(lock(&hub().waiting).remove(&id));
-    for a in lock(&hub().claude).values_mut() {
-        if let Some(ask) = a.ask.as_mut().filter(|k| k.id == id) {
-            ask.can_answer = false;
-        }
-    }
+    with_ask(id, |_, ask| ask.can_answer = false);
     changed(app);
+}
+
+/// Bring forward the terminal, editor or app an agent runs in.
+pub fn show(id: &str) -> Result<(), String> {
+    let a = list().into_iter().find(|a| a.id == id).ok_or("That session has ended.")?;
+    let host = a.host.ok_or("Aru doesn't know where this one runs yet.")?;
+    if a.tool == "codex" {
+        // The hooks' own start: the log only knows when the turn began.
+        let started = lock(&hub().codex_hooked).get(id).map_or(a.started, |h| h.started);
+        return terminal::show_codex(host, &a.project, &a.cwd, started);
+    }
+    terminal::show(host, &a.project)
 }
 
 fn setting(app: &AppHandle, key: &str) -> Option<String> {
@@ -385,6 +594,28 @@ fn setting(app: &AppHandle, key: &str) -> Option<String> {
 
 pub fn approve_on(app: &AppHandle) -> bool {
     setting(app, "agents.approve").as_deref() == Some("1")
+}
+
+/// The same for Codex.
+pub fn codex_approve_on(app: &AppHandle) -> bool {
+    setting(app, "agents.codex").as_deref() == Some("1")
+}
+
+/// Whether Codex has run Aru's hooks since they were added. Until the user
+/// trusts them in Codex, it doesn't.
+pub const CODEX_HEARD: &str = "agents.codex_heard";
+
+fn heard_codex(app: &AppHandle) {
+    static KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if KNOWN.swap(true, Ordering::Relaxed) && setting(app, CODEX_HEARD).as_deref() == Some("1") {
+        return;
+    }
+    {
+        let st = app.state::<AppState>();
+        let Ok(db) = st.db.lock() else { return };
+        let _ = crate::db::set_setting(&db, CODEX_HEARD, "1");
+    }
+    let _ = app.emit("settings:changed", (CODEX_HEARD, "1"));
 }
 
 pub fn hold_secs(app: &AppHandle) -> u64 {
@@ -487,7 +718,7 @@ fn gone_now(stream: &TcpStream) -> bool {
 }
 
 enum End {
-    Answer(bool, mpsc::Sender<bool>),
+    Answer(String, mpsc::Sender<bool>),
     HandOff,
     TimedOut,
     Gone,
@@ -495,28 +726,29 @@ enum End {
 
 /// A permission request: show it, wait for a click, answer Claude Code, and
 /// check the answer arrived. Writes the HTTP response itself.
-fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) {
+fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<Host>, stream: &mut TcpStream) {
     let pass = |stream: &mut TcpStream| respond(stream, "200 OK", "");
     let Some(sid) = ev.get("session_id").and_then(Value::as_str).map(str::to_string) else { return pass(stream) };
-    if !approve_on(app) {
+    let on = match who {
+        Who::Claude => approve_on(app),
+        Who::Codex => codex_approve_on(app),
+    };
+    if !on {
         return pass(stream);
     }
     let tool = ev.get("tool_name").and_then(Value::as_str).unwrap_or("a tool").to_string();
-    // Questions and plan approvals need a real answer, not a yes/no.
-    if tool == "AskUserQuestion" || tool == "ExitPlanMode" {
-        return pass(stream);
-    }
     let input = ev.get("tool_input").unwrap_or(&Value::Null);
     let detail = describe(&tool, input);
     // Allow is only offered for what can be read in full. Anything else is
     // answered in the terminal straight away, with no wait.
-    let Some(full) = review(&tool, input) else { return pass(stream) };
+    let Some((kind, full, questions)) = card(&tool, input) else { return pass(stream) };
     let id = hub().next.fetch_add(1, Ordering::Relaxed) + 1;
     let at = now();
     let cwd = ev.get("cwd").and_then(Value::as_str).unwrap_or("");
     let policy = lock(&hub().judge).policy.clone();
     let started = Instant::now();
-    let advice = policy.applies(&sid, cwd).then(|| {
+    // The Judge's rules are about Claude Code's tools, not its questions.
+    let advice = (who == Who::Claude && kind == Kind::Tool && policy.applies(&sid, cwd)).then(|| {
         judge::evaluate(&tool, input, cwd, policy.scope.as_ref().map(|s| s.root.as_path()))
     });
     if let Some(d) = advice {
@@ -539,16 +771,21 @@ fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) 
         }
         record_judge(app, at, d, "For review");
     }
-    let hold = hold_secs(app);
+    let hold = if kind == Kind::Tool { hold_secs(app) } else { hold_secs(app).max(READING_HOLD) };
     let (tx, rx) = mpsc::channel();
-    lock(&hub().waiting).insert(id, tx);
+    lock(&hub().waiting).insert(id, Waiting { tx, kind, input: input.clone() });
     let project = {
-        let mut m = lock(&hub().claude);
-        apply(&mut m, &serde_json::json!({ "session_id": sid, "hook_event_name": "PreToolUse", "cwd": ev.get("cwd") }), at);
+        let mut m = lock(who.map());
+        apply_for(&mut m, &who.name().to_lowercase(), &serde_json::json!({ "session_id": sid, "hook_event_name": "PreToolUse", "cwd": ev.get("cwd") }), at);
         let a = m.get_mut(&sid).expect("just inserted");
         a.state = "waiting".into();
         a.since = at;
-        a.note = Some(format!("Allow {tool}?"));
+        a.note = Some(match kind {
+            Kind::Tool => format!("Allow {tool}?"),
+            Kind::Question => detail.clone(),
+            Kind::Plan => "Read its plan".into(),
+        });
+        settle_place(a, who, entry, from);
         a.ask = Some(Ask {
             id,
             tool: tool.clone(),
@@ -559,18 +796,25 @@ fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) 
             can_answer: true,
             why: None,
             judge: advice,
+            kind,
+            questions,
         });
         a.project.clone()
     };
     changed(app);
-    alert(app, "agent-ask", format!("Claude asks · {project}"), format!("{tool}: {detail}"), None);
+    let what = match kind {
+        Kind::Tool => format!("{tool}: {detail}"),
+        Kind::Question => detail,
+        Kind::Plan => format!("Plan ready: {detail}"),
+    };
+    alert(app, "agent-ask", format!("{} asks · {project}", who.name()), what, None);
 
     // Wait for a click, but notice if Claude Code stops waiting first.
     let _ = stream.set_nonblocking(true);
     let deadline = Instant::now() + Duration::from_secs(hold);
     let end = loop {
         match rx.recv_timeout(Duration::from_millis(250)) {
-            Ok((allow, done)) => break End::Answer(allow, done),
+            Ok((answer, done)) => break End::Answer(answer, done),
             Err(mpsc::RecvTimeoutError::Disconnected) => break End::HandOff,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if gone(stream) {
@@ -585,17 +829,20 @@ fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) 
     lock(&hub().waiting).remove(&id);
     let _ = stream.set_nonblocking(false);
 
+    // Claude Code stops the hook when its own prompt is answered, so for a
+    // question or a plan "gone" means it's settled, not that it went wrong.
+    let answered_there = matches!(end, End::Gone) && kind != Kind::Tool;
     let (delivered, why) = match end {
-        End::Answer(allow, done) => {
-            respond(stream, "200 OK", &decision_json(allow));
+        End::Answer(answer, done) => {
+            respond(stream, "200 OK", &answer);
             let ok = acked(stream);
             let _ = done.send(ok);
-            (ok, (!ok).then_some(NOT_DELIVERED))
+            (ok, (!ok).then(|| who.not_delivered()))
         }
-        End::Gone => (false, Some(GONE)),
+        End::Gone => (false, Some(who.gone())),
         End::TimedOut => {
             pass(stream);
-            (false, Some(TIMED_OUT))
+            (false, Some(who.timed_out()))
         }
         End::HandOff => {
             pass(stream);
@@ -603,7 +850,7 @@ fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) 
         }
     };
     {
-        let mut m = lock(&hub().claude);
+        let mut m = lock(who.map());
         if let Some(a) = m.get_mut(&sid) {
             // Only this request's card changes: a newer request from the
             // same session keeps its own.
@@ -613,9 +860,15 @@ fn permission(app: &AppHandle, ev: &Value, entry: &str, stream: &mut TcpStream) 
                 a.note = None;
                 a.state = "working".into();
                 a.since = now();
+            } else if answered_there && mine {
+                // If it goes on working, its next event says so.
+                a.ask = None;
+                a.note = None;
+                a.state = "ready".into();
+                a.since = now();
             } else if let Some(k) = a.ask.as_mut().filter(|k| k.id == id) {
                 k.can_answer = false;
-                k.why = why.map(str::to_string);
+                k.why = why;
             }
         }
     }
@@ -644,6 +897,61 @@ fn decision_message(allow: bool, reason: &str) -> String {
         serde_json::json!({ "behavior": "deny", "message": reason })
     };
     serde_json::json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } }).to_string()
+}
+
+fn allow_with(input: Value, permissions: Option<Value>) -> String {
+    let mut decision = serde_json::json!({ "behavior": "allow", "updatedInput": input });
+    if let Some(p) = permissions {
+        decision["updatedPermissions"] = p;
+    }
+    serde_json::json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } }).to_string()
+}
+
+/// Claude's questions with the user's answers filled in: question text to
+/// the chosen labels (or the user's own words), several joined with ", ".
+fn question_json(input: &Value, answers: &HashMap<String, Vec<String>>) -> Result<String, String> {
+    let asked = input.get("questions").and_then(Value::as_array).ok_or("No questions to answer.")?;
+    let mut out = serde_json::Map::new();
+    for q in asked {
+        let text = q.get("question").and_then(Value::as_str).unwrap_or("");
+        let picked: Vec<&str> = answers.get(text).into_iter().flatten().map(|a| a.trim()).filter(|a| !a.is_empty()).collect();
+        if picked.is_empty() {
+            return Err("Answer every question first.".into());
+        }
+        out.insert(text.to_string(), Value::String(picked.join(", ")));
+    }
+    let mut input = input.clone();
+    input["answers"] = Value::Object(out);
+    Ok(allow_with(input, None))
+}
+
+fn plan_json(input: &Value, choice: PlanChoice, note: &str) -> String {
+    let note = note.trim();
+    match choice {
+        PlanChoice::Ask => allow_with(input.clone(), None),
+        PlanChoice::Edits => allow_with(input.clone(), Some(serde_json::json!([{ "type": "setMode", "mode": "acceptEdits", "destination": "session" }]))),
+        PlanChoice::Keep if note.is_empty() => decision_message(false, "The user wants to keep planning. Ask what they would like to change."),
+        PlanChoice::Keep => decision_message(false, &format!("The user wants to change the plan: {note}")),
+    }
+}
+
+/// Remember where an agent runs, from the hook that just reported.
+fn settle_place(a: &mut Agent, who: Who, entry: &str, from: Option<Host>) {
+    if from.is_some() {
+        a.host = from;
+        a.place = Some(match (who, entry) {
+            (Who::Claude, "cli" | "") => "terminal",
+            (Who::Claude, _) => "app",
+            // Codex doesn't say whether it's the terminal or the app.
+            (Who::Codex, _) => "window",
+        });
+    }
+}
+
+/// Events worth looking up the process for: a session starting (or first
+/// seen), moving to another terminal, or asking something.
+fn wants_place(name: &str) -> bool {
+    matches!(name, "SessionStart" | "UserPromptSubmit" | "PermissionRequest")
 }
 
 // ------------------------------------------------------------------ server
@@ -692,7 +1000,15 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) {
 fn handle(app: &AppHandle, mut stream: TcpStream, token: &str) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let Some((path, headers, body)) = read_request(&mut stream) else { return };
-    if !path.starts_with("/claude") || headers.get("x-aru-token").map(String::as_str) != Some(token) {
+    let who = match path.as_str() {
+        "/claude" => Who::Claude,
+        "/codex" => Who::Codex,
+        _ => {
+            respond(&mut stream, "404 Not Found", "");
+            return;
+        }
+    };
+    if headers.get("x-aru-token").map(String::as_str) != Some(token) {
         respond(&mut stream, "403 Forbidden", "");
         return;
     }
@@ -700,22 +1016,53 @@ fn handle(app: &AppHandle, mut stream: TcpStream, token: &str) {
         respond(&mut stream, "200 OK", "");
         return;
     };
-    // Claude Code switched off in Settings: answer at once (a permission
-    // request then asks in Claude as usual) and keep nothing.
-    if !crate::features::on(app, crate::features::CLAUDE) {
+    // Switched off in Settings: answer at once (a permission request then
+    // asks in the agent as usual) and keep nothing.
+    let tracker = match who {
+        Who::Claude => crate::features::CLAUDE,
+        Who::Codex => crate::features::CODEX,
+    };
+    if !crate::features::on(app, tracker) {
         respond(&mut stream, "200 OK", "");
-        lock(&hub().claude).clear();
+        lock(who.map()).clear();
         changed(app);
         return;
     }
-    if ev.get("hook_event_name").and_then(Value::as_str) == Some("PermissionRequest") {
-        let entry = headers.get("x-aru-entry").map(String::as_str).unwrap_or("");
-        permission(app, &ev, entry, &mut stream);
+    if who == Who::Codex {
+        heard_codex(app);
+    }
+    let name = ev.get("hook_event_name").and_then(Value::as_str).unwrap_or("");
+    let entry = headers.get("x-aru-entry").map(String::as_str).unwrap_or("");
+    // Looked up while the hook is still running and waiting for the answer.
+    let from = wants_place(name)
+        .then(|| headers.get("x-aru-pid").and_then(|p| p.parse().ok()))
+        .flatten()
+        .and_then(terminal::host_of);
+    if name == "PermissionRequest" {
+        permission(app, who, &ev, entry, from, &mut stream);
         return;
     }
-    // Answer first: Claude Code shouldn't wait on the notch.
+    // Answer first: the agent shouldn't wait on the notch.
     respond(&mut stream, "200 OK", "");
-    let note = apply(&mut lock(&hub().claude), &ev, now());
+    if who == Who::Codex {
+        let mut m = lock(&hub().codex_hooked);
+        // Its finished turns are announced from its logs (bg.rs).
+        apply_for(&mut m, "codex", &ev, now());
+        if let Some(a) = ev.get("session_id").and_then(Value::as_str).and_then(|id| m.get_mut(id)) {
+            settle_place(a, who, entry, from);
+        }
+        drop(m);
+        changed(app);
+        return;
+    }
+    let note = {
+        let mut m = lock(&hub().claude);
+        let note = apply(&mut m, &ev, now());
+        if let Some(a) = ev.get("session_id").and_then(Value::as_str).and_then(|id| m.get_mut(id)) {
+            settle_place(a, who, entry, from);
+        }
+        note
+    };
     let reset = {
         let mut state = lock(&hub().judge);
         let reset = state.policy.scope.as_ref().is_some_and(|s| {
@@ -825,6 +1172,15 @@ pub(crate) fn data_dir_guess() -> Option<PathBuf> {
 /// event to the running Aru and prints its answer. Never fails: if Aru isn't
 /// running, Claude Code carries on as if there were no hook.
 pub fn run_hook() {
+    forward_hook("/claude");
+}
+
+/// `aru --aru-codex-hook`: the same for Codex.
+pub fn run_codex_hook() {
+    forward_hook("/codex");
+}
+
+fn forward_hook(path: &str) {
     let mut input = Vec::new();
     let _ = std::io::stdin().take(2 * 1024 * 1024).read_to_end(&mut input);
     let Some(dir) = data_dir_guess() else { return };
@@ -841,9 +1197,10 @@ pub fn run_hook() {
         .take(40)
         .collect();
     let head = format!(
-        "POST /claude HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Aru-Token: {}\r\nX-Aru-Entry: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Aru-Token: {}\r\nX-Aru-Entry: {}\r\nX-Aru-Pid: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         token.trim(),
         entry,
+        std::process::id(),
         input.len()
     );
     if (&s).write_all(head.as_bytes()).and_then(|_| (&s).write_all(&input)).is_err() {
@@ -899,7 +1256,7 @@ const EVENTS: [&str; 6] = ["SessionStart", "UserPromptSubmit", "PostToolUse", "N
 /// One hook command of Aru's (current, or the old stops log).
 fn is_ours(hook: &Value) -> bool {
     let s = hook.to_string();
-    s.contains("--aru-hook") || s.contains("claude-stops.log")
+    s.contains("--aru-hook") || s.contains(CODEX_FLAG) || s.contains("claude-stops.log")
 }
 
 /// Put Aru's hooks into Claude Code's settings (replacing older ones of
@@ -918,7 +1275,7 @@ pub fn install_hooks(settings: &mut serde_json::Map<String, Value>, exe: &str, a
         add(ev, serde_json::json!({ "type": "command", "command": exe, "args": ["--aru-hook"], "async": true, "timeout": 10 }))?;
     }
     if let Some(hold) = approve {
-        add("PermissionRequest", serde_json::json!({ "type": "command", "command": exe, "args": ["--aru-hook"], "timeout": hold + 20 }))?;
+        add("PermissionRequest", serde_json::json!({ "type": "command", "command": exe, "args": ["--aru-hook"], "timeout": hold.max(READING_HOLD) + 20 }))?;
     }
     Ok(())
 }
@@ -950,6 +1307,68 @@ pub fn hooks_current(settings: &Value, exe: &str, approve: Option<u64>) -> bool 
         return false;
     }
     settings.get("hooks") == want.get("hooks")
+}
+
+// ------------------------------------------------------------ Codex's hooks
+
+const CODEX_FLAG: &str = "--aru-codex-hook";
+
+/// The hook command for Codex, which runs it through a shell: PowerShell or
+/// cmd on Windows, sh elsewhere. Checked against the real program by
+/// agents-smoke.yml.
+pub fn codex_command(exe: &str, windows: bool) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/:._-".contains(c) || (windows && "\\~".contains(c));
+    if exe.chars().all(plain) {
+        // Reads the same in every shell.
+        return format!("{exe} {CODEX_FLAG}");
+    }
+    if windows {
+        return format!("& '{}' {CODEX_FLAG}", exe.replace('\'', "''"));
+    }
+    format!("'{}' {CODEX_FLAG}", exe.replace('\'', "'\\''"))
+}
+
+fn codex_hook(event: &str, exe: &str, windows: bool) -> Value {
+    let mut h = serde_json::json!({ "type": "command", "command": codex_command(exe, windows), "timeout": CODEX_TIMEOUT });
+    // Only the request itself has to wait for the notch.
+    if event != "PermissionRequest" {
+        h["timeout"] = 10.into();
+    }
+    if event == "PostToolUse" {
+        h["async"] = true.into();
+    }
+    h
+}
+
+const CODEX_EVENTS: [&str; 4] = ["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse"];
+
+/// Put Aru's hooks into Codex's hooks.json, after everyone else's: Codex
+/// remembers which hooks are trusted by their place in the list.
+pub fn install_codex_hooks(file: &mut serde_json::Map<String, Value>, exe: &str, windows: bool) -> Result<(), String> {
+    remove_hooks(file);
+    let hooks = file.entry("hooks").or_insert_with(|| serde_json::json!({}));
+    let hooks = hooks.as_object_mut().ok_or("hooks is not an object")?;
+    for ev in CODEX_EVENTS {
+        let list = hooks.entry(ev).or_insert_with(|| serde_json::json!([]));
+        list.as_array_mut().ok_or(format!("{ev} hooks is not a list"))?.push(serde_json::json!({ "hooks": [codex_hook(ev, exe, windows)] }));
+    }
+    Ok(())
+}
+
+/// Whether this version's hooks are all there, wherever they are in the list
+/// (moving them would make Codex ask about them again).
+pub fn codex_hooks_current(file: &Value, exe: &str, windows: bool) -> bool {
+    CODEX_EVENTS.iter().all(|ev| {
+        let ours: Vec<&Value> = file["hooks"][*ev]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|g| g.get("hooks").and_then(Value::as_array))
+            .flatten()
+            .filter(|h| is_ours(h))
+            .collect();
+        ours == [&codex_hook(ev, exe, windows)]
+    })
 }
 
 #[cfg(test)]
@@ -1072,7 +1491,7 @@ mod tests {
         assert!(!hooks_current(&v, "C:\\Aru\\aru.exe", Some(45)));
         let o = v.as_object_mut().unwrap();
         install_hooks(o, "C:\\Aru\\aru.exe", Some(45)).unwrap();
-        assert_eq!(o["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"], 65);
+        assert_eq!(o["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"], READING_HOLD + 20);
         assert_eq!(o["hooks"]["Stop"].as_array().unwrap().len(), 2, "installing twice doesn't duplicate");
         remove_hooks(o);
         assert_eq!(o["hooks"]["Stop"].as_array().unwrap().len(), 1);
@@ -1147,5 +1566,106 @@ mod tests {
         let v: Value = serde_json::from_str(&decision_json(false)).unwrap();
         assert_eq!(v["hookSpecificOutput"]["hookEventName"], "PermissionRequest");
         assert_eq!(v["hookSpecificOutput"]["decision"]["behavior"], "deny");
+    }
+
+    fn asked() -> Value {
+        json!({ "questions": [
+            { "question": "Which database?", "header": "DB", "multiSelect": false, "options": [{ "label": "Postgres", "description": "big" }, { "label": "SQLite", "description": "small" }] },
+            { "question": "Which extras?", "header": "Extras", "multiSelect": true, "options": [{ "label": "Auth", "description": "a" }, { "label": "CI", "description": "b" }] }
+        ] })
+    }
+
+    #[test]
+    fn questions_go_back_with_their_answers() {
+        let input = asked();
+        let (kind, _, q) = card("AskUserQuestion", &input).unwrap();
+        assert_eq!((kind, q.len(), q[1].multi, q[0].options[1].label.as_str()), (Kind::Question, 2, true, "SQLite"));
+        assert_eq!(describe("AskUserQuestion", &input), "Which database?");
+        let mut a = HashMap::from([("Which database?".to_string(), vec!["SQLite".to_string()])]);
+        assert!(question_json(&input, &a).is_err(), "one question is still open");
+        a.insert("Which extras?".into(), vec!["  ".into()]);
+        assert!(question_json(&input, &a).is_err(), "blank is not an answer");
+        a.insert("Which extras?".into(), vec!["Auth".into(), "my own idea".into()]);
+        let v: Value = serde_json::from_str(&question_json(&input, &a).unwrap()).unwrap();
+        let d = &v["hookSpecificOutput"]["decision"];
+        assert_eq!(d["behavior"], "allow");
+        assert_eq!(d["updatedInput"]["questions"], input["questions"], "the questions go back untouched");
+        assert_eq!(d["updatedInput"]["answers"], json!({ "Which database?": "SQLite", "Which extras?": "Auth, my own idea" }));
+        // Two questions with the same text can't be told apart: Claude asks.
+        let twice = json!({ "questions": [input["questions"][0], input["questions"][0]] });
+        assert!(card("AskUserQuestion", &twice).is_none());
+        assert!(card("AskUserQuestion", &json!({ "questions": [] })).is_none());
+        assert!(card("AskUserQuestion", &json!({})).is_none());
+    }
+
+    #[test]
+    fn plans_start_or_go_back_with_a_note() {
+        let input = json!({ "plan": "# Add login\n\n1. Form", "planFilePath": "/p.md" });
+        let (kind, full, _) = card("ExitPlanMode", &input).unwrap();
+        assert_eq!((kind, full.as_str()), (Kind::Plan, "# Add login\n\n1. Form"));
+        assert_eq!(describe("ExitPlanMode", &input), "Add login");
+        let d = |c, note| serde_json::from_str::<Value>(&plan_json(&input, c, note)).unwrap()["hookSpecificOutput"]["decision"].clone();
+        // Claude Code ignores an "allow" for a plan that has no updatedInput.
+        assert_eq!(d(PlanChoice::Ask, ""), json!({ "behavior": "allow", "updatedInput": input }));
+        assert_eq!(d(PlanChoice::Edits, "")["updatedPermissions"][0]["mode"], "acceptEdits");
+        assert_eq!(d(PlanChoice::Keep, " use SQLite ")["message"], "The user wants to change the plan: use SQLite");
+        assert_eq!(d(PlanChoice::Keep, "")["behavior"], "deny");
+        assert!(card("ExitPlanMode", &json!({ "plan": "x".repeat(PLAN_MAX + 1) })).is_none());
+        assert!(card("ExitPlanMode", &json!({})).is_none());
+    }
+
+    #[test]
+    fn codex_command_reads_the_same_in_any_shell() {
+        assert_eq!(codex_command("C:\\Users\\me\\AppData\\Local\\Aru\\aru.exe", true), "C:\\Users\\me\\AppData\\Local\\Aru\\aru.exe --aru-codex-hook");
+        assert_eq!(codex_command("C:\\Users\\Jo O'Neil\\aru.exe", true), "& 'C:\\Users\\Jo O''Neil\\aru.exe' --aru-codex-hook");
+        assert_eq!(codex_command("/usr/bin/aru", false), "/usr/bin/aru --aru-codex-hook");
+        assert_eq!(codex_command("/Applications/My Apps/aru", false), "'/Applications/My Apps/aru' --aru-codex-hook");
+        assert_eq!(codex_command("/tmp/$(x)/aru", false), "'/tmp/$(x)/aru' --aru-codex-hook");
+    }
+
+    #[test]
+    fn codex_hooks_leave_others_where_they_are() {
+        let mine = json!({ "hooks": [{ "type": "command", "command": "mine.sh" }] });
+        let mut v = json!({ "hooks": { "PermissionRequest": [mine] } });
+        install_codex_hooks(v.as_object_mut().unwrap(), "/usr/bin/aru", false).unwrap();
+        assert_eq!(v["hooks"]["PermissionRequest"][0], mine);
+        assert_eq!(v["hooks"]["PermissionRequest"][1]["hooks"][0]["timeout"], CODEX_TIMEOUT);
+        assert!(codex_hooks_current(&v, "/usr/bin/aru", false));
+        assert!(!codex_hooks_current(&v, "/opt/aru", false));
+        // The user added one after ours: still current, so nothing moves.
+        v["hooks"]["PermissionRequest"].as_array_mut().unwrap().push(mine.clone());
+        assert!(codex_hooks_current(&v, "/usr/bin/aru", false));
+        remove_hooks(v.as_object_mut().unwrap());
+        assert_eq!(v, json!({ "hooks": { "PermissionRequest": [mine, mine] } }));
+        assert!(!codex_hooks_current(&json!({}), "/usr/bin/aru", false));
+    }
+
+    #[test]
+    fn codex_rows_join_logs_and_hooks() {
+        let mut hooked = HashMap::new();
+        let ev = |name: &str| json!({ "session_id": "c1", "cwd": "/code/api", "hook_event_name": name, "prompt": "add a test" });
+        apply_for(&mut hooked, "codex", &ev("UserPromptSubmit"), 100);
+        let mut log = hooked["c1"].clone();
+        log.prompt = None;
+        log.updated = 90;
+        let row = |log: &Agent, hooked: &HashMap<String, Agent>| merge_codex(vec![log.clone()], hooked.clone(), 130);
+        let r = row(&log, &hooked);
+        assert_eq!((r.len(), r[0].tool.as_str(), r[0].prompt.as_deref(), r[0].state.as_str()), (1, "codex", Some("add a test"), "working"));
+        // A request shows as "needs you" until Codex's turn ends after it.
+        let a = hooked.get_mut("c1").unwrap();
+        a.state = "waiting".into();
+        a.ask = Some(Ask { id: 1, tool: "Bash".into(), detail: "ls".into(), at: 110, full: "ls".into(), until: 155, can_answer: true, why: None, judge: None, kind: Kind::Tool, questions: vec![] });
+        assert_eq!(row(&log, &hooked)[0].state, "waiting");
+        log.state = "done".into();
+        log.since = 105;
+        assert!(row(&log, &hooked)[0].ask.is_some(), "that turn ended before the request");
+        log.since = 120;
+        let r = row(&log, &hooked);
+        assert_eq!((r[0].state.as_str(), r[0].ask.is_none()), ("done", true));
+        // No log yet: the hook's word is enough, for a while.
+        assert_eq!(merge_codex(vec![], hooked.clone(), 9_000).len(), 1, "it still asks");
+        hooked.get_mut("c1").unwrap().ask = None;
+        assert_eq!(merge_codex(vec![], hooked.clone(), 130).len(), 1);
+        assert!(merge_codex(vec![], hooked, 9_000).is_empty());
     }
 }

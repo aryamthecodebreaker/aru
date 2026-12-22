@@ -255,6 +255,16 @@ function Notch() {
     return () => window.removeEventListener("wheel", onWheel);
   }, [set]);
 
+  // A text field that has the caret needs the keyboard as well (Linux docks
+  // don't get it from a click).
+  useEffect(() => {
+    const onFocus = (e: FocusEvent) => {
+      if (e.target instanceof HTMLElement && e.target.matches("input, textarea, [contenteditable]")) void api.notchTakeKeys().catch(() => {});
+    };
+    document.addEventListener("focusin", onFocus);
+    return () => document.removeEventListener("focusin", onFocus);
+  }, []);
+
   useEvent<boolean>("notch:hover", (h) => {
     // Tell Rust the page is alive; one that never answers gets reloaded.
     void api.notchHoverAck().catch(() => {});

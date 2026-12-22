@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AGENT_APP, api, errText, type Agent } from "../../lib/api";
+import { AGENT_APP, api, errText, type Agent, type AgentAsk, type PlanChoice } from "../../lib/api";
 import { duration } from "../../lib/format";
 import { useNow, useSettings } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
@@ -24,11 +24,12 @@ export function byUrgency(agents: Agent[]): Agent[] {
 }
 
 /** Live sessions of Claude Code, Codex, Antigravity, T3 Code and ZCode,
- *  styled as a departure board. A Claude Code permission request can be
- *  answered right here. */
+ *  styled as a departure board. Permission requests from Claude Code and
+ *  Codex, and Claude's questions and plans, can be answered right here. */
 export function AgentsPanel() {
   const { agents, usage, refreshUsage } = useNotch();
   const now = useNow(1000);
+  const [showErr, setShowErr] = useState<string | null>(null);
   const asks = agents.filter((a) => a.ask).sort((a, b) => a.ask!.until - b.ask!.until);
 
   const judge = <JudgeControls agents={agents} connected={!!usage?.claude_connected} />;
@@ -63,6 +64,7 @@ export function AgentsPanel() {
           <span>Project</span>
           <span>Doing</span>
           <span className="num">Time</span>
+          <span />
         </li>
         {byUrgency(agents).map((a) => (
           <li key={a.tool + a.id} className={`agents-row ${a.state}`}>
@@ -75,68 +77,274 @@ export function AgentsPanel() {
               {a.note ?? a.prompt ?? (a.state === "ready" ? "Waiting for a prompt" : a.tool !== "claude" && a.state === "working" ? `${AGENT_APP[a.tool] ?? "Agent"} task` : "")}
             </span>
             <span className="num faint">{duration(Math.max(0, now / 1000 - a.since))}</span>
+            <ShowButton a={a} onError={setShowErr} />
           </li>
         ))}
       </ul>
+      {showErr && (
+        <p className="err" role="alert">
+          {showErr}
+        </p>
+      )}
+      <CodexHint agents={agents} />
       {judge}
     </div>
   );
 }
+
+/** What to say when an answer didn't get there. */
+const missed = (a: Agent) => `${AGENT_APP[a.tool]} didn't get this answer. Answer it where ${AGENT_APP[a.tool]} is asking.`;
+
+/** Where a session runs, in the words of its buttons. */
+const placeOf = (a: Agent) => (a.place === "window" || (!a.place && a.tool !== "claude") ? AGENT_APP[a.tool] : (a.place ?? "terminal"));
+
+/** Bring the session's window forward. */
+function ShowButton({ a, className = "btn sm ghost", onError }: { a: Agent; className?: string; onError: (message: string) => void }) {
+  if (!a.place) return null;
+  return (
+    <button className={className} aria-label={`Show ${placeOf(a)} for ${a.project}`} title="Brings its window to the front" onClick={() => void api.agentsShow(a.id).catch((e) => onError(errText(e)))}>
+      Show {placeOf(a)}
+    </button>
+  );
+}
+
+const ASKS: Record<AgentAsk["kind"], string> = { tool: "asks for permission", question: "has a question", plan: "has a plan ready" };
 
 function AskCard({ a }: { a: Agent }) {
   const ask = a.ask!;
   const now = useNow(1000);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   // Rust decides when the wait ends; this only counts down to it.
   const left = Math.ceil(ask.until - now / 1000);
-  const answer = (allow: boolean) => {
+  const live = ask.can_answer && !err && left > 0;
+  const send = (answer: Promise<boolean>) => {
     setBusy(true);
-    api
-      .agentsDecide(ask.id, allow)
-      .then((ok) => !ok && setErr("Claude didn't get this answer. Answer it where Claude is asking."))
+    answer
+      .then((ok) => !ok && setErr(missed(a)))
       .catch((e) => setErr(errText(e)))
       .finally(() => setBusy(false));
   };
-  // Leave without choosing: Claude Code asks in the terminal as usual.
+  // Leave without choosing: the agent asks where it runs, so go there too.
   const handOff = () => {
     setBusy(true);
     api
       .agentsHandOff(ask.id)
-      .catch(() => {})
+      .then(() => (a.place ? api.agentsShow(a.id) : undefined))
+      .catch((e) => setNote(errText(e)))
       .finally(() => setBusy(false));
   };
-  const live = ask.can_answer && !err && left > 0;
+  const leave = (
+    <button className="btn sm ghost" disabled={busy} onClick={handOff}>
+      Answer in {placeOf(a)}
+    </button>
+  );
+  const Body = ask.kind === "question" ? QuestionAsk : ask.kind === "plan" ? PlanAsk : ToolAsk;
   return (
-    <section className="ask" aria-label={`${a.project} asks for permission`}>
+    <section className="ask" aria-label={`${a.project} ${ASKS[ask.kind]}`}>
       <div className="ask-head">
         <Led text={`${a.project.toUpperCase()} ASKS`} dot={2.4} fit />
-        <span className="faint grow">wants to use {ask.tool}</span>
+        <span className="faint grow">{ask.kind === "question" ? `${AGENT_APP[a.tool]} has a question` : ask.kind === "plan" ? "Its plan is ready" : `wants to use ${ask.tool}`}</span>
         {live && <span className="faint num">{left > 90 ? duration(left) : `${left}s`}</span>}
       </div>
+      <Body ask={ask} live={live} busy={busy} send={send} leave={leave} />
+      {!live && (
+        <div className="ask-btns">
+          <p className="faint grow">{err ?? ask.why ?? `Answer it where ${AGENT_APP[a.tool]} is asking.`}</p>
+          <ShowButton a={a} onError={setNote} />
+        </div>
+      )}
+      {note && (
+        <p className="err" role="alert">
+          {note}
+        </p>
+      )}
+    </section>
+  );
+}
+
+type AskBody = { ask: AgentAsk; live: boolean; busy: boolean; send: (answer: Promise<boolean>) => void; leave: React.ReactNode };
+
+function ToolAsk({ ask, live, busy, send, leave }: AskBody) {
+  return (
+    <>
       {(ask.full || ask.detail) && <code className="ask-detail">{ask.full || ask.detail}</code>}
       {ask.judge && (
         <div className="judge-advice" title={ask.judge.rule_id}>
           <strong className={ask.judge.verdict}>Judge · {ask.judge.verdict}</strong> {ask.judge.reason}
         </div>
       )}
-      {live ? (
+      {live && (
         <div className="ask-btns">
-          <button className="btn primary sm" disabled={busy} onClick={() => answer(true)}>
+          <button className="btn primary sm" disabled={busy} onClick={() => send(api.agentsDecide(ask.id, true))}>
             Allow once
           </button>
-          <button className="btn sm" disabled={busy} onClick={() => answer(false)}>
+          <button className="btn sm" disabled={busy} onClick={() => send(api.agentsDecide(ask.id, false))}>
             Deny
           </button>
-          <button className="btn sm ghost" disabled={busy} onClick={handOff}>
-            Answer in terminal
-          </button>
+          {leave}
         </div>
-      ) : (
-        <p className="faint">{err ?? ask.why ?? "Answer it where Claude is asking."}</p>
       )}
-    </section>
+    </>
   );
+}
+
+/** What's picked and typed so far, per request: the board can fold away
+ *  halfway through without losing it. */
+const drafts = new Map<number, Draft[]>();
+export type Draft = { picked: string[]; own: string };
+
+function useDraft(id: number, count: number): [Draft[], (i: number, d: Draft) => void] {
+  const [all, setAll] = useState<Draft[]>(() => drafts.get(id) ?? Array.from({ length: count }, () => ({ picked: [], own: "" })));
+  const change = (i: number, d: Draft) => {
+    const next = all.map((x, n) => (n === i ? d : x));
+    // Only requests still open matter; forget the oldest.
+    drafts.delete(id);
+    drafts.set(id, next);
+    if (drafts.size > 8) drafts.delete(drafts.keys().next().value!);
+    setAll(next);
+  };
+  return [all, change];
+}
+
+/** One question's answer: its picks, then the user's own words. */
+export const answerOf = (d: Draft): string[] => [...d.picked, d.own.trim()].filter(Boolean);
+
+/** Pick a choice. With one answer allowed it replaces everything else, own
+ *  words included; picking it again takes it back. */
+export function pickChoice(d: Draft, label: string, multi: boolean): Draft {
+  if (d.picked.includes(label)) return { ...d, picked: d.picked.filter((x) => x !== label) };
+  return multi ? { ...d, picked: [...d.picked, label] } : { picked: [label], own: "" };
+}
+
+function QuestionAsk({ ask, live, busy, send, leave }: AskBody) {
+  const [draft, change] = useDraft(ask.id, ask.questions.length);
+  const ready = draft.every((d) => answerOf(d).length > 0);
+  const submit = () => {
+    if (ready && !busy) send(api.agentsAnswer(ask.id, Object.fromEntries(ask.questions.map((q, i) => [q.question, answerOf(draft[i])]))));
+  };
+  return (
+    <>
+      {ask.questions.map((q, i) => {
+        const d = draft[i];
+        const preview = q.options.find((o) => o.preview && d.picked.includes(o.label))?.preview;
+        return (
+          <fieldset key={q.question} className="ask-q" disabled={!live || busy}>
+            <legend>
+              {q.question}
+              {q.multi && <span className="faint"> Pick any that fit.</span>}
+            </legend>
+            <div className="ask-options">
+              {q.options.map((o) => (
+                <button key={o.label} type="button" className="ask-option" aria-pressed={d.picked.includes(o.label)} onClick={() => change(i, pickChoice(d, o.label, q.multi))}>
+                  <strong>{o.label}</strong>
+                  {o.description && <span>{o.description}</span>}
+                </button>
+              ))}
+            </div>
+            {preview && <code className="ask-detail">{preview}</code>}
+            <input
+              className="field"
+              placeholder="Or type your own answer"
+              aria-label={`Your own answer to: ${q.question}`}
+              value={d.own}
+              onChange={(e) => change(i, { picked: q.multi || !e.target.value.trim() ? d.picked : [], own: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) submit();
+              }}
+            />
+          </fieldset>
+        );
+      })}
+      {live && (
+        <div className="ask-btns">
+          <button className="btn primary sm" disabled={busy || !ready} onClick={submit}>
+            {ask.questions.length > 1 ? "Send answers" : "Send answer"}
+          </button>
+          {leave}
+        </div>
+      )}
+    </>
+  );
+}
+
+function PlanAsk({ ask, live, busy, send, leave }: AskBody) {
+  const [[d], change] = useDraft(ask.id, 1);
+  const answer = (choice: PlanChoice) => send(api.agentsAnswerPlan(ask.id, choice, d.own));
+  // With a note typed, starting would drop it: only sending it back is left.
+  const noted = !!d.own.trim();
+  return (
+    <>
+      <code className="ask-detail ask-plan" tabIndex={0} aria-label="Claude's plan">
+        {ask.full}
+      </code>
+      {live && (
+        <>
+          <input
+            className="field"
+            placeholder="Want something changed? Say what"
+            aria-label="What to change in the plan"
+            value={d.own}
+            disabled={busy}
+            onChange={(e) => change(0, { picked: [], own: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && noted) answer("keep");
+            }}
+          />
+          <div className="ask-btns">
+            <button className={`btn sm ${noted ? "" : "primary"}`} disabled={busy || noted} onClick={() => answer("ask")}>
+              Start, ask before edits
+            </button>
+            <button className="btn sm" disabled={busy || noted} onClick={() => answer("edits")}>
+              Start, allow edits
+            </button>
+            <button className={`btn sm ${noted ? "primary" : ""}`} disabled={busy} onClick={() => answer("keep")}>
+              {noted ? "Send changes" : "Keep planning"}
+            </button>
+            {leave}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+/** Codex can be answered here too, once its hooks are on. Shown under the
+ *  board while a Codex session is running and it isn't set up yet. */
+function CodexHint({ agents }: { agents: Agent[] }) {
+  const codex = useCodexApprove();
+  if (!agents.some((a) => a.tool === "codex") || (codex.on && codex.heard)) return null;
+  return (
+    <div className="codex-hint">
+      <p className={codex.err ? "err grow" : "faint grow"} role={codex.err ? "alert" : undefined}>
+        {codex.err ?? (codex.on ? CODEX_TRUST : "Allow or Deny Codex's requests here too.")}
+      </p>
+      {!codex.on && (
+        <button className="btn sm" disabled={codex.busy} onClick={() => codex.set(true)}>
+          Connect Codex
+        </button>
+      )}
+    </div>
+  );
+}
+
+export const CODEX_TRUST = "One step left: start a new Codex session. When it says hooks need review, trust the ones from Aru.";
+
+/** "Approve Codex from the notch", for Settings and the board. */
+export function useCodexApprove() {
+  const { s } = useSettings();
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (on: boolean) => {
+    setBusy(true);
+    void (on ? api.codexConnect() : api.codexDisconnect())
+      .then(() => setErr(null))
+      .catch((e) => setErr(errText(e)))
+      .finally(() => setBusy(false));
+  };
+  /** Codex has run Aru's hooks, so the user trusted them there. */
+  return { on: s["agents.codex"] === "1", heard: s["agents.codex_heard"] === "1", err, busy, set };
 }
 
 /** "Approve from the notch" for the Settings view. */
