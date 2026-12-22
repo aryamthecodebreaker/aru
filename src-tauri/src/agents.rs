@@ -986,7 +986,9 @@ const UNPROVED_MAX: usize = 32;
 struct Unproved;
 impl Unproved {
     fn enter() -> Option<Self> {
-        UNPROVED.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < UNPROVED_MAX).then_some(n + 1)).ok().map(|_| Self)
+        // Dropped again, and so not counted, when there are too many.
+        let one = Self;
+        (UNPROVED.fetch_add(1, Ordering::AcqRel) < UNPROVED_MAX).then_some(one)
     }
 }
 impl Drop for Unproved {
