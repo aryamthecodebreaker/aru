@@ -435,7 +435,7 @@ async function collision(page) {
   await step(page); // B asks
   await step(page); // A's wait runs out
   await page.clock.runFor(25_000); // past every peek timeout
-  if ((await page.locator(".pill-lamp.ask").count()) !== 1) return "the pill shows no sign that agents are waiting";
+  if ((await page.locator(".pill-lamp.asking").count()) !== 1) return "the pill shows no sign that agents are waiting";
   await openBoard(page); // hovering goes straight to the requests
   const a = page.getByRole("region", { name: /website asks/ });
   const b = page.getByRole("region", { name: /aru asks/ });
