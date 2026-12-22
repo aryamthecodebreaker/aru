@@ -22,10 +22,13 @@ pub fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { format!("{cmd} not found") } else { e.to_string() })?;
+    // Read while it runs: a full pipe (64 KB) would stop it from finishing.
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
     let start = std::time::Instant::now();
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(s)) => break s,
             Ok(None) if start.elapsed() > Duration::from_secs(5) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -34,14 +37,28 @@ pub fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
             Ok(None) => std::thread::sleep(Duration::from_millis(15)),
             Err(e) => return Err(e.to_string()),
         }
-    }
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+    };
+    // Something it started may still hold the pipe open, so don't wait for long.
+    let text = |rx: std::sync::mpsc::Receiver<Vec<u8>>| String::from_utf8_lossy(&rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default()).to_string();
+    if status.success() {
+        Ok(text(stdout))
     } else {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let err = text(stderr).trim().to_string();
         Err(if err.is_empty() { format!("{cmd} failed") } else { err })
     }
+}
+
+/// Read a pipe to its end on its own thread.
+fn drain(pipe: Option<impl std::io::Read + Send + 'static>) -> std::sync::mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut p) = pipe {
+            let _ = p.read_to_end(&mut buf);
+        }
+        let _ = tx.send(buf);
+    });
+    rx
 }
 
 /// Is a command on PATH?
@@ -388,6 +405,13 @@ mod tests {
         assert_eq!(parse_desktop(t, Some("de")).unwrap().0, "Dateien");
         assert_eq!(parse_desktop("[Desktop Entry]\nType=Application\nName=X\nNoDisplay=true\n", None), None);
         assert_eq!(parse_desktop("[Desktop Entry]\nType=Link\nName=X\n", None), None);
+    }
+
+    #[test]
+    fn long_output_doesnt_block_the_command() {
+        let out = run("sh", &["-c", "head -c 300000 /dev/zero | tr '\\0' e >&2; head -c 300000 /dev/zero | tr '\\0' o"]).unwrap();
+        assert_eq!(out.len(), 300_000);
+        assert_eq!(run("sh", &["-c", "echo no >&2; exit 1"]), Err("no".into()));
     }
 
     #[test]

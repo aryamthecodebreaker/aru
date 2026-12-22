@@ -117,7 +117,7 @@ pub fn name_problem(name: &str) -> Option<String> {
 pub fn new_name(name: &str, o: &Options, index: usize) -> Result<String, String> {
     let (stem, ext) = split_ext(name);
     let scope = if o.scope.is_empty() { "name" } else { o.scope.as_str() };
-    let num = format!("{:0width$}", o.number_start as usize + index, width = o.number_pad.max(1) as usize);
+    let num = format!("{:0width$}", o.number_start as u64 + index as u64, width = o.number_pad.clamp(1, 20) as usize);
     let replacement = o.replace.replace("{n}", &num);
 
     let transform = |s: &str| -> Result<String, String> {
@@ -257,7 +257,7 @@ pub fn undo(done: &[Done]) -> Outcome {
 
 fn run(moves: Vec<(PathBuf, PathBuf)>) -> Outcome {
     let mut out = Outcome::default();
-    let tag = format!(".aru-rename-{}", std::process::id());
+    let tag = format!(".aru-rename-{:016x}", rand::random::<u64>());
     let mut staged: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::new();
     for (k, (from, to)) in moves.into_iter().enumerate() {
         let tmp = from.with_file_name(format!("{tag}-{k}.tmp"));
@@ -269,19 +269,25 @@ fn run(moves: Vec<(PathBuf, PathBuf)>) -> Outcome {
     for (from, tmp, to) in staged {
         // Don't overwrite a file that appeared since the preview.
         if to.exists() {
-            let _ = std::fs::rename(&tmp, &from);
-            out.failed.push((from.to_string_lossy().into_owned(), "A file with that name is already there".into()));
+            out.failed.push(put_back(&tmp, &from, "A file with that name is already there".into()));
             continue;
         }
         match std::fs::rename(&tmp, &to) {
             Ok(()) => out.renamed.push(Done { from: from.to_string_lossy().into_owned(), to: to.to_string_lossy().into_owned() }),
             Err(e) => {
-                let _ = std::fs::rename(&tmp, &from);
-                out.failed.push((from.to_string_lossy().into_owned(), friendly(&e)));
+                out.failed.push(put_back(&tmp, &from, friendly(&e)));
             }
         }
     }
     out
+}
+
+/// Give a file its old name back after a failed rename. If something else has
+/// that name by now it isn't overwritten, and the message says where the file is.
+fn put_back(tmp: &Path, from: &Path, why: String) -> (String, String) {
+    let back = !from.exists() && std::fs::rename(tmp, from).is_ok();
+    let why = if back { why } else { format!("{why}. Your file is safe, but is now called {}", tmp.file_name().unwrap_or_default().to_string_lossy()) };
+    (from.to_string_lossy().into_owned(), why)
 }
 
 pub fn friendly(e: &std::io::Error) -> String {
@@ -411,6 +417,29 @@ mod tests {
         assert!(name_problem("").is_some());
         assert!(name_problem("ok name (1).txt").is_none());
         assert!(name_problem("COMMA.txt").is_none());
+    }
+
+    #[test]
+    fn huge_padding_is_capped() {
+        let opts = Options { number: true, number_start: 1, number_pad: u32::MAX, ..o() };
+        assert!(new_name("a.txt", &opts, 0).unwrap().len() < 40);
+    }
+
+    #[test]
+    fn putting_a_file_back_never_overwrites() {
+        let dir = std::env::temp_dir().join(format!("aru-rename-back-{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tmp, from) = (dir.join("x.tmp"), dir.join("a.txt"));
+        std::fs::write(&tmp, "mine").unwrap();
+        std::fs::write(&from, "someone else's").unwrap();
+        let (_, why) = put_back(&tmp, &from, "Access denied".into());
+        assert!(why.contains("x.tmp"), "{why}");
+        assert_eq!(std::fs::read_to_string(&from).unwrap(), "someone else's");
+        assert_eq!(std::fs::read_to_string(&tmp).unwrap(), "mine");
+        std::fs::remove_file(&from).unwrap();
+        assert_eq!(put_back(&tmp, &from, "Access denied".into()).1, "Access denied");
+        assert_eq!(std::fs::read_to_string(&from).unwrap(), "mine");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

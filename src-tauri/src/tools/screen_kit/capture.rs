@@ -80,7 +80,7 @@ mod imp {
     use super::*;
 
     pub fn grab(x: i32, y: i32, w: i32, h: i32) -> Result<RgbaImage, String> {
-        let path = std::env::temp_dir().join(format!("aru-cap-{}.png", std::process::id()));
+        let path = crate::tools::temp_path("cap", "png");
         let out = std::process::Command::new("/usr/sbin/screencapture")
             .args(["-x", "-t", "png", &format!("-R{x},{y},{w},{h}")])
             .arg(&path)

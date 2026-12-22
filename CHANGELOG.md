@@ -4,6 +4,10 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Safer file tools.** Bulk rename can no longer replace a file that isn't part of the rename, New from template leaves out shortcuts that point outside the folder, and saving a linked note updates the real note instead of swapping the link for a copy.
+- Renaming an environment variable saves the new one before removing the old, and a value with a line break can't add other registry entries. Saving the hosts file works when the temp folder's name contains `&`.
+- Copying from an app that leaves its text unfinished can't crash Aru, and very large GIFs no longer stall Quick look. On Linux, commands with long output don't time out, and cover art is only read from picture files.
+
 ## [0.3.18](docs/releases/v0.3.18.md)
 
 - **Every tool in Tools is nicer to look at and quicker to use.** Tools sit in groups, tiles show what's switched on, arrow keys, Enter and Esc work, more tools fit without scrolling, and many keep what you typed when the notch closes.

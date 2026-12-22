@@ -192,10 +192,7 @@ mod imp {
 
     fn art(r: &IRandomAccessStreamReference) -> Option<String> {
         let stream = r.OpenReadAsync().ok()?.get().ok()?;
-        let size = stream.Size().ok()? as u32;
-        if size == 0 || size > 4_000_000 {
-            return None;
-        }
+        let size = u32::try_from(stream.Size().ok()?).ok().filter(|n| (1..=4_000_000).contains(n))?;
         let mime = stream.ContentType().map(|h| h.to_string()).unwrap_or_else(|_| "image/png".into());
         let reader = DataReader::CreateDataReader(&stream).ok()?;
         reader.LoadAsync(size).ok()?.get().ok()?;
@@ -370,10 +367,12 @@ mod imp {
             np.art = None;
         } else if let Some(path) = np.art.as_deref().filter(|a| a.starts_with("file://")).and_then(|a| url::Url::parse(a).ok()?.to_file_path().ok()) {
             use base64::Engine;
-            np.art = std::fs::read(&path)
+            // Any app on the bus can name any file here, so only pictures are read out.
+            np.art = std::fs::metadata(&path)
                 .ok()
-                .filter(|b| b.len() < 4_000_000)
-                .map(|b| format!("data:image/{};base64,{}", if b.starts_with(&[0x89, b'P']) { "png" } else { "jpeg" }, base64::engine::general_purpose::STANDARD.encode(b)));
+                .filter(|m| m.is_file() && m.len() < 4_000_000)
+                .and_then(|_| std::fs::read(&path).ok())
+                .and_then(|b| Some(format!("data:{};base64,{}", super::picture_mime(&b)?, base64::engine::general_purpose::STANDARD.encode(&b))));
         } else if !np.art.as_deref().is_some_and(|a| a.starts_with("https://")) {
             np.art = None;
         }
@@ -410,6 +409,14 @@ mod imp {
     }
 }
 
+/// The type of a picture from its first bytes; None if it isn't one.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn picture_mime(b: &[u8]) -> Option<&'static str> {
+    use image::ImageFormat::*;
+    let f = image::guess_format(b).ok()?;
+    matches!(f, Png | Jpeg | Gif | WebP | Bmp).then(|| f.to_mime_type())
+}
+
 /// The first integer in a gdbus reply: "(<int64 1234>,)" -> 1234.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn gvariant_int(s: &str) -> Option<i64> {
@@ -424,7 +431,18 @@ fn gvariant_str(meta: &str, key: &str) -> Option<String> {
     let re = regex::Regex::new(&format!(r#"'{}': <\[?(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")"#, regex::escape(key))).ok()?;
     let c = re.captures(meta)?;
     let raw = c.get(1).or_else(|| c.get(2))?.as_str();
-    Some(raw.replace("\\'", "'").replace("\\\"", "\"").replace("\\\\", "\\"))
+    // One pass: each backslash belongs to the character after it.
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        match (c, if c == '\\' { chars.next() } else { None }) {
+            (_, None) => out.push(c),
+            (_, Some('n' | 'r' | 't')) => out.push(' '),
+            (_, Some(e @ ('\\' | '\'' | '"'))) => out.push(e),
+            (_, Some(e)) => out.extend(['\\', e]),
+        }
+    }
+    Some(out)
 }
 
 /// Track details from an MPRIS Metadata reply.
@@ -474,6 +492,15 @@ mod tests {
         assert_eq!(np.art.as_deref(), Some("https://i.scdn.co/image/ab"));
         assert_eq!(gvariant_int("(<int64 1500000>,)"), Some(1_500_000));
         assert!(parse_mpris("(<@a{sv} {}>,)").is_none());
+        let quoted = r#"{'xesam:title': <'C:\\ and \\\'x\' \n2'>}"#;
+        assert_eq!(gvariant_str(quoted, "xesam:title").as_deref(), Some(r"C:\ and \'x'  2"));
+    }
+
+    #[test]
+    fn only_pictures_become_cover_art() {
+        assert_eq!(picture_mime(b"\x89PNG\r\n\x1a\n...."), Some("image/png"));
+        assert_eq!(picture_mime(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
+        assert_eq!(picture_mime(b"root:x:0:0:root:/root:/bin/bash"), None);
     }
 
     #[test]
