@@ -630,6 +630,30 @@ if (!new URLSearchParams(location.search).has("strict")) {
     for (const t of TIMERS.filter((x) => x.ends_at != null && x.ends_at <= Date.now())) finishTimer(t);
   }, 500);
 }
+if (fixture === "update-status") {
+  const read = responses.update_status;
+  responses.update_status = () => { throw "Status unavailable."; };
+  steps.push(() => { responses.update_status = read; });
+}
+if (fixture === "update-retry") {
+  const current = { current: "0.2.4", ready: null, manual: null };
+  const downloaded = { ...current, ready: "0.2.5" };
+  let status: typeof current | typeof downloaded = current;
+  let offline = true;
+  responses.update_status = () => status;
+  responses.update_check = () => {
+    if (offline) {
+      offline = false;
+      throw "Couldn't reach GitHub.";
+    }
+    status = downloaded;
+    return status;
+  };
+  responses.update_install = () => {
+    status = current;
+    throw "Installation canceled.";
+  };
+}
 if (fixture === "note-retry") {
   const save = responses.note_save;
   responses.note_save = () => {
