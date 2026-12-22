@@ -107,7 +107,7 @@ function ShortcutSheet({ fail }: ToolCtx) {
 export const tool: ToolDef = {
   id: "shortcut-sheet",
   name: "Shortcut cheat sheet",
-  blurb: "Keyboard shortcuts, for the app you're in too.",
+  blurb: "Shortcuts for the app you're in.",
   icon: BookKey,
   group: "Keys",
   platforms: ["windows", "mac"],

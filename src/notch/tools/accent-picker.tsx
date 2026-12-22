@@ -50,7 +50,7 @@ function AccentScreen({ flash, fail }: ToolCtx) {
 export const tool: ToolDef = {
   id: "accent-picker",
   name: "Accent keys",
-  blurb: "Hold a letter, tap Space for é, ñ, ü.",
+  blurb: "Hold a letter, tap Space: é, ñ, ü.",
   icon: Languages,
   group: "Text",
   platforms: ["windows"],

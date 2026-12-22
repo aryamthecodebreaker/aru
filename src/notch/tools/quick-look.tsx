@@ -353,7 +353,7 @@ function QuickLook(_: ToolCtx) {
 export const tool: ToolDef = {
   id: "quick-look",
   name: "Quick look",
-  blurb: "Preview any file without opening an app.",
+  blurb: "Preview files without an app.",
   icon: Eye,
   group: "Files",
   platforms: ["windows", "mac", "linux"],

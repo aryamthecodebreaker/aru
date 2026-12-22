@@ -123,7 +123,7 @@ function MonitorControls({ fail }: ToolCtx) {
 export const tool: ToolDef = {
   id: "monitor-controls",
   name: "Monitor controls",
-  blurb: "Brightness, contrast and input, from here.",
+  blurb: "Brightness, contrast and input.",
   icon: Monitor,
   group: "Screen",
   platforms: ["windows"],

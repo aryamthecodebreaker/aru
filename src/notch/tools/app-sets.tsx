@@ -164,7 +164,7 @@ function AppSets({ flash, fail }: ToolCtx) {
 export const tool: ToolDef = {
   id: "app-sets",
   name: "App sets",
-  blurb: "Open your apps in their places, in one click.",
+  blurb: "Open several apps in their places.",
   icon: Layers,
   group: "Windows",
   platforms: ["windows", "mac"],

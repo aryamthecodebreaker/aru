@@ -282,7 +282,7 @@ function WorldClock({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "world-clock",
   name: "World clock",
-  blurb: "Time in any country, and what your time is there.",
+  blurb: "What time it is anywhere.",
   icon: Globe2,
   group: "Everyday",
   platforms: ["windows", "mac", "linux"],

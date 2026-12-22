@@ -604,11 +604,15 @@ await scenario("L01-translate", "w=notch", async (page) => {
   await openBoard(page, "Tools");
   await page.locator(".tool-tile", { hasText: "Translate" }).click();
   await page.waitForTimeout(200);
-  const first = await page.locator("#tr-lang option").first().innerText();
+  const to = page.getByRole("group", { name: "Translate to" });
+  const first = await to.getByRole("button").first().innerText();
   if (first !== "Hindi") return `Indian languages should come first, saw ${first}`;
+  const more = await to.locator("optgroup").first().getAttribute("label");
+  if (more !== "Indian languages") return `Indian languages should lead the longer list too, saw ${more}`;
   await page.getByLabel("Text to translate").fill("good morning");
-  await page.locator("#tr-lang").selectOption("ta");
-  await page.getByRole("button", { name: /Translate in browser/ }).click();
+  await to.getByRole("combobox").selectOption({ label: "Punjabi" });
+  await to.getByRole("button", { name: "Tamil" }).click();
+  await page.getByRole("button", { name: "Translate to Tamil" }).click();
   await page.screenshot({ path: `${OUT}/translate.png` });
   return "";
 });

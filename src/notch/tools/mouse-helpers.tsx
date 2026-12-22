@@ -86,7 +86,7 @@ function MouseScreen({ fail }: ToolCtx) {
 export const tool: ToolDef = {
   id: "mouse-helpers",
   name: "Mouse helpers",
-  blurb: "Find the pointer, show clicks, crosshairs.",
+  blurb: "Find the pointer, show clicks.",
   icon: MousePointer2,
   group: "Keys",
   platforms: ["windows", "mac"],

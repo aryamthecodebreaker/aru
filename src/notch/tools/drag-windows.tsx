@@ -25,7 +25,7 @@ function DragScreen() {
 export const tool: ToolDef = {
   id: "drag-windows",
   name: "Drag windows",
-  blurb: "Hold Alt and drag a window from anywhere.",
+  blurb: "Hold Alt and drag from anywhere.",
   icon: Move,
   group: "Windows",
   platforms: ["windows"],

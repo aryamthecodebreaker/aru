@@ -36,7 +36,7 @@ function CropScreen({ fail }: ToolCtx) {
 export const tool: ToolDef = {
   id: "window-crop",
   name: "Window crop",
-  blurb: "Keep a live view of just part of any window.",
+  blurb: "A live view of part of a window.",
   icon: Crop,
   group: "Windows",
   platforms: ["windows"],

@@ -117,7 +117,7 @@ function PasteAs({ flash, fail }: ToolCtx) {
 export const tool: ToolDef = {
   id: "paste-as",
   name: "Paste as",
-  blurb: "Copied text as JSON, a list, another case.",
+  blurb: "Change copied text, then paste.",
   icon: ClipboardType,
   group: "Text",
   platforms: ["windows", "mac", "linux"],

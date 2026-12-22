@@ -71,7 +71,7 @@ function TextGrab({ flash, fail }: ToolCtx) {
 export const tool: ToolDef = {
   id: "text-grab",
   name: "Text grab",
-  blurb: "Copy the words out of anything on screen.",
+  blurb: "Copy words from anything on screen.",
   icon: ScanText,
   group: "Text",
   platforms: ["windows", "mac"],

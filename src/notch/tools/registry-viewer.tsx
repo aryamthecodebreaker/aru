@@ -187,7 +187,7 @@ function RegistryViewer({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "registry-viewer",
   name: "Registry file viewer",
-  blurb: "Look inside .reg files before you run them.",
+  blurb: "See what a .reg file changes.",
   icon: FileCode,
   group: "Developer",
   platforms: ["windows"],
