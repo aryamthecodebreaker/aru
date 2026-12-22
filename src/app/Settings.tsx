@@ -5,7 +5,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { api, errText, type Account } from "../lib/api";
 import { AddAccount, CalendarLink } from "./AddAccount";
 import { GoogleKeyGuide } from "./GoogleSignIn";
-import { tourOpen } from "./Tour";
+import { tourOpen } from "./tourstate";
 import { setupOpen } from "./EmailSetup";
 import { useAsync, useEvent, useJsonSetting, useSettings } from "../lib/hooks";
 import { prettyHotkey } from "../notch/command";
@@ -483,7 +483,6 @@ function AccountsSection() {
       ))}
       {showForm ? (
         <AddAccount
-          first={list.length === 0}
           onAdded={() => {
             setAdding(false);
             void accounts.reload();

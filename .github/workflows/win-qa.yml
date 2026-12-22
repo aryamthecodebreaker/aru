@@ -1,0 +1,63 @@
+# A walk through the real app on Windows as a new user: the first start, the
+# tour, every notch panel, every tool and every main-window section. It finds
+# errors on show, cut-off text and slow panels. Pictures are uploaded, and
+# printed in the log as base64 (between =====BEGIN and =====END) for people
+# who can only read logs.
+name: Windows QA walkthrough
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - .github/workflows/win-qa.yml
+      - scripts/walkthrough.mjs
+      - scripts/desktop_win.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: win-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qa:
+    name: Walk through Aru on Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save playwright-core@1
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build aru.exe (debug, bundled interface)
+        run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - name: Walk through
+        run: node scripts/walkthrough.mjs src-tauri/target/debug/aru.exe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: walkthrough
+          path: walkthrough
+      - name: Print the pictures
+        if: always()
+        shell: bash
+        run: |
+          for f in walkthrough/*.jpg; do
+            echo "=====BEGIN $(basename "${f%.jpg}")"
+            base64 -w 1000 "$f"
+            echo "=====END"
+          done

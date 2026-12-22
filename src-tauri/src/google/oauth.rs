@@ -341,8 +341,10 @@ pub async fn access_token(state: &AppState, email: &str) -> Result<String, Strin
             return Ok(tok);
         }
     }
+    // Read first: a locked keyring must not look like a missing sign-in.
+    let saved = secrets::try_read(&format!("google.rt.{email}")).map_err(|_| secrets::unreadable())?;
     let client = load_client().ok_or("Add your Google client ID in Settings first.")?;
-    let refresh = secrets::read(&format!("google.rt.{email}")).ok_or_else(|| {
+    let refresh = saved.ok_or_else(|| {
         mark_needs_auth(state, email);
         SIGN_IN_AGAIN.to_string()
     })?;

@@ -1,9 +1,10 @@
 import { BookKey, Search } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { api, on } from "../../lib/api";
-import { useJsonSetting, useSettings } from "../../lib/hooks";
+import { useAsync, useJsonSetting, useSettings } from "../../lib/hooks";
 import { IS_MAC } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
+import { prettyHotkey } from "../command";
 import { openTool, type ToolCtx, type ToolDef } from "./types";
 import { comboName, type Rule } from "./wk/keys";
 import { appSheet, filterGroups, keycaps, MAC, WINDOWS, type Group } from "./wk/sheet";
@@ -33,6 +34,7 @@ function ShortcutSheet({ fail }: ToolCtx) {
   const { s, set } = useSettings();
   const [rules] = useJsonSetting<Rule[]>("tool.key-remapper.rules", []);
   const [q, setQ] = useState("");
+  const bar = useAsync(() => api.commandStatus(), []);
   const [app, setApp] = useState<string | null>(null);
   const hold = s["tool.shortcut-sheet.hold"] === "1";
 
@@ -47,9 +49,9 @@ function ShortcutSheet({ fail }: ToolCtx) {
   const aru: Group = {
     title: "Aru",
     items: [
-      [IS_MAC ? "⌥ + Space" : "Win + Alt + Space", "Command bar"],
-      [`${mod} + 1…9`, "Put the window in a layout zone"],
-      [`${mod} + ← / →`, "Move the window along the zones"],
+      ...(bar.data?.active ? [[prettyHotkey(bar.data.active).split("+").join(" + "), "Command bar"] as [string, string]] : []),
+      [`${mod} + 1…9`, "Snap to zone"],
+      [`${mod} + ← / →`, "Next zone"],
       ...(IS_MAC ? [] : ([["Alt + `", "Next window of this app"], ["Shift + drag a window", "Drop it in a zone"]] as [string, string][])),
       ...rules.filter((r) => r.on).map((r) => [comboName(r.from, IS_MAC), `→ ${r.to.key === "Disabled" ? "off" : comboName(r.to, IS_MAC)}${r.app ? ` in ${r.app}` : ""}`] as [string, string]),
     ],

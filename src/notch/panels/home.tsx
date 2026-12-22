@@ -3,7 +3,7 @@ import { Music, Video, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { joinableCalls, nowOrNext, revalidate, type Call } from "../../lib/calls";
 import { TOOLS } from "../tools";
-import { listedHere, runsHere } from "../tools/types";
+import { runsHere } from "../tools/types";
 import { AGENT_APP, api } from "../../lib/api";
 import { duration, money, relative, time } from "../../lib/format";
 import { dayBounds, todayMoney } from "../../lib/moneytoday";
@@ -36,14 +36,19 @@ export function HomePanel({ go }: PanelProps) {
   const features = useFeatures();
   const [from, to] = dayBounds(now);
   const daySum = useAsync(() => api.moneySummary(from, to), [from]);
-  useEvent("money:changed", () => void daySum.reload());
+  // A day without money still shows in the currency your money is in.
+  const lastTxn = useAsync(() => api.moneyRecent(1), []);
+  useEvent("money:changed", () => {
+    void daySum.reload();
+    void lastTxn.reload();
+  });
   useEffect(() => {
     const again = () => void daySum.reload();
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const today = daySum.data ? todayMoney(daySum.data.totals, settings["convert.currency"] || homeCurrency()) : null;
+  const today = daySum.data ? todayMoney(daySum.data.totals, settings["convert.currency"] || lastTxn.data?.[0]?.currency || homeCurrency()) : null;
   // A window that reset since the last reading has no real number yet.
   const pct = (w: { used_percent: number; reset_passed?: boolean } | null | undefined) => (w && !w.reset_passed ? w.used_percent : undefined);
   const c5 = pct(d.usage?.claude?.five_hour);
@@ -80,7 +85,7 @@ export function HomePanel({ go }: PanelProps) {
               </p>
             </>
           ) : (
-            <p className="muted">{d.accounts.length ? (d.calStatus?.attention.length ? "Nothing on the calendars that loaded." : "No meetings in the next 7 days.") : "Nothing coming up. Add events in Calendar, or connect your email."}</p>
+            <p className="muted">{d.accounts.length ? (d.calStatus?.attention.length ? "Nothing on the calendars that loaded." : "No meetings in the next 7 days.") : "Nothing planned. Add an event or connect your calendar."}</p>
           )}
           {!!d.calStatus?.attention.length && <p className="faint">{needsAttention(d.calStatus.attention.length)}: open to fix</p>}
         </button>
@@ -108,14 +113,15 @@ export function HomePanel({ go }: PanelProps) {
       <button className="bay" onClick={() => go("money")}>
         <h2 className="bay-h">Today's money</h2>
         {!d.accounts.length ? (
-          <p className="muted">Add your email in Settings to read receipts.</p>
+          <p className="muted">Shows what you spent today once your email is connected.</p>
         ) : daySum.error ? (
           <p className="muted">Today's total is unavailable.</p>
         ) : today ? (
           <>
-            <Led text={`${money(today.income, today.currency, { sign: today.income > 0 })} IN`} dot={2.6} />
+            {/* What happened today leads: money in, or what went out when nothing came in. */}
+            <Led text={today.income || !today.spent ? `${money(today.income, today.currency, { sign: today.income > 0 })} IN` : `${money(today.spent, today.currency)} OUT`} dot={2.6} />
             <p className="muted">
-              {money(today.spent, today.currency)} spent
+              {today.income || !today.spent ? `${money(today.spent, today.currency)} spent` : "nothing came in"}
               {today.others ? ` · +${today.others} other ${today.others === 1 ? "currency" : "currencies"}` : ""}
             </p>
           </>
@@ -164,7 +170,7 @@ export function HomePanel({ go }: PanelProps) {
             ))}
         </div>
         <p className="muted">
-          <Wrench width={12} height={12} /> {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id)).length} of {TOOLS.filter((t) => listedHere(t) && features.toolOn(t.id)).length} ready
+          <Wrench width={12} height={12} /> {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id)).length} small tools for your desktop
         </p>
       </button>
       <div className="home-look" role="group" aria-label="Notch style">

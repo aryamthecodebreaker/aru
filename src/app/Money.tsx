@@ -8,6 +8,7 @@ import { money, monthYear, time } from "../lib/format";
 import { useCached, useEvent, useNow, useSettings } from "../lib/hooks";
 import { Notice, Seg, Spinner } from "../ui/controls";
 import { Led } from "../ui/Led";
+import { setupOpen } from "./EmailSetup";
 
 const CATEGORIES = [
   "AI & software",
@@ -33,7 +34,7 @@ function monthRange(offset: number) {
   return { from: from.getTime() / 1000, to: to.getTime() / 1000, label: monthYear(from) };
 }
 
-export function MoneyView({ goSettings }: { goSettings: () => void }) {
+export function MoneyView() {
   const { s } = useSettings();
   const now = useNow(60_000);
   const [offset, setOffset] = useState(0);
@@ -42,6 +43,7 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
   const txns = useCached(`txns:${r.from}`, () => api.moneyList(r.from, r.to));
   const subs = useCached("subs", () => api.subs());
   const accounts = useCached("accounts", () => api.accounts());
+  useEvent("accounts:changed", () => void accounts.reload());
   const reload = () => void Promise.all([summary.reload(), txns.reload(), subs.reload()]);
   useEvent("money:changed", reload);
   const [syncing, setSyncing] = useState(false);
@@ -83,8 +85,8 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
       <div className="empty">
         <h3>Money comes from your inbox</h3>
         <p>Aru reads bank alerts, UPI receipts and invoices in your main inbox and turns them into a ledger. Nothing is sent anywhere.</p>
-        <button className="btn primary" onClick={goSettings}>
-          Add your email in Settings
+        <button className="btn primary" onClick={() => setupOpen.set(true)}>
+          Connect email
         </button>
       </div>
     );
@@ -92,6 +94,8 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
   // Same choice the sync makes: the chosen account if it still exists, else the default one.
   const accts = accounts.data ?? [];
   const source = accts.find((a) => a.email === s["money.account"])?.email ?? accts.find((a) => a.calendar_default)?.email ?? accts[0]?.email ?? "";
+  // Nothing to show is only true once the inbox has been read.
+  const reading = !!source && !s[`money.synced2.${source}`];
   const totals = summary.data?.totals ?? [];
   const inr = totals.find((t) => t.currency === "INR") ?? totals[0];
   const outCats = (summary.data?.categories ?? []).filter((c) => c.direction === "out" && c.currency === (inr?.currency ?? "INR")).sort((a, b) => b.amount_minor - a.amount_minor);
@@ -103,8 +107,8 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
   const repeats = monthlyLine(upcoming);
   // Grey dashes until the month is read: a zero would be a wrong answer.
   const figure = (minor: number, sign = false) => ({
-    text: summary.data ? money(minor, inr?.currency ?? "INR", { sign }) : "--",
-    color: summary.data ? undefined : "var(--ink-3)",
+    text: summary.data && !(reading && !totals.length) ? money(minor, inr?.currency ?? "INR", { sign }) : "--",
+    color: summary.data && !(reading && !totals.length) ? undefined : "var(--ink-3)",
   });
 
   return (
@@ -167,7 +171,7 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
             </button>
           </div>
           {txns.loading && !txns.data && <Spinner />}
-          {txns.data && list.length === 0 && <p className="muted pad">{txns.data.length ? `No ${filter === "all" ? "visible" : filter === "in" ? "money in" : "money out"} transactions in ${r.label}.` : `No transactions found for ${r.label}. Aru checks your inbox every 20 minutes.`}</p>}
+          {txns.data && list.length === 0 && <p className="muted pad">{reading ? "Reading a year of receipts and bank alerts in your inbox. The first time can take a minute." : txns.data.length ? `No ${filter === "all" ? "visible" : filter === "in" ? "money in" : "money out"} transactions in ${r.label}.` : `No transactions found for ${r.label}. Aru checks your inbox every 20 minutes.`}</p>}
           <table className="txn-table">
             {/* Column widths live here: the first row is a day heading across all five. */}
             <colgroup>

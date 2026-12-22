@@ -1,3 +1,4 @@
+import { plural } from "../../lib/format";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Newspaper, Plus, RefreshCw, Trash2, Zap, Sparkles, MapPin } from "lucide-react";
 import { useState } from "react";
@@ -38,13 +39,10 @@ export function NewsPanel() {
 
   if (!data.on && !manage)
     return (
-      <div className="news-intro">
+      <div className="empty">
         <Newspaper width={28} height={28} className="faint" />
-        <h2 className="bay-h">News is off</h2>
-        <p className="muted">
-          Aru has no news sources of its own. If you want news here, you add the sites you trust (any site with an RSS or Atom feed), including your local paper. Aru checks them quietly every 15 minutes, pops up
-          only breaking or genuinely cool stories, and leaves out anything that isn't family friendly.
-        </p>
+        <h3>News is off</h3>
+        <p>Headlines from sites you add yourself, like your local paper. Aru checks them every 15 minutes, pops up only breaking or genuinely cool stories, and leaves out anything that isn't family friendly.</p>
         <div className="row">
           <button
             className="btn primary"
@@ -72,7 +70,7 @@ export function NewsPanel() {
       <div className="row news-head">
         <span className="faint grow">
           {data.checked_at ? `Checked ${ago(data.checked_at, now)}` : "Checks every 15 minutes"}
-          {failing ? ` · ${failing} source${failing === 1 ? "" : "s"} not loading` : ""}
+          {failing ? ` · ${plural(failing, "source")} not loading` : ""}
         </span>
         <button className="btn sm ghost" disabled={busy} onClick={() => void run(api.newsRefresh())} aria-label="Check sources now">
           {busy ? <Spinner size={12} /> : <RefreshCw />} Refresh

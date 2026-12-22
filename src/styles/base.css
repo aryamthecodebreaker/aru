@@ -432,3 +432,21 @@ a.link:hover {
   color: var(--ink-hi);
   text-decoration-color: currentColor;
 }
+
+/* Tooltips (ui/tips.ts): every title, in one style. */
+.tip {
+  position: fixed;
+  z-index: 100;
+  /* Its own width wherever it was last: near an edge it would be measured
+     squeezed, then grow past the edge once moved. */
+  width: max-content;
+  max-width: min(340px, calc(100vw - 12px));
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--housing);
+  font: 600 11px/1.4 var(--font);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}

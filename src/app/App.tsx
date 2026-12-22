@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CalendarDays, Copy, Gauge, IndianRupee, Inbox as InboxIcon, Minus, NotebookPen, Settings as SettingsIcon, Square, X, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { api, type Unread } from "../lib/api";
 import { useEvent, usePoll, useSettings } from "../lib/hooks";
 import { unreadTotal } from "../lib/unread";
@@ -9,11 +9,15 @@ import { CalendarView } from "./Calendar";
 import { InboxView } from "./Inbox";
 import { MoneyView } from "./Money";
 import { SettingsView } from "./Settings";
-import { Tour, TOUR_DONE, tourOpen } from "./Tour";
+import { TOUR_DONE, tourOpen } from "./tourstate";
 import { EmailSetup, setupOpen } from "./EmailSetup";
 import { UsageView } from "./Usage";
 import { VaultView } from "./Vault";
+import { DOCK_KEY, STARTER } from "../notch/dock";
 import { IS_MAC } from "../lib/platform";
+
+// Shown once, and it knows every notch panel: not worth loading each time.
+const Tour = lazy(() => import("./Tour").then((m) => ({ default: m.Tour })));
 
 const NAV: { id: string; label: string; icon: LucideIcon }[] = [
   { id: "inbox", label: "Inbox", icon: InboxIcon },
@@ -26,12 +30,15 @@ const NAV: { id: string; label: string; icon: LucideIcon }[] = [
 
 /** Routes are plain strings so the notch can deep-link: "inbox:all",
  *  "inbox:you@gmail.com", "inbox:you@gmail.com#<message id>", "calendar",
- *  "money", "settings". */
+ *  "calendar:new" (a new event), "calendar:connect", "money", "settings". */
 export function App() {
   // The window is made on demand, so the notch's deep link arrives as
   // `?view=` when it opens and as a "navigate" event once it exists.
   const [route, setRoute] = useState(() => routeFor(new URLSearchParams(location.search).get("view")));
   useEvent<string>("navigate", (v) => {
+    // They pressed something on the notch: they've found their way around,
+    // and the tour would sit on top of what they asked for.
+    if (tourOpen.get()) closeTour();
     // "setup" isn't a page: it opens the email setup guide over the current one.
     if (v === "setup") return setupOpen.set(true);
     setRoute(routeFor(v));
@@ -53,8 +60,13 @@ export function App() {
   useEffect(() => {
     api
       .settingsAll()
-      .then((all) => all[TOUR_DONE] !== "1" && tourOpen.set(true))
+      .then((all) => {
+        if (all[TOUR_DONE] === "1") return;
+        tourOpen.set(true);
+        if (!all[DOCK_KEY]) void set(DOCK_KEY, JSON.stringify({ v: 1, ids: STARTER }));
+      })
       .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const setup = setupOpen.use();
 
@@ -92,6 +104,7 @@ export function App() {
             aria-current={section === n.id ? "page" : undefined}
             aria-label={n.id === "inbox" && total > 0 ? `${n.label}, ${total} unread` : n.label}
             title={`${n.label} (${IS_MAC ? "⌘" : "Ctrl+"}${i + 1})`}
+            data-tip-side="right"
             onClick={() => setRoute(routeFor(n.id))}
           >
             <n.icon aria-hidden />
@@ -102,13 +115,17 @@ export function App() {
       </nav>
       <main className="view" inert={tour || setup} aria-label={NAV.find((item) => item.id === section)?.label}>
         {section === "inbox" && <InboxView account={account || "all"} message={message} unread={unread.data ?? []} onCount={count} onAccount={(a) => setRoute(`inbox:${a}`)} goSettings={() => setRoute("settings")} />}
-        {section === "calendar" && <CalendarView goSettings={() => setRoute("settings")} />}
-        {section === "money" && <MoneyView goSettings={() => setRoute("settings")} />}
+        {section === "calendar" && <CalendarView open={arg} onOpened={() => setRoute("calendar")} goSettings={() => setRoute("settings")} />}
+        {section === "money" && <MoneyView />}
         {section === "usage" && <UsageView />}
         {section === "vault" && <VaultView />}
         {section === "settings" && <SettingsView />}
       </main>
-      {tour && <Tour onClose={closeTour} />}
+      {tour && (
+        <Suspense fallback={null}>
+          <Tour onClose={closeTour} />
+        </Suspense>
+      )}
       {setup && !tour && <EmailSetup onClose={() => setupOpen.set(false)} goInbox={() => setRoute("inbox:all")} />}
     </div>
   );

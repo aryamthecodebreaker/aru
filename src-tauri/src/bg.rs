@@ -327,12 +327,21 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
         }
         let _ = app.emit("calendar:changed", ());
     }
-    if tick % 60 == 3 && !accounts.is_empty() && features::on(&app, features::MONEY) {
+    // A newly added account is read right away instead of within 20 minutes
+    // (once: a failed first read waits for the next round).
+    let first_read = commands::money_accounts(&st)
+        .iter()
+        .any(|a| setting(&app, &money::synced_key(a)).is_none() && alerted.lock().is_ok_and(|mut s| s.insert(format!("money:{a}"))));
+    if (tick % 60 == 3 || first_read) && !accounts.is_empty() && features::on(&app, features::MONEY) {
         // Alert on what this sync stored for the first time, not on a window
         // of recent rows (a burst of expenses could push a deposit out of it).
         let now = chrono::Utc::now().timestamp();
         for a in commands::money_accounts(&st) {
             if let Ok(r) = money::sync(&st, &a).await {
+                if r.complete {
+                    // The Money page waits for this to say what it found.
+                    let _ = app.emit("settings:changed", (money::synced_key(&a), now.to_string()));
+                }
                 let _ = app.emit("money:changed", ());
                 for t in money::alert_worthy(&r.new_in, r.backfill, now) {
                     alert(&app, "money", format!("{} received", rupees(t.amount_minor, &t.currency)), format!("from {}", t.counterparty), None);

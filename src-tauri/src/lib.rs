@@ -423,7 +423,7 @@ pub fn run() {
             commands::notch_test_alert,
             commands::notch_drag_start,
             commands::notch_open,
-            commands::notch_take_keys,
+            commands::notch_typing,
             commands::command_open,
             commands::command_close,
             commands::command_status,

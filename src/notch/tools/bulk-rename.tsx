@@ -1,3 +1,4 @@
+import { plural } from "../../lib/format";
 import { ArrowRight, Replace, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Notice, Seg, Spinner, Switch } from "../../ui/controls";
@@ -126,7 +127,7 @@ function BulkRename({ flash }: ToolCtx) {
         setPaths((ps) => ps.map((p) => back.get(p) ?? p));
       } else setPaths((ps) => [...ps]);
       setLast(null);
-      flash(`Put back ${out.renamed.length} names`, out.failed.length ? `${out.failed.length} couldn't be put back` : undefined);
+      flash(`Put back ${plural(out.renamed.length, "name")}`, out.failed.length ? `${out.failed.length} couldn't be put back` : undefined);
     } catch (e) {
       setErr(errText(e));
     } finally {

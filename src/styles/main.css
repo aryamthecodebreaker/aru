@@ -1240,6 +1240,7 @@
   margin: 0 8px 0 0;
   vertical-align: -1px;
   accent-color: var(--ink-2);
+  cursor: pointer;
 }
 .md-read img {
   max-width: 100%;
@@ -1633,7 +1634,7 @@
 }
 /* One height for every step, so Next stays under the pointer. */
 .tour:not(.setup) .tour-body {
-  height: 400px;
+  height: 344px;
   animation: tour-fade 180ms var(--ease);
 }
 .tour-body h2 {
@@ -1846,13 +1847,38 @@
   max-width: 340px;
 }
 
-/* Last tour step: optional first things to try. */
-.tour-try {
-  margin: 0 0 12px;
+/* Last tour step: optional first things to set up, one per row. */
+.tour-setup {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
 }
-.tour-try .btn svg {
-  width: 15px;
-  height: 15px;
+.tour-setup li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--rule);
+}
+.tour-setup li > svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--ink-3);
+}
+.tour-setup li > .grow {
+  display: grid;
+  gap: 2px;
+}
+.tour-setup .err {
+  flex-basis: 100%;
+  margin: 0;
+}
+.tour-type b {
+  font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font-size: 12px;
 }
 
 /* Google sign-in: what access is asked for, before setup. */

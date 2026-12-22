@@ -113,6 +113,12 @@ describe("ticker", () => {
     expect(t.music).toBe("♪ Hotel California");
   });
 
+  it("never says 0 minutes before a meeting", () => {
+    const at = (secs: number) => tickerItems(["meeting"], { ...base, events: [{ ...ev("Standup", 0), start: now / 1000 + secs, end: now / 1000 + 900 }] })[0].text;
+    expect(at(20)).toBe("Standup IN 1M");
+    expect(at(0)).toBe("NOW Standup");
+  });
+
   it("says when a full limit frees up", () => {
     const resets = now / 1000 + 2 * 3600 + 20 * 60;
     const items = tickerItems(["claude", "codex"], {

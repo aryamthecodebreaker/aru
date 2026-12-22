@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { api, errText, type AgyTotals, type AntigravityUsage, type Limits, type UsageSnapshot, type UsageWindow } from "../../lib/api";
-import { count, dayMonth, duration, isoDay, relative } from "../../lib/format";
+import { count, dayMonth, duration, isoDay, plural, relative } from "../../lib/format";
 import { useAsync, useNow } from "../../lib/hooks";
 import { Meter } from "../../ui/controls";
 import { Led } from "../../ui/Led";
+import { THIS_COMPUTER } from "../../lib/platform";
 import { useNotch } from "../data";
 
 /** "Connect Claude Code", saying why when it can't (e.g. Claude Code was
@@ -113,6 +114,8 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
   const firstDow = days.length ? (new Date(days[0].day + "T00:00").getDay() + 6) % 7 : 0;
   const cells = [...Array(firstDow).fill(null), ...days];
   const today = isoDay(now);
+  // Never used Claude Code here: a wall of zeros says nothing.
+  const quiet = !!s && !s.active_days && !usage?.claude && !usage?.claude_connected;
 
   return (
     <div className="aip">
@@ -125,7 +128,7 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
             usage?.claude_connected ? (
               <p className="muted">Waiting for Claude Code to report its limits. Send any message in Claude Code in a terminal.</p>
             ) : (
-              <div>
+              <div className="aip-connect">
                 <p className="muted">Aru reads Claude's limits through Claude Code's status line.</p>
                 <ConnectClaude onDone={refreshUsage} />
               </div>
@@ -136,9 +139,10 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
       </div>
 
       <div className="aip-today">
-        <h2 className="bay-h">Claude Code today</h2>
+        <h2 className="bay-h">{quiet ? "Claude Code activity" : "Claude Code today"}</h2>
+        {quiet && <p className="muted">Tokens, sessions, streaks and your busiest projects show here once you use Claude Code on {THIS_COMPUTER}.</p>}
         {st.error && <p role="alert">Activity couldn’t load. <button className="btn sm" disabled={st.loading} onClick={() => void st.reload()}>Retry</button></p>}
-        <div className="aip-figs">
+        {!quiet && <div className="aip-figs">
           <Fig label="Output tokens" v={s ? count(s.today.output) : "--"} />
           <Fig label="Input tokens" v={s ? count(s.today.input) : "--"} />
           <Fig label="Cache reads" v={s ? count(s.today.cache_read) : "--"} />
@@ -146,11 +150,11 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
           <Fig label="Tool calls" v={s ? count(s.today.tool_calls) : "--"} />
           <Fig label="Sessions" v={s ? count(s.sessions_today) : "--"} />
           <Fig label="Day streak" v={s ? String(s.streak) : "--"} />
-        </div>
+        </div>}
         {usage?.antigravity && <AntigravityBlock a={usage.antigravity} now={now} />}
       </div>
 
-      <div className="aip-heat">
+      {!quiet && <div className="aip-heat">
         <h2 className="bay-h">
           16 weeks <span className="faint">· {s?.active_days ?? 0} active days{s?.busiest ? ` · busiest ${dayMonth(new Date(s.busiest.day + "T00:00").getTime(), now)} (${count(s.busiest.messages)})` : ""}</span>
         </h2>
@@ -158,15 +162,15 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
           {cells.map((d, i) => (
             <i
               key={i}
-              title={d ? `${d.day}: ${d.messages} messages` : undefined}
+              title={d ? `${d.day}: ${plural(d.messages, "message")}` : undefined}
               style={d && d.messages && d.day !== today ? { opacity: 0.25 + 0.75 * Math.sqrt(d.messages / max) } : undefined}
               className={d ? `${d.messages ? "on" : ""}${d.day === today ? " today" : ""}` : "pad"}
             />
           ))}
         </div>
-      </div>
+      </div>}
 
-      <div className="aip-proj">
+      {!quiet && <div className="aip-proj">
         <h2 className="bay-h">Projects, last 7 days</h2>
         {(s?.projects_week ?? []).length === 0 && <p className="muted">No Claude Code work this week.</p>}
         <ul className="list">
@@ -182,7 +186,7 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
             );
           })}
         </ul>
-      </div>
+      </div>}
     </div>
   );
 }

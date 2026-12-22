@@ -173,7 +173,7 @@ pub fn reload_hotkey() {
 /// macOS and Linux: global shortcuts all arrive on one channel, read by the
 /// command bar's loop; other features register here to get theirs.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub use imp::add_hotkey_handler;
+pub use imp::{add_hotkey_handler, hotkey_manager};
 
 #[cfg(windows)]
 mod imp {
@@ -371,12 +371,8 @@ mod imp {
     #[cfg(target_os = "linux")]
     pub use super::linux_apps::{icon_png, list_apps, open_app};
 
-    struct Registered {
-        manager: GlobalHotKeyManager,
-        key: Option<HotKey>,
-    }
-
-    static REG: Mutex<Option<Registered>> = Mutex::new(None);
+    /// The command bar's shortcut, while it has one.
+    static KEY: Mutex<Option<HotKey>> = Mutex::new(None);
     static APP: OnceLock<AppHandle> = OnceLock::new();
 
     fn to_hotkey(k: Hotkey) -> HotKey {
@@ -396,21 +392,31 @@ mod imp {
         HotKey::new(Some(m), Code::Space)
     }
 
+    /// The one shortcut manager every feature shares. macOS lets an app
+    /// install the crate's key listener once, so a second manager always
+    /// fails: whichever feature came first got its shortcuts and the rest,
+    /// the command bar included, had none. Call it on the main thread.
+    pub fn hotkey_manager() -> global_hotkey::Result<&'static GlobalHotKeyManager> {
+        static MANAGER: OnceLock<GlobalHotKeyManager> = OnceLock::new();
+        if let Some(m) = MANAGER.get() {
+            return Ok(m);
+        }
+        let m = GlobalHotKeyManager::new()?;
+        Ok(MANAGER.get_or_init(|| m))
+    }
+
     /// (Re)register the shortcut. AppKit wants this on the main thread.
     fn apply(app: &AppHandle) {
-        let mut reg = REG.lock().unwrap_or_else(|e| e.into_inner());
-        if reg.is_none() {
-            match GlobalHotKeyManager::new() {
-                Ok(manager) => *reg = Some(Registered { manager, key: None }),
-                Err(e) => {
-                    crate::life::log(&format!("command bar shortcut unavailable: {e}"));
-                    return;
-                }
+        let manager = match hotkey_manager() {
+            Ok(m) => m,
+            Err(e) => {
+                crate::life::log(&format!("command bar shortcut unavailable: {e}"));
+                return;
             }
-        }
-        let Some(r) = reg.as_mut() else { return };
-        if let Some(old) = r.key.take() {
-            let _ = r.manager.unregister(old);
+        };
+        let mut key = KEY.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(old) = key.take() {
+            let _ = manager.unregister(old);
         }
         let setting = hotkey_setting(app);
         let tries = candidates(&setting);
@@ -418,8 +424,8 @@ mod imp {
         for t in &tries {
             let Some(k) = parse_hotkey(t) else { continue };
             let hk = to_hotkey(k);
-            if r.manager.register(hk).is_ok() {
-                r.key = Some(hk);
+            if manager.register(hk).is_ok() {
+                *key = Some(hk);
                 got = Some(t.to_string());
                 break;
             }

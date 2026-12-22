@@ -407,8 +407,9 @@ export const api = {
   openMain: (view?: string) => call<void>("open_main", { view: view ?? null }),
   notchTestAlert: () => call<void>("notch_test_alert"),
   notchDragStart: () => call<void>("notch_drag_start"),
-  notchTakeKeys: () => call<void>("notch_take_keys"),
   notchOpen: () => call<void>("notch_open"),
+  /** A text box in the board was clicked: it needs the keyboard. */
+  notchTyping: () => call<void>("notch_typing"),
   commandOpen: () => call<void>("command_open"),
   /** One action of a Tools panel tool (src-tauri/src/tools/<tool>.rs). */
   tool: <T = unknown>(tool: string, action: string, args?: unknown) => call<T>("tool_call", { tool, action, args: args ?? null }),

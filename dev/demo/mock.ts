@@ -266,7 +266,6 @@ const responses: Record<string, (a: any) => unknown> = {
   command_status: () => ({ hotkey: "auto", active: "Alt+Space" }),
   command_open: () => { void emit("notch:command", true); return null; },
   command_close: () => { void emit("notch:command", false); void emit("notch:hover", false); return null; },
-  notch_take_keys: () => null,
   notch_open: () => { void emit("notch:hover", true); return null; },
   font_pick: () => null,
   launcher_apps: () => [
@@ -565,7 +564,7 @@ Object.assign(responses, {
   update_check: () => responses.update_status!(null),
 });
 // Window and OS plumbing with nothing to show in a browser: deliberately null.
-for (const c of ["notch_set_hit", "notch_hover_ack", "notch_panel", "notch_drag_start", "open_main", "app_quit", "lock_pc", "file_open", "show_in_folder", "startup_apps_settings", "color_pick", "update_install"])
+for (const c of ["notch_set_hit", "notch_hover_ack", "notch_panel", "notch_drag_start", "notch_typing", "open_main", "app_quit", "lock_pc", "file_open", "show_in_folder", "startup_apps_settings", "color_pick", "update_install"])
   responses[c] = () => null;
 
 const MINE: any[] = [];
@@ -738,7 +737,7 @@ const FRESH_EMPTY: Record<string, unknown> = {
   money_recent: [],
   subs_list: [],
   usage_snapshot: { claude: null, codex: null, claude_connected: false, claude_plan: null, antigravity: null },
-  claude_stats: null,
+  claude_stats: { today: { messages: 0, input: 0, output: 0, cache_read: 0, tool_calls: 0 }, sessions_today: 0, days: [], streak: 0, active_days: 0, busiest: null, projects_week: [], projects_today: [] },
   clip_history: [],
   notes_list: [],
   water_get: { today: 0, goal: 8 },

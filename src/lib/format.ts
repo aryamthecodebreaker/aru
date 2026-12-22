@@ -2,6 +2,11 @@
 
 const SYMBOL: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£" };
 
+/** "1 app", "12 apps". */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 /** 125000 INR -> "₹1,250"; 1250 USD -> "$12.50". Indian grouping for INR. */
 export function money(minor: number, currency: string, opts: { sign?: boolean } = {}): string {
   const sym = SYMBOL[currency] ?? `${currency} `;
@@ -171,7 +176,10 @@ export function time(ms: number): string {
 
 /** Mail list date: time if today, "Tue" within a week, else "3 Dec". */
 export function mailDate(ms: number, nowMs = Date.now()): string {
-  if (startOfDay(ms) === startOfDay(nowMs)) return time(ms);
+  // Yesterday too: the lists put it under its own heading.
+  const yesterday = new Date(nowMs);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if ([nowMs, yesterday.getTime()].map(startOfDay).includes(startOfDay(ms))) return time(ms);
   const age = nowMs - ms;
   if (age >= 0 && age < 6 * 86_400_000) return weekdayShort(ms);
   return dayMonth(ms, nowMs);
