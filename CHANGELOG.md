@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- Resizing a window by its left or top edge with Alt-drag stops at the smallest size instead of pushing the window along. Switching Alt-drag or accent keys on and off quickly can't leave a second copy running.
+
 ## [0.3.19](docs/releases/v0.3.19.md)
 
 - **Less work while Aru just sits there.** The pill redraws only when something changes, and Aru no longer pushes its own memory out every 10 minutes. The "needs you" lamp is a small light again, not a large blob.
