@@ -553,7 +553,7 @@ fn parse_any(e: &Email) -> Option<Parsed> {
     if at("amazonpay.in") {
         return amazon_cashback(e);
     }
-    if let Some(bank) = bank_of(&domain) {
+    if let Some(bank) = bank_of(domain) {
         return bank_alert(e, bank);
     }
     // Never treat newsletters/notifications from these as purchases.

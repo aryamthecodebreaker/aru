@@ -69,3 +69,4 @@ demo-check/
 # Python bytecode (scripts/)
 __pycache__/
 *.py[cod]
+winget-manifests/

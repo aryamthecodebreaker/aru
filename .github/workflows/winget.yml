@@ -1,0 +1,93 @@
+name: winget manifest
+
+# Builds the winget manifest for a published release, then installs and
+# removes Aru with it on a clean Windows machine. Nothing is submitted.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, e.g. 0.3.18 (empty = latest)
+        required: false
+  pull_request:
+    paths:
+      - packaging/winget/**
+      - .github/workflows/winget.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Write the manifest
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $dir = if ($env:VERSION) { node packaging/winget/make.mjs $env:VERSION } else { node packaging/winget/make.mjs }
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Content "$dir/*.yaml"
+          "DIR=$dir" >> $env:GITHUB_ENV
+      - name: Validate
+        shell: pwsh
+        run: |
+          winget --version
+          winget validate --manifest $env:DIR --disable-interactivity
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          winget settings --enable LocalManifestFiles
+          # Windows asks before opening an unsigned .exe from the internet, and
+          # nobody is here to answer. winget marks installers from its own
+          # repository as trusted, but not ones from a local manifest, so treat
+          # .exe as low risk on this throwaway machine.
+          $assoc = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Associations'
+          New-Item $assoc -Force | Out-Null
+          Set-ItemProperty $assoc LowRiskFileTypes '.exe'
+          $p = Start-Process winget -PassThru -NoNewWindow -ArgumentList 'install', '--manifest', $env:DIR, '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'
+          if (-not $p.WaitForExit(240000)) {
+            Get-CimInstance Win32_Process | Where-Object Name -match 'aru|winget|setup|webview|smartscreen|consent' | Format-List Name, ProcessId, ParentProcessId, CommandLine
+            throw "winget was still installing after 4 minutes"
+          }
+          if ($p.ExitCode) { throw "install failed: $($p.ExitCode)" }
+      - name: Check what was installed
+        shell: pwsh
+        run: |
+          $key = Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Aru'
+          $key | Format-List PSChildName, DisplayName, DisplayVersion, Publisher, InstallLocation, UninstallString, QuietUninstallString
+          if (-not $key) { throw "Aru isn't in the installed apps list" }
+          # winget finds an installed app again by this key's name.
+          if (-not (Select-String -Path "$env:DIR/*.installer.yaml" -SimpleMatch "ProductCode: $($key.PSChildName)")) { throw "the manifest's ProductCode isn't '$($key.PSChildName)'" }
+          if ($key.DisplayVersion -ne (Split-Path $env:DIR -Leaf)) { throw "installed version is $($key.DisplayVersion)" }
+          $publisher = (Select-String -Path "$env:DIR/*.locale.en-US.yaml" -Pattern '^Publisher: (.+)$').Matches[0].Groups[1].Value
+          if ($key.Publisher -ne $publisher) { throw "the installer says publisher '$($key.Publisher)', the manifest '$publisher'" }
+      - name: Remove
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          winget uninstall --manifest $env:DIR --silent --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE) { throw "uninstall failed: $LASTEXITCODE" }
+          # Aru doesn't register a quiet uninstall command, so winget opens the
+          # normal uninstall window. Check that it did, close it, and let the
+          # same uninstaller finish by itself.
+          $window = $null
+          foreach ($i in 1..30) { $window = Get-Process | Where-Object MainWindowTitle -like 'Aru Uninstall*'; if ($window) { break }; Start-Sleep 1 }
+          if (-not $window) { throw "winget didn't open Aru's uninstaller" }
+          $window | Select-Object -First 1 | Stop-Process -Force
+          Start-Process "$env:LOCALAPPDATA\Aru\uninstall.exe" '/S' -Wait
+          function Installed { Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Aru' }
+          foreach ($i in 1..30) { if (-not (Installed)) { "Removed"; exit 0 }; Start-Sleep 1 }
+          throw "Aru is still installed"
+      - name: winget's own log
+        if: failure()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_*\LocalState\DiagOutputDir\*.log" | Sort-Object LastWriteTime | Select-Object -Last 2 | ForEach-Object { Get-Content $_ -Tail 80 }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: winget-manifest
+          path: winget-manifests/
