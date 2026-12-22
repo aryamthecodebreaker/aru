@@ -42,9 +42,16 @@ jobs:
         timeout-minutes: 6
         run: |
           winget settings --enable LocalManifestFiles
+          # Windows asks before opening an unsigned .exe from the internet, and
+          # nobody is here to answer. winget marks installers from its own
+          # repository as trusted, but not ones from a local manifest, so treat
+          # .exe as low risk on this throwaway machine.
+          $assoc = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Associations'
+          New-Item $assoc -Force | Out-Null
+          Set-ItemProperty $assoc LowRiskFileTypes '.exe'
           $p = Start-Process winget -PassThru -NoNewWindow -ArgumentList 'install', '--manifest', $env:DIR, '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'
           if (-not $p.WaitForExit(240000)) {
-            Get-CimInstance Win32_Process | Where-Object Name -match 'aru|winget|setup|webview' | Format-List Name, ProcessId, ParentProcessId, CommandLine
+            Get-CimInstance Win32_Process | Where-Object Name -match 'aru|winget|setup|webview|smartscreen|consent' | Format-List Name, ProcessId, ParentProcessId, CommandLine
             throw "winget was still installing after 4 minutes"
           }
           if ($p.ExitCode) { throw "install failed: $($p.ExitCode)" }
