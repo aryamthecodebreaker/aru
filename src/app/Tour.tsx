@@ -3,7 +3,7 @@ import { ArrowUp, Bot, Check, Inbox, LayoutGrid, Pin, Search, Timer } from "luci
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { useEvent } from "../lib/hooks";
-import { THIS_COMPUTER } from "../lib/platform";
+import { IS_LINUX, THIS_COMPUTER } from "../lib/platform";
 import { prettyHotkey } from "../notch/command";
 import { PANELS, panelById } from "../notch/panels";
 import { ConnectClaude } from "../notch/panels/ai";
@@ -26,7 +26,7 @@ const FIRST: [id: string, what: string][] = [
   ["timers", "Countdowns, focus blocks, water"],
   ["clipboard", "Everything you copied lately"],
   ["shelf", "Drop files on the notch to keep them handy"],
-  ["tools", "Small power tools: text grab, colour picker, window layouts"],
+  ["tools", IS_LINUX ? "Small power tools: world clock, bulk rename, paste as" : "Small power tools: text grab, colour picker, window layouts"],
 ];
 
 /**

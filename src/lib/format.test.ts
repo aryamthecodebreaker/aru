@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytes, clock, count, dayLong, dayMonthShort, dayShort, duration, hourLabel, initials, isoDay, isUrl, mailDate, money, moneyShort, monthYear, pct, plural, relative, tempC, textMeta, weekdayLong, weekdayNarrow, weekdayShort, windSpeed } from "./format";
+import { bytes, clock, count, dayLong, dayMonthShort, dayShort, duration, hourLabel, initials, isoDay, isUrl, mailDate, money, moneyShort, monthYear, pct, plural, relative, tempC, textMeta, time, weekdayLong, weekdayNarrow, weekdayShort, windSpeed } from "./format";
 
 describe("hourLabel", () => {
   it("follows the 12- or 24-hour style of the locale, reading the wall-clock hour", () => {
@@ -80,6 +80,7 @@ describe("numbers and time", () => {
   it("mail dates", () => {
     const now = new Date(2026, 11, 3, 18, 0).getTime();
     expect(mailDate(new Date(2026, 11, 1, 9).getTime(), now)).toBe("Tue");
+    expect(mailDate(new Date(2026, 11, 2, 9).getTime(), now)).toBe(time(new Date(2026, 11, 2, 9).getTime()));
     expect(mailDate(new Date(2025, 0, 5).getTime(), now)).toBe("5 Jan 2025");
   });
   it("mail dates in the future are not weekdays", () => {

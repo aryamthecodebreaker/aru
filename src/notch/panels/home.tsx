@@ -36,14 +36,19 @@ export function HomePanel({ go }: PanelProps) {
   const features = useFeatures();
   const [from, to] = dayBounds(now);
   const daySum = useAsync(() => api.moneySummary(from, to), [from]);
-  useEvent("money:changed", () => void daySum.reload());
+  // A day without money still shows in the currency your money is in.
+  const lastTxn = useAsync(() => api.moneyRecent(1), []);
+  useEvent("money:changed", () => {
+    void daySum.reload();
+    void lastTxn.reload();
+  });
   useEffect(() => {
     const again = () => void daySum.reload();
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const today = daySum.data ? todayMoney(daySum.data.totals, settings["convert.currency"] || homeCurrency()) : null;
+  const today = daySum.data ? todayMoney(daySum.data.totals, settings["convert.currency"] || lastTxn.data?.[0]?.currency || homeCurrency()) : null;
   // A window that reset since the last reading has no real number yet.
   const pct = (w: { used_percent: number; reset_passed?: boolean } | null | undefined) => (w && !w.reset_passed ? w.used_percent : undefined);
   const c5 = pct(d.usage?.claude?.five_hour);
@@ -113,9 +118,10 @@ export function HomePanel({ go }: PanelProps) {
           <p className="muted">Today's total is unavailable.</p>
         ) : today ? (
           <>
-            <Led text={`${money(today.income, today.currency, { sign: today.income > 0 })} IN`} dot={2.6} />
+            {/* What happened today leads: money in, or what went out when nothing came in. */}
+            <Led text={today.income || !today.spent ? `${money(today.income, today.currency, { sign: today.income > 0 })} IN` : `${money(today.spent, today.currency)} OUT`} dot={2.6} />
             <p className="muted">
-              {money(today.spent, today.currency)} spent
+              {today.income || !today.spent ? `${money(today.spent, today.currency)} spent` : "nothing came in"}
               {today.others ? ` · +${today.others} other ${today.others === 1 ? "currency" : "currencies"}` : ""}
             </p>
           </>

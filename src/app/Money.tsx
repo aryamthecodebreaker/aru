@@ -94,6 +94,8 @@ export function MoneyView() {
   // Same choice the sync makes: the chosen account if it still exists, else the default one.
   const accts = accounts.data ?? [];
   const source = accts.find((a) => a.email === s["money.account"])?.email ?? accts.find((a) => a.calendar_default)?.email ?? accts[0]?.email ?? "";
+  // Nothing to show is only true once the inbox has been read.
+  const reading = !!source && !s[`money.synced2.${source}`];
   const totals = summary.data?.totals ?? [];
   const inr = totals.find((t) => t.currency === "INR") ?? totals[0];
   const outCats = (summary.data?.categories ?? []).filter((c) => c.direction === "out" && c.currency === (inr?.currency ?? "INR")).sort((a, b) => b.amount_minor - a.amount_minor);
@@ -105,8 +107,8 @@ export function MoneyView() {
   const repeats = monthlyLine(upcoming);
   // Grey dashes until the month is read: a zero would be a wrong answer.
   const figure = (minor: number, sign = false) => ({
-    text: summary.data ? money(minor, inr?.currency ?? "INR", { sign }) : "--",
-    color: summary.data ? undefined : "var(--ink-3)",
+    text: summary.data && !(reading && !totals.length) ? money(minor, inr?.currency ?? "INR", { sign }) : "--",
+    color: summary.data && !(reading && !totals.length) ? undefined : "var(--ink-3)",
   });
 
   return (
@@ -169,7 +171,7 @@ export function MoneyView() {
             </button>
           </div>
           {txns.loading && !txns.data && <Spinner />}
-          {txns.data && list.length === 0 && <p className="muted pad">{txns.data.length ? `No ${filter === "all" ? "visible" : filter === "in" ? "money in" : "money out"} transactions in ${r.label}.` : `No transactions found for ${r.label}. Aru checks your inbox every 20 minutes.`}</p>}
+          {txns.data && list.length === 0 && <p className="muted pad">{reading ? "Reading a year of receipts and bank alerts in your inbox. The first time can take a minute." : txns.data.length ? `No ${filter === "all" ? "visible" : filter === "in" ? "money in" : "money out"} transactions in ${r.label}.` : `No transactions found for ${r.label}. Aru checks your inbox every 20 minutes.`}</p>}
           <table className="txn-table">
             {/* Column widths live here: the first row is a day heading across all five. */}
             <colgroup>

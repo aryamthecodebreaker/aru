@@ -359,11 +359,18 @@ async fn gmail_money_mail(state: &AppState, account: &str, since: Option<i64>) -
     Ok(Fetched { scanned, mails: out, complete: !capped && !failed })
 }
 
+/// The setting that says when an account's money mail was last read in full.
+/// "2": every inbox is read once more, for the bank alerts Aru used to skip.
+/// Money.tsx reads it too.
+pub fn synced_key(account: &str) -> String {
+    format!("money.synced2.{account}")
+}
+
 /// Fetch new money emails for `account` and store what parses. First run
 /// looks back a year; later runs only look at mail since the last complete
 /// sync. Works for Google sign-in and app-password (IMAP) accounts alike.
 pub async fn sync(state: &AppState, account: &str) -> Result<SyncResult, String> {
-    let key = format!("money.synced.{account}");
+    let key = synced_key(account);
     let since = {
         let db = state.db.lock().map_err(|_| "database busy")?;
         crate::db::get_setting(&db, &key).and_then(|s| s.parse::<i64>().ok())

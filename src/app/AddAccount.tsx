@@ -145,6 +145,7 @@ export function AddAccount({
   // is the last thing the user has to do. Only once per password, so an
   // error stays on screen instead of retrying in a loop.
   const autoTried = useRef("");
+  const pwRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!picked || !password || !emailOk || unsupported || busy || google || autoTried.current === password) return;
     if (email.trim() !== typed) return;
@@ -160,7 +161,9 @@ export function AddAccount({
       className="client-form add-account"
       onSubmit={(e) => {
         e.preventDefault();
-        void submit();
+        // Enter after the address goes on to the password.
+        if (ask && !password.trim()) pwRef.current?.focus();
+        else if (ask) void submit();
       }}
     >
       {first && <p className="muted">Mail, calendar and money come from your email. Everything stays on {THIS_COMPUTER}.</p>}
@@ -231,6 +234,7 @@ export function AddAccount({
               </span>
             )}
             <input
+              ref={pwRef}
               className="field mono"
               type="password"
               value={password}

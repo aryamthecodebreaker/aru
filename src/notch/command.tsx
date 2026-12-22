@@ -140,6 +140,8 @@ const ENGINES: Record<string, { label: string; url: string }> = {
 const BANGS: Record<string, string> = { g: "google", ddg: "ddg", p: "perplexity", yt: "youtube", gh: "github" };
 
 /** Shown with nothing typed, after what this person uses most. */
+/** Commands for things Aru can't do on Linux yet (the panels and tools hide there too). */
+const NOT_ON_LINUX = ["act:grabtext", "act:color", "act:font"];
 const STARTERS = ["panel:clipboard", "panel:timers", "act:grabtext", "act:color", "act:awake1h", "act:inbox", "act:lock"];
 const EMPTY_ROWS = 8;
 
@@ -566,7 +568,7 @@ export function CommandBar(props: {
             .then((s) => done(s.ready || s.manual ? `Aru v${s.ready ?? s.manual?.version} is out` : "Aru is up to date", s.ready ? "Click the version on the board to update" : `v${s.current}`))
             .catch((e) => fail(e)),
       },
-    ];
+    ].filter((a) => !(IS_LINUX && NOT_ON_LINUX.includes(a.id)));
   }
 
   // Load icons for the apps on screen.
