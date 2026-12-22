@@ -186,13 +186,20 @@ mod imp {
         (r == 0 && len == std::mem::size_of::<T>()).then_some(v)
     }
 
+    /// This Mac's host port. Every call to mach_host_self takes another
+    /// reference that is never given back, so ask once.
+    fn host() -> libc::mach_port_t {
+        static HOST: std::sync::OnceLock<libc::mach_port_t> = std::sync::OnceLock::new();
+        *HOST.get_or_init(|| unsafe { libc::mach_host_self() })
+    }
+
     /// (idle, total) ticks summed over all cores.
     pub fn cpu_times() -> (u64, u64) {
         let mut info = libc::host_cpu_load_info { cpu_ticks: [0; 4] };
         let mut count = (std::mem::size_of::<libc::host_cpu_load_info>() / std::mem::size_of::<libc::integer_t>()) as libc::mach_msg_type_number_t;
         let r = unsafe {
             libc::host_statistics(
-                libc::mach_host_self(),
+                host(),
                 libc::HOST_CPU_LOAD_INFO,
                 &mut info as *mut _ as libc::host_info_t,
                 &mut count,
@@ -212,7 +219,7 @@ mod imp {
         let mut vm: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
         let mut count = (std::mem::size_of::<libc::vm_statistics64>() / std::mem::size_of::<libc::integer_t>()) as libc::mach_msg_type_number_t;
         let r = unsafe {
-            libc::host_statistics64(libc::mach_host_self(), libc::HOST_VM_INFO64, &mut vm as *mut _ as libc::host_info64_t, &mut count)
+            libc::host_statistics64(host(), libc::HOST_VM_INFO64, &mut vm as *mut _ as libc::host_info64_t, &mut count)
         };
         if r != 0 || total == 0 {
             return (0, total);

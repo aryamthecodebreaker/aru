@@ -2,7 +2,7 @@
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-Status: applied for. Releases up to v0.2.0 are not signed yet.
+Status: applied for. Releases are not signed yet.
 
 ## What is signed
 
@@ -19,4 +19,4 @@ Every signing request is approved by hand in SignPath. Every team member uses mu
 
 ## Privacy
 
-See the [privacy policy](PRIVACY.md). Aru sends no data to the project or its authors. It connects only to the services you set up (your mail provider, your calendar link, and Open-Meteo for weather).
+See the [privacy policy](PRIVACY.md). Aru sends no data to the project or its authors. It connects only to the services behind the features you use, all listed there.

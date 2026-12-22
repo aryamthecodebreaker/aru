@@ -6,7 +6,7 @@ import { api, errText, MY_EVENTS, type Account, type CalEvent, type EventsPage, 
 import { addDays, dayMonthShort, mondayOf, relative, startOfDay, time, wallHours, weekDays, weekdayShort } from "../lib/format";
 import { useAsync, useCached, useEvent, useJsonSetting, useNow } from "../lib/hooks";
 import { calendarShortcut } from "../lib/calendar-shortcuts";
-import { eventDescriptionText, meetingUrl } from "../lib/links";
+import { eventDescriptionText, isWebUrl, meetingUrl } from "../lib/links";
 import { editorTimes, fromInputs, myEventId, toInputs } from "../lib/myevents";
 import { eventLength, eventWhen, lengthText } from "../lib/event-times";
 import { CopyLink, Linked } from "../ui/links";
@@ -380,7 +380,7 @@ function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => vo
   const s = toInputs(initial.start);
   const e = toInputs(initial.end);
   // An all-day event's end is the midnight after its last day.
-  const lastDay = toInputs(initial.all_day ? initial.end - 86_400 : initial.end).date;
+  const lastDay = toInputs(initial.all_day ? addDays(initial.end * 1000, -1) / 1000 : initial.end).date;
   const [title, setTitle] = useState(initial.title);
   const [date, setDate] = useState(s.date);
   const [endDate, setEndDate] = useState(lastDay);
@@ -522,7 +522,12 @@ function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => vo
           ) : (
             <label className="row faint ev-saveto">
               Save to
-              <select className="field" value={target} onChange={(x) => setSaveTo(x.target.value)} aria-label="Save to">
+              <select className="field" value={target} onChange={(x) => {
+                  setSaveTo(x.target.value);
+                  // The last error was about the other place.
+                  setErr(null);
+                  setReauth(false);
+                }} aria-label="Save to">
                 {(googles.data ?? []).map((a) => (
                   <option key={a.email} value={a.email}>
                     Google Calendar: {a.email}
@@ -700,7 +705,7 @@ function EventCard({ e, onClose, onEdit }: { e: CalEvent; onClose: () => void; o
               <CopyLink url={join} label="Copy meeting link" />
             </>
           )}
-          {e.link && e.link !== join && (
+          {isWebUrl(e.link) && e.link !== join && (
             <button className="btn" title={e.link} onClick={() => void openUrl(e.link)}>
               <ExternalLink /> {onEdit ? "Open link" : e.link.includes("google.com") ? "Open in Google Calendar" : "Open event"}
             </button>

@@ -3,21 +3,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { useJsonSetting } from "../../lib/hooks";
 import { Notice, Seg, Spinner, Switch } from "../../ui/controls";
+import { expandOf, toggleProfile, type Profile, type Var } from "./env-profiles";
 import { repeats } from "./files/names";
 import { errText, fmtDate, ft } from "./files/shared";
 import type { ToolCtx, ToolDef } from "./types";
 
 // Owner: thread "Build file tools". Native side: src-tauri/src/tools/env_vars.rs.
 
-type Var = { name: string; value: string; expand: boolean };
 type Vars = { user: Var[]; system: Var[]; supported: boolean };
 type Change = { at: number; scope: string; name: string; old: Var | null; new: Var | null };
 type Scope = "user" | "system";
-/** A named set of your variables, switched on and off together. `saved` holds what was there before. */
-type Profile = { name: string; vars: { name: string; value: string }[]; on: boolean; saved?: (Var | null)[] };
 
 const isList = (name: string, value: string) => /path|dirs$/i.test(name) || (value.includes(";") && value.split(";").length > 2);
-const expandOf = (value: string, was?: boolean) => !!was || (value.match(/%/g)?.length ?? 0) >= 2;
 
 function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Scope; init: Var | null; taken: string[]; onSave: (old: string | null, v: Var) => Promise<void>; onCancel: () => void; onDelete?: () => void | Promise<void> }) {
   const [name, setName] = useState(init?.name ?? "");
@@ -157,31 +154,29 @@ function EnvVars({ flash, fail }: ToolCtx) {
     return all.filter((v) => !t || v.name.toLowerCase().includes(t) || v.value.toLowerCase().includes(t));
   }, [vars, scope, q]);
 
-  const toggleProfile = async (i: number) => {
+  const switching = useRef(false);
+  const toggle = async (i: number) => {
+    if (switching.current) return;
     const p = profiles[i];
-    if (!vars) return;
-    if (!p.on) {
-      // One profile at a time: switch the others off first.
-      const others = profiles.map((x, j) => (x.on && j !== i ? j : -1)).filter((j) => j >= 0);
-      let next = [...profiles];
-      for (const j of others) next = await profileOff(next, j);
-      const saved = p.vars.map((pv) => vars.user.find((u) => u.name.toLowerCase() === pv.name.toLowerCase()) ?? null);
-      for (const pv of p.vars) if (!(await set("user", null, { name: pv.name, value: pv.value, expand: expandOf(pv.value) }))) return;
-      next = next.map((x, j) => (j === i ? { ...x, on: true, saved } : x));
-      await setProfiles(next);
-      flash(`${p.name} is on`, `${p.vars.length} variables set`);
-    } else {
-      await setProfiles(await profileOff(profiles, i));
-      flash(`${p.name} is off`, "Your variables are back as they were");
+    setErr(null);
+    switching.current = true;
+    try {
+      await toggleProfile(profiles, i, {
+        list: async () => (await ft<Vars>("env-vars", "list")).user,
+        put: async (name, v) => void (await ft("env-vars", "set", { scope: "user", old_name: v ? null : name, var: v })),
+        save: setProfiles,
+      });
+      if (p.on) flash(`${p.name} is off`, "Your variables are back as they were");
+      else flash(`${p.name} is on`, `${p.vars.length} variables set`);
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      // Also after a failure: show what the variables really are now. An error stays up.
+      const [v, h] = await Promise.all([ft<Vars>("env-vars", "list"), ft<Change[]>("env-vars", "history")]).catch(() => [null, null] as const);
+      if (v) setVars(v);
+      if (h) setHist(h);
+      switching.current = false;
     }
-  };
-  const profileOff = async (ps: Profile[], i: number): Promise<Profile[]> => {
-    const p = ps[i];
-    for (let k = 0; k < p.vars.length; k++) {
-      const before = p.saved?.[k] ?? null;
-      await set("user", before ? null : p.vars[k].name, before);
-    }
-    return ps.map((x, j) => (j === i ? { ...x, on: false, saved: undefined } : x));
   };
 
   if (!vars) return err ? <Notice>{err}</Notice> : <Spinner />;
@@ -253,7 +248,7 @@ function EnvVars({ flash, fail }: ToolCtx) {
           <ul className="list ft-scroll">
             {profiles.map((p, i) => (
               <li key={p.name} className="row env-profile">
-                <Switch on={p.on} onChange={() => void toggleProfile(i)} label={`${p.name} on`} />
+                <Switch on={p.on} onChange={() => void toggle(i)} label={`${p.name} on`} />
                 <div className="grow ft-holder-main">
                   <strong className="truncate">{p.name}</strong>
                   <span className="faint truncate">{p.vars.map((v) => `${v.name}=${v.value}`).join("  ·  ")}</span>

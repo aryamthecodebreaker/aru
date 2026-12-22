@@ -260,7 +260,7 @@ pub fn provider_name(host: &str) -> Option<&'static str> {
 
 pub fn is_microsoft_host(host: &str) -> bool {
     let h = host.to_ascii_lowercase();
-    h.ends_with("outlook.com") || h.ends_with("office365.com") || h.ends_with("hotmail.com") || h.ends_with("live.com") || h.ends_with("outlook.office.com")
+    ["outlook.com", "office365.com", "hotmail.com", "live.com", "outlook.office.com"].iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
 }
 
 /// Shown before anyone wastes time making a password Microsoft won't take.
@@ -482,16 +482,13 @@ pub fn translate_query(q: &str) -> String {
             "is:read" => keys.push("SEEN".into()),
             "is:starred" => keys.push("FLAGGED".into()),
             _ => {
-                if let Some(v) = tok.strip_prefix("from:") {
-                    keys.push(format!("FROM {}", quote(v)));
-                } else if let Some(v) = tok.strip_prefix("subject:") {
-                    keys.push(format!("SUBJECT {}", quote(v)));
-                } else if let Some(v) = tok.strip_prefix("to:") {
-                    keys.push(format!("TO {}", quote(v)));
-                } else if tok.contains(':') {
-                    continue; // other Gmail operators have no IMAP twin
-                } else {
-                    keys.push(format!("TEXT {}", quote(tok)));
+                // `lower` only changes ASCII letters, so it splits where `tok` does.
+                match lower.split_once(':').map(|(op, _)| (op, &tok[op.len() + 1..])) {
+                    Some(("from", v)) => keys.push(format!("FROM {}", quote(v))),
+                    Some(("subject", v)) => keys.push(format!("SUBJECT {}", quote(v))),
+                    Some(("to", v)) => keys.push(format!("TO {}", quote(v))),
+                    Some(_) => continue, // other Gmail operators have no IMAP twin
+                    None => keys.push(format!("TEXT {}", quote(tok))),
                 }
             }
         }
@@ -964,6 +961,9 @@ mod tests {
         assert_eq!(translate_query("in:inbox category:primary"), "ALL");
         assert_eq!(translate_query("in:inbox is:unread"), "UNSEEN");
         assert_eq!(translate_query("is:starred"), "FLAGGED");
+        assert_eq!(translate_query("From:Alice SUBJECT:Tax"), "FROM \"Alice\" SUBJECT \"Tax\"");
+        assert!(is_microsoft_host("outlook.office365.com") && is_microsoft_host("live.com"));
+        assert!(!is_microsoft_host("imap.olive.com") && !is_microsoft_host("mail.stayalive.com"));
         assert_eq!(translate_query("in:inbox from:amazon invoice"), "FROM \"amazon\" TEXT \"invoice\"");
         assert_eq!(translate_query("say \"hi\" newer_than:2d"), "TEXT \"say\" TEXT \"\\\"hi\\\"\"");
         assert_eq!(quote("₹ back\\slash"), "\" back\\\\slash\"");

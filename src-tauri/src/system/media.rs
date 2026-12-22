@@ -49,11 +49,23 @@ pub struct Tracker {
     last: Option<NowPlaying>,
     last_at: Option<std::time::Instant>,
     last_key: String,
-    art: std::collections::VecDeque<(String, Option<String>)>,
+    art: std::collections::VecDeque<Art>,
     alerted: std::collections::VecDeque<(String, std::time::Instant)>,
 }
 
+/// A track's cover, as far as it's known.
+struct Art {
+    key: String,
+    data: Option<String>,
+    tries: u32,
+    at: std::time::Instant,
+}
+
 const ART_KEEP: usize = 4;
+/// Some players name the track before its cover is ready, so a missing one is
+/// asked for a few more times, then left alone.
+const ART_TRIES: u32 = 3;
+const ART_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 const SEEK_SECS: f64 = 3.0;
 const ALERT_AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -69,18 +81,24 @@ impl Tracker {
         let mut out = Step::default();
         let np = probe.map(|mut n| {
             let key = n.track_key();
-            let art = match self.art.iter().find(|(k, _)| *k == key) {
-                Some((_, a)) => a.clone(),
+            n.art = match self.art.iter_mut().find(|a| a.key == key) {
+                Some(a) => {
+                    if a.data.is_none() && a.tries < ART_TRIES && now.duration_since(a.at) >= ART_RETRY {
+                        a.data = read_art();
+                        a.tries += 1;
+                        a.at = now;
+                    }
+                    a.data.clone()
+                }
                 None => {
-                    let a = read_art();
+                    let data = read_art();
                     if self.art.len() >= ART_KEEP {
                         self.art.pop_front();
                     }
-                    self.art.push_back((key, a.clone()));
-                    a
+                    self.art.push_back(Art { key, data: data.clone(), tries: 1, at: now });
+                    data
                 }
             };
-            n.art = art;
             n
         });
         let key = np.as_ref().map(NowPlaying::track_key).unwrap_or_default();
@@ -192,10 +210,7 @@ mod imp {
 
     fn art(r: &IRandomAccessStreamReference) -> Option<String> {
         let stream = r.OpenReadAsync().ok()?.get().ok()?;
-        let size = stream.Size().ok()? as u32;
-        if size == 0 || size > 4_000_000 {
-            return None;
-        }
+        let size = u32::try_from(stream.Size().ok()?).ok().filter(|n| (1..=4_000_000).contains(n))?;
         let mime = stream.ContentType().map(|h| h.to_string()).unwrap_or_else(|_| "image/png".into());
         let reader = DataReader::CreateDataReader(&stream).ok()?;
         reader.LoadAsync(size).ok()?.get().ok()?;
@@ -245,13 +260,13 @@ mod imp {
     }
 }
 
-/// One field per line, as the AppleScripts below print them:
+/// Fields as the AppleScripts below print them, with a separator no title has:
 /// title, artist, album, state, position (s), duration (s), artwork URL.
 /// Numbers may use a decimal comma, depending on the Mac's region.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_mac_track(app: &str, out: &str) -> Option<NowPlaying> {
-    let f: Vec<&str> = out.lines().map(str::trim).collect();
-    let title = f.first().copied().unwrap_or("").to_string();
+    let f: Vec<String> = out.split('\u{1f}').map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    let title = f.first().cloned().unwrap_or_default();
     if title.is_empty() || title == "missing value" {
         return None;
     }
@@ -262,7 +277,7 @@ pub fn parse_mac_track(app: &str, out: &str) -> Option<NowPlaying> {
         artist: text(1),
         album: text(2),
         app: app.to_string(),
-        playing: f.get(3).is_some_and(|s| *s == "playing"),
+        playing: f.get(3).is_some_and(|s| s == "playing"),
         art: Some(text(6)).filter(|u| u.starts_with("https://")),
         position_s: num(4),
         duration_s: num(5).filter(|d| *d > 0.0),
@@ -294,7 +309,8 @@ mod imp {
             "tell application \"{app}\"\n\
              if player state is stopped then return \"\"\n\
              set t to current track\n\
-             return (name of t) & linefeed & (artist of t) & linefeed & (album of t) & linefeed & (player state as string) & linefeed & (player position as string) & linefeed & ({dur} as string) & linefeed & ({art})\n\
+             set s to character id 31\n\
+             return (name of t) & s & (artist of t) & s & (album of t) & s & (player state as string) & s & (player position as string) & s & ({dur} as string) & s & ({art})\n\
              end tell"
         )
     }
@@ -370,10 +386,12 @@ mod imp {
             np.art = None;
         } else if let Some(path) = np.art.as_deref().filter(|a| a.starts_with("file://")).and_then(|a| url::Url::parse(a).ok()?.to_file_path().ok()) {
             use base64::Engine;
-            np.art = std::fs::read(&path)
+            // Any app on the bus can name any file here, so only pictures are read out.
+            np.art = std::fs::metadata(&path)
                 .ok()
-                .filter(|b| b.len() < 4_000_000)
-                .map(|b| format!("data:image/{};base64,{}", if b.starts_with(&[0x89, b'P']) { "png" } else { "jpeg" }, base64::engine::general_purpose::STANDARD.encode(b)));
+                .filter(|m| m.is_file() && m.len() < 4_000_000)
+                .and_then(|_| std::fs::read(&path).ok())
+                .and_then(|b| Some(format!("data:{};base64,{}", super::picture_mime(&b)?, base64::engine::general_purpose::STANDARD.encode(&b))));
         } else if !np.art.as_deref().is_some_and(|a| a.starts_with("https://")) {
             np.art = None;
         }
@@ -410,6 +428,14 @@ mod imp {
     }
 }
 
+/// The type of a picture from its first bytes; None if it isn't one.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn picture_mime(b: &[u8]) -> Option<&'static str> {
+    use image::ImageFormat::*;
+    let f = image::guess_format(b).ok()?;
+    matches!(f, Png | Jpeg | Gif | WebP | Bmp).then(|| f.to_mime_type())
+}
+
 /// The first integer in a gdbus reply: "(<int64 1234>,)" -> 1234.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn gvariant_int(s: &str) -> Option<i64> {
@@ -424,7 +450,18 @@ fn gvariant_str(meta: &str, key: &str) -> Option<String> {
     let re = regex::Regex::new(&format!(r#"'{}': <\[?(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")"#, regex::escape(key))).ok()?;
     let c = re.captures(meta)?;
     let raw = c.get(1).or_else(|| c.get(2))?.as_str();
-    Some(raw.replace("\\'", "'").replace("\\\"", "\"").replace("\\\\", "\\"))
+    // One pass: each backslash belongs to the character after it.
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        match (c, if c == '\\' { chars.next() } else { None }) {
+            (_, None) => out.push(c),
+            (_, Some('n' | 'r' | 't')) => out.push(' '),
+            (_, Some(e @ ('\\' | '\'' | '"'))) => out.push(e),
+            (_, Some(e)) => out.extend(['\\', e]),
+        }
+    }
+    Some(out)
 }
 
 /// Track details from an MPRIS Metadata reply.
@@ -474,16 +511,25 @@ mod tests {
         assert_eq!(np.art.as_deref(), Some("https://i.scdn.co/image/ab"));
         assert_eq!(gvariant_int("(<int64 1500000>,)"), Some(1_500_000));
         assert!(parse_mpris("(<@a{sv} {}>,)").is_none());
+        let quoted = r#"{'xesam:title': <'C:\\ and \\\'x\' \n2'>}"#;
+        assert_eq!(gvariant_str(quoted, "xesam:title").as_deref(), Some(r"C:\ and \'x'  2"));
+    }
+
+    #[test]
+    fn only_pictures_become_cover_art() {
+        assert_eq!(picture_mime(b"\x89PNG\r\n\x1a\n...."), Some("image/png"));
+        assert_eq!(picture_mime(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
+        assert_eq!(picture_mime(b"root:x:0:0:root:/root:/bin/bash"), None);
     }
 
     #[test]
     fn mac_tracks() {
-        let out = "Song\nSinger\nRecord\nplaying\n12,5\n200.0\nhttps://i.scdn.co/image/x\n";
+        let out = "Song\u{1f}Singer\u{1f}Record\nTwo\u{1f}playing\u{1f}12,5\u{1f}200.0\u{1f}https://i.scdn.co/image/x\n";
         let np = parse_mac_track("Spotify", out).unwrap();
         assert_eq!((np.title.as_str(), np.artist.as_str(), np.playing), ("Song", "Singer", true));
-        assert_eq!((np.position_s, np.duration_s), (Some(12.5), Some(200.0)));
+        assert_eq!((np.album.as_str(), np.position_s, np.duration_s), ("Record Two", Some(12.5), Some(200.0)));
         assert_eq!(np.art.as_deref(), Some("https://i.scdn.co/image/x"));
-        let music = parse_mac_track("Apple Music", "Song\nmissing value\nAlbum\npaused\n3\n180\n").unwrap();
+        let music = parse_mac_track("Apple Music", "Song\u{1f}missing value\u{1f}Album\u{1f}paused\u{1f}3\u{1f}180\u{1f}\n").unwrap();
         assert_eq!((music.artist.as_str(), music.playing, music.art), ("", false, None));
         assert!(parse_mac_track("Spotify", "").is_none());
     }
@@ -544,6 +590,18 @@ mod tests {
     }
 
     #[test]
+    fn tracker_picks_up_a_late_cover() {
+        let mut t = Tracker::default();
+        let t0 = std::time::Instant::now();
+        t.step(Some(track("One", 10.0)), || None, t0);
+        let art = || Some("data:image/png;base64,AAAA".to_string());
+        assert_eq!(t.step(Some(track("One", 11.0)), art, t0 + ART_RETRY / 5), Step::default());
+        let s = t.step(Some(track("One", 15.0)), art, t0 + ART_RETRY);
+        assert!(s.emit.unwrap().unwrap().art.is_some());
+        assert!(s.alert.is_none());
+    }
+
+    #[test]
     fn tracker_flipping_sessions_reads_art_once_and_alerts_once() {
         use std::time::{Duration, Instant};
         let mut t = Tracker::default();
@@ -559,7 +617,7 @@ mod tests {
             let s = t.step(Some(track(name, 5.0)), art, t0 + Duration::from_secs(i));
             alerts += s.alert.is_some() as u32;
         }
-        assert_eq!(reads.get(), 2, "one picture read per track");
+        assert_eq!(reads.get(), 2 * ART_TRIES, "a missing picture is asked for a few times, not every second");
         assert_eq!(alerts, 2, "each track pops the pill once a minute at most");
         // Nothing playing any more: sent once.
         assert!(t.step(None, art, t0 + Duration::from_secs(60)).emit == Some(None));

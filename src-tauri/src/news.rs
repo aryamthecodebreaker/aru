@@ -112,9 +112,10 @@ pub fn clean_text(s: &str) -> String {
     }
     let mut plain = String::with_capacity(out.len());
     let mut in_tag = false;
-    for c in out.chars() {
+    for (i, c) in out.char_indices() {
         match c {
-            '<' => in_tag = true,
+            // "Inflation < 2%" isn't a tag.
+            '<' if !in_tag && starts_tag(&out[i + 1..]) => in_tag = true,
             '>' if in_tag => {
                 in_tag = false;
                 plain.push(' ');
@@ -124,6 +125,11 @@ pub fn clean_text(s: &str) -> String {
         }
     }
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Whether the text after a `<` makes it an HTML tag: a name, `/` or `!`, and a `>` to end it.
+fn starts_tag(rest: &str) -> bool {
+    rest.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!') && rest.contains('>')
 }
 
 fn decode_entities(s: &str) -> String {
@@ -316,16 +322,34 @@ fn looks_like_feed(body: &str) -> bool {
 /// A web page's own feed link (`<link rel="alternate" type="application/rss+xml" href=...>`).
 pub fn discover_feed(page_url: &str, html: &str) -> Option<String> {
     let re = regex::Regex::new(r#"(?is)<link\b[^>]*>"#).ok()?;
-    let href = regex::Regex::new(r#"(?is)\bhref\s*=\s*["']([^"']+)["']"#).ok()?;
+    let href = regex::Regex::new(r#"(?is)\bhref\s*=\s*["']([^"']+)["']|(?is)\bhref\s*=\s*([^\s"'>]+)"#).ok()?;
+    let base = url::Url::parse(page_url).ok()?;
     for m in re.find_iter(html) {
         let tag = m.as_str().to_ascii_lowercase();
         if tag.contains("alternate") && (tag.contains("application/rss+xml") || tag.contains("application/atom+xml")) {
-            let h = href.captures(m.as_str())?.get(1)?.as_str();
-            let base = url::Url::parse(page_url).ok()?;
-            return base.join(&clean_text(h)).ok().map(|u| u.to_string());
+            let Some(h) = href.captures(m.as_str()).and_then(|c| c.get(1).or(c.get(2))) else { continue };
+            let Ok(u) = base.join(&clean_text(h.as_str())) else { continue };
+            // A public page has no business sending Aru to this PC or the home network.
+            if matches!(u.scheme(), "http" | "https") && (is_private(&base) || !is_private(&u)) {
+                return Some(u.to_string());
+            }
         }
     }
     None
+}
+
+/// This PC or the local network. You can follow a feed there by typing its address.
+fn is_private(u: &url::Url) -> bool {
+    match u.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified(),
+        Some(url::Host::Ipv6(ip)) => {
+            let first = ip.segments()[0];
+            let v4 = ip.to_ipv4_mapped().is_some_and(|v| v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified());
+            v4 || ip.is_loopback() || ip.is_unspecified() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
+        }
+        Some(url::Host::Domain(d)) => d == "localhost" || d.ends_with(".localhost") || d.ends_with(".local"),
+        None => true,
+    }
 }
 
 // ---------------------------------------------------------- keyword rules
@@ -565,6 +589,10 @@ async fn tick(app: &AppHandle) {
         }
         any = true;
         let res = fetch(&st.http, &s.url, cond).await;
+        // Removed while it was downloading: don't bring its stories back.
+        if st.db.lock().is_ok_and(|db| !get_sources(&db).iter().any(|x| x.url == s.url)) {
+            continue;
+        }
         let mut p = poll().lock().unwrap_or_else(|e| e.into_inner());
         p.last.insert(s.url.clone(), Instant::now());
         match res {
@@ -862,6 +890,19 @@ mod tests {
         let html = r#"<html><head><link rel="stylesheet" href="/a.css"><link rel="alternate" type="application/rss+xml" title="RSS" href="/feed.xml"></head></html>"#;
         assert_eq!(discover_feed("https://news.example.com/town/", html).as_deref(), Some("https://news.example.com/feed.xml"));
         assert_eq!(discover_feed("https://x.example.com", "<html></html>"), None);
+        // A link without an address, or one into the home network, doesn't stop the search.
+        let link = |href: &str| format!("<link rel=alternate type=application/rss+xml {href}>");
+        let html = [link(""), link("href=\"http://127.0.0.1:47615/x\""), link("href=http://[::1]/x"), link("href='http://192.168.1.1/x'"), link("href=/feed.xml")].concat();
+        assert_eq!(discover_feed("https://x.example.com/a", &html).as_deref(), Some("https://x.example.com/feed.xml"));
+        // Someone following a page on their own network means it.
+        assert_eq!(discover_feed("http://192.168.1.5/", &link("href=/feed.xml")).as_deref(), Some("http://192.168.1.5/feed.xml"));
+    }
+
+    #[test]
+    fn a_less_than_sign_isnt_a_tag() {
+        assert_eq!(clean_text("Inflation &lt; 2% target reached"), "Inflation < 2% target reached");
+        assert_eq!(clean_text("a &lt; b &lt;b&gt;bold&lt;/b&gt; I <3 it"), "a < b bold I <3 it");
+        assert_eq!(clean_text("ends with <b"), "ends with <b");
     }
 
     #[test]

@@ -280,7 +280,8 @@ pub fn snapshot() -> Snapshot {
 
     let cpus = st.sys.cpus();
     Snapshot {
-        processes: st.sys.processes().len(),
+        // Linux lists each thread too.
+        processes: st.sys.processes().values().filter(|p| p.thread_kind().is_none()).count(),
         groups,
         cpu_name: cpus
             .first()
@@ -309,6 +310,7 @@ pub fn end(pids: &[u32]) -> Result<usize, String> {
     );
     let me = std::process::id();
     let (mut ended, mut failed, mut explorer) = (0usize, 0usize, false);
+    // Check them all first, so a refusal never comes after some have ended.
     for pid in &list {
         let Some(p) = st.sys.process(*pid) else {
             continue;
@@ -320,6 +322,11 @@ pub fn end(pids: &[u32]) -> Result<usize, String> {
             ));
         }
         explorer |= name.eq_ignore_ascii_case("explorer.exe");
+    }
+    for pid in &list {
+        let Some(p) = st.sys.process(*pid) else {
+            continue;
+        };
         // Ask nicely first where the platform has a way to.
         let ok = p.kill_with(sysinfo::Signal::Term).unwrap_or(false) || p.kill();
         if ok {
@@ -412,6 +419,7 @@ mod imp {
             )
             .as_bool()
                 && len >= 4
+                && !ptr.is_null()
             {
                 let t = std::slice::from_raw_parts(ptr as *const u16, 2);
                 format!("{:04x}{:04x}", t[0], t[1])
@@ -427,6 +435,7 @@ mod imp {
             )
             .as_bool()
                 || len == 0
+                || ptr.is_null()
             {
                 return None;
             }

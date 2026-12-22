@@ -1,4 +1,4 @@
-//! Google APIs: sign-in, Gmail, Calendar. `get_json` retries once after a
+//! Google APIs: sign-in, Gmail, Calendar. Requests are retried once after a
 //! 401 by dropping the cached access token.
 
 pub mod calendar;
@@ -36,21 +36,30 @@ pub async fn get_json<T: DeserializeOwned>(state: &AppState, email: &str, url: &
 }
 
 pub async fn post_json(state: &AppState, email: &str, url: &str, body: &serde_json::Value) -> Result<(), String> {
-    let token = oauth::access_token(state, email).await?;
-    let resp = state
-        .http
-        .post(url)
-        .bearer_auth(&token)
-        .json(body)
-        .send()
-        .await
-        .map_err(|e| format!("offline: {e}"))?;
-    if resp.status().is_success() {
-        Ok(())
-    } else {
-        let s = resp.status().as_u16();
-        Err(api_error(s, &resp.text().await.unwrap_or_default()))
+    for attempt in 0..2 {
+        let token = oauth::access_token(state, email).await?;
+        let resp = state
+            .http
+            .post(url)
+            .bearer_auth(&token)
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| format!("offline: {e}"))?;
+        let status = resp.status();
+        // A refused token means nothing was changed, so sending again is safe.
+        if status.as_u16() == 401 && attempt == 0 {
+            if let Ok(mut t) = state.tokens.lock() {
+                t.remove(email);
+            }
+            continue;
+        }
+        if status.is_success() {
+            return Ok(());
+        }
+        return Err(api_error(status.as_u16(), &resp.text().await.unwrap_or_default()));
     }
+    Err(oauth::SIGN_IN_AGAIN.into())
 }
 
 fn api_error(status: u16, body: &str) -> String {

@@ -92,10 +92,14 @@ pub fn apps() -> Vec<App> {
     apps
 }
 
-/// An app's icon as a PNG data URL, cached.
+/// An app's icon as a PNG data URL, cached. Like `open`, only for ids from
+/// the list, so the UI can't use this to read other files.
 pub fn icon(id: &str) -> Option<String> {
     if let Some(hit) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).icons.get(id) {
         return hit.clone();
+    }
+    if !apps().iter().any(|a| a.id == id) {
+        return None;
     }
     let png = imp::icon_png(id, 64).map(|bytes| {
         use base64::Engine;
