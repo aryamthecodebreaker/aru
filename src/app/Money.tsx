@@ -1,10 +1,11 @@
 import { Retry } from "../ui/Retry";
 import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { subEvidence, subKey, subLine } from "../lib/subs";
+import { monthlyLine, subEvidence, subKey, subLine } from "../lib/subs";
 import { api, errText, type Txn } from "../lib/api";
-import { money, monthYear, relative } from "../lib/format";
-import { useAsync, useEvent, useNow, useSettings } from "../lib/hooks";
+import { dayHeading, runs } from "../lib/daygroups";
+import { money, monthYear, time } from "../lib/format";
+import { useCached, useEvent, useNow, useSettings } from "../lib/hooks";
 import { Notice, Seg, Spinner } from "../ui/controls";
 import { Led } from "../ui/Led";
 
@@ -37,10 +38,10 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
   const now = useNow(60_000);
   const [offset, setOffset] = useState(0);
   const r = monthRange(offset);
-  const summary = useAsync(() => api.moneySummary(r.from, r.to), [r.from]);
-  const txns = useAsync(() => api.moneyList(r.from, r.to), [r.from]);
-  const subs = useAsync(() => api.subs(), []);
-  const accounts = useAsync(() => api.accounts(), []);
+  const summary = useCached(`money:${r.from}`, () => api.moneySummary(r.from, r.to));
+  const txns = useCached(`txns:${r.from}`, () => api.moneyList(r.from, r.to));
+  const subs = useCached("subs", () => api.subs());
+  const accounts = useCached("accounts", () => api.accounts());
   const reload = () => void Promise.all([summary.reload(), txns.reload(), subs.reload()]);
   useEvent("money:changed", reload);
   const [syncing, setSyncing] = useState(false);
@@ -65,6 +66,18 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
     }
   };
 
+  /** Shown at once, saved behind it; a save that fails is put back. */
+  const save = async (t: Txn, change: Partial<Pick<Txn, "category" | "direction" | "hidden">>) => {
+    const next = { ...t, ...change };
+    txns.set((txns.data ?? []).map((x) => (x.id === t.id ? next : x)));
+    try {
+      await api.moneyOverride(t.id, next.category, next.direction, next.hidden);
+    } catch (e) {
+      setNote({ text: `Couldn't save that change. ${errText(e)}`, err: true });
+    }
+    reload();
+  };
+
   if (accounts.data?.length === 0)
     return (
       <div className="empty">
@@ -82,20 +95,31 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
   const totals = summary.data?.totals ?? [];
   const inr = totals.find((t) => t.currency === "INR") ?? totals[0];
   const outCats = (summary.data?.categories ?? []).filter((c) => c.direction === "out" && c.currency === (inr?.currency ?? "INR")).sort((a, b) => b.amount_minor - a.amount_minor);
+  const spent = outCats.reduce((n, c) => n + c.amount_minor, 0);
   const maxCat = Math.max(1, ...outCats.map((c) => c.amount_minor));
   const list = (txns.data ?? []).filter((t) => (filter === "all" || t.direction === filter) && (showHidden || !t.hidden));
   const upcoming = (subs.data ?? []).filter((x) => x.next_renewal * 1000 > now - 86_400_000).sort((a, b) => a.next_renewal - b.next_renewal);
+
+  const repeats = monthlyLine(upcoming);
+  // Grey dashes until the month is read: a zero would be a wrong answer.
+  const figure = (minor: number, sign = false) => ({
+    text: summary.data ? money(minor, inr?.currency ?? "INR", { sign }) : "--",
+    color: summary.data ? undefined : "var(--ink-3)",
+  });
 
   return (
     <div className="money">
       <header className="view-head">
         <h1>Money</h1>
         <div className="row">
-          <button className="icon-btn" aria-label="Previous month" onClick={() => setOffset((o) => o - 1)}>
+          <button className="btn sm" onClick={() => setOffset(0)} disabled={offset === 0}>
+            This month
+          </button>
+          <button className="icon-btn" aria-label="Previous month" title="Previous month" onClick={() => setOffset((o) => o - 1)}>
             <ChevronLeft />
           </button>
           <span className="cal-range">{r.label}</span>
-          <button className="icon-btn" aria-label="Next month" onClick={() => setOffset((o) => o + 1)} disabled={offset >= 0}>
+          <button className="icon-btn" aria-label="Next month" title="Next month" onClick={() => setOffset((o) => o + 1)} disabled={offset >= 0}>
             <ChevronRight />
           </button>
         </div>
@@ -111,15 +135,15 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
       <div className="money-top">
         <div className="figure">
           <span className="sec-h">In</span>
-          <Led className="figure-n" text={money(inr?.income_minor ?? 0, inr?.currency ?? "INR")} dot={4} fit />
+          <Led className="figure-n" {...figure(inr?.income_minor ?? 0)} dot={4} fit />
         </div>
         <div className="figure">
           <span className="sec-h">Out</span>
-          <Led className="figure-n" text={money(inr?.spent_minor ?? 0, inr?.currency ?? "INR")} dot={4} fit />
+          <Led className="figure-n" {...figure(inr?.spent_minor ?? 0)} dot={4} fit />
         </div>
         <div className="figure">
           <span className="sec-h">Net</span>
-          <Led className="figure-n" text={money((inr?.income_minor ?? 0) - (inr?.spent_minor ?? 0), inr?.currency ?? "INR", { sign: true })} dot={4} fit />
+          <Led className="figure-n" {...figure((inr?.income_minor ?? 0) - (inr?.spent_minor ?? 0), true)} dot={4} fit />
         </div>
         {totals
           .filter((t) => t !== inr)
@@ -127,7 +151,7 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
             <div key={t.currency} className="figure small">
               <span className="sec-h">{t.currency}</span>
               <span className="num">
-                +{money(t.income_minor, t.currency)} · −{money(t.spent_minor, t.currency)}
+                {[t.income_minor && `+${money(t.income_minor, t.currency)}`, t.spent_minor && `−${money(t.spent_minor, t.currency)}`].filter(Boolean).join(" · ") || money(0, t.currency)}
               </span>
             </div>
           ))}
@@ -143,26 +167,42 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
             </button>
           </div>
           {txns.loading && !txns.data && <Spinner />}
-          {txns.data && list.length === 0 && <p className="muted pad">No transactions found for {r.label}. Aru checks your inbox every 20 minutes.</p>}
+          {txns.data && list.length === 0 && <p className="muted pad">{txns.data.length ? `No ${filter === "all" ? "visible" : filter === "in" ? "money in" : "money out"} transactions in ${r.label}.` : `No transactions found for ${r.label}. Aru checks your inbox every 20 minutes.`}</p>}
           <table className="txn-table">
-            <tbody>
-              {list.map((t) => (
-                <TxnRow key={t.id} t={t} now={now} onChange={reload} />
-              ))}
-            </tbody>
+            {/* Column widths live here: the first row is a day heading across all five. */}
+            <colgroup>
+              <col className="t-dir" />
+              <col />
+              <col className="t-cat" />
+              <col className="t-amt" />
+              <col className="t-act" />
+            </colgroup>
+            {runs(list, (t) => dayHeading(t.date * 1000, now)).map((g) => (
+              <tbody key={g.items[0].id}>
+                <tr className="txn-day">
+                  <th colSpan={5} scope="rowgroup">
+                    {g.heading}
+                  </th>
+                </tr>
+                {g.items.map((t) => (
+                  <TxnRow key={t.id} t={t} onSave={(change) => void save(t, change)} />
+                ))}
+              </tbody>
+            ))}
           </table>
         </section>
 
         <aside className="money-side">
           <section>
             <h2 className="sec-h">Where it went</h2>
-            {outCats.length === 0 && <p className="muted">Nothing spent yet.</p>}
+            {summary.data && outCats.length === 0 && <p className="muted">Nothing spent yet.</p>}
             <ul className="list cats">
               {outCats.map((c) => (
                 <li key={c.category}>
                   <div className="row">
                     <span className="grow truncate">{c.category}</span>
-                    <span className="num">{money(c.amount_minor, c.currency)}</span>
+                    <span className="faint num">{Math.round((c.amount_minor / spent) * 100)}%</span>
+                    <span className="num cat-n">{money(c.amount_minor, c.currency)}</span>
                   </div>
                   <span className="cat-bar">
                     <i style={{ width: `${(c.amount_minor / maxCat) * 100}%` }} />
@@ -173,6 +213,7 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
           </section>
           <section>
             <h2 className="sec-h">Subscriptions</h2>
+            {repeats && <p className="faint num">{repeats}</p>}
             {subs.data && !subs.error && upcoming.length === 0 && <p className="muted">No repeating charges spotted yet.</p>}
             <ul className="list subs">
               {upcoming.map((x) => (
@@ -194,8 +235,7 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
   );
 }
 
-function TxnRow({ t, now, onChange }: { t: Txn; now: number; onChange: () => void }) {
-  const save = (category: string, direction: string, hidden: boolean) => void api.moneyOverride(t.id, category, direction, hidden).then(onChange);
+function TxnRow({ t, onSave }: { t: Txn; onSave: (change: Partial<Pick<Txn, "category" | "direction" | "hidden">>) => void }) {
   const cats = CATEGORIES.includes(t.category) ? CATEGORIES : [t.category, ...CATEGORIES];
   return (
     <tr className={t.hidden ? "hidden-row" : ""}>
@@ -203,11 +243,12 @@ function TxnRow({ t, now, onChange }: { t: Txn; now: number; onChange: () => voi
       <td className="t-who">
         <div className="truncate">{t.counterparty || "Unknown"}</div>
         <div className="faint truncate" title={t.subject}>
-          {t.source} · {relative(t.date * 1000, now)}
+          {time(t.date * 1000)} · {t.source}
+          {t.subject && t.subject !== t.counterparty && ` · ${t.subject}`}
         </div>
       </td>
       <td className="t-cat">
-        <select className="field" value={t.category} onChange={(e) => save(e.target.value, t.direction, t.hidden)} aria-label={`Category for ${t.counterparty}`}>
+        <select className="field" value={t.category} onChange={(e) => onSave({ category: e.target.value })} aria-label={`Category for ${t.counterparty}`}>
           {cats.map((c) => (
             <option key={c}>{c}</option>
           ))}
@@ -215,10 +256,10 @@ function TxnRow({ t, now, onChange }: { t: Txn; now: number; onChange: () => voi
       </td>
       <td className={`t-amt num ${t.direction === "in" ? "" : "muted"}`}>{money(t.direction === "in" ? t.amount_minor : -t.amount_minor, t.currency, { sign: true })}</td>
       <td className="t-act">
-        <button className="icon-btn" title={t.direction === "in" ? "Mark as money out" : "Mark as money in"} aria-label="Flip direction" onClick={() => save(t.category, t.direction === "in" ? "out" : "in", t.hidden)}>
+        <button className="icon-btn" title={t.direction === "in" ? "Mark as money out" : "Mark as money in"} aria-label="Flip direction" onClick={() => onSave({ direction: t.direction === "in" ? "out" : "in" })}>
           {t.direction === "in" ? <ArrowUpRight /> : <ArrowDownLeft />}
         </button>
-        <button className="icon-btn" title={t.hidden ? "Count it again" : "Don't count this"} aria-label={t.hidden ? "Unhide" : "Hide"} onClick={() => save(t.category, t.direction, !t.hidden)}>
+        <button className="icon-btn" title={t.hidden ? "Count it again" : "Don't count this"} aria-label={t.hidden ? "Unhide" : "Hide"} onClick={() => onSave({ hidden: !t.hidden })}>
           {t.hidden ? <Eye /> : <EyeOff />}
         </button>
       </td>

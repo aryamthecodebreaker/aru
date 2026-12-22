@@ -34,7 +34,17 @@ export function fuzzy(query: string, text: string): number | null {
     }
   }
   if (i < q.length || q.length < 2) return null;
-  return Math.max(1, 300 - gaps * 5);
+  return Math.max(1, SCATTERED - gaps * 5);
+}
+
+/** The most a match of scattered letters can score ("cal" in "Pick a colour"). */
+const SCATTERED = 300;
+
+/** Scattered-letter matches are only a guess, so they go when anything in the
+ *  list really matches. Items with no `match` (answers, the web) always stay. */
+export function dropGuesses<T extends { match?: number }>(items: T[]): T[] {
+  const real = (it: T) => it.match != null && it.match > SCATTERED;
+  return items.some(real) ? items.filter((it) => it.match == null || real(it)) : items;
 }
 
 /** The best score over several texts (a title and its keywords). */

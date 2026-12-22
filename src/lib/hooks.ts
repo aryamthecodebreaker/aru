@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, errText, on } from "./api";
+import { createCache } from "./cache";
 
 /** Listen to a Rust event for the component's lifetime. */
 export function useEvent<T>(event: string, cb: (payload: T) => void) {
@@ -44,6 +45,30 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []): Async<T
   useEffect(() => void reload(), deps);
   return { data, error, loading, reload, set: setData };
 }
+
+const answers = createCache<unknown>(40);
+
+/** useAsync for a read that has a name: opening it again, or going back to an
+ *  earlier `key` (another month, another week), shows its last answer at once
+ *  and refreshes behind it. `data` is only ever this key's answer. */
+export function useCached<T>(key: string, fn: () => Promise<T>): Async<T> {
+  const a = useAsync<{ key: string; value: T }>(async () => {
+    const value: T = await fn();
+    answers.set(key, value);
+    return { key, value };
+  }, [key]);
+  return {
+    ...a,
+    data: a.data?.key === key ? a.data.value : (answers.get(key) as T | undefined),
+    set: (value) => {
+      answers.set(key, value);
+      a.set({ key, value });
+    },
+  };
+}
+
+/** Give useCached an answer already in hand, so the next view needn't wait for it. */
+export const remember = (key: string, value: unknown) => answers.set(key, value);
 
 /** Re-run a loader every `ms` while mounted (and once immediately). */
 export function usePoll<T>(fn: () => Promise<T>, ms: number, deps: unknown[] = []): Async<T> {

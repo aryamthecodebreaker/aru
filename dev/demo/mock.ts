@@ -127,16 +127,16 @@ The notch is the **main** thing. The window is just more room.
 
 const VAULT_TREE = [
   { name: "Projects", rel: "Projects", dir: true, children: [
-    { name: "Launch plan.md", rel: "Projects/Launch plan.md", dir: false, children: [] },
-    { name: "Roadmap 2027.md", rel: "Projects/Roadmap 2027.md", dir: false, children: [] },
-    { name: "Website.md", rel: "Projects/Website.md", dir: false, children: [] },
+    { name: "Launch plan", rel: "Projects/Launch plan.md", dir: false, children: [] },
+    { name: "Roadmap 2027", rel: "Projects/Roadmap 2027.md", dir: false, children: [] },
+    { name: "Website", rel: "Projects/Website.md", dir: false, children: [] },
   ] },
   { name: "Daily", rel: "Daily", dir: true, children: [
-    { name: "2026-12-08.md", rel: "Daily/2026-12-08.md", dir: false, children: [] },
-    { name: "2026-12-07.md", rel: "Daily/2026-12-07.md", dir: false, children: [] },
+    { name: "2026-12-08", rel: "Daily/2026-12-08.md", dir: false, children: [] },
+    { name: "2026-12-07", rel: "Daily/2026-12-07.md", dir: false, children: [] },
   ] },
-  { name: "Reading list.md", rel: "Reading list.md", dir: false, children: [] },
-  { name: "Ideas.md", rel: "Ideas.md", dir: false, children: [] },
+  { name: "Reading list", rel: "Reading list.md", dir: false, children: [] },
+  { name: "Ideas", rel: "Ideas.md", dir: false, children: [] },
 ];
 
 const SETTINGS: Record<string, string> = {
@@ -431,7 +431,7 @@ const responses: Record<string, (a: any) => unknown> = {
   vault_list: () => [{ path: "C:/Users/alex/Notes", name: "Notes", exists: true }, { path: "C:/Users/alex/Work vault", name: "Work vault", exists: true }],
   vault_tree: () => VAULT_TREE,
   vault_read: () => NOTE,
-  vault_search: () => [],
+  vault_search: (a) => NOTE.split("\n").filter((line) => line.toLowerCase().includes(String(a.q).toLowerCase())).map((line) => ({ rel: "Projects/Launch plan.md", line })),
   stats_now: () => ({ cpu: 14 + Math.random() * 8, mem_used: 9.6e9, mem_total: 16e9, disk_used: 312e9, disk_total: 512e9, battery: 86, charging: false, net_down: 2.4e6 * (0.5 + Math.random()), net_up: 3.1e5 * (0.5 + Math.random()), uptime_secs: 5 * H + 1320 }),
   audio_mixer: () => ({ volume: 0.62, muted: false, mic_muted: false, apps: [
     { pid: 1, name: "Spotify", volume: 0.8, muted: false, active: true },

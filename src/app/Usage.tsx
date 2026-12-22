@@ -1,37 +1,43 @@
 import { Retry } from "../ui/Retry";
 import { RefreshCw } from "lucide-react";
+import { useEffect } from "react";
 import { AiUsage } from "../notch/panels/ai";
 import { api } from "../lib/api";
-import { subEvidence, subKey, subLine } from "../lib/subs";
+import { monthlyLine, subEvidence, subKey, subLine } from "../lib/subs";
 import { money } from "../lib/format";
-import { useAsync, useNow, usePoll } from "../lib/hooks";
+import { useCached, useNow } from "../lib/hooks";
+import { Spinner } from "../ui/controls";
 
 export function UsageView() {
-  const usage = usePoll(() => api.usage(), 60_000);
-  const subs = useAsync(() => api.subs(), []);
+  const usage = useCached("usage", () => api.usage());
+  const { reload } = usage;
+  useEffect(() => {
+    const id = window.setInterval(() => void reload(), 60_000);
+    return () => window.clearInterval(id);
+  }, [reload]);
+  const subs = useCached("subs", () => api.subs());
   const now = useNow(60_000);
   const ai = (subs.data ?? []).filter((x) => x.ai);
-  // Rough monthly cost: yearly plans divided by 12. A possible repeat (one
-  // month-apart pair) is not counted as a plan.
-  const monthly = ai.reduce((n, x) => n + (x.currency === "INR" && x.basis !== "possible" ? (x.period === "year" ? x.amount_minor / 12 : x.amount_minor) : 0), 0);
+  const monthly = monthlyLine(ai);
 
   return (
     <div className="usage">
       <header className="view-head">
         <h1>AI usage</h1>
         <span className="grow" />
-        <button className="icon-btn" aria-label="Refresh" disabled={usage.loading || subs.loading} onClick={() => { void usage.reload(); void subs.reload(); }}>
+        <button className="icon-btn" aria-label="Refresh" title="Refresh" disabled={usage.loading || subs.loading} onClick={() => { void usage.reload(); void subs.reload(); }}>
           <RefreshCw className={usage.loading || subs.loading ? "spin" : ""} />
         </button>
       </header>
       <div className="usage-body">
         <Retry label="usage or subscriptions" sources={[usage, subs]} />
-      <AiUsage usage={usage.data} refreshUsage={() => void usage.reload()} />
+        {/* Not before the first reading: it would offer to connect what's already connected. */}
+        {usage.data || usage.error ? <AiUsage usage={usage.data} refreshUsage={() => void usage.reload()} /> : <Spinner />}
       </div>
       <section className="usage-subs">
         <div className="row section-head">
           <h2 className="sec-h grow">AI subscriptions, from your receipts</h2>
-          {monthly > 0 && <span className="num">about {money(monthly, "INR")} a month</span>}
+          {monthly && <span className="num">{monthly}</span>}
         </div>
         {subs.data && ai.length === 0 && <p className="muted">No AI subscriptions found in your receipts yet.</p>}
         <ul className="list subs">

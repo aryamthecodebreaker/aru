@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emojiScore, looksLikeDomain } from "./fuzzy";
+import { dropGuesses, emojiScore, fuzzy, looksLikeDomain } from "./fuzzy";
 
 describe("emojiScore", () => {
   const fire = { label: "fire", tags: ["flame", "hot"] };
@@ -24,5 +24,21 @@ describe("looksLikeDomain", () => {
     expect(looksLikeDomain("www.example.md")).toBe(true);
     expect(looksLikeDomain("1.5")).toBe(false);
     expect(looksLikeDomain("hello")).toBe(false);
+  });
+});
+
+describe("dropGuesses", () => {
+  const web: { title: string; match?: number } = { title: "Search the web" };
+  const item = (query: string, title: string): typeof web => ({ title, match: fuzzy(query, title) ?? undefined });
+
+  it("drops scattered letters once something really matches", () => {
+    const list = [item("cal", "Calendar"), item("cal", "Pick a colour"), web];
+    expect(list[1].match).toBeDefined();
+    expect(dropGuesses(list).map((x) => x.title)).toEqual(["Calendar", "Search the web"]);
+  });
+
+  it("keeps them when they are all there is", () => {
+    const list = [item("vscd", "Visual Studio Code"), web];
+    expect(dropGuesses(list)).toEqual(list);
   });
 });

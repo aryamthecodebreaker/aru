@@ -46,7 +46,7 @@ import { joinableCalls, revalidate, type Call } from "../lib/calls";
 import { parseTranslate } from "../lib/translate";
 import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
-import { emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
+import { dropGuesses, emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useFeatures } from "../lib/features";
 import { useNotch } from "./data";
@@ -68,6 +68,8 @@ export type CommandItem = {
   kind: string;
   icon: LucideIcon | { img: string | null };
   score: number;
+  /** How well the typed text fits (lib/fuzzy), for items found by their name. */
+  match?: number;
   run: () => unknown;
 };
 
@@ -118,6 +120,15 @@ const ENGINES: Record<string, { label: string; url: string }> = {
 };
 /** "yt cats", "gh tauri"... */
 const BANGS: Record<string, string> = { g: "google", ddg: "ddg", p: "perplexity", yt: "youtube", gh: "github" };
+
+/** Shown with nothing typed, after what this person uses most. */
+const STARTERS = ["panel:clipboard", "panel:timers", "act:grabtext", "act:color", "act:awake1h", "act:inbox", "act:lock"];
+const EMPTY_ROWS = 8;
+
+// Kept between openings, so the bar can search apps from the first key; each
+// opening refreshes them.
+let knownApps: LauncherApp[] = [];
+let knownChrome: ChromeProfile[] | null = null;
 
 const icons = new Map<string, string | null>();
 
@@ -171,8 +182,8 @@ export function CommandBar(props: {
   // A call can come into range while the bar is open: re-list every 30 s.
   const tick = useNow(30_000);
   const [err, setErr] = useState<string | null>(null);
-  const [apps, setApps] = useState<LauncherApp[]>([]);
-  const [chrome, setChrome] = useState<ChromeProfile[] | null>(null);
+  const [apps, setApps] = useState(knownApps);
+  const [chrome, setChrome] = useState(knownChrome);
   const [clips, setClips] = useState<Clip[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [emoji, setEmoji] = useState<Emoji[] | null>(null);
@@ -188,8 +199,8 @@ export function CommandBar(props: {
   const list = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
-    api.launcherApps().then(setApps).catch((e) => setErr(errText(e)));
-    api.chromeProfiles().then(setChrome).catch(() => {});
+    api.launcherApps().then((list) => setApps((knownApps = list))).catch((e) => setErr(errText(e)));
+    api.chromeProfiles().then((list) => setChrome((knownChrome = list))).catch(() => {});
     api.clipHistory().then(setClips).catch(() => {});
     api.notes().then(setNotes).catch(() => {});
     const id = window.requestAnimationFrame(() => input.current?.focus());
@@ -239,7 +250,8 @@ export function CommandBar(props: {
     const now = Date.now();
     const text = q.trim();
     const out: CommandItem[] = [];
-    const push = (it: CommandItem) => out.push({ ...it, score: it.score + boost(usage, it.id, now) });
+    // Something picked before isn't a guess, however loosely it matches.
+    const push = (it: CommandItem) => out.push({ ...it, score: it.score + boost(usage, it.id, now), match: usage?.[it.id] ? undefined : it.match });
 
     // Emoji: ":fire"
     if (text.startsWith(":")) {
@@ -332,17 +344,17 @@ export function CommandBar(props: {
 
     for (const a of apps) {
       const s = text ? fuzzy(text, a.name) : null;
-      if (s != null) push({ id: `app:${a.id}`, title: a.name, kind: "App", icon: { img: icons.get(a.id) ?? null }, score: s + 60, run: () => launch(a) });
+      if (s != null) push({ id: `app:${a.id}`, title: a.name, kind: "App", icon: { img: icons.get(a.id) ?? null }, score: s + 60, match: s, run: () => launch(a) });
     }
     for (const c of chromeItems()) {
       const s = text ? fuzzyAny(text, c.words) : null;
-      if (s != null) push({ id: c.id, title: c.title, sub: c.sub, kind: "Chrome", icon: c.icon, score: s + 55, run: c.run });
+      if (s != null) push({ id: c.id, title: c.title, sub: c.sub, kind: "Chrome", icon: c.icon, score: s + 55, match: s, run: c.run });
     }
     // Tools from the Tools panel (the command bar itself is one; skip it here).
     for (const t of TOOLS) {
       if (t.status !== "ready" || !runsHere(t) || t.id === "command-bar" || t.id === "app-launcher" || !features.toolOn(t.id)) continue;
       const s = text ? toolScore(text, t) : null;
-      if (s != null) push({ id: `tool:${t.id}`, title: t.name, sub: t.blurb, kind: "Tool", icon: t.icon, score: s + 45, run: () => runTool(t.id) });
+      if (s != null) push({ id: `tool:${t.id}`, title: t.name, sub: t.blurb, kind: "Tool", icon: t.icon, score: s + 45, match: s, run: () => runTool(t.id) });
     }
     for (const p of PANELS) {
       if (!features.panelOn(p.id)) continue;
@@ -350,18 +362,18 @@ export function CommandBar(props: {
       // Typing a panel's exact name opens Aru's panel, not an app of the
       // same name (Mail, Calendar, Notes, Weather and Home ship with macOS).
       const exact = text.trim().toLowerCase() === p.title.toLowerCase();
-      if (s != null) push({ id: `panel:${p.id}`, title: p.title, kind: "Panel", icon: p.icon, score: s + (exact ? 80 : 40), run: () => props.onPanel(p.id) });
+      if (s != null) push({ id: `panel:${p.id}`, title: p.title, kind: "Panel", icon: p.icon, score: s + (exact ? 80 : 40), match: s, run: () => props.onPanel(p.id) });
     }
     for (const a of actions()) {
       const s = text ? fuzzyAny(text, [a.title, ...a.words]) : null;
       // With no account yet, "gmail" means setting it up, not an empty inbox.
       const lift = a.id === "act:setup" && !accounts.length ? 30 : 0;
-      if (s != null) push({ id: a.id, title: a.title, kind: "Command", icon: a.icon, score: s + 40 + lift, run: a.run });
+      if (s != null) push({ id: a.id, title: a.title, kind: "Command", icon: a.icon, score: s + 40 + lift, match: s, run: a.run });
     }
     if (text.length >= 2) {
       for (const sn of snippets) {
         const s = fuzzyAny(text, [sn.trigger, sn.text]);
-        if (s != null) push({ id: `snip:${sn.trigger}`, title: sn.trigger, sub: sn.text.slice(0, 80), kind: "Snippet", icon: TextCursorInput, score: s + 20, run: () => copy(sn.text, sn.trigger) });
+        if (s != null) push({ id: `snip:${sn.trigger}`, title: sn.trigger, sub: sn.text.slice(0, 80), kind: "Snippet", icon: TextCursorInput, score: s + 20, match: s, run: () => copy(sn.text, sn.trigger) });
       }
       const low = text.toLowerCase();
       for (const n of notes.filter((n) => n.body.toLowerCase().includes(low)).slice(0, 5)) {
@@ -405,12 +417,12 @@ export function CommandBar(props: {
       for (const a of agents.filter((x) => x.state === "waiting")) {
         push({ id: `agent:${a.tool}:${a.id}`, title: `${a.project} needs you`, sub: a.ask?.detail || a.note || undefined, kind: "Agent", icon: Hand, score: 5000, run: () => props.onPanel("agents") });
       }
-      // Nothing typed: the apps and commands used most, then a few starters.
+      // Nothing typed: the apps and commands used most, then starters.
       const recent = Object.entries(usage)
         .sort((a, b) => boost(usage, b[0], now) - boost(usage, a[0], now))
         .map(([id]) => id);
-      for (const id of recent) {
-        if (out.length >= 6) break;
+      for (const id of new Set([...recent, ...STARTERS])) {
+        if (out.length >= EMPTY_ROWS) break;
         const app = id.startsWith("app:") ? apps.find((a) => `app:${a.id}` === id) : null;
         if (app) push({ id, title: app.name, kind: "App", icon: { img: icons.get(app.id) ?? null }, score: 100, run: () => launch(app) });
         const act = actions().find((a) => a.id === id);
@@ -421,7 +433,7 @@ export function CommandBar(props: {
         if (p) push({ id, title: p.title, kind: "Panel", icon: p.icon, score: 100, run: () => props.onPanel(p.id) });
       }
     }
-    return out.sort((a, b) => b.score - a.score).slice(0, 40);
+    return dropGuesses(out).sort((a, b) => b.score - a.score).slice(0, 40);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, rates, ratesErr, s, tick]);
@@ -659,7 +671,7 @@ export function CommandBar(props: {
               <span className="cmd-icon">{Icon ? <Icon aria-hidden /> : img ? <img src={img} alt="" /> : <AppWindow aria-hidden />}</span>
               <span className="cmd-title truncate">
                 {it.title}
-                {it.sub && <span className="cmd-sub"> {it.sub}</span>}
+                {it.sub && <span className="cmd-sub">{it.sub}</span>}
               </span>
               <span className="cmd-kind">{it.kind}</span>
               {i === sel && <CornerDownLeft className="cmd-enter" aria-hidden />}
@@ -673,13 +685,21 @@ export function CommandBar(props: {
         )}
       </ul>
       <footer className="cmd-foot">
-        <span>
-          <kbd>↑</kbd>
-          <kbd>↓</kbd> move
-        </span>
-        <span>
-          <kbd>Enter</kbd> open
-        </span>
+        {notice ? (
+          <span className="cmd-notice" aria-hidden>
+            {notice}
+          </span>
+        ) : (
+          <>
+            <span>
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> move
+            </span>
+            <span>
+              <kbd>Enter</kbd> open
+            </span>
+          </>
+        )}
         <span className="grow" />
         {!q && (
           <button type="button" className="cmd-try" onClick={() => setQ(TRY[tip])} title="Fill it in">
