@@ -1,57 +1,37 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-
-const { settingsAll } = vi.hoisted(() => {
-  // Node has no window; the settings store schedules its retry on window.setTimeout.
-  (globalThis as { window?: unknown }).window = globalThis;
-  return { settingsAll: vi.fn() };
-});
-
-vi.mock("./api", () => ({
-  api: { settingsAll: (...a: unknown[]) => settingsAll(...a), settingsSet: vi.fn() },
-  errText: (e: unknown) => String(e),
-  on: () => () => {},
-}));
-
-// No React tree here (jsdom cannot load in this environment), so a "render" is a
-// call to useSettings(): it runs the same ensureLoaded() path a component render does.
-vi.mock("react", async (orig) => ({
-  ...(await orig<typeof import("react")>()),
-  useSyncExternalStore: (_sub: unknown, get: () => unknown) => get(),
-  useCallback: <T,>(f: T) => f,
-}));
-
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+import { api } from "./api";
 import { useSettings } from "./hooks";
 
-const render = () => useSettings().s;
+vi.mock("./api", () => ({ api: { settingsAll: vi.fn() }, errText: String, on: vi.fn(() => () => {}) }));
 
-describe("useSettings startup load", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-  afterEach(() => {
+it("retries a failed settings load on its own, backing off, then shows the saved values", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const load = vi.mocked(api.settingsAll);
+  load.mockRejectedValueOnce("database busy").mockRejectedValueOnce("database busy").mockResolvedValue({ theme: "dark" });
+  const Theme = () => useSettings().s.theme ?? "default";
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const render = () => act(async () => root.render(createElement(Theme)));
+  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  try {
+    await render();
+    await render(); // a render while waiting must not ask again
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toBe("default");
+    await wait(1000);
+    expect(load).toHaveBeenCalledTimes(2);
+    await wait(1999);
+    expect(load).toHaveBeenCalledTimes(2);
+    await wait(1);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(host.textContent).toBe("dark");
+  } finally {
+    await act(async () => root.unmount());
     vi.useRealTimers();
-    settingsAll.mockReset();
-  });
-
-  it("re-renders and retries settingsAll after a transient failure, without a manual call", async () => {
-    settingsAll
-      .mockRejectedValueOnce(new Error("transient"))
-      .mockResolvedValueOnce({ theme: "dark" });
-
-    render();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(settingsAll).toHaveBeenCalledTimes(1);
-
-    // Renders during the backoff window must not fire more requests.
-    render();
-    render();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(settingsAll).toHaveBeenCalledTimes(1);
-
-    // The backoff timer retries the load on its own.
-    await vi.advanceTimersByTimeAsync(1000);
-
-    expect(settingsAll).toHaveBeenCalledTimes(2);
-    expect(render()).toEqual({ theme: "dark" });
-  });
+    vi.unstubAllGlobals();
+  }
 });

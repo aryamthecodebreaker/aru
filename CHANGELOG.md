@@ -8,6 +8,8 @@ Notable changes are summarized here. See the linked release notes for details.
 - Inbox groups mail by day, sizes each message to its content and puts a message back if a change is refused. Calendar shows event times and lengths more clearly and keeps your draft when you click outside it.
 - Money groups purchases by day and shows monthly subscriptions per currency. Notes reopens the last note you had open.
 - Settings has a list of sections to jump to, setup and email sign-in steps are clearer, and the command bar opens with suggestions and hides unrelated matches.
+- **Updates recover by themselves.** If an update can't install, Aru keeps running and the version button on the notch offers a new download. Failed checks stay visible with the reason, and an old "available" notice clears once you're up to date.
+- If your settings can't be read when Aru starts, it keeps trying instead of showing the defaults until a restart.
 
 ## [0.3.17](docs/releases/v0.3.17.md)
 
