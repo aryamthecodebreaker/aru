@@ -57,7 +57,8 @@ jobs:
 
   macos:
     name: macOS checks
-    runs-on: macos-latest
+    # The Intel machines are free far sooner; mac-smoke.yml covers both kinds.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: always
