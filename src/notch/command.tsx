@@ -110,7 +110,7 @@ const PANEL_WORDS: Record<string, string[]> = {
   links: ["saved sites", "bookmarks"],
   emoji: ["smileys", "emoticons"],
   sounds: ["ambient sounds", "white noise"],
-  notes: ["sticky notes", "pinned notes"],
+  notes: ["sticky notes", "pinned notes", "new note", "add note"],
   snippets: ["text expansion", "text shortcuts"],
   media: ["music", "spotify", "player", "song", "playback"],
   volume: ["sound", "mixer", "audio", "microphone"],
@@ -125,7 +125,7 @@ const PANEL_WORDS: Record<string, string[]> = {
   font: ["typeface", "what font", "whatfont", "identify font"],
   message: ["led", "status", "away", "ticker message"],
   scratch: ["text", "jot", "scratch pad"],
-  timers: ["pomodoro", "focus", "stopwatch", "water", "hydration", "countdown"],
+  timers: ["pomodoro", "focus", "stopwatch", "water", "hydration", "countdown", "reminder", "remind me", "alarm"],
   tools: ["power tools", "powertoys", "utilities", "toolbox"],
 };
 
@@ -207,6 +207,7 @@ export function CommandBar(props: {
   const [clips, setClips] = useState<Clip[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [emoji, setEmoji] = useState<Emoji[] | null>(null);
+  const [awake, setAwake] = useState(false);
   const [, setIconTick] = useState(0);
   const [snippets] = useJsonSetting<Snippet[]>("snippets.items", []);
   const [usage, setUsage] = useJsonSetting<Usage>("command.usage", {});
@@ -223,6 +224,7 @@ export function CommandBar(props: {
     api.chromeProfiles().then((list) => setChrome((knownChrome = list))).catch(() => {});
     api.clipHistory().then(setClips).catch(() => {});
     api.notes().then(setNotes).catch(() => {});
+    api.awakeGet().then((mins) => setAwake(mins !== 0)).catch(() => {});
     const id = window.requestAnimationFrame(() => input.current?.focus());
     return () => window.cancelAnimationFrame(id);
   }, []);
@@ -342,6 +344,10 @@ export function CommandBar(props: {
             .catch((e) => fail(e)),
       });
     }
+    // A reminder with no time yet: fill one in, ready to change.
+    if (!timer && /^remind me (?:to )?\S/i.test(text) && !/\b(?:at|on|in|by|tomorrow|tonight)\b/i.test(text)) {
+      push({ id: "remind", title: "Remind me in 10 min", sub: "Fills in the time, so you can change it", kind: "Timer", icon: TimerIcon, score: 2900, run: () => setQ(`${text} in 10 min`) });
+    }
     if (isUrl(text) || looksLikeDomain(text)) {
       const url = /^https?:\/\//i.test(text) ? text : `https://${text}`;
       push({ id: "url", title: `Open ${text}`, kind: "Link", icon: Globe, score: 2800, run: () => void openUrl(url).then(() => done()) });
@@ -456,7 +462,7 @@ export function CommandBar(props: {
     return dropGuesses(out).sort((a, b) => b.score - a.score).slice(0, 40);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, rates, ratesErr, s, tick]);
+  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, awake, rates, ratesErr, s, tick]);
 
   /** Open a tool: its screen in the Tools panel, its panel, or run it after the bar closes. */
   function runTool(id: string) {
@@ -568,7 +574,7 @@ export function CommandBar(props: {
             .then((s) => done(s.ready || s.manual ? `Aru v${s.ready ?? s.manual?.version} is out` : "Aru is up to date", s.ready ? "Click the version on the board to update" : `v${s.current}`))
             .catch((e) => fail(e)),
       },
-    ].filter((a) => !(IS_LINUX && NOT_ON_LINUX.includes(a.id)));
+    ].filter((a) => !(IS_LINUX && NOT_ON_LINUX.includes(a.id)) && (awake || a.id !== "act:awakeoff"));
   }
 
   // Load icons for the apps on screen.

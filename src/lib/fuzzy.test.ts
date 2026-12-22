@@ -27,14 +27,35 @@ describe("looksLikeDomain", () => {
   });
 });
 
+describe("fuzzy guesses", () => {
+  it.each([
+    ["vscd", "Visual Studio Code"],
+    ["ytm", "YouTube Music"],
+    ["sttngs", "Settings"],
+    ["calender", "Calendar"],
+    ["setings", "Settings"],
+    ["wether", "Weather"],
+    ["clipbaord", "Clipboard"],
+  ])("%s finds %s", (q, text) => expect(fuzzy(q, text)).not.toBeNull());
+  it.each([
+    ["wifi", "What's using this file"],
+    ["house", "Mouse helpers"],
+    ["cal", "Pick a colour"],
+    ["tile", "Time"],
+  ])("%s doesn't find %s", (q, text) => expect(fuzzy(q, text)).toBeNull());
+  it("ranks a typo under everything else", () => {
+    expect(fuzzy("clndr", "Calendar")!).toBeGreaterThan(fuzzy("calender", "Calendar")!);
+  });
+});
+
 describe("dropGuesses", () => {
   const web: { title: string; match?: number } = { title: "Search the web" };
   const item = (query: string, title: string): typeof web => ({ title, match: fuzzy(query, title) ?? undefined });
 
-  it("drops scattered letters once something really matches", () => {
-    const list = [item("cal", "Calendar"), item("cal", "Pick a colour"), web];
+  it("drops guesses once something really matches", () => {
+    const list = [item("clr", "CLR settings"), item("clr", "Pick a colour"), web];
     expect(list[1].match).toBeDefined();
-    expect(dropGuesses(list).map((x) => x.title)).toEqual(["Calendar", "Search the web"]);
+    expect(dropGuesses(list).map((x) => x.title)).toEqual(["CLR settings", "Search the web"]);
   });
 
   it("keeps them when they are all there is", () => {
