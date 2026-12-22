@@ -14,7 +14,7 @@ if (!LATEST) throw new Error("LATEST is not set");
 const EXE = join(LOCALAPPDATA, "Aru", "aru.exe");
 const DATA = join(APPDATA, "dev.aru.app");
 const TEMP = join(RUNNER_TEMP, "aru-temp");
-const PORT = 9222;
+const PORT = 9222; // built into the test installer, see update-smoke.yml
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, seconds, probe) {
@@ -45,7 +45,7 @@ mkdirSync(TEMP, { recursive: true });
 spawn(EXE, [], {
   detached: true,
   stdio: "ignore",
-  env: { ...process.env, TEMP, TMP: TEMP, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+  env: { ...process.env, TEMP, TMP: TEMP },
 }).unref();
 
 const browser = await until("Aru's web view", 60, () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`));

@@ -42,8 +42,15 @@ jobs:
 
       - name: Build an installer that calls itself 0.0.1
         shell: pwsh
+        # The debugging port lets the script press the notch's own button. It
+        # has to be built in: WebView2 ignores the environment variable for it
+        # when the app runs as administrator, as everything does on CI. Every
+        # window needs the same arguments (the disabled features are Tauri's defaults).
         run: |
-          '{"version":"0.0.1"}' | Set-Content old-version.json
+          $conf = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $browser = '--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9222'
+          $conf.app.windows | ForEach-Object { $_ | Add-Member additionalBrowserArgs $browser }
+          @{ version = '0.0.1'; app = @{ windows = $conf.app.windows } } | ConvertTo-Json -Depth 5 | Set-Content old-version.json
           npx tauri build --bundles nsis --config old-version.json
           if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
