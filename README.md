@@ -3,7 +3,8 @@
 <h1 align="center">Aru</h1>
 
 <p align="center"><b>Your whole day in a notch.</b><br>
-A hover notch and a quiet main window for Windows, Mac and Linux: mail, calendar, money, AI limits and music, all in one place.<br>
+See every Claude Code and Codex session at the top of your screen, and allow or deny Claude's requests from there.<br>
+Mail, calendar, money, AI limits and music live in the same notch. Windows, Mac and Linux.<br>
 Free, open source, and everything stays on your computer.</p>
 
 <p align="center">
@@ -20,15 +21,11 @@ Free, open source, and everything stays on your computer.</p>
 <p align="center">
   <a href="../../releases/latest"><b>Download for Windows, Mac or Linux</b></a> ·
   <a href="https://tryaru.app">tryaru.app</a> ·
-  <a href="https://tryaru.app/assets/aru-launch.mp4?v=3">Watch the launch film</a>
+  <a href="https://tryaru.app/assets/aru-launch.mp4?v=3">Watch the launch film</a> ·
+  <a href="#install">Install with one line</a>
 </p>
 
-<p align="center">
-  <a href="https://tryaru.app/assets/aru-launch.mp4?v=3"><img src="docs/media/launch-poster.jpg" width="820" alt="Aru launch film. Click to play."></a>
-  <br><sub>Click to watch the 70-second launch film.</sub>
-</p>
-
-## New: your coding agents, in the notch
+## Your coding agents, in the notch
 
 <p align="center"><img src="docs/media/agents.gif" width="760" alt="A Claude Code session asks to run a command; the notch shows it, and one click on Allow lets it carry on."></p>
 
@@ -38,11 +35,23 @@ It runs on your PC only: Claude Code's hooks hand each event to Aru on `127.0.0.
 
 **[Aru Judge](docs/ARU_JUDGE.md)** is experimental and optional. With **Approve from the notch** enabled, open **Agents** and choose **Assisted** for local rule suggestions or **Auto** for one trusted Claude Code CLI session. Auto can approve verified project source reads and deny recognized risks. Other requests need your review. Judge starts in Manual, uses no model or external service, and is a permission helper, not a sandbox.
 
+| Agent | On the notch | Allow or Deny there | Usage |
+| --- | --- | --- | --- |
+| Claude Code | Working, needs you, done | Yes | 5-hour and weekly limits, tokens, projects |
+| Codex | Working, done | | 5-hour and weekly limits |
+| Antigravity | Working, needs you, done | | Calls and tokens |
+| T3 Code, ZCode | Working, needs you, done | | |
+
 ## What is Aru?
 
-Aru is a small Windows app that lives at the top of your screen as a pill, styled like a railway departure board. Hover it and it opens into a board that shows your day: the next meeting, unread mail across every account, money in and out, how much of your Claude and Codex limits you have left, and what's playing. Click through for a calm main window with a real inbox, a week calendar, a money view and your notes.
+Aru is a small app for Windows, Mac and Linux that lives at the top of your screen as a pill, styled like a railway departure board. Hover it and it opens into a board that shows your day: the next meeting, unread mail across every account, money in and out, how much of your Claude and Codex limits you have left, and what's playing. Click through for a calm main window with a real inbox, a week calendar, a money view and your notes.
 
-There's no Aru account, no server and no API keys. Aru talks straight to your mail provider (Sign in with Google with your own key for Gmail, an app password for the rest), reads your calendar from its private iCal link, and keeps everything in a local SQLite file and Windows Credential Manager. No telemetry.
+There's no Aru account, no server and no API keys. Aru talks straight to your mail provider (Sign in with Google with your own key for Gmail, an app password for the rest), reads your calendar from its private iCal link, and keeps everything in a local SQLite file and your system's password store. No telemetry.
+
+<p align="center">
+  <a href="https://tryaru.app/assets/aru-launch.mp4?v=3"><img src="docs/media/launch-poster.jpg" width="820" alt="Aru launch film. Click to play."></a>
+  <br><sub>Click to watch the 70-second launch film.</sub>
+</p>
 
 | | |
 |---|---|

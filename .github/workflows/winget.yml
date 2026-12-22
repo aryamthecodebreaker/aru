@@ -1,0 +1,59 @@
+name: winget manifest
+
+# Builds the winget manifest for a published release, then installs and
+# removes Aru with it on a clean Windows machine. Nothing is submitted.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, e.g. 0.3.18 (empty = latest)
+        required: false
+  pull_request:
+    paths:
+      - packaging/winget/**
+      - .github/workflows/winget.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Write the manifest
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $dir = if ($env:VERSION) { node packaging/winget/make.mjs $env:VERSION } else { node packaging/winget/make.mjs }
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Content "$dir/*.yaml"
+          "DIR=$dir" >> $env:GITHUB_ENV
+      - name: Validate
+        shell: pwsh
+        run: |
+          winget --version
+          winget validate --manifest $env:DIR --disable-interactivity
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install, check and remove
+        shell: pwsh
+        run: |
+          winget settings --enable LocalManifestFiles
+          winget install --manifest $env:DIR --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE) { throw "install failed: $LASTEXITCODE" }
+          $key = Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Aru'
+          $key | Format-List DisplayName, DisplayVersion, Publisher, InstallLocation, UninstallString
+          if (-not $key) { throw "Aru isn't in the installed apps list" }
+          if ($key.DisplayVersion -ne (Split-Path $env:DIR -Leaf)) { throw "installed version is $($key.DisplayVersion)" }
+          $publisher = (Select-String -Path "$env:DIR/*.locale.en-US.yaml" -Pattern '^Publisher: (.+)$').Matches[0].Groups[1].Value
+          if ($key.Publisher -ne $publisher) { throw "the installer says publisher '$($key.Publisher)', the manifest '$publisher'" }
+          winget uninstall --manifest $env:DIR --silent --disable-interactivity
+          if ($LASTEXITCODE) { throw "uninstall failed: $LASTEXITCODE" }
+          Start-Sleep 5
+          if (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Aru') { throw "Aru is still installed" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: winget-manifest
+          path: winget-manifests/
