@@ -79,6 +79,23 @@ type Emoji = { unicode: string; label: string; tags?: string[] };
 type Usage = Record<string, { n: number; at: number }>;
 
 /** Panels by other names people type. */
+/** What Enter does to each kind of row, for the footer; anything else opens. */
+const ENTER_DOES: Record<string, string> = {
+  "Copy answer": "copy",
+  "Copy time": "copy",
+  Emoji: "copy",
+  Snippet: "copy",
+  Copy: "copy",
+  Timer: "start",
+  Command: "run",
+  Web: "search",
+  Meeting: "join",
+};
+
+/** "9:00 AM London =" is written to go before its answer; after it, it reads
+ *  "= 9:00 AM London". */
+const equals = (sub: string) => sub.replace(/^(.*?) =(.*)$/, "= $1$2");
+
 const PANEL_WORDS: Record<string, string[]> = {
   home: ["dashboard", "overview"],
   agents: ["coding agents", "agent sessions", "aru judge", "permissions"],
@@ -277,7 +294,7 @@ export function CommandBar(props: {
       push({
         id: `convert:${i}`,
         title: c.title,
-        sub: `${c.sub}${old ? ` · rates from ${rates!.date}` : ""}`,
+        sub: `${equals(c.sub)}${old ? ` · rates from ${rates!.date}` : ""}`,
         kind: "Copy answer",
         icon: ArrowRightLeft,
         score: 2950 - i,
@@ -289,7 +306,7 @@ export function CommandBar(props: {
     }
     const zone = zoneAnswer(text, now);
     if (zone) {
-      push({ id: "zone", title: zone.title, sub: zone.sub, kind: "Copy time", icon: Clock, score: 2950, run: () => copy(zone.copy, `${zone.sub} ${zone.title}`) });
+      push({ id: "zone", title: zone.title, sub: equals(zone.sub), kind: "Copy time", icon: Clock, score: 2950, run: () => copy(zone.copy, `${zone.sub} ${zone.title}`) });
     }
     // No translator inside Aru (no AI, no keys): this opens Google Translate
     // in the browser with the text filled in.
@@ -537,7 +554,7 @@ export function CommandBar(props: {
         icon: Mail,
         run: go("setup"),
       },
-      { id: "act:settings", title: "Open Aru settings", words: ["preferences", "options"], icon: AppWindow, run: go("settings") },
+      { id: "act:settings", title: "Open Aru settings", words: ["settings", "preferences", "options"], icon: AppWindow, run: go("settings") },
       {
         id: "act:update",
         title: "Check for Aru updates",
@@ -697,7 +714,7 @@ export function CommandBar(props: {
               <kbd>↓</kbd> move
             </span>
             <span>
-              <kbd>Enter</kbd> open
+              <kbd>Enter</kbd> {ENTER_DOES[items[sel]?.kind] ?? "open"}
             </span>
           </>
         )}
@@ -707,7 +724,7 @@ export function CommandBar(props: {
             Try <b>{TRY[tip]}</b>
           </button>
         )}
-        <span>{apps.length ? `${apps.length} apps` : "Loading apps…"}</span>
+        {!apps.length && !err && <span>Loading apps…</span>}
       </footer>
     </div>
   );

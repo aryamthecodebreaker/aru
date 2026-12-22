@@ -124,3 +124,26 @@ describe("nice", () => {
     expect(nice(0.000123456)).toBe("0.000123");
   });
 });
+
+describe("the ways people ask", () => {
+  const rates = { base: "EUR", date: "2026-12-22", fetched_at: 0, rates: { EUR: 1, USD: 1.1, INR: 95, GBP: 0.85 } };
+  const title = (q: string) => convert(q, rates, "INR")[0]?.title;
+  it.each([
+    ["5 ft 11 in cm", "180.34 cm"],
+    ["5'11\" in cm", "180.34 cm"],
+    ["5'11", "180.34 cm"],
+    ["5 feet 11 inches to m", "1.8 m"],
+    ["6 lb 4 oz in kg", "2.83 kg"],
+    ["180 cm in ft", "5.91 ft (5 ft 11 in)"],
+    ["3 m to ft", "9.84 ft (9 ft 10 in)"],
+    ["150 lbs kg", "68.04 kg"],
+    ["how many cm in an inch", "2.54 cm"],
+    ["how many ml in 3 cups?", "720 ml"],
+    ["convert 10 km to miles", "6.21 mi"],
+    ["usd to inr", "₹86.36"],
+    ["usd inr", "₹86.36"],
+  ])("%s", (q, want) => expect(title(q)).toBe(want));
+  it("shows the amount as it was said", () => expect(convert("5'11", rates)[0].sub).toBe("5 ft 11 in ="));
+  it.each(["the cat", "5 ft 13 in", "how many people in india", "cat dog", "5 km kg", "new york"])("leaves alone: %s", (q) => expect(convert(q, rates)).toEqual([]));
+  it("doesn't take words for money before the rates load", () => expect(parseConvert("the end", null)).toBeNull());
+});

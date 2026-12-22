@@ -68,7 +68,12 @@ function tokenize(src: string): Tok[] | null {
  *  ("42") is not a calculation: the command bar would show it for every
  *  number typed. */
 export function calc(src: string): number | null {
-  const text = src.trim().replace(/^=/, "");
+  const text = src
+    .trim()
+    .replace(/^=/, "")
+    .replace(/\s*[=?]$/, "")
+    .replace(/^(?:what(?:'s| is)|calc(?:ulate)?)\s+/i, "")
+    .replace(/\*\*/g, "^");
   if (!text || text.length > 200) return null;
   // "15% of 80" -> 15/100*80, binding only the number (or bracket) before
   // it, so "50% of 80 + 20" is 60, not 50% of 100.

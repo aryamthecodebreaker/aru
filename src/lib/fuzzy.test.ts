@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropGuesses, emojiScore, fuzzy, looksLikeDomain } from "./fuzzy";
+import { dropGuesses, emojiScore, fuzzy, looksLikeDomain, parseTimer } from "./fuzzy";
 
 describe("emojiScore", () => {
   const fire = { label: "fire", tags: ["flame", "hot"] };
@@ -41,4 +41,24 @@ describe("dropGuesses", () => {
     const list = [item("vscd", "Visual Studio Code"), web];
     expect(dropGuesses(list)).toEqual(list);
   });
+});
+
+describe("timers in plain words", () => {
+  const cases: [string, number, string][] = [
+    ["timer 10", 600, ""],
+    ["1h 30", 5400, ""],
+    ["set timer 5 min", 300, ""],
+    ["set a timer for 5 minutes", 300, ""],
+    ["timer for 10 min", 600, ""],
+    ["5 minute timer", 300, ""],
+    ["5 min tea timer", 300, "tea"],
+    ["half an hour", 1800, ""],
+    ["remind me in 10 min to call mom", 600, "call mom"],
+    ["remind me to stretch in 30 min", 1800, "stretch"],
+    ["remind me to put the bins in in half an hour", 1800, "put the bins in"],
+    ["wake me in 20m", 1200, ""],
+    ["2 min for tea", 120, "tea"],
+  ];
+  it.each(cases)("%s", (q, secs, label) => expect(parseTimer(q)).toEqual({ secs, label }));
+  it.each(["timer", "10", "remind me", "remind me to stretch", "1.5 hours in minutes", "in 2026"])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
 });

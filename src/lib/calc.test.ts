@@ -126,3 +126,8 @@ describe("command bar extras", () => {
     expect(parseTimer("chrome")).toBeNull();
   });
 });
+
+describe("asked in words", () => {
+  it.each([["what is 15% of 80", 12], ["what's 2+2?", 4], ["12*7=", 84], ["2**10", 1024]])("%s", (q, v) => expect(calc(q)).toBe(v));
+  it("still ignores plain words", () => expect(calc("what is love")).toBeNull());
+});

@@ -60,7 +60,13 @@ export function fuzzyAny(query: string, texts: string[]): number | null {
 /** "25m", "1h 30m", "90s", "10 min", "1.5h" -> seconds. Null for anything
  *  else, and for zero or more than a day. */
 export function parseDuration(src: string): number | null {
-  const text = src.trim().toLowerCase();
+  const text = src
+    .trim()
+    .toLowerCase()
+    .replace(/\bhalf an hour\b/, "30m")
+    .replace(/\ban hour\b/, "1h")
+    // "1h 30" is an hour and a half.
+    .replace(/(\d\s*h(?:rs?|ours?)?)\s*(\d{1,2})$/, "$1 $2m");
   if (!text) return null;
   const re = /(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)(?![a-z])/g;
   let total = 0;
@@ -77,9 +83,21 @@ export function parseDuration(src: string): number | null {
   return secs > 0 && secs <= 86_400 ? secs : null;
 }
 
-/** "timer 10m tea", "10m tea", "25m" -> a timer; null if it isn't one. */
+/** "timer 10m tea", "10m tea", "25m", "set a timer for 5 minutes", "remind me
+ *  to stretch in half an hour" -> a timer; null if it isn't one. */
 export function parseTimer(src: string): { secs: number; label: string } | null {
-  const text = src.trim().replace(/^(timer|countdown|remind me in|in)\s+/i, "");
+  const said = src.trim().replace(/^(?:please\s+)?(?:set|start)\s+(?:an?\s+)?/i, "");
+  const later = /^(?:remind me|wake me(?: up)?)\s+(?:to\s+(.+)\s+)?in\s+(.+)$/i.exec(said);
+  if (later?.[1]) {
+    const secs = parseDuration(later[2]);
+    return secs == null ? null : { secs, label: later[1] };
+  }
+  const named = /^(?:timer|countdown)\s+(?:for\s+|of\s+)?/i;
+  const text = (later ? later[2] : said.replace(named, "").replace(/^in\s+/i, "")).replace(/\s+(?:timer|countdown)$/i, "");
+  // "timer 10": a number alone is minutes, once you've said it's a timer.
+  if (named.test(said) && /^\d+(\.\d+)?$/.test(text)) return parseTimer(`${text}m`);
+  const whole = parseDuration(text);
+  if (whole != null) return { secs: whole, label: "" };
   if (!/^\d/.test(text)) {
     // "tea 5m", "pasta 8 min": a short label, then the duration.
     const words = text.split(/\s+/);
@@ -95,9 +113,10 @@ export function parseTimer(src: string): { secs: number; label: string } | null 
   for (let n = words.length; n > 0; n--) {
     const secs = parseDuration(words.slice(0, n).join(" "));
     if (secs != null) {
-      const label = words
-        .slice(n)
-        .join(" ")
+      const rest = words.slice(n).join(" ");
+      // "1.5 hours in minutes" asks for a conversion.
+      if (/^(?:in|to|into)\s+(?:seconds?|minutes?|hours?|days?|weeks?|secs?|mins?|hrs?)$/i.test(rest)) return null;
+      const label = rest
         .replace(/^(for|to)\s+/i, "")
         .trim();
       return { secs, label };
