@@ -11,6 +11,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Money reads bank alerts.** Emails about UPI payments, money received and card payments from HDFC Bank, ICICI Bank (cards) and Axis Bank now show up in Money. A new inbox is read right away, and Aru goes through the past year once more to add what it missed.
 - Emails with a wide fixed layout shrink to fit instead of being cut off, the sender's name isn't shown twice, and yesterday's mail shows its time.
 - **Vault notes work when you read them.** Links to other notes (`[[Note]]`) open them, tick boxes can be ticked, and the properties block at the top is left out.
+- A link in a Markdown file opened in Quick look opens in your browser instead of replacing the notch.
 - Home shows today's money in your own currency on a day without any, and leads with what you spent when nothing came in.
 - **The command bar understands more of what you type.** "timer 10", "set a timer for half an hour", "5'11 in cm", "150 lbs kg", "usd inr" and "what is 15% of 80" all work, and the bottom line says what Enter will do.
 - Emoji your system can't draw are left out instead of showing an empty box.
