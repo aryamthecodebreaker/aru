@@ -55,6 +55,7 @@ jobs:
         shell: pwsh
         run: |
           $env:ARU_SMOKE_EXE = "$PWD\src-tauri\target\debug\aru.exe"
+          $test = (cargo test --locked --lib --no-run --message-format=json --manifest-path src-tauri/Cargo.toml | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object executable | Select-Object -Last 1).executable
           New-Item -ItemType Directory -Force C:\lab\term | Out-Null
           Set-Location C:\lab\term
           # Every shell writes its own pid, and answers "who" with its name.
@@ -75,7 +76,6 @@ jobs:
           # Aru is, right after a click. Lift that limit for this session.
           Add-Type 'using System; using System.Runtime.InteropServices; public class U { [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d); }'
           [U]::SystemParametersInfo(0x2001, 0, [IntPtr]::Zero, 2) | Out-Null
-          $test = (Get-ChildItem "$env:GITHUB_WORKSPACE\src-tauri\target\debug\deps\aru_lib-*.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
           $fail = 0; $n = 0
           foreach ($name in "tab1", "classic", "tab2", "tab1", "tab2", "classic") {
             $n++
@@ -126,12 +126,12 @@ jobs:
       - name: Show the right Terminal window
         if: always()
         run: |
+          test=$(cargo test --locked --lib --no-run --message-format=json --manifest-path src-tauri/Cargo.toml | jq -r 'select(.executable?) | .executable' | tail -1)
           mkdir -p /tmp/term; cd /tmp/term; fail=0
           for n in one two; do
             printf '#!/bin/sh\necho $$ > /tmp/term/%s.pid\ntty > /tmp/term/%s.tty\nexec sleep 600\n' $n $n > $n.command; chmod +x $n.command
             open -a Terminal $n.command; sleep 5
           done
-          test=$(ls -t "$GITHUB_WORKSPACE"/src-tauri/target/debug/deps/aru_lib-* | grep -v '\.' | head -1)
           for n in one two one; do
             open -a Finder; sleep 1
             ARU_SMOKE_PID=$(cat $n.pid) "$test" shows_a_real_terminal --ignored --nocapture || fail=1

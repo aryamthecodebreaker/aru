@@ -4,6 +4,11 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Answer Claude's questions from the notch.** When Claude Code asks you to choose something, pick an answer or type your own right there. When it has a plan ready, read it, start it, or send it back with what to change. The terminal asks at the same time, and whichever you answer first counts.
+- **Allow or Deny Codex too.** Turn on **Approve Codex from the notch** in Settings (or **Connect Codex** in Agents), then trust Aru's hooks when Codex asks you to review them.
+- **Show terminal.** Every Claude Code session, and Codex once connected, has a button that brings its window to the front: the right tab in Windows Terminal, Terminal and iTerm2, or the editor or app it runs in. On Linux this needs X11.
+- On Linux, text fields in the notch take the keyboard when you click them.
+
 ## [0.3.18](docs/releases/v0.3.18.md)
 
 - **Every tool in Tools is nicer to look at and quicker to use.** Tools sit in groups, tiles show what's switched on, arrow keys, Enter and Esc work, more tools fit without scrolling, and many keep what you typed when the notch closes.

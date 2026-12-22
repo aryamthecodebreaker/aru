@@ -216,6 +216,8 @@ pub fn describe(tool: &str, input: &Value) -> String {
     let s = |k: &str| input.get(k).and_then(Value::as_str);
     let text = match tool {
         "Bash" | "PowerShell" => s("command"),
+        // Codex's file edits: the patch names its files.
+        "apply_patch" => s("command").and_then(|p| p.lines().find(|l| l.starts_with("*** ") && l.contains(" File: "))).map(|l| &l[4..]),
         "Edit" | "Write" | "MultiEdit" | "Read" | "NotebookEdit" => s("file_path").or(s("notebook_path")),
         "WebFetch" => s("url"),
         "WebSearch" => s("query"),
@@ -244,7 +246,7 @@ pub const REVIEW_MAX: usize = 4000;
 pub fn review(tool: &str, input: &Value) -> Option<String> {
     let s = |k: &str| input.get(k).and_then(Value::as_str);
     let text = match tool {
-        "Bash" | "PowerShell" => s("command")?.to_string(),
+        "Bash" | "PowerShell" | "apply_patch" => s("command")?.to_string(),
         "Read" => s("file_path")?.to_string(),
         "Write" => format!("{}\n\n{}", s("file_path")?, s("content").unwrap_or("")),
         "Edit" => format!("{}\n\n{}", s("file_path")?, diff(s("old_string").unwrap_or(""), s("new_string").unwrap_or(""))),
@@ -1426,6 +1428,9 @@ mod tests {
         assert_eq!(describe("Edit", &json!({ "file_path": "/a/b.rs", "old_string": "x" })), "/a/b.rs");
         assert_eq!(describe("mcp__x__y", &json!({ "description": "Do it" })), "Do it");
         assert_eq!(describe("Odd", &json!({})), "");
+        let patch = json!({ "command": "*** Begin Patch\n*** Update File: src/a.rs\n@@\n-x\n+y\n*** End Patch" });
+        assert_eq!(describe("apply_patch", &patch), "Update File: src/a.rs");
+        assert!(review("apply_patch", &patch).unwrap().contains("-x\n+y"));
         assert_eq!(project_of("/home/me/proj/"), "proj");
         assert_eq!(project_of(""), "Claude");
         assert_eq!(first_line(&"x".repeat(10), 5).chars().count(), 5);
