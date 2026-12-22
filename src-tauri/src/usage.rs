@@ -64,11 +64,9 @@ fn settle(w: Window, at: i64) -> Window {
 }
 
 fn epoch_of(v: &Value) -> Option<i64> {
-    if let Some(n) = v.as_i64() {
+    if let Some(n) = v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)) {
+        // Some versions write milliseconds.
         return Some(if n > 10_000_000_000 { n / 1000 } else { n });
-    }
-    if let Some(f) = v.as_f64() {
-        return Some(f as i64);
     }
     let s = v.as_str()?;
     chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.timestamp())
@@ -283,6 +281,18 @@ pub fn status_script(data_dir: &Path) -> PathBuf {
     data_dir.join("claude-statusline.sh")
 }
 
+/// Text for inside double quotes in a shell command.
+fn in_quotes(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if matches!(c, '"' | '$' | '`' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn script_body(data_dir: &Path) -> String {
     format!(
         r#"#!/usr/bin/env bash
@@ -297,15 +307,17 @@ else
   echo "Aru"
 fi
 "#,
-        status = fwd(&claude_status_file(data_dir)),
-        prev = fwd(&data_dir.join("statusline-prev.cmd")),
+        status = in_quotes(&fwd(&claude_status_file(data_dir))),
+        prev = in_quotes(&fwd(&data_dir.join("statusline-prev.cmd"))),
     )
 }
 
 pub fn claude_connected(data_dir: &Path) -> bool {
     let Some(p) = claude_settings_path() else { return false };
     let Ok(text) = fs::read_to_string(p) else { return false };
-    text.contains(&fwd(&status_script(data_dir))) || text.contains(STATUS_FLAG)
+    text.contains(&fwd(&status_script(data_dir)))
+        || text.contains(STATUS_FLAG)
+        || serde_json::from_str(&text).is_ok_and(|v| status_cmd_of(&v).is_some_and(|c| is_our_status(c, data_dir)))
 }
 
 /// `aru --aru-statusline`: Aru's own status-line command on Windows.
@@ -321,13 +333,14 @@ fn status_command(data_dir: &Path, exe: &str, windows: bool) -> String {
     if windows {
         format!("\"{}\" {STATUS_FLAG}", fwd(Path::new(exe)))
     } else {
-        format!("bash \"{}\"", fwd(&status_script(data_dir)))
+        format!("bash \"{}\"", in_quotes(&fwd(&status_script(data_dir))))
     }
 }
 
 /// Is this status-line command one of Aru's (either kind, any version)?
 fn is_our_status(cmd: &str, data_dir: &Path) -> bool {
-    cmd.contains(&fwd(&status_script(data_dir))) || cmd.contains(STATUS_FLAG)
+    let script = fwd(&status_script(data_dir));
+    cmd.contains(&script) || cmd.contains(&in_quotes(&script)) || cmd.contains(STATUS_FLAG)
 }
 
 fn status_cmd_of(v: &Value) -> Option<&str> {
@@ -401,7 +414,8 @@ fn save_settings(path: &Path, v: &Value) -> Result<(), String> {
 /// newest few of Aru's copies (every Aru update rewrites the hooks, and the
 /// copies would otherwise pile up in ~/.claude).
 fn backup_settings(path: &Path, text: &str) -> std::io::Result<()> {
-    fs::write(path.with_extension(format!("json.aru-backup-{}", now())), text)?;
+    // To the millisecond: two changes in a row must not share one copy.
+    fs::write(path.with_extension(format!("json.aru-backup-{}", chrono::Utc::now().timestamp_millis())), text)?;
     prune_backups(path, 5);
     Ok(())
 }
@@ -565,7 +579,9 @@ pub fn run_statusline() {
         return;
     };
     let file = claude_status_file(&dir);
-    let tmp = file.with_extension("json.tmp");
+    // Each session runs this, sometimes at the same moment.
+    let tmp = file.with_extension(format!("json.{}.tmp", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
     if fs::write(&tmp, &input).is_ok() && fs::rename(&tmp, &file).is_err() {
         let _ = fs::remove_file(&tmp);
     }
@@ -609,10 +625,14 @@ fn run_prev_status(cmd: &str, input: &[u8]) -> Option<Vec<u8>> {
         c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    if let Some(mut si) = child.stdin.take() {
-        let _ = si.write_all(input);
-    }
-    let out = child.wait_with_output().ok()?;
+    // On its own thread: a command that prints before it has read everything
+    // would otherwise wait for us while we wait for it.
+    let stdin = child.stdin.take();
+    let out = std::thread::scope(|s| {
+        s.spawn(|| stdin.map(|mut si| si.write_all(input)));
+        child.wait_with_output()
+    })
+    .ok()?;
     (!out.stdout.is_empty()).then_some(out.stdout)
 }
 
@@ -836,6 +856,38 @@ mod tests {
         let s = script_body(Path::new("C:\\data\\aru"));
         assert!(s.contains("C:/data/aru/claude-status.json"));
         assert!(s.contains("eval \"$prev\""));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn status_script_in_a_folder_with_shell_characters() {
+        let root = std::env::temp_dir().join(format!("aru-sl-{}", std::process::id()));
+        let data = root.join("a $(touch oops) `x` \"q\"");
+        fs::create_dir_all(&data).unwrap();
+        fs::write(status_script(&data), script_body(&data)).unwrap();
+        let ours = status_command(&data, "aru", false);
+        assert!(is_our_status(&ours, &data));
+        let out = std::process::Command::new("sh").current_dir(&root).args(["-c", &format!("echo '{{}}' | {ours}")]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "Aru\n");
+        assert_eq!(fs::read_to_string(claude_status_file(&data)).unwrap(), "{}");
+        assert!(!root.join("oops").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_status_line_that_prints_before_reading_cannot_hang() {
+        let input = vec![b'x'; 1024 * 1024];
+        let out = run_prev_status("head -c 300000 /dev/zero; cat", &input).unwrap();
+        assert_eq!(out.len(), 300_000 + input.len());
+    }
+
+    #[test]
+    fn reset_times_in_milliseconds() {
+        use serde_json::json;
+        for v in [json!(1_796_301_285), json!(1_796_301_285_437_i64), json!(1_796_301_285_437.0)] {
+            assert_eq!(epoch_of(&v), Some(1_796_301_285));
+        }
     }
 
     #[test]

@@ -866,10 +866,10 @@ button.ver:not(.ready):hover:not(:disabled) {
   width: 170%;
   aspect-ratio: 1;
   translate: -50% -50%;
-  will-change: transform;
   /* At rest the rivers still drift, slowly and in small steps (2 a second,
      set by Notch.tsx), so the pill looks alive without keeping the GPU busy
-     all day. */
+     all day. They're part of the pill's own picture then: as layers of their
+     own they'd be mixed again each time the pill's text moves. */
   rotate: var(--turn, 0deg);
 }
 /* Lobes of colour with dark gaps between them, so the rivers come and go. */
@@ -881,6 +881,10 @@ button.ver:not(.ready):hover:not(:disabled) {
   mix-blend-mode: screen;
   opacity: 0.8;
   rotate: var(--turn-back, 0deg);
+}
+.wave.live::before,
+.wave.live::after {
+  will-change: transform;
 }
 .wave.live::before {
   animation: wave-turn 16s linear infinite;

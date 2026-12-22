@@ -21,6 +21,9 @@ type Props = {
   fit?: boolean;
 };
 
+/** Longest strip of crawling text kept as a picture, in pixels. */
+const TAPE_MAX = 8192;
+
 const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function cssVar(el: Element, name: string, fallback: string) {
@@ -69,7 +72,7 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
     const overflow = () => cols.length > fit;
     const moving = () => !still && (effect !== "static" || overflow());
 
-    const lit = (x: number, y: number, fill: string, alpha: number, middle: boolean) => {
+    const lit = (ctx: CanvasRenderingContext2D, x: number, y: number, fill: string, alpha: number, middle: boolean) => {
       const cx = x * dot + dot / 2;
       const cy = y * dot + dot / 2;
       ctx.globalAlpha = 0.22 * alpha;
@@ -84,6 +87,72 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
         ctx.fill();
       }
       ctx.globalAlpha = 1;
+    };
+
+    const put = (path: Path2D, x: number, y: number, r: number) => {
+      const cx = x * dot + dot / 2;
+      const cy = y * dot + dot / 2;
+      path.moveTo(cx + r, cy);
+      path.arc(cx, cy, r, 0, Math.PI * 2);
+    };
+
+    // Crawling text is the same picture sliding by, so its whole length is
+    // drawn once and copied into place at each step: drawing every dot again,
+    // 22 times a second, kept the graphics chip busy. Dots don't always land
+    // on whole pixels, so there's one copy for each way they can fall.
+    const tapes = new Map<number, HTMLCanvasElement>();
+    const tape = (phase: number) => {
+      const key = Math.round(phase * 1000);
+      const had = tapes.get(key);
+      if (had) return had;
+      const dpr = window.devicePixelRatio || 1;
+      const span = cols.length + gap;
+      const wide = Math.ceil(span * dot * dpr) + 1;
+      // Too long, or a size that never repeats: draw it dot by dot instead.
+      if (wide > TAPE_MAX || tapes.size >= 8) return null;
+      const c = document.createElement("canvas");
+      c.width = wide;
+      c.height = canvas.height;
+      const to = c.getContext("2d");
+      if (!to) return null;
+      to.setTransform(dpr, 0, 0, dpr, phase, 0);
+      const dark = new Path2D();
+      const bright = new Path2D();
+      const spots: [number, number][] = [];
+      for (let x = 0; x < span; x++) {
+        for (let y = 0; y < 7; y++) {
+          const isOn = !!cols[x]?.[y];
+          put(isOn ? bright : dark, x, y, dot * (isOn ? 0.36 : 0.3));
+          if (isOn) spots.push([x, y]);
+        }
+      }
+      to.fillStyle = off;
+      to.fill(dark);
+      for (const [x, y] of spots) lit(to, x, y, on, 1, false);
+      to.fillStyle = on;
+      to.fill(bright);
+      tapes.set(key, c);
+      return c;
+    };
+    const slide = (step: number) => {
+      const dpr = window.devicePixelRatio || 1;
+      const pitch = dot * dpr;
+      const span = cols.length + gap;
+      const end = Math.round(fit * pitch);
+      // Each pass of the text starts `span` columns after the one before.
+      const parts: [HTMLCanvasElement, number][] = [];
+      for (let col = -(step % span); col < fit; col += span) {
+        const x = col * pitch;
+        const px = Math.floor(x + 1e-6);
+        const t = tape(Math.max(0, x - px));
+        if (!t) return false;
+        parts.push([t, px]);
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const [t, px] of parts) if (px < end) ctx.drawImage(t, px, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return true;
     };
 
     // Come back when the picture next changes, not on every screen refresh:
@@ -128,6 +197,10 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
         return;
       }
       last = key;
+      if (scrolling && !still && (effect === "static" || effect === "scroll") && slide(-shift)) {
+        again(next);
+        return;
+      }
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const pulse = effect === "pulse" && !still ? 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 4)) : 1;
       // One path for all the unlit dots, and one for the bright middles when
@@ -136,12 +209,6 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
       const dark = new Path2D();
       const bright = new Path2D();
       const spots: [number, number, string, number][] = [];
-      const put = (path: Path2D, x: number, y: number, r: number) => {
-        const cx = x * dot + dot / 2;
-        const cy = y * dot + dot / 2;
-        path.moveTo(cx + r, cy);
-        path.arc(cx, cy, r, 0, Math.PI * 2);
-      };
       for (let x = 0; x < fit; x++) {
         let ci = x - shift;
         if (scrolling && !still) ci = ((ci % span) + span) % span;
@@ -164,7 +231,7 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
       }
       ctx.fillStyle = off;
       ctx.fill(dark);
-      for (const [x, y, fill, a] of spots) lit(x, y, fill, a, !plain);
+      for (const [x, y, fill, a] of spots) lit(ctx, x, y, fill, a, !plain);
       if (plain) {
         ctx.globalAlpha = pulse;
         ctx.fillStyle = on;
@@ -180,6 +247,7 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
       window.clearTimeout(timer);
       cancelAnimationFrame(raf);
       last = "";
+      tapes.clear();
       resize();
       draw(performance.now());
     };
