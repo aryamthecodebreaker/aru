@@ -52,7 +52,7 @@ fn rupees(minor: i64, currency: &str) -> String {
         "USD" => "$",
         "EUR" => "€",
         "GBP" => "£",
-        _ => "",
+        code => &format!("{code} "),
     };
     if minor % 100 == 0 {
         format!("{sym}{}", minor / 100)
@@ -370,5 +370,6 @@ mod tests {
         assert_eq!(super::rupees(75_000, "INR"), "₹750");
         assert_eq!(super::rupees(47_082, "INR"), "₹470.82");
         assert_eq!(super::rupees(2_000, "USD"), "$20");
+        assert_eq!(super::rupees(2_050, "CAD"), "CAD 20.50");
     }
 }
