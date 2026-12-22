@@ -5,8 +5,11 @@ name: Agents smoke
 # Windows Terminal change how they start things.
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-4vwk5q]
+  pull_request:
+    paths:
+      - .github/workflows/agents-smoke.yml
+      - scripts/agents-smoke/**
+      - src-tauri/src/terminal.rs
 
 permissions:
   contents: read
@@ -101,7 +104,7 @@ jobs:
           path: C:\lab\term\*.png
 
   mac:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
