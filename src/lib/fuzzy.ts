@@ -88,6 +88,16 @@ export function fuzzyAny(query: string, texts: string[]): number | null {
   return best;
 }
 
+/** What "open my mail" or "calendar panel" is after: "mail", "calendar".
+ *  The text itself when nothing else would be left. */
+export function askedFor(text: string): string {
+  const name = text
+    .trim()
+    .replace(/^(?:open|show(?: me)?|launch|start|run|go to|switch to)\s+(?:(?:the|my)\s+)?/i, "")
+    .replace(/\s+(?:panel|page|app|window)$/i, "");
+  return name || text.trim();
+}
+
 /** "25m", "1h 30m", "90s", "10 min", "1.5h" -> seconds. Null for anything
  *  else, and for zero or more than a day. */
 export function parseDuration(src: string): number | null {

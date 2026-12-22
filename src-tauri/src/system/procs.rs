@@ -143,6 +143,9 @@ pub fn is_helper(name: &str) -> bool {
         "conhost.exe",
         "openconsole.exe",
         "werfault.exe",
+        // Linux web views, as cut by the kernel at 15 letters.
+        "WebKitWebProces",
+        "WebKitNetworkPr",
     ];
     HELPERS.iter().any(|h| h.eq_ignore_ascii_case(name))
 }
@@ -159,6 +162,13 @@ pub fn group_key(name: &str, exe: Option<&str>) -> String {
         }
         _ => name.to_ascii_lowercase(),
     }
+}
+
+/// Linux cuts process names at 15 letters ("xdg-desktop-por"); the program's
+/// file has the whole one.
+fn full_name<'a>(name: &'a str, exe: Option<&'a str>) -> &'a str {
+    let file = exe.and_then(|e| e.rsplit('/').next()).unwrap_or("");
+    if name.len() == 15 && file.starts_with(name) { file } else { name }
 }
 
 /// "Google Chrome.app" -> "Google Chrome", "chrome.exe" -> "chrome".
@@ -198,6 +208,8 @@ pub fn snapshot() -> Snapshot {
                 .exe()
                 .map(|e| e.to_string_lossy().to_string())
                 .filter(|e| !e.is_empty());
+            #[cfg(target_os = "linux")]
+            let exe = exe.map(|e| super::linux::not_deleted(&e).to_string());
             (
                 pid.as_u32(),
                 (
@@ -238,9 +250,11 @@ pub fn snapshot() -> Snapshot {
             continue;
         }
         let (oname, oexe, _) = &info[&owner(pid)];
-        let key = group_key(oname, oexe.as_deref());
+        // Linux lists its kernel's workers one by one (dozens of "kworker/…").
+        let kernel = p.thread_kind().is_some();
+        let key = if kernel { "linux kernel".to_string() } else { group_key(oname, oexe.as_deref()) };
         let g = groups.entry(key.clone()).or_insert_with(|| Group {
-            name: plain_name(&key, oname),
+            name: if kernel { "Linux kernel".into() } else { plain_name(&key, full_name(oname, oexe.as_deref())) },
             exe: oexe.clone().map(|e| {
                 if key.ends_with(".app") {
                     key.clone()
@@ -257,7 +271,7 @@ pub fn snapshot() -> Snapshot {
         g.mem += p.memory();
         g.disk += (d.read_bytes + d.written_bytes) as f64 / secs;
         g.app |= windowed.contains(&pid);
-        g.critical |= is_critical(&name) || pid <= 4 || pid == me;
+        g.critical |= kernel || is_critical(&name) || pid <= 4 || pid == me;
     }
 
     let mut groups: Vec<Group> = groups.into_values().collect();
@@ -522,6 +536,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn long_names_come_from_the_file() {
+        assert_eq!(full_name("xdg-desktop-por", Some("/usr/libexec/xdg-desktop-portal")), "xdg-desktop-portal");
+        assert_eq!(full_name("python3", Some("/usr/bin/python3.12")), "python3");
+        assert_eq!(full_name("kworker/0:1-eve", None), "kworker/0:1-eve");
+    }
+
+    #[test]
     fn groups_by_bundle_or_exe() {
         let k = group_key("Google Chrome Helper (Renderer)", Some("/Applications/Google Chrome.app/Contents/Frameworks/x/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)"));
         assert_eq!(k, "/Applications/Google Chrome.app");
@@ -546,6 +567,7 @@ mod tests {
         assert!(!is_critical("chrome.exe"));
         assert!(!is_critical("explorer.exe"));
         assert!(is_helper("msedgewebview2.exe"));
+        assert!(is_helper("WebKitWebProces"));
     }
 
     #[test]

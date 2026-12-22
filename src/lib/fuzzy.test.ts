@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropGuesses, emojiScore, fuzzy, looksLikeDomain, parseTimer } from "./fuzzy";
+import { askedFor, dropGuesses, emojiScore, fuzzy, looksLikeDomain, parseTimer } from "./fuzzy";
 
 describe("emojiScore", () => {
   const fire = { label: "fire", tags: ["flame", "hot"] };
@@ -82,4 +82,17 @@ describe("timers in plain words", () => {
   ];
   it.each(cases)("%s", (q, secs, label) => expect(parseTimer(q)).toEqual({ secs, label }));
   it.each(["timer", "10", "remind me", "remind me to stretch", "1.5 hours in minutes", "in 2026"])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
+});
+
+describe("askedFor", () => {
+  it.each([
+    ["open mail", "mail"],
+    ["Show me my calendar", "calendar"],
+    ["go to the money page", "money"],
+    ["notes panel", "notes"],
+    ["launch visual studio code", "visual studio code"],
+    ["openai", "openai"],
+    ["open", "open"],
+    ["mail", "mail"],
+  ])("%s asks for %s", (text, name) => expect(askedFor(text)).toBe(name));
 });

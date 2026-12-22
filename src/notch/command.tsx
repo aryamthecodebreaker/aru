@@ -47,7 +47,7 @@ import { parseTranslate } from "../lib/translate";
 import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
 import { canDraw } from "../lib/emoji";
-import { dropGuesses, emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
+import { askedFor, dropGuesses, emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useFeatures } from "../lib/features";
 import { useNotch } from "./data";
@@ -348,9 +348,11 @@ export function CommandBar(props: {
     if (!timer && /^remind me (?:to )?\S/i.test(text) && !/\b(?:at|on|in|by|tomorrow|tonight)\b/i.test(text)) {
       push({ id: "remind", title: "Remind me in 10 min", sub: "Fills in the time, so you can change it", kind: "Timer", icon: TimerIcon, score: 2900, run: () => setQ(`${text} in 10 min`) });
     }
-    if (isUrl(text) || looksLikeDomain(text)) {
-      const url = /^https?:\/\//i.test(text) ? text : `https://${text}`;
-      push({ id: "url", title: `Open ${text}`, kind: "Link", icon: Globe, score: 2800, run: () => void openUrl(url).then(() => done()) });
+    // "open mail" and "mail panel" are after the same thing as "mail".
+    const name = askedFor(text);
+    if (isUrl(name) || looksLikeDomain(name)) {
+      const url = /^https?:\/\//i.test(name) ? name : `https://${name}`;
+      push({ id: "url", title: `Open ${name}`, kind: "Link", icon: Globe, score: 2800, run: () => void openUrl(url).then(() => done()) });
     }
     const note = /^note\s+(.+)/i.exec(text);
     if (note) {
@@ -368,30 +370,37 @@ export function CommandBar(props: {
       });
     }
 
+    // The whole text counts too, for things really called "Show desktop".
+    const find = (score: (query: string) => number | null) => {
+      if (!text) return null;
+      const whole = score(text);
+      const asked = name === text ? null : score(name);
+      return whole == null || (asked != null && asked > whole) ? asked : whole;
+    };
     for (const a of apps) {
-      const s = text ? fuzzy(text, a.name) : null;
+      const s = find((t) => fuzzy(t, a.name));
       if (s != null) push({ id: `app:${a.id}`, title: a.name, kind: "App", icon: { img: icons.get(a.id) ?? null }, score: s + 60, match: s, run: () => launch(a) });
     }
     for (const c of chromeItems()) {
-      const s = text ? fuzzyAny(text, c.words) : null;
+      const s = find((t) => fuzzyAny(t, c.words));
       if (s != null) push({ id: c.id, title: c.title, sub: c.sub, kind: "Chrome", icon: c.icon, score: s + 55, match: s, run: c.run });
     }
     // Tools from the Tools panel (the command bar itself is one; skip it here).
     for (const t of TOOLS) {
       if (t.status !== "ready" || !runsHere(t) || t.id === "command-bar" || t.id === "app-launcher" || !features.toolOn(t.id)) continue;
-      const s = text ? toolScore(text, t) : null;
+      const s = find((x) => toolScore(x, t));
       if (s != null) push({ id: `tool:${t.id}`, title: t.name, sub: t.blurb, kind: "Tool", icon: t.icon, score: s + 45, match: s, run: () => runTool(t.id) });
     }
     for (const p of PANELS) {
       if (!features.panelOn(p.id)) continue;
-      const s = text ? fuzzyAny(text, [p.title, ...(PANEL_WORDS[p.id] ?? [])]) : null;
+      const s = find((t) => fuzzyAny(t, [p.title, ...(PANEL_WORDS[p.id] ?? [])]));
       // Typing a panel's exact name opens Aru's panel, not an app of the
       // same name (Mail, Calendar, Notes, Weather and Home ship with macOS).
-      const exact = text.trim().toLowerCase() === p.title.toLowerCase();
+      const exact = name.toLowerCase() === p.title.toLowerCase();
       if (s != null) push({ id: `panel:${p.id}`, title: p.title, kind: "Panel", icon: p.icon, score: s + (exact ? 80 : 40), match: s, run: () => props.onPanel(p.id) });
     }
     for (const a of actions()) {
-      const s = text ? fuzzyAny(text, [a.title, ...a.words]) : null;
+      const s = find((t) => fuzzyAny(t, [a.title, ...a.words]));
       // With no account yet, "gmail" means setting it up, not an empty inbox.
       const lift = a.id === "act:setup" && !accounts.length ? 30 : 0;
       if (s != null) push({ id: a.id, title: a.title, kind: "Command", icon: a.icon, score: s + 40 + lift, match: s, run: a.run });
