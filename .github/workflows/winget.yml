@@ -68,7 +68,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 4
         run: |
-          winget uninstall --manifest $env:DIR --silent --disable-interactivity
+          winget uninstall --manifest $env:DIR --silent --accept-source-agreements --disable-interactivity
           if ($LASTEXITCODE) { throw "uninstall failed: $LASTEXITCODE" }
           Start-Sleep 5
           if (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Aru') { throw "Aru is still installed" }
