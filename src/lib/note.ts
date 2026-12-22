@@ -1,14 +1,79 @@
 import DOMPurify from "dompurify";
-import { marked } from "marked";
+import { Marked } from "marked";
+
+const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** Where a link to another note points, inside the rendered page. */
+const NOTE_HREF = "#note=";
+
+const md = new Marked({
+  extensions: [
+    {
+      // Obsidian's links: [[Note]], [[Folder/Note#Heading]], [[Note|shown text]],
+      // and ![[file]] for something embedded.
+      name: "wikilink",
+      level: "inline",
+      start: (src) => src.search(/!?\[\[/),
+      tokenizer(src) {
+        const m = /^!?\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/.exec(src);
+        return m ? { type: "wikilink", raw: m[0], to: m[1].trim(), shown: (m[2] ?? m[1]).trim() } : undefined;
+      },
+      renderer: (t) => `<a href="${NOTE_HREF}${encodeURIComponent(t.to)}">${escapeHtml(t.shown)}</a>`,
+    },
+  ],
+});
+
+/** The block of properties some apps keep at the top of a note. */
+const FRONT_MATTER = /^---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/;
 
 /** Markdown to HTML for read mode. Notes can come from anywhere (synced
  *  vaults, downloads), so raw HTML in them is sanitized: no scripts, event
- *  handlers, iframes, forms or styles that could reach Aru's IPC. */
-export function renderNote(md: string): string {
-  const raw = marked.parse(md, { async: false }) as string;
+ *  handlers, iframes, forms or styles that could reach Aru's IPC.
+ *  `tasks`: tick boxes can be clicked (they come out disabled otherwise). */
+export function renderNote(text: string, tasks = false): string {
+  const raw = md.parse(text.replace(FRONT_MATTER, ""), { async: false }) as string;
   return DOMPurify.sanitize(raw, {
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["style", "form", "button", "textarea", "select", "iframe", "object", "embed"],
-    FORBID_ATTR: ["style"],
+    FORBID_ATTR: tasks ? ["style", "disabled"] : ["style"],
   });
+}
+
+/** The note a link in the page points at, or null for any other link:
+ *  "[[Note#Heading]]" and "[text](Folder/Note.md)" both give a note's name. */
+export function linkedNote(href: string): string | null {
+  const wiki = href.startsWith(NOTE_HREF);
+  if (!wiki && (/^[a-z][a-z0-9+.-]*:|^[#/]/i.test(href) || !/\.md(#|$)/i.test(href))) return null;
+  try {
+    const name = decodeURIComponent(wiki ? href.slice(NOTE_HREF.length) : href);
+    return name.replace(/#.*$/, "").replace(/^\.\//, "").replace(/\.md$/i, "").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The file a linked name means: that path, or a note of that name anywhere
+ *  in the vault (the one nearest the top), as Obsidian looks it up. */
+export function findNote(files: string[], name: string): string | null {
+  const want = `${name}.md`.toLowerCase();
+  const hits = files.filter((f) => f.toLowerCase() === want || f.toLowerCase().endsWith(`/${want}`));
+  return hits.sort((a, b) => a.split("/").length - b.split("/").length)[0] ?? null;
+}
+
+/** The note with its nth tick box (as rendered, from 0) switched. */
+export function toggleTask(text: string, n: number): string {
+  const front = FRONT_MATTER.exec(text)?.[0] ?? "";
+  let fence = "";
+  let seen = -1;
+  const lines = text.slice(front.length).split("\n");
+  for (const [i, line] of lines.entries()) {
+    const f = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (f && (!fence || (f[0] === fence[0] && f.length >= fence.length))) fence = fence ? "" : f;
+    if (f || fence) continue;
+    const box = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s)/.exec(line);
+    if (!box || ++seen !== n) continue;
+    lines[i] = box[1] + (box[2] === " " ? "x" : " ") + line.slice(box[1].length + 1);
+    return front + lines.join("\n");
+  }
+  return text;
 }

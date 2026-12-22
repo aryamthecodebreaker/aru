@@ -1240,6 +1240,7 @@
   margin: 0 8px 0 0;
   vertical-align: -1px;
   accent-color: var(--ink-2);
+  cursor: pointer;
 }
 .md-read img {
   max-width: 100%;
