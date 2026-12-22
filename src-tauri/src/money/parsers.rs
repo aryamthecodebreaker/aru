@@ -57,11 +57,12 @@ fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
 }
 
 /// Currency marker followed by a number: "₹1,250.00", "₹ 180.00", "*₹ 180.00*", "$20", "Rs. 50".
+/// Euros have their own rules, see `first_euro`.
 fn money_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     re(
         &R,
-        r"(\b(?:Rs\.?|INR|US\$|CA?\$|AU?\$|NZ\$|HK\$|S\$|CAD|AUD|NZD|HKD|SGD|CHF|USD|EUR|GBP)|[₹$€£])\s*\*?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
+        r"(\b(?:Rs\.?|INR|US\$|CA?\$|AU?\$|NZ\$|HK\$|S\$|CAD|AUD|NZD|HKD|SGD|CHF|USD|GBP)|[₹$£])\s*\*?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
     )
 }
 
@@ -83,21 +84,7 @@ pub fn currency_code(marker: &str) -> &'static str {
 
 /// "1,250.0" -> 125000 (minor units). Returns None for garbage.
 pub fn to_minor(num: &str) -> Option<i64> {
-    let num = num.trim_end_matches(',');
-    let clean = match num.rsplit_once(',') {
-        Some((whole, cents)) if cents.len() == 2 && cents.bytes().all(|b| b.is_ascii_digit()) => {
-            let mut groups = whole.split('.');
-            let first = groups.next()?;
-            if first.is_empty() || (whole.contains('.') && first.len() > 3)
-                || groups.any(|group| group.len() != 3)
-                || !whole.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-            {
-                return None;
-            }
-            format!("{}.{cents}", whole.replace('.', ""))
-        }
-        _ => num.replace(',', ""),
-    };
+    let clean: String = num.chars().filter(|c| *c != ',').collect();
     let (whole, frac) = match clean.split_once('.') {
         Some((w, f)) => (w, f),
         None => (clean.as_str(), ""),
@@ -112,22 +99,50 @@ pub fn to_minor(num: &str) -> Option<i64> {
     whole.checked_mul(100)?.checked_add(frac)
 }
 
-/// First amount in `text`.
-pub fn first_amount(text: &str) -> Option<(i64, String)> {
-    static EURO: OnceLock<Regex> = OnceLock::new();
-    let euro = re(
-        &EURO,
-        r"(?:\u20ac|\bEUR)\s*([0-9]{1,3}(?:\.[0-9]{3})+,[0-9]{2})|([0-9][0-9.]*(?:,[0-9]{2})?)\s*(?:\u20ac|EUR\b)",
-    );
-    let prefix = money_re().captures(text);
-    if let Some(c) = euro.captures(text) {
-        let first = prefix.as_ref().and_then(|p| p.get(0)).map(|m| m.start());
-        if c.get(0)?.start() <= first.unwrap_or(usize::MAX) {
-            let number = c.get(1).or_else(|| c.get(2))?;
-            return Some((to_minor(number.as_str())?, "EUR".into()));
+/// Euro amounts use either mark for cents: "1.234,56" and "1,234.56" are the
+/// same. One or two digits after the last mark are cents; every other mark
+/// must separate thousands, so dates and version numbers return None.
+fn euro_minor(num: &str) -> Option<i64> {
+    let (whole, cents) = match num.rfind([',', '.']) {
+        Some(at) if num.len() - at <= 3 => (&num[..at], &num[at + 1..]),
+        _ => (num, ""),
+    };
+    if let Some((first, rest)) = whole.split_once([',', '.']) {
+        if first.len() > 3 || first.starts_with('0') || rest.split([',', '.']).any(|g| g.len() != 3) {
+            return None;
         }
     }
-    let c = prefix?;
+    to_minor(&format!("{}.{cents}", whole.replace([',', '.'], "")))
+}
+
+/// First euro amount and where it starts. The sign can come before the number
+/// ("€12,50") or after it ("12,50 €").
+fn first_euro(text: &str) -> Option<(usize, i64)> {
+    static BEFORE: OnceLock<Regex> = OnceLock::new();
+    static AFTER: OnceLock<Regex> = OnceLock::new();
+    let before = re(&BEFORE, r"(?:€|\bEUR)\s*\*?\s*([0-9]+(?:[.,][0-9]+)*)");
+    let after = re(&AFTER, r"([0-9]+(?:[.,][0-9]+)*)[^\S\r\n]*(?:€|EUR\b)");
+    let sign_first = before.captures_iter(text).find_map(|c| Some((c.get(0)?.start(), euro_minor(&c[1])?)));
+    let sign_last = after.captures_iter(text).find_map(|c| {
+        // In "Item 1 €12.50" the sign belongs to the price, not the 1.
+        let has_cents = c[1].len() > 3 && matches!(c[1].as_bytes()[c[1].len() - 3], b',' | b'.');
+        let next = text[c.get(0)?.end()..].trim_start_matches([' ', '\u{a0}', '*']);
+        if !has_cents && next.starts_with(|ch: char| ch.is_ascii_digit()) {
+            return None;
+        }
+        Some((c.get(0)?.start(), euro_minor(&c[1])?))
+    });
+    sign_first.into_iter().chain(sign_last).min_by_key(|(at, _)| *at)
+}
+
+/// First amount in `text`.
+pub fn first_amount(text: &str) -> Option<(i64, String)> {
+    let other = money_re().captures(text);
+    let other_at = other.as_ref().and_then(|c| c.get(0)).map_or(usize::MAX, |m| m.start());
+    if let Some((_, minor)) = first_euro(text).filter(|(at, _)| *at < other_at) {
+        return Some((minor, "EUR".into()));
+    }
+    let c = other?;
     Some((to_minor(&c[2])?, currency_code(&c[1]).to_string()))
 }
 
@@ -318,12 +333,13 @@ fn google_play(e: &Email) -> Option<Parsed> {
 
 fn google_payments(e: &Email) -> Option<Parsed> {
     static RX: OnceLock<Regex> = OnceLock::new();
-    let rx = re(&RX, r"(?s)payment of\s+(₹|\$|€|£)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s+was applied to\s+(.+?)\s+on\s");
+    let rx = re(&RX, r"(?s)payment of\s+((?:₹|\$|€|£)\s*[0-9][0-9.,]*)\s+was applied to\s+(.+?)\s+on\s");
     let c = rx.captures(e.body)?;
-    let who = tidy(&c[3]);
+    let (amount, cur) = first_amount(&c[1])?;
+    let who = tidy(&c[2]);
     Some(Parsed {
-        amount_minor: to_minor(&c[2])?,
-        currency: currency_code(&c[1]).into(),
+        amount_minor: amount,
+        currency: cur,
         direction: Direction::Out,
         category: "Cloud & APIs".into(),
         counterparty: who,
@@ -475,19 +491,46 @@ mod tests {
     }
 
     #[test]
-    fn minor_units() {
-        for (text, amount) in [("\u{20ac}12,50", 1250), ("\u{20ac}1.250,50", 125050), ("12,50 \u{20ac} then $40", 1250)] {
-            assert_eq!(first_amount(text), Some((amount, "EUR".into())));
-        }
-        for (text, amount, code) in [
-            ("1.234,56 €", 123456, "EUR"),
-            ("Total €12,50, paid", 1250, "EUR"),
-            ("12,50 EUR", 1250, "EUR"),
-            ("₹1,25,000.00", 12500000, "INR"),
-            ("$1,250", 125000, "USD"),
+    fn euro_amounts() {
+        for (text, minor) in [
+            ("€12,50", 1_250),
+            ("€12.50", 1_250),
+            ("Total €12,50, paid", 1_250),
+            ("€1.250,50", 125_050),
+            ("€ 1,250", 125_000),
+            ("1.234,56 €", 123_456),
+            ("1,234.56 €", 123_456),
+            ("1.234 €", 123_400),
+            ("12,50 EUR", 1_250),
+            ("12,50 € then $40", 1_250),
+            ("12,50 € 3 items", 1_250),
+            ("50 €\n2 items", 5_000),
+            // Numbers that only happen to sit in front of a price.
+            ("Item 1 €12.50", 1_250),
+            ("Invoice 1234 EUR 50.00", 5_000),
+            ("12 Dec 2026\n€15.00", 1_500),
+            ("21.12.2026 €15.00", 1_500),
+            ("21.12.26 €15.00", 1_500),
         ] {
-            assert_eq!(first_amount(text), Some((amount, code.into())));
+            assert_eq!(first_amount(text), Some((minor, "EUR".into())), "{text}");
         }
+        assert_eq!(first_amount("0.005 €"), None);
+    }
+
+    #[test]
+    fn other_currencies_keep_comma_grouping() {
+        for (text, minor, code) in [
+            ("₹1,25,000.00", 12_500_000, "INR"),
+            ("Rs. 50", 5_000, "INR"),
+            ("$1,250", 125_000, "USD"),
+            ("$10.00 (9,20 €)", 1_000, "USD"),
+        ] {
+            assert_eq!(first_amount(text), Some((minor, code.into())), "{text}");
+        }
+    }
+
+    #[test]
+    fn minor_units() {
         assert_eq!(to_minor("1,250.00"), Some(125_000));
         assert_eq!(to_minor("750.0"), Some(75_000));
         assert_eq!(to_minor("18"), Some(1_800));
