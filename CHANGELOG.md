@@ -5,6 +5,7 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [Unreleased]
 
 - **The command bar forgives a typo and stops guessing wildly.** "calender" finds Calendar, "wifi" no longer finds "What's using this file", "new note" opens Notes, "lock" locks the computer first, and "remind me to stretch" fills in a time you can change.
+- Calendar's day names line up with their columns on Linux, and an email account without a calendar is no longer listed as one. Esc closes a new event you haven't typed in, and saving one shows its calendar again if you had hidden it. Three events at once show their names instead of "Lu…".
 
 ## [0.3.19](docs/releases/v0.3.19.md)
 
