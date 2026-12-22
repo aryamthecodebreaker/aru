@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.19](docs/releases/v0.3.19.md)
+
+- **Less work while Aru just sits there.** The pill redraws only when something changes, and Aru no longer pushes its own memory out every 10 minutes. The "needs you" lamp is a small light again, not a large blob.
 - **Answer Claude's questions from the notch.** When Claude Code asks you to choose something, pick an answer or type your own right there. When it has a plan ready, read it, start it, or send it back with what to change. The terminal asks at the same time, and whichever you answer first counts.
 - **Allow or Deny Codex too.** Turn on **Approve Codex from the notch** in Settings (or **Connect Codex** in Agents), then trust Aru's hooks when Codex asks you to review them.
 - **Show terminal.** Every Claude Code session, and Codex once connected, has a button that brings its window to the front: the right tab in Windows Terminal, Terminal and iTerm2, or the editor or app it runs in. On Linux this needs X11.

@@ -28,9 +28,9 @@ on:
         type: boolean
         default: true
       mac_runner:
-        description: Mac runner (try macos-15-intel when Apple-silicon runners are short)
+        description: Mac runner (macos-latest is Apple silicon, but often has a queue of hours)
         type: string
-        default: macos-latest
+        default: macos-15-intel
 
 permissions:
   contents: write
@@ -215,7 +215,7 @@ jobs:
     name: Mac disk image
     # GitHub sometimes runs out of Apple-silicon runners; a by-hand run can
     # build the same universal app on an Intel one instead.
-    runs-on: ${{ inputs.mac_runner || 'macos-latest' }}
+    runs-on: ${{ inputs.mac_runner || 'macos-15-intel' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
