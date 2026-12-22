@@ -61,7 +61,7 @@ fn money_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     re(
         &R,
-        r"(\b(?:Rs\.?|INR|US\$|USD|EUR|GBP)|[₹$€£])\s*\*?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
+        r"(\b(?:Rs\.?|INR|US\$|CA?\$|AU?\$|NZ\$|HK\$|S\$|CAD|AUD|NZD|HKD|SGD|CHF|USD|EUR|GBP)|[₹$€£])\s*\*?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
     )
 }
 
@@ -71,7 +71,13 @@ pub fn currency_code(marker: &str) -> &'static str {
         "$" | "US$" | "USD" => "USD",
         "€" | "EUR" => "EUR",
         "£" | "GBP" => "GBP",
-        _ => "INR",
+        "C$" | "CA$" | "CAD" => "CAD",
+        "A$" | "AU$" | "AUD" => "AUD",
+        "NZ$" | "NZD" => "NZD",
+        "HK$" | "HKD" => "HKD",
+        "S$" | "SGD" => "SGD",
+        "CHF" => "CHF",
+        _ => "XXX",
     }
 }
 
@@ -425,6 +431,17 @@ fn parse_any(e: &Email) -> Option<Parsed> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dollar_prefix_selects_currency() {
+        for (marker, code) in [("C$", "CAD"), ("AU$", "AUD"), ("A$", "AUD"), ("$", "USD"), ("US$", "USD")] {
+            let body = format!("Total {marker} 20");
+            let receipt = p("Demo <shop@example.invalid>", "Your receipt", &body).unwrap();
+            assert_eq!(receipt.amount_minor, 2000);
+            assert_eq!(receipt.currency, code);
+        }
+        assert_eq!(currency_code("unknown"), "XXX");
+    }
 
     fn p(from: &str, subject: &str, body: &str) -> Option<Parsed> {
         parse(&Email { from, subject, body })
