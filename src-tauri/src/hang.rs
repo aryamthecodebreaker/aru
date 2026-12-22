@@ -13,6 +13,12 @@
 //! After 60 s it ends with exit code 3, and the watchdog starts a fresh copy.
 //! That last step avoids anything that could wait on the stuck main thread.
 //!
+//! 22 Dec 2026: six of seven stalls on 0.3.14 and 0.3.15 ended by
+//! themselves. In all three dumps kept from that morning, soon after the PC
+//! woke up, the main thread sat inside GetMessageW using no CPU while the
+//! other threads ran, so it wasn't busy in Aru's code. A dump can't say what
+//! the kernel was waiting for, so the log now does, and how long it took.
+//!
 //! Time is counted in ticks of `thread::sleep`, which doesn't run while the
 //! PC sleeps, so a long sleep never looks like a hang.
 
@@ -54,7 +60,27 @@ pub fn tick(silent: &mut u32, answered: bool) -> Act {
     }
 }
 
+/// Windows' own name for what a waiting thread waits on (KWAIT_REASON), for
+/// the ones that tell a stall's causes apart.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn wait_name(reason: u32) -> &'static str {
+    match reason {
+        2 | 9 => "memory read back from disk",
+        5 | 12 => "suspended",
+        6 | 13 => "a message or an object",
+        16 | 17 => "another process",
+        27 => "a kernel resource lock",
+        28 | 34 | 35 => "a kernel lock",
+        _ => "other",
+    }
+}
+
 pub fn start(app: AppHandle) {
+    #[cfg(windows)]
+    // SAFETY: no arguments. (Called on the main thread, from setup.)
+    let main_id = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+    #[cfg(not(windows))]
+    let main_id = 0;
     let _ = std::thread::Builder::new().name("aru-hang-watch".into()).spawn(move || {
         let answered = Arc::new(AtomicU64::new(0));
         let mut sent = 0u64;
@@ -62,6 +88,9 @@ pub fn start(app: AppHandle) {
         loop {
             std::thread::sleep(TICK);
             let ok = answered.load(Ordering::SeqCst) >= sent;
+            if ok && silent >= DUMP_AFTER {
+                crate::life::log(&format!("main thread answers again after about {} s", silent as u64 * TICK.as_secs()));
+            }
             match tick(&mut silent, ok) {
                 Act::Ping => {
                     sent += 1;
@@ -71,10 +100,13 @@ pub fn start(app: AppHandle) {
                 }
                 Act::Wait => {}
                 Act::Dump => {
+                    // Before the dump, which can take half a minute.
+                    let waiting = main_state(main_id);
                     let saved = dump();
                     crate::life::log(&format!(
-                        "main thread not responding for {} s{}",
+                        "main thread not responding for {} s{}{}",
                         DUMP_AFTER as u64 * TICK.as_secs(),
+                        waiting.map(|w| format!("; {w}")).unwrap_or_default(),
                         saved.map(|p| format!("; saved {p}")).unwrap_or_default()
                     ));
                 }
@@ -108,6 +140,65 @@ fn end_now() -> ! {
 #[cfg(not(windows))]
 fn end_now() -> ! {
     std::process::exit(EXIT_HUNG)
+}
+
+/// What the main thread is doing, from the kernel's own list: "waiting for a
+/// kernel lock (28)". Asks nothing of the window system, which may be what's
+/// stuck.
+#[cfg(windows)]
+fn main_state(thread: u32) -> Option<String> {
+    use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation};
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::System::WindowsProgramming::{SYSTEM_PROCESS_INFORMATION, SYSTEM_THREAD_INFORMATION};
+    const WAITING: u32 = 5;
+    let (entry, row) = (size_of::<SYSTEM_PROCESS_INFORMATION>(), size_of::<SYSTEM_THREAD_INFORMATION>());
+    // The list grows while it's read: ask again with more room.
+    let mut buf: Vec<u8> = vec![0; 1 << 20];
+    let mut len = 0u32;
+    // SAFETY: the buffer's real size is passed.
+    while unsafe { NtQuerySystemInformation(SystemProcessInformation, buf.as_mut_ptr().cast(), buf.len() as u32, &mut len) }.is_err() {
+        if buf.len() >= 16 << 20 {
+            return None;
+        }
+        buf = vec![0; buf.len() * 2];
+    }
+    // SAFETY: no arguments.
+    let me = unsafe { GetCurrentProcessId() };
+    let mut at = 0usize;
+    loop {
+        if at + entry > buf.len() {
+            return None;
+        }
+        // SAFETY: in bounds, checked above; the struct is plain data.
+        let p: SYSTEM_PROCESS_INFORMATION = unsafe { buf.as_ptr().add(at).cast::<SYSTEM_PROCESS_INFORMATION>().read_unaligned() };
+        if p.UniqueProcessId.0 as usize as u32 == me {
+            for i in 0..p.NumberOfThreads as usize {
+                let off = at + entry + i * row;
+                if off + row > buf.len() {
+                    return None;
+                }
+                // SAFETY: in bounds, checked above; the struct is plain data.
+                let t: SYSTEM_THREAD_INFORMATION = unsafe { buf.as_ptr().add(off).cast::<SYSTEM_THREAD_INFORMATION>().read_unaligned() };
+                if t.ClientId.UniqueThread.0 as usize as u32 == thread {
+                    return Some(if t.ThreadState == WAITING {
+                        format!("waiting for {} ({})", wait_name(t.WaitReason), t.WaitReason)
+                    } else {
+                        format!("not waiting (state {})", t.ThreadState)
+                    });
+                }
+            }
+            return None;
+        }
+        if p.NextEntryOffset == 0 {
+            return None;
+        }
+        at += p.NextEntryOffset as usize;
+    }
+}
+
+#[cfg(not(windows))]
+fn main_state(_thread: u32) -> Option<String> {
+    None
 }
 
 /// A small dump of this process (threads and their stacks, no heap) in
@@ -160,6 +251,26 @@ mod tests {
         assert_eq!(acts[(DUMP_AFTER - 1) as usize], Act::Dump);
         assert_eq!(*acts.last().unwrap(), Act::Exit);
         assert!(acts[..(EXIT_AFTER - 1) as usize].iter().all(|a| *a != Act::Exit));
+    }
+
+    /// Reads the real list: a thread parked on a channel is found, waiting.
+    #[cfg(windows)]
+    #[test]
+    fn says_what_a_thread_waits_for() {
+        let (id_tx, id_rx) = std::sync::mpsc::channel();
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        let t = std::thread::spawn(move || {
+            // SAFETY: no arguments.
+            id_tx.send(unsafe { windows::Win32::System::Threading::GetCurrentThreadId() }).unwrap();
+            let _ = wait.recv();
+        });
+        let id = id_rx.recv().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let state = main_state(id).expect("the thread is in the list");
+        assert!(state.starts_with("waiting for "), "{state}");
+        drop(stop);
+        t.join().unwrap();
+        assert_eq!(main_state(0), None);
     }
 
     #[test]

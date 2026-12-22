@@ -173,8 +173,13 @@ fn save(conn: &mut Connection, path: &str, offset: u64, chunk: &Chunk) -> rusqli
 /// Read whatever is new in every recent log. The database lock is only held
 /// while writing each file's totals, never while reading the logs.
 pub fn index(db: &std::sync::Mutex<Connection>) {
-    let Some(dir) = logs_dir() else { return };
-    for (path, len) in recent_logs(&dir) {
+    if let Some(dir) = logs_dir() {
+        index_dir(db, &dir);
+    }
+}
+
+fn index_dir(db: &std::sync::Mutex<Connection>, dir: &Path) {
+    for (path, len) in recent_logs(dir) {
         let key = path.to_string_lossy().to_string();
         let (offset, last_id): (u64, Option<String>) = {
             let Ok(c) = db.lock() else { return };
@@ -188,7 +193,12 @@ pub fn index(db: &std::sync::Mutex<Connection>) {
         };
         // Shrunk means rewritten: start over is wrong (totals would double),
         // so just follow the new end.
-        if len <= offset {
+        if len < offset {
+            let Ok(mut c) = db.lock() else { return };
+            let _ = save(&mut c, &key, len, &Chunk { last_id, ..Default::default() });
+            continue;
+        }
+        if len == offset {
             continue;
         }
         let Ok(mut f) = fs::File::open(&path) else { continue };
@@ -197,23 +207,19 @@ pub fn index(db: &std::sync::Mutex<Connection>) {
         }
         // Stop at the last complete line; a half-written line is read next time.
         let mut reader = BufReader::new(f);
+        // One line in memory at a time: the first pass over a long session's
+        // log can be hundreds of megabytes.
         let mut consumed = 0u64;
-        let mut lines = vec![];
-        let mut buf = String::new();
-        loop {
-            buf.clear();
-            match reader.read_line(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if !buf.ends_with('\n') {
-                        break;
-                    }
-                    consumed += n as u64;
-                    lines.push(std::mem::take(&mut buf));
-                }
+        let lines = std::iter::from_fn(|| {
+            let mut buf = String::new();
+            let n = reader.read_line(&mut buf).ok()?;
+            if !buf.ends_with('\n') {
+                return None;
             }
-        }
-        let chunk = scan(lines.into_iter(), last_id);
+            consumed += n as u64;
+            Some(buf)
+        });
+        let chunk = scan(lines, last_id);
         let Ok(mut c) = db.lock() else { return };
         let _ = save(&mut c, &key, offset + consumed, &chunk);
     }
@@ -337,6 +343,30 @@ mod tests {
         let c2 = scan(vec![line("m2", "2026-12-03T10:01:02Z", cwd, 9, true)].into_iter(), Some("m2".into()));
         let v2 = c2.usage.values().next().unwrap();
         assert_eq!((v2.messages, v2.tool_calls, v2.output), (0, 1, 0));
+    }
+
+    #[test]
+    fn a_rewritten_shorter_log_is_followed_from_its_new_end() {
+        let dir = std::env::temp_dir().join(format!("aru-claude-stats-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("a.jsonl");
+        let c = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&c).unwrap();
+        let db = std::sync::Mutex::new(c);
+        let total = || db.lock().unwrap().query_row("SELECT COALESCE(SUM(messages),0) FROM claude_usage", [], |r| r.get::<_, i64>(0)).unwrap();
+        let row = |id: &str| line(id, "2026-12-03T10:00:00Z", "/p", 5, false) + "\n";
+
+        // The last line is still being written: it waits for the next pass.
+        fs::write(&log, row("m1") + &row("m2") + &row("m3") + "{\"type\"").unwrap();
+        index_dir(&db, &dir);
+        assert_eq!(total(), 3);
+        fs::write(&log, row("m3")).unwrap();
+        index_dir(&db, &dir);
+        assert_eq!(total(), 3, "nothing counted twice");
+        fs::write(&log, row("m3") + &row("m4")).unwrap();
+        index_dir(&db, &dir);
+        assert_eq!(total(), 4, "new messages count straight away");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
