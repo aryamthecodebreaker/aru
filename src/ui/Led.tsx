@@ -60,7 +60,9 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
     const resize = () => {
       const dpr = window.devicePixelRatio || 1;
       width = canvas.clientWidth;
-      fit = Math.max(1, Math.floor(width / dot));
+      // clientWidth is rounded, so a sign sized to its text can read as up to
+      // half a pixel too narrow: without this it would crawl for no reason.
+      fit = Math.max(1, Math.floor((width + 0.5) / dot));
       canvas.width = Math.round(fit * dot * dpr);
       canvas.height = Math.round(7 * dot * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
