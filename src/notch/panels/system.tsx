@@ -479,14 +479,14 @@ function StartupView() {
       <div className="row">
         <p className="faint grow">
           {list.data
-            ? `${on} of ${items.length} open when you sign in. Changes match Task Manager and take effect next sign-in.`
+            ? `${on} of ${items.length} open when you sign in.${IS_LINUX ? " Changes take effect next sign-in." : " Changes match Task Manager and take effect next sign-in."}`
             : "Reading start-up apps…"}
         </p>
         {settingsBtn}
       </div>
       {(err || list.error) && <Notice>{err ?? list.error}</Notice>}
       {list.data && items.length === 0 && (
-        <p className="muted">Nothing else starts with Windows.</p>
+        <p className="muted">Nothing else starts {IS_LINUX ? "when you sign in" : "with Windows"}.</p>
       )}
       <ul className="list">
         {items.map((it) => (
@@ -524,7 +524,7 @@ function StartupView() {
                 onChange={(v) => {
                   if (!it.can_change) {
                     setErr(
-                      `${it.name} starts for every user, so changing it needs an administrator. Use Task Manager › Startup apps.`,
+                      `${it.name} starts for every user, so changing it needs an administrator. ${IS_LINUX ? "Use your system's startup settings." : "Use Task Manager › Startup apps."}`,
                     );
                     return;
                   }
@@ -685,7 +685,7 @@ export function ControlsPanel() {
           <h2 className="bay-h">Keep awake</h2>
           <p className="faint">
             {a === 0
-              ? `Screen and ${IS_MAC ? "Mac" : "PC"} sleep as usual.`
+              ? `Screen and ${IS_MAC ? "Mac" : IS_LINUX ? "computer" : "PC"} sleep as usual.`
               : a === -1
                 ? "Staying awake until you turn it off."
                 : `Staying awake, ${relative(a * 1000, now).replace("in ", "")} left.`}

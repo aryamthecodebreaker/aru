@@ -40,6 +40,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - End task checks every process first, so a refusal never comes after some have already ended. Switching a startup app off on Linux leaves its menu entries as they were.
 - Files dropped on the notch while Shelf's file picker is open stay on the shelf, and undoing Clear shelf keeps what you added since. Notes counts words in Chinese, Japanese and Thai.
 - The privacy page lists what Share mouse sends on your own network.
+- On Mac and Linux, start-up apps, Keep awake, File in use and Zoom no longer talk about Windows, Task Manager or the wrong keys.
 
 ## [0.3.18](docs/releases/v0.3.18.md)
 
