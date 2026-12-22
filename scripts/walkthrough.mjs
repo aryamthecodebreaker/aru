@@ -183,7 +183,10 @@ try {
     console.log(`TYPING  before "${notepad}", after "${now}"`);
     if (now !== notepad) problem("typing", `the keyboard went to "${now}", not back to "${notepad}"`);
     paper.kill();
-    execFileSync("taskkill", ["/IM", "notepad.exe", "/F"], { stdio: "ignore" });
+    try {
+      // The new Notepad runs apart from the process that was started.
+      execFileSync("taskkill", ["/IM", "notepad.exe", "/F"], { stdio: "ignore" });
+    } catch {} // It was the same one: already closed.
   } catch (e) {
     problem("typing", e.message.split("\n")[0]);
     desktop("shot", `${OUT}/04-typing-stuck.jpg`);
