@@ -78,7 +78,7 @@ export function MailPanel() {
           <li className="empty faint">{(latestMail.loading && !latestMail.messages) || mail.state === "checking"
               ? "Loading your mail…"
               : mail.state === "unavailable"
-                ? "Mail couldn't be checked. See the accounts on the left."
+                ? whyNoMail(accounts, unread)
                 : total
                   ? "Couldn't load the messages. Open your inbox to see them."
                   : "Nothing unread. Nice."}</li>
@@ -87,6 +87,19 @@ export function MailPanel() {
     </div>
   );
 }
+
+/** Why no account could be checked: the reason itself when they all share
+ *  one, else a pointer to the account rows, which each have their own. */
+export function whyNoMail(accounts: Pick<Account, "email" | "needs_auth">[], unread: { account: string; error?: string | null }[]): string {
+  const reasons = new Set(accounts.map((a) => {
+    const error = unread.find((u) => u.account === a.email)?.error;
+    return error ? friendlySyncError(error) : a.needs_auth ? SIGNED_OUT : "";
+  }));
+  const [only] = reasons;
+  return reasons.size === 1 && only ? only : "Mail couldn't be checked. Click an account on the left to fix it.";
+}
+
+const SIGNED_OUT = "Google signed Aru out of this account. Sign in again to keep it syncing.";
 
 /** Signing in again fixes a Google account that can't sync (expired sign-in,
  *  a permission left unticked), unless the problem is only the network. */
@@ -108,7 +121,7 @@ function AccountRow({ account: a, error, primary }: { account: Account; error?: 
     setWhy(undefined);
   }, [a.needs_auth, error]);
   const action = rowAction(a, error);
-  const reason = error ? friendlySyncError(error) : a.needs_auth ? "Google signed Aru out of this account." : undefined;
+  const reason = error ? friendlySyncError(error) : a.needs_auth ? SIGNED_OUT : undefined;
   const label =
     state === "busy" ? "Finish in your browser…"
     : state === "done" ? "Signed in"

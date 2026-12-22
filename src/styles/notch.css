@@ -641,6 +641,7 @@ button.ver:not(.ready):hover:not(:disabled) {
   object-fit: contain;
 }
 .cmd-title {
+  font-family: var(--font), var(--font-emoji);
   flex: 1;
   font-size: 13.5px;
 }

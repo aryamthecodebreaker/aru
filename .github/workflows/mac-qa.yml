@@ -109,7 +109,7 @@ jobs:
           ui move 0.5 10; sleep 3; shot 02-board-hover
           ui move 0.5 900; sleep 2; shot 03-board-closed
           # Every panel through the command bar
-          for p in "Home" "Agents" "Now playing" "Volume" "Mail" "Calendar" "Money" "AI usage" "Clipboard" "Downloads" "Quick controls" "Shelf" "Image converter" "Timers" "System" "Screen time" "Weather" "Links" "Emoji" "Colour picker" "LED message" "Sounds" "Scratchpad" "Notes" "Snippets"; do
+          for p in "Home" "Agents" "Now playing" "Volume" "Mail" "Calendar" "Money" "AI usage" "Clipboard" "Downloads" "Quick controls" "Shelf" "Image converter" "Timers" "System" "Screen time" "Weather" "Links" "Emoji" "Colour picker" "LED message" "Sounds" "Scratchpad" "Notes"; do
             ui key 49 80000; sleep 1.5
             ui type "$p"; sleep 1
             n=$(echo "$p" | tr ' A-Z' '-a-z')

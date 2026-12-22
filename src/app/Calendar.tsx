@@ -185,7 +185,7 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
             <i style={{ background: mineOn ? MY_COLOR : "transparent", borderColor: MY_COLOR }} />
             <span className="truncate">My events</span>
           </button>
-          {(accounts.data ?? []).map((a) => {
+          {(accounts.data ?? []).filter(hasCalendar).map((a) => {
             const on = !hidden.includes(a.email);
             return (
               <button
@@ -310,7 +310,14 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
         </div>
       </div>
       {sel && <EventCard e={sel} onClose={() => setSel(null)} onEdit={myEventId(sel) !== null ? () => void editSel(sel) : undefined} />}
-      {editing && <EventEditor initial={editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <EventEditor
+          initial={editing}
+          onClose={() => setEditing(null)}
+          // A calendar you just added to shows again, or the event looks lost.
+          onSaved={(to) => void (hidden.includes(to) && setHidden(hidden.filter((h) => h !== to)))}
+        />
+      )}
       {enabling && (
         <EnableCalendar
           accounts={accounts.data ?? []}
@@ -362,14 +369,15 @@ function typingInDialog(target: EventTarget | null): boolean {
   );
 }
 
-function useEscape(onClose: () => void) {
+/** `untouched`: nothing typed yet, so Escape closes it from a text box too. */
+function useEscape(onClose: () => void, untouched = false) {
   useEffect(() => {
     const k = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape" && !typingInDialog(ev.target)) onClose();
+      if (ev.key === "Escape" && (untouched || !typingInDialog(ev.target))) onClose();
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [onClose]);
+  }, [onClose, untouched]);
 }
 
 const SAVE_TO_KEY = "aru.eventSaveTo";
@@ -383,8 +391,7 @@ function pickSaveTo(googles: Account[]): string {
 }
 
 /** Add or change one of the user's own events. */
-function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => void }) {
-  useEscape(onClose);
+function EventEditor({ initial, onClose, onSaved }: { initial: MyEvent; onClose: () => void; onSaved: (to: string) => void }) {
   const s = toInputs(initial.start);
   const e = toInputs(initial.end);
   // An all-day event's end is the midnight after its last day.
@@ -421,6 +428,7 @@ function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => vo
   // A click outside closes an untouched form, but never throws away typing.
   const typed =
     title !== initial.title || link !== initial.link || location !== initial.location || notes !== initial.notes || date !== s.date || endDate !== lastDay || from !== s.time || to !== e.time || allDay !== initial.all_day || repeat !== initial.repeat || color !== (initial.color || MY_COLOR);
+  useEscape(onClose, !typed);
   const length = eventLength(date, from, to);
 
   const save = async () => {
@@ -438,6 +446,7 @@ function EventEditor({ initial, onClose }: { initial: MyEvent; onClose: () => vo
         await api.myEventSave({ ...initial, title, start, end, all_day: allDay, link, location, notes, color: color === MY_COLOR ? "" : color, repeat });
         if (!editing) localStorage.setItem(SAVE_TO_KEY, MY_EVENTS);
       }
+      onSaved(target);
       onClose();
     } catch (x) {
       const t = errText(x);
