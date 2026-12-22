@@ -60,7 +60,7 @@ mod imp {
     use super::*;
     use crate::startup::approved_off;
     use windows::core::PCWSTR;
-    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
     use windows::Win32::System::Registry::{
         RegCloseKey, RegCreateKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW,
         RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE,
@@ -126,12 +126,13 @@ mod imp {
             {
                 return out;
             }
+            // The longest name Windows allows, and far more than any command line.
+            let mut name = vec![0u16; 16_384];
+            let mut buf = vec![0u8; 65_536];
             for i in 0..512u32 {
-                let mut name = [0u16; 512];
                 let mut nlen = name.len() as u32;
                 let mut kind = REG_VALUE_TYPE::default();
-                let mut data = vec![0u8; 8192];
-                let mut dlen = data.len() as u32;
+                let mut dlen = buf.len() as u32;
                 let r = RegEnumValueW(
                     key,
                     i,
@@ -139,14 +140,17 @@ mod imp {
                     &mut nlen,
                     None,
                     Some(&mut kind.0),
-                    Some(data.as_mut_ptr()),
+                    Some(buf.as_mut_ptr()),
                     Some(&mut dlen),
                 );
+                // Even longer: skip this one, not the ones after it.
+                if r == ERROR_MORE_DATA {
+                    continue;
+                }
                 if r != ERROR_SUCCESS {
                     break;
                 }
-                data.truncate(dlen as usize);
-                out.push((String::from_utf16_lossy(&name[..nlen as usize]), kind, data));
+                out.push((String::from_utf16_lossy(&name[..nlen as usize]), kind, buf[..dlen as usize].to_vec()));
             }
             let _ = RegCloseKey(key);
         }
@@ -422,16 +426,37 @@ mod imp {
         let dir = user_dir().ok_or("no home folder")?;
         let mine = dir.join(id);
         let text = std::fs::read_to_string(&mine).or_else(|_| std::fs::read_to_string(PathBuf::from("/etc/xdg/autostart").join(id))).map_err(|_| "That startup app is gone.".to_string())?;
-        let mut lines: Vec<String> = text
-            .lines()
-            .filter(|l| !l.trim_start().starts_with("Hidden=") && !l.trim_start().starts_with("X-GNOME-Autostart-enabled="))
-            .map(str::to_string)
-            .collect();
-        let at = lines.iter().position(|l| l.trim() == "[Desktop Entry]").map(|i| i + 1).unwrap_or(0);
-        lines.insert(at, format!("Hidden={}", !on));
-        lines.insert(at + 1, format!("X-GNOME-Autostart-enabled={on}"));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        std::fs::write(&mine, lines.join("\n") + "\n").map_err(|e| e.to_string())
+        std::fs::write(&mine, switched(&text, on)).map_err(|e| e.to_string())
+    }
+
+    /// A .desktop file's text with the app switched on or off. Other sections
+    /// (its menu actions) have keys of the same names and are left alone.
+    pub(super) fn switched(text: &str, on: bool) -> String {
+        const MAIN: &str = "[Desktop Entry]";
+        let ours = format!("Hidden={}\nX-GNOME-Autostart-enabled={on}\n", !on);
+        let (mut out, mut section, mut done) = (String::new(), String::new(), false);
+        for l in text.lines() {
+            let t = l.trim();
+            if t.starts_with('[') {
+                section = t.to_string();
+            }
+            let key = t.split('=').next().unwrap_or("").trim();
+            if section == MAIN && t.contains('=') && matches!(key, "Hidden" | "X-GNOME-Autostart-enabled") {
+                continue;
+            }
+            out += l;
+            out.push('\n');
+            if t == MAIN && !done {
+                out += &ours;
+                done = true;
+            }
+        }
+        if done {
+            out
+        } else {
+            format!("{MAIN}\n{ours}{out}")
+        }
     }
 
     /// GNOME Tweaks or KDE's Autostart page when installed, else the folder.
@@ -479,6 +504,18 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn switching_touches_only_the_main_section() {
+        let f = "# made by an app\n[Desktop Entry]\nName=App\nHidden=false\n\n[Desktop Action New]\nName=New\nHidden=true\n";
+        assert_eq!(
+            imp::switched(f, false),
+            "# made by an app\n[Desktop Entry]\nHidden=true\nX-GNOME-Autostart-enabled=false\nName=App\n\n[Desktop Action New]\nName=New\nHidden=true\n"
+        );
+        assert_eq!(imp::switched(&imp::switched(f, false), true), imp::switched(f, true));
+        assert_eq!(imp::switched("", true), "[Desktop Entry]\nHidden=false\nX-GNOME-Autostart-enabled=true\n");
+    }
 
     #[test]
     fn exe_from_run_command() {

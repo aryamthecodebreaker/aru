@@ -118,13 +118,13 @@ pub fn is_private(exclude_marker: bool, can_include: Option<Option<u32>>) -> boo
 
 #[cfg(windows)]
 pub mod win {
-    use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+    use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
     use windows::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
         OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
     };
     use windows::core::w;
-    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 
     const CF_UNICODETEXT: u32 = 13;
 
@@ -154,6 +154,9 @@ pub mod win {
         let can_include = has(fmt).then(|| {
             let h = GetClipboardData(fmt).ok()?;
             let g = HGLOBAL(h.0);
+            if GlobalSize(g) < std::mem::size_of::<u32>() {
+                return None;
+            }
             let p = GlobalLock(g) as *const u32;
             if p.is_null() {
                 return None;
@@ -183,11 +186,11 @@ pub mod win {
                 if p.is_null() {
                     return None;
                 }
-                let mut len = 0usize;
-                while *p.add(len) != 0 && len < 2_000_000 {
-                    len += 1;
-                }
-                let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+                // The app that copied may not have ended its text with a zero.
+                let max = (GlobalSize(g) / 2).min(2_000_000);
+                let all = std::slice::from_raw_parts(p, max);
+                let len = all.iter().position(|c| *c == 0).unwrap_or(max);
+                let s = String::from_utf16_lossy(&all[..len]);
                 let _ = GlobalUnlock(g);
                 Some(s)
             })();
@@ -207,11 +210,16 @@ pub mod win {
                 let g = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2).map_err(|e| e.to_string())?;
                 let p = GlobalLock(g) as *mut u16;
                 if p.is_null() {
+                    let _ = GlobalFree(Some(g));
                     return Err("could not lock memory".to_string());
                 }
                 std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
                 let _ = GlobalUnlock(g);
-                SetClipboardData(CF_UNICODETEXT, Some(HANDLE(g.0))).map_err(|e| e.to_string())?;
+                // Windows owns the memory only once this succeeds.
+                if let Err(e) = SetClipboardData(CF_UNICODETEXT, Some(HANDLE(g.0))) {
+                    let _ = GlobalFree(Some(g));
+                    return Err(e.to_string());
+                }
                 Ok(())
             })();
             let _ = CloseClipboard();

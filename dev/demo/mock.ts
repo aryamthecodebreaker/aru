@@ -546,7 +546,7 @@ Object.assign(responses, {
   money_override: () => null,
   account_remove: (a: any) => { ACCOUNTS.splice(ACCOUNTS.findIndex((x) => x.email === a.email) >>> 0, 1); void emit("accounts:changed", null); return null; },
   account_set_calendar: (a: any) => { const x = ACCOUNTS.find((y) => y.email === a.email); if (x) x.has_calendar = true; return null; },
-  weather_set_place: (a: any) => { SETTINGS["weather.place"] = a.place.name; return null; },
+  weather_set_place: (a: any) => { SETTINGS["weather.place"] = JSON.stringify(a.place); return null; },
   vault_add: () => null,
   vault_remove: () => null,
   vault_write: () => null,
@@ -584,7 +584,7 @@ if (new URLSearchParams(location.search).has("signedout")) {
   const B2 = ACCOUNTS[1];
   B2.kind = "google";
   B2.needs_auth = true;
-  const ml = responses.mail_list!, ce = responses.calendar_events!, mu = responses.mail_unread!;
+  const ml = responses.mail_list!, ce = responses.calendar_events!, mu = responses.mail_unread!, cs = responses.calendar_status!;
   responses.mail_list = (a) => ({ ...(ml(a) as object), errors: { [B2.email]: "SIGN_IN_AGAIN" } });
   responses.calendar_events = (a) => ({ ...(ce(a) as object), errors: { [B2.email]: "SIGN_IN_AGAIN" } });
   responses.mail_unread = (a) => (mu(a) as any[]).map((u) => (u.account === B2.email ? { ...u, error: "SIGN_IN_AGAIN" } : u));
@@ -594,6 +594,7 @@ if (new URLSearchParams(location.search).has("signedout")) {
     responses.mail_list = ml;
     responses.calendar_events = ce;
     responses.mail_unread = mu;
+    responses.calendar_status = cs;
     return B2.email;
   };
 }

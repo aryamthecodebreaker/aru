@@ -9,7 +9,7 @@ name: Soak
 
 on:
   pull_request:
-    paths: ["src-tauri/**", "src/**", "scripts/soak-*", ".github/workflows/soak.yml"]
+    paths: ["src-tauri/**", "src/**", "scripts/soak-*", "scripts/media-session.ps1", ".github/workflows/soak.yml"]
   push:
     branches: [main]
   schedule:
@@ -72,6 +72,7 @@ jobs:
         run: |
           $p = Start-Process -FilePath src-tauri/target/release/aru.exe -ArgumentList "--soak","6000" -Wait -PassThru -RedirectStandardOutput soak.json -NoNewWindow
           Get-Content soak.json -Raw | Write-Host
+          if ($p.ExitCode -ne 0) { throw "aru --soak exited $($p.ExitCode)" }
           $r = Get-Content soak.json -Raw | ConvertFrom-Json
           $md = "### Pollers (``aru --soak``)`n`n| Reader | Calls | Grew (KB) | Handles | GDI | USER | Per day at real pace (MB) | Handles per day |`n|---|---|---|---|---|---|---|---|`n"
           $bad = @()
@@ -85,7 +86,9 @@ jobs:
 
       - name: App (30 minutes)
         shell: powershell
-        run: scripts/soak-app.ps1 -Exe src-tauri/target/release/aru.exe -Minutes ${{ github.event.inputs.minutes || '30' }}
+        env:
+          MINUTES: ${{ github.event.inputs.minutes || '30' }}
+        run: scripts/soak-app.ps1 -Exe src-tauri/target/release/aru.exe -Minutes ([int]$env:MINUTES)
 
   release:
     name: Soak a published release
@@ -98,7 +101,8 @@ jobs:
       - name: Install the release (updates blocked)
         shell: powershell
         run: |
-          $v = "${{ github.event.inputs.release }}"
+          $v = $env:RELEASE
+          if ($v -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "not a version: $v" }
           gh release download "v$v" -R ${{ github.repository }} -p "Aru_${v}_x64-setup.exe" -D $env:RUNNER_TEMP
           Start-Process "$env:RUNNER_TEMP\Aru_${v}_x64-setup.exe" -ArgumentList "/S" -Wait
           Start-Sleep 5
@@ -110,9 +114,12 @@ jobs:
           "EXE=$exe" | Out-File -Append $env:GITHUB_ENV
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.event.inputs.release }}
 
       # Only the app soak: releases before 0.3.6 have no --soak (an unknown
       # flag starts the full app, which never exits).
       - name: App
         shell: powershell
-        run: scripts/soak-app.ps1 -Exe $env:EXE -Minutes ${{ github.event.inputs.minutes || '30' }}
+        env:
+          MINUTES: ${{ github.event.inputs.minutes || '30' }}
+        run: scripts/soak-app.ps1 -Exe $env:EXE -Minutes ([int]$env:MINUTES)

@@ -112,6 +112,10 @@ pub fn set(scope: &str, old_name: Option<&str>, var: Option<Var>, log_dir: &Path
             return Err(format!("There's already a variable called {}", v.name));
         }
     }
+    // These end up in a .reg file imported as administrator.
+    if old_name.is_some_and(|o| o.chars().any(char::is_control)) || var.as_ref().is_some_and(|v| v.value.contains('\0')) {
+        return Err("That contains characters Windows can't store".into());
+    }
     let mut lines = Vec::new();
     let mut changes = Vec::new();
     if let Some(o) = old_name {
@@ -129,7 +133,7 @@ pub fn set(scope: &str, old_name: Option<&str>, var: Option<Var>, log_dir: &Path
         return Ok(());
     }
     if scope == "system" {
-        let tmp = std::env::temp_dir().join(format!("aru-env-{}.reg", std::process::id()));
+        let tmp = super::temp_path("env", "reg");
         // reg.exe reads .reg files as UTF-16 with a BOM most reliably.
         let text = super::registry_viewer::file(SYSTEM_KEY, &lines);
         let mut bytes = vec![0xFF, 0xFE];
@@ -173,15 +177,6 @@ mod win {
                 return Err(format!("Couldn't open your environment settings ({})", r.0));
             }
             let result = (|| {
-                if let Some(o) = old_name {
-                    if var.map(|v| !v.name.eq_ignore_ascii_case(o)).unwrap_or(true) {
-                        let n = wide(o);
-                        let r = RegDeleteValueW(key, PCWSTR(n.as_ptr()));
-                        if r != ERROR_SUCCESS && r != ERROR_FILE_NOT_FOUND {
-                            return Err(format!("Couldn't remove {o} ({})", r.0));
-                        }
-                    }
-                }
                 if let Some(v) = var {
                     let n = wide(&v.name);
                     let data: Vec<u8> = wide(&v.value).iter().flat_map(|w| w.to_le_bytes()).collect();
@@ -189,6 +184,16 @@ mod win {
                     let r = RegSetValueExW(key, PCWSTR(n.as_ptr()), Some(0), kind, Some(&data));
                     if r != ERROR_SUCCESS {
                         return Err(format!("Couldn't save {} ({})", v.name, r.0));
+                    }
+                }
+                // After the new name is saved, so a failed rename loses nothing.
+                if let Some(o) = old_name {
+                    if var.map(|v| !v.name.eq_ignore_ascii_case(o)).unwrap_or(true) {
+                        let n = wide(o);
+                        let r = RegDeleteValueW(key, PCWSTR(n.as_ptr()));
+                        if r != ERROR_SUCCESS && r != ERROR_FILE_NOT_FOUND {
+                            return Err(format!("Couldn't remove {o} ({})", r.0));
+                        }
                     }
                 }
                 Ok(())

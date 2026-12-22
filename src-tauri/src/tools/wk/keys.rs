@@ -191,20 +191,20 @@ pub struct HookConfig {
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use crate::tools::wk::pump::Pump;
     use std::collections::HashSet;
-    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc::Sender;
     use std::sync::{Mutex, OnceLock};
     use std::time::Instant;
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-    use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
         MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_LWIN, VK_RWIN,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
-        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+        CallNextHookEx, GetForegroundWindow, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, WH_KEYBOARD_LL,
+        WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
     /// Tags on Aru's own key presses. REMAP ones count as real key state
@@ -227,7 +227,7 @@ mod imp {
         fg_app: String,
     }
     static STATE: Mutex<Option<State>> = Mutex::new(None);
-    static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+    static HOOK: Pump = Pump::new("aru-keys");
     /// When the Win key went down alone (ms since START), 0 = not.
     static WIN_DOWN_AT: AtomicU64 = AtomicU64::new(0);
     static WIN_SHOWN: AtomicBool = AtomicBool::new(false);
@@ -453,7 +453,7 @@ mod imp {
             .name("aru-keys-hold".into())
             .spawn(|| loop {
                 std::thread::sleep(std::time::Duration::from_millis(40));
-                if HOOK_THREAD.load(Ordering::SeqCst) == 0 {
+                if !HOOK.running() {
                     continue;
                 }
                 // A missed key-up (Win+L, the PC sleeping, Windows dropping a
@@ -479,29 +479,17 @@ mod imp {
             .ok();
     }
 
-    fn start() {
-        let _ = std::thread::Builder::new().name("aru-keys".into()).spawn(|| unsafe {
-            let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0) else {
-                crate::life::log("keys: keyboard hook refused");
-                return;
-            };
-            HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-            let _ = UnhookWindowsHookEx(hook);
-            HOOK_THREAD.store(0, Ordering::SeqCst);
-        });
-    }
-
-    fn stop() {
-        let tid = HOOK_THREAD.load(Ordering::SeqCst);
-        if tid != 0 {
-            unsafe {
-                let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0));
-            }
+    fn start() -> Result<(), String> {
+        let up = HOOK.start(
+            // SAFETY: the hook is set and removed on the pump's thread, with a static callback.
+            || unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0) }.ok(),
+            |_| false,
+            |hook| drop(unsafe { UnhookWindowsHookEx(hook) }),
+        );
+        if up {
+            Ok(())
+        } else {
+            Err("Windows refused the keyboard hook".into())
         }
     }
 
@@ -515,13 +503,12 @@ mod imp {
                 None => *g = Some(State { cfg, mods: 0, eaten: HashSet::new(), held_maps: Vec::new(), fg: 0, fg_app: String::new() }),
             }
         }
-        let running = HOOK_THREAD.load(Ordering::SeqCst) != 0;
-        if run && !running {
-            start();
-        } else if !run && running {
-            stop();
+        if run {
+            start()
+        } else {
+            HOOK.stop();
+            Ok(())
         }
-        Ok(())
     }
 
     /// Where "hold Win" shows (true) and hides (false) the sheet.
@@ -538,12 +525,22 @@ mod imp {
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::Sender;
 
+    /// Whether the mappings in place are Aru's. They outlive Aru, so this is
+    /// only certain once it has set some itself.
+    static OURS: AtomicBool = AtomicBool::new(false);
+
     pub fn configure(cfg: HookConfig) -> Result<(), String> {
+        // Someone who never set a rule here may have hidutil mappings of their own.
+        if cfg.rules.is_empty() && !OURS.load(Ordering::SeqCst) {
+            return Ok(());
+        }
         let json = hidutil_json(&cfg.rules);
         let out = std::process::Command::new("/usr/bin/hidutil").args(["property", "--set", &json]).output().map_err(|e| e.to_string())?;
         if out.status.success() {
+            OURS.store(!cfg.rules.is_empty(), Ordering::SeqCst);
             Ok(())
         } else {
             Err(String::from_utf8_lossy(&out.stderr).trim().to_string())

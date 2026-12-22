@@ -327,10 +327,12 @@ pub fn value_line(name: &str, value: Option<&str>, expand: bool) -> String {
     let lhs = if name.is_empty() { "@".to_string() } else { format!("\"{}\"", esc(name)) };
     match value {
         None => format!("{lhs}=-"),
-        Some(v) if expand => {
+        // Hex, not text, for a value with a line break too: written as text the
+        // rest of it would be read as more lines of the file.
+        Some(v) if expand || v.chars().any(char::is_control) => {
             let mut b: Vec<u8> = v.encode_utf16().flat_map(|w| w.to_le_bytes()).collect();
             b.extend([0, 0]);
-            hex_line(&format!("{lhs}=hex(2):"), &b)
+            hex_line(&format!("{lhs}=hex({}):", if expand { 2 } else { 1 }), &b)
         }
         Some(v) => format!("{lhs}=\"{}\"", esc(v)),
     }
@@ -554,7 +556,7 @@ fn import_text(text: &str) -> Result<(), String> {
     if parsed.keys.is_empty() {
         return Err("There's nothing to import".into());
     }
-    let tmp = std::env::temp_dir().join(format!("aru-import-{}.reg", std::process::id()));
+    let tmp = super::temp_path("import", "reg");
     write_utf16(&tmp, text)?;
     let r = import(&tmp.to_string_lossy(), parsed.needs_admin);
     let _ = std::fs::remove_file(&tmp);
@@ -567,7 +569,7 @@ fn jump(key: &str) -> Result<(), String> {
     let full = normalise_key(key).ok_or("That isn't a registry key")?;
     let line = value_line("LastKey", Some(&format!("Computer\\{full}")), false);
     let text = file("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Applets\\Regedit", &[line]);
-    let tmp = std::env::temp_dir().join("aru-regjump.reg");
+    let tmp = super::temp_path("regjump", "reg");
     write_utf16(&tmp, &text)?;
     let r = import(&tmp.to_string_lossy(), false);
     let _ = std::fs::remove_file(&tmp);
@@ -591,6 +593,16 @@ mod tests {
     use super::*;
 
     const SAMPLE: &str = "Windows Registry Editor Version 5.00\r\n\r\n; a comment\r\n[HKEY_CURRENT_USER\\Software\\AruTest]\r\n@=\"default \\\"quoted\\\" C:\\\\path\"\r\n\"Count\"=dword:0000000a\r\n\"Bin\"=hex:01,02,ff\r\n\"Path\"=hex(2):25,00,55,00,53,00,45,00,52,00,25,00,00,00\r\n\"Multi\"=hex(7):61,00,00,00,62,00,00,00,00,00\r\n\"Big\"=hex(b):01,00,00,00,\\\r\n  00,00,00,00\r\n\"Gone\"=-\r\n\r\n[-HKEY_LOCAL_MACHINE\\SOFTWARE\\Old]\r\n[HKCU\\Short]\r\n\"Bad\"=dword:zz\r\n";
+
+    #[test]
+    fn a_line_break_in_a_value_cant_add_keys() {
+        let evil = "x\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Evil]\r\n\"a\"=\"1\"";
+        let p = parse(&file("HKEY_CURRENT_USER\\Environment", &[value_line("V", Some(evil), false)]));
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        assert_eq!(p.keys.len(), 1);
+        assert_eq!(p.keys[0].values.len(), 1);
+        assert_eq!((p.keys[0].values[0].kind.as_str(), p.keys[0].values[0].data.as_str()), ("REG_SZ", evil));
+    }
 
     #[test]
     fn parses_every_type() {

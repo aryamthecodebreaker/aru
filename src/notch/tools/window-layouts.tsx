@@ -47,8 +47,12 @@ function WindowLayouts({ flash, fail }: ToolCtx) {
   }, []);
 
   const save = async (key: string, value: string) => {
-    await set(K + key, value);
-    await api.tool("window-layouts", "apply").catch(fail);
+    try {
+      await set(K + key, value);
+      await api.tool("window-layouts", "apply");
+    } catch (e) {
+      fail(e);
+    }
   };
   const useZones = (z: Zone[]) => void save("zones", JSON.stringify(z));
   const snap = (i: number) =>
@@ -122,7 +126,7 @@ function WindowLayouts({ flash, fail }: ToolCtx) {
               min={0}
               max={24}
               value={gap}
-              onChange={(v) => void set(`${K}gap`, String(v))}
+              onChange={(v) => void set(`${K}gap`, String(v)).catch(fail)}
               onCommit={() => void api.tool("window-layouts", "apply").catch(fail)}
             />
             <span className="num muted">{gap} px</span>

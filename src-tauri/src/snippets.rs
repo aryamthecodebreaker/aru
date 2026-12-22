@@ -62,20 +62,19 @@ pub use imp::configure;
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use crate::tools::wk::pump::Pump;
     use std::sync::mpsc::{channel, Sender};
     use std::sync::{Mutex, OnceLock};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-    use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+    use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, GetKeyState, GetKeyboardLayout, SendInput, ToUnicodeEx, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
         KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU,
         VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, PostThreadMessageW,
-        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT,
-        WM_SYSKEYDOWN,
+        CallNextHookEx, GetForegroundWindow, GetWindowThreadProcessId, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT,
+        WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
     };
 
     /// Tag on Aru's own key presses so the hook ignores them.
@@ -87,8 +86,7 @@ mod imp {
         window: isize,
     }
     static TYPED: Mutex<Typed> = Mutex::new(Typed { list: Vec::new(), buf: String::new(), window: 0 });
-    /// Thread id of the running hook thread, 0 when off.
-    static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+    static HOOK: Pump = Pump::new("aru-snippets");
     static TYPER: OnceLock<Mutex<Sender<(usize, String)>>> = OnceLock::new();
 
     fn held(vk: VIRTUAL_KEY) -> bool {
@@ -241,28 +239,14 @@ mod imp {
 
     fn start() {
         typer();
-        let _ = std::thread::Builder::new().name("aru-snippets".into()).spawn(|| unsafe {
-            let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0) else {
-                eprintln!("snippets: keyboard hook refused");
-                return;
-            };
-            HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-            let _ = UnhookWindowsHookEx(hook);
-            HOOK_THREAD.store(0, Ordering::SeqCst);
-        });
-    }
-
-    fn stop() {
-        let tid = HOOK_THREAD.load(Ordering::SeqCst);
-        if tid != 0 {
-            unsafe {
-                let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0));
-            }
+        let up = HOOK.start(
+            // SAFETY: the hook is set and removed on the pump's thread, with a static callback.
+            || unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0) }.ok(),
+            |_| false,
+            |hook| drop(unsafe { UnhookWindowsHookEx(hook) }),
+        );
+        if !up {
+            crate::life::log("snippets: keyboard hook refused");
         }
     }
 
@@ -275,11 +259,10 @@ mod imp {
             t.list = list;
             t.buf.clear();
         }
-        let running = HOOK_THREAD.load(Ordering::SeqCst) != 0;
-        if run && !running {
+        if run {
             start();
-        } else if !run && running {
-            stop();
+        } else {
+            HOOK.stop();
         }
     }
 }

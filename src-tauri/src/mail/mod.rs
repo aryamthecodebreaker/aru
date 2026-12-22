@@ -351,7 +351,7 @@ async fn fetch_ical(state: &AppState, url: &str, fresh: bool) -> Result<String, 
             }
         }
     }
-    let resp = state
+    let mut resp = state
         .http
         .get(url)
         .header("Accept", "text/calendar, */*")
@@ -367,10 +367,15 @@ async fn fetch_ical(state: &AppState, url: &str, fresh: bool) -> Result<String, 
         return Err(format!("The calendar server answered {status}."));
     }
     // Calendars with years of history can be large, but not this large.
-    if resp.content_length().is_some_and(|n| n > 30_000_000) {
-        return Err("That calendar is too big to download.".into());
+    // Counted while downloading, because not every server says the size first.
+    let mut bytes: Vec<u8> = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| format!("Could not download the calendar: {e}"))? {
+        if bytes.len() + chunk.len() > 30_000_000 {
+            return Err("That calendar is too big to download.".into());
+        }
+        bytes.extend_from_slice(&chunk);
     }
-    let body = resp.text().await.map_err(|e| format!("Could not download the calendar: {e}"))?;
+    let body = String::from_utf8_lossy(&bytes).into_owned();
     if let Ok(mut c) = cache().lock() {
         c.insert(url.to_string(), (now(), body.clone()));
     }

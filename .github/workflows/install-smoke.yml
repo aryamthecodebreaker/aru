@@ -59,11 +59,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     env:
+      # Only ever read as a variable, never pasted into a command.
       ARU_INSTALL_URL: ${{ inputs.script_url || 'https://tryaru.app/install.ps1' }}
     steps:
       - name: First install
         shell: cmd
-        run: powershell -c "irm %ARU_INSTALL_URL%|iex"
+        run: powershell -c "irm $env:ARU_INSTALL_URL|iex"
       - name: Aru and its watchdog are running (after a minute, so the watchdog would restart it)
         shell: powershell
         run: |
@@ -73,13 +74,13 @@ jobs:
           $w | Select-Object ProcessId, CommandLine
       - name: Run the line again over the running Aru
         shell: cmd
-        run: powershell -c "irm %ARU_INSTALL_URL%|iex"
+        run: powershell -c "irm $env:ARU_INSTALL_URL|iex"
       - name: Kill only the app (the watchdog brings it back mid-install), then run the line
         shell: powershell
         run: |
           Start-Sleep 70
           Get-CimInstance Win32_Process -Filter "Name='aru.exe'" | Where-Object { $_.CommandLine -notmatch '--watchdog' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-          powershell -c "irm $env:ARU_INSTALL_URL|iex"
+          powershell -c 'irm $env:ARU_INSTALL_URL|iex'
           if ($LASTEXITCODE -ne 0) { throw "install line exited $LASTEXITCODE" }
       - name: Another program holds aru.exe for a few seconds, then run the line
         shell: powershell
@@ -90,7 +91,7 @@ jobs:
           Start-Sleep 2
           $holder = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "`$f = [IO.File]::Open('$exe', 'Open', 'Read', 'Read'); Start-Sleep 6; `$f.Close()"
           Start-Sleep 1
-          powershell -c "irm $env:ARU_INSTALL_URL|iex"
+          powershell -c 'irm $env:ARU_INSTALL_URL|iex'
           if ($LASTEXITCODE -ne 0) { throw "install line exited $LASTEXITCODE" }
           $holder.WaitForExit()
       - name: One Aru is running, at the latest version

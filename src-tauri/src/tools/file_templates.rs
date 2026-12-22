@@ -98,12 +98,16 @@ pub fn free_name(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{stem} ({}){ext}", chrono::Utc::now().timestamp_millis()))
 }
 
-fn copy_tree(from: &Path, to: &Path, now: chrono::DateTime<chrono::Local>) -> Result<(), String> {
+/// Copy a file or folder, naming each child with `rename`. Links inside a
+/// folder are left out: they can point outside it, or back at a parent.
+fn copy_tree(from: &Path, to: &Path, rename: &dyn Fn(&std::ffi::OsStr) -> std::ffi::OsString) -> Result<(), String> {
     if from.is_dir() {
         std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
         for e in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
-            let child = to.join(fill(&e.file_name().to_string_lossy(), now));
-            copy_tree(&e.path(), &child, now)?;
+            if e.file_type().map_err(|e| e.to_string())?.is_symlink() {
+                continue;
+            }
+            copy_tree(&e.path(), &to.join(rename(&e.file_name())), rename)?;
         }
         Ok(())
     } else {
@@ -133,7 +137,7 @@ pub fn create(base: &Path, template: &str, target_dir: &str, name: Option<&str>)
         return Err(p);
     }
     let dest = free_name(target, &filled);
-    copy_tree(&canon_src, &dest, now)?;
+    copy_tree(&canon_src, &dest, &|n| fill(&n.to_string_lossy(), now).into())?;
     Ok(dest.to_string_lossy().into_owned())
 }
 
@@ -148,23 +152,15 @@ pub fn add(base: &Path, from: &str) -> Result<String, String> {
         if count > 5000 {
             return Err("That folder has too many files for a template (over 5,000)".into());
         }
-        copy_raw(src, &dest)?;
+        // The copy would keep finding itself.
+        if d.canonicalize().ok().zip(src.canonicalize().ok()).is_some_and(|(d, s)| d.starts_with(s)) {
+            return Err("That folder holds Aru's templates, so it can't be one".into());
+        }
+        copy_tree(src, &dest, &|n| n.to_owned())?;
     } else {
         std::fs::copy(src, &dest).map_err(|e| e.to_string())?;
     }
     Ok(dest.to_string_lossy().into_owned())
-}
-
-fn copy_raw(from: &Path, to: &Path) -> Result<(), String> {
-    if from.is_dir() {
-        std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
-        for e in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
-            copy_raw(&e.path(), &to.join(e.file_name()))?;
-        }
-        Ok(())
-    } else {
-        std::fs::copy(from, to).map(|_| ()).map_err(|e| e.to_string())
-    }
 }
 
 pub fn remove(base: &Path, template: &str) -> Result<(), String> {
@@ -230,6 +226,28 @@ mod tests {
         let t = chrono::Local.with_ymd_and_hms(2026, 12, 19, 9, 5, 0).unwrap();
         assert_eq!(fill("Report $YYYY-$MM-$DD $hh.$mm", t), "Report 2026-12-19 09.05");
         assert_eq!(fill("$YY", t), "26");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_inside_a_template_are_left_out() {
+        let base = std::env::temp_dir().join(format!("aru-tpl-link-{}", rand::random::<u64>()));
+        let (src, out) = (base.join("My project"), base.join("out"));
+        std::fs::create_dir_all(src.join("docs")).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(base.join("private.txt"), "secret").unwrap();
+        std::fs::write(src.join("docs/a.txt"), "a").unwrap();
+        std::os::unix::fs::symlink(base.join("private.txt"), src.join("docs/leak.txt")).unwrap();
+        // A link back to its own parent used to recurse until the disk filled.
+        std::os::unix::fs::symlink(&src, src.join("docs/loop")).unwrap();
+        let added = add(&base, &src.to_string_lossy()).unwrap();
+        // One placed in the templates folder by hand is left out too.
+        std::os::unix::fs::symlink(base.join("private.txt"), Path::new(&added).join("leak.txt")).unwrap();
+        let made = PathBuf::from(create(&base, &added, &out.to_string_lossy(), None).unwrap());
+        assert_eq!(std::fs::read_to_string(made.join("docs/a.txt")).unwrap(), "a");
+        assert!(!made.join("docs/leak.txt").exists() && !made.join("docs/loop").exists() && !made.join("leak.txt").exists());
+        assert!(add(&base, &base.to_string_lossy()).is_err());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

@@ -5,6 +5,7 @@ import { renderNote } from "../lib/note";
 import { ChevronRight, Eye, FileText, Folder, FolderMinus, FolderOpen, FolderPlus, PenLine, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errText, type VaultNode } from "../lib/api";
+import { textMeta } from "../lib/format";
 import { useAsync, useCached, useDebounced, useSettings } from "../lib/hooks";
 import { IS_MAC } from "../lib/platform";
 import { Notice, Spinner } from "../ui/controls";
@@ -23,6 +24,11 @@ export function VaultView() {
     await vaults.reload();
     await set("vault.current", dir);
   };
+  const [err, setErr] = useState<string | null>(null);
+  const tryTo = (what: () => Promise<void>) => {
+    setErr(null);
+    void what().catch((e) => setErr(errText(e)));
+  };
 
   if (vaults.loading && !vaults.data) return <div className="empty"><Spinner /></div>;
   if (!root && vaults.error) return <div className="empty"><Retry label="vault folders" sources={[vaults]} /></div>;
@@ -31,9 +37,10 @@ export function VaultView() {
       <div className="empty">
         <h3>Open your Obsidian vaults</h3>
         <p>Add as many vault folders as you like. Aru edits the Markdown files in place, so Obsidian sees every change and nothing is copied.</p>
-        <button className="btn primary" onClick={() => void add()}>
+        <button className="btn primary" onClick={() => tryTo(add)}>
           <FolderPlus /> Add vault folder
         </button>
+        {err && <Notice>{err}</Notice>}
       </div>
     );
 
@@ -42,10 +49,12 @@ export function VaultView() {
       <VaultPane
         key={root}
         root={root}
-        onRemove={async () => {
-          await api.vaultRemove(root);
-          await vaults.reload();
-        }}
+        onRemove={() =>
+          tryTo(async () => {
+            await api.vaultRemove(root);
+            await vaults.reload();
+          })
+        }
       >
         <nav className="vault-list" aria-label="Vaults">
           {list.map((v) => (
@@ -55,9 +64,10 @@ export function VaultView() {
               {!v.exists && <span className="faint">missing</span>}
             </button>
           ))}
-          <button className="vault-row add" onClick={() => void add()}>
+          <button className="vault-row add" onClick={() => tryTo(add)}>
             <FolderPlus aria-hidden /> Add vault
           </button>
+          {err && <Notice>{err}</Notice>}
         </nav>
       </VaultPane>
     </div>
@@ -93,11 +103,21 @@ function VaultPane({ root, onRemove, children }: { root: string; onRemove: () =>
   const hits = useAsync(() => (dq ? api.vaultSearch(root, dq) : Promise.resolve([])), [dq, root]);
   const [creating, setCreating] = useState(false);
   const [sure, setSure] = useState(false);
+  // A note that couldn't be saved as you left it.
+  const [lost, setLost] = useState<{ rel: string; e: string } | null>(null);
 
   return (
     <>
       <aside className="vault-side">
       {children}
+      {lost && lost.rel !== picked && (
+        <Notice>
+          {lost.rel.replace(/\.md$/i, "")} isn't saved yet: {lost.e}{" "}
+          <button className="link-btn" onClick={() => (pick(lost.rel), setLost(null))}>
+            Open it to try again
+          </button>
+        </Notice>
+      )}
       <div className="search">
         <Search width={15} />
         <input className="field" placeholder="Search this vault" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search notes" />
@@ -159,7 +179,7 @@ function VaultPane({ root, onRemove, children }: { root: string; onRemove: () =>
       </div>
       </aside>
       {picked ? (
-        <Editor key={picked} root={root} rel={picked} start={picked === made ? "edit" : "read"} />
+        <Editor key={picked} root={root} rel={picked} start={picked === made ? "edit" : "read"} onUnsaved={(rel, e) => setLost({ rel, e })} />
       ) : (
         <div className="empty faint">
           <FileText width={28} height={28} />
@@ -213,19 +233,23 @@ function Tree({ nodes, picked, onPick, depth }: { nodes: VaultNode[]; picked: st
 function NewNote({ root, onDone }: { root: string; onDone: (rel: string | null) => void }) {
   const [name, setName] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const busy = useRef(false);
   return (
     <form
       className="new-note"
       onSubmit={async (e) => {
         e.preventDefault();
         const clean = name.trim().replace(/\.md$/i, "");
-        if (!clean) return;
+        if (!clean || busy.current) return;
+        busy.current = true;
         const rel = `${clean}.md`;
         try {
           await api.vaultCreate(root, rel, `# ${clean.split("/").pop()}\n\n`);
           onDone(rel);
         } catch (x) {
           setErr(errText(x));
+        } finally {
+          busy.current = false;
         }
       }}
     >
@@ -235,9 +259,14 @@ function NewNote({ root, onDone }: { root: string; onDone: (rel: string | null) 
   );
 }
 
-function Editor({ root, rel, start }: { root: string; rel: string; start: "edit" | "read" }) {
+/** Text that couldn't be saved when its note was closed, kept until it is:
+ *  opening the note again brings it back and tries once more. */
+const unsaved = new Map<string, string>();
+
+function Editor({ root, rel, start, onUnsaved }: { root: string; rel: string; start: "edit" | "read"; onUnsaved: (rel: string, error: string) => void }) {
+  const key = `${root}|${rel}`;
   const file = useAsync(() => api.vaultRead(root, rel), []);
-  const [body, setBody] = useState<string | null>(null);
+  const [body, setBody] = useState<string | null>(() => unsaved.get(key) ?? null);
   const [mode, setMode] = useState(start);
   const [state, setState] = useState<"saved" | "saving" | "error">("saved");
   const [err, setErr] = useState<string | null>(null);
@@ -259,6 +288,7 @@ function Editor({ root, rel, start }: { root: string; rel: string; start: "edit"
       try {
         await api.vaultWrite(root, rel, b);
         last.current = b;
+        unsaved.delete(key);
         if (alive.current) {
           setErr(null);
           setState("saved");
@@ -267,6 +297,9 @@ function Editor({ root, rel, start }: { root: string; rel: string; start: "edit"
         if (alive.current) {
           setErr(errText(e));
           setState("error");
+        } else {
+          unsaved.set(key, b);
+          onUnsaved(rel, errText(e));
         }
       }
     });
@@ -299,7 +332,7 @@ function Editor({ root, rel, start }: { root: string; rel: string; start: "edit"
   }, []);
 
   const html = useMemo(() => (mode === "read" ? renderNote(text) : ""), [text, mode]);
-  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+  const words = useMemo(() => textMeta(text).words, [text]);
 
   return (
     <section className="editor" aria-label={rel}>

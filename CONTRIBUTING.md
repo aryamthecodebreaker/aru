@@ -4,7 +4,7 @@ Thanks for helping. Aru is a small app with a few firm rules, and a lot of room 
 
 ## The rules
 
-1. **Nothing leaves the PC** except what the user set up (their mail provider, their calendar link, weather, update checks). No accounts, servers, API keys or telemetry.
+1. **Nothing leaves the PC** except what a feature the user turned on needs, and update checks. [PRIVACY.md](PRIVACY.md) lists every destination; a change that adds one updates it. No accounts, servers, API keys or telemetry.
 2. **Secrets go in Windows Credential Manager** (`secrets.rs`), never in the database, logs or settings.
 3. **Made-up data only** in tests, screenshots and demo mode. No real emails, names, amounts or accounts.
 4. **Amber means live.** Readings that change (the LED, a working agent, unread counts) are amber. Buttons, tabs and switches are white or grey. See [DESIGN.md](DESIGN.md).

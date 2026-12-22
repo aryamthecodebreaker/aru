@@ -397,6 +397,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repeating_days_and_local_times_stay_put() {
+        // No zone means "this time wherever you are". A mix-up with UTC only
+        // shows on a machine in another zone: TZ=America/New_York cargo test ical.
+        let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:d@x\nDTSTART;VALUE=DATE:20261205\nDTEND;VALUE=DATE:20261206\nRRULE:FREQ=DAILY;COUNT=3\nEXDATE;VALUE=DATE:20261206\nEND:VEVENT\nBEGIN:VEVENT\nUID:f@x\nDTSTART:20261205T213000\nDURATION:PT30M\nRRULE:FREQ=DAILY;COUNT=3\nEND:VEVENT\nBEGIN:VEVENT\nUID:f@x\nRECURRENCE-ID:20261206T213000\nDTSTART:20261206T220000\nDURATION:PT30M\nEND:VEVENT\nEND:VCALENDAR\n";
+        let at = |d: u32, h: u32, m: u32| Local.with_ymd_and_hms(2026, 12, d, h, m, 0).unwrap().timestamp();
+        let got: Vec<(String, i64)> = occurrences(ics, at(1, 0, 0), at(20, 0, 0)).into_iter().map(|o| (o.uid, o.start)).collect();
+        let want = [("d@x", at(5, 0, 0)), ("f@x", at(5, 21, 30)), ("f@x", at(6, 22, 0)), ("d@x", at(7, 0, 0)), ("f@x", at(7, 21, 30))];
+        assert_eq!(got, want.map(|(u, t)| (u.to_string(), t)));
+    }
+
+    #[test]
     fn spots_calendar_links_on_the_clipboard() {
         for yes in [
             "https://calendar.google.com/calendar/ical/me%40gmail.com/private-abc123/basic.ics",

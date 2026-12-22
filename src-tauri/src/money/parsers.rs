@@ -392,13 +392,9 @@ fn generic_receipt(e: &Email, sender_name: &str) -> Option<Parsed> {
     })
 }
 
-fn domain_of(from: &str) -> String {
-    let addr = from
-        .rsplit_once('<')
-        .map(|(_, a)| a.trim_end_matches('>'))
-        .unwrap_or(from)
-        .to_lowercase();
-    addr.rsplit_once('@').map(|(_, d)| d.to_string()).unwrap_or(addr)
+/// The address in a From header, without the display name (which can say anything).
+fn address_of(from: &str) -> String {
+    from.rsplit_once('<').map_or(from, |(_, a)| a).trim().trim_end_matches('>').trim().to_lowercase()
 }
 
 fn display_name(from: &str) -> String {
@@ -440,35 +436,37 @@ pub fn parse(e: &Email) -> Option<Parsed> {
 }
 
 fn parse_any(e: &Email) -> Option<Parsed> {
-    let domain = domain_of(e.from);
-    let from_l = e.from.to_lowercase();
-    if domain.ends_with("famapp.in") {
+    let address = address_of(e.from);
+    let domain = address.rsplit_once('@').map_or(address.as_str(), |(_, d)| d);
+    // The domain itself or one under it, so "notstripe.com" isn't Stripe.
+    let at = |d: &str| domain.strip_suffix(d).is_some_and(|sub| sub.is_empty() || sub.ends_with('.'));
+    if at("famapp.in") {
         return famapp(e);
     }
-    if domain.ends_with("razorpay.com") {
+    if at("razorpay.com") {
         return razorpay_settlement(e);
     }
-    if domain.ends_with("stripe.com") {
+    if at("stripe.com") {
         return stripe_receipt(e);
     }
-    if domain.ends_with("polar.sh") {
+    if at("polar.sh") {
         return polar_order(e);
     }
-    if from_l.contains("googleplay-noreply@google.com") {
+    if address == "googleplay-noreply@google.com" {
         return google_play(e);
     }
-    if from_l.contains("payments-noreply@google.com") {
+    if address == "payments-noreply@google.com" {
         return google_payments(e);
     }
-    if domain.ends_with("amazonpay.in") {
+    if at("amazonpay.in") {
         return amazon_cashback(e);
     }
     // Never treat newsletters/notifications from these as purchases.
-    if domain.ends_with("github.com") || domain.ends_with("accounts.google.com") {
+    if at("github.com") || at("accounts.google.com") {
         return None;
     }
     let name = display_name(e.from);
-    generic_receipt(e, if name.is_empty() { &domain } else { &name })
+    generic_receipt(e, if name.is_empty() { domain } else { &name })
 }
 
 #[cfg(test)]
@@ -619,6 +617,16 @@ mod tests {
     #[test]
     fn razorpay_other_mail_ignored() {
         assert!(p("Razorpay <downtime-alerts@razorpay.com>", "[Alert] Issue affecting subscription payments", "₹ 10").is_none());
+    }
+
+    #[test]
+    fn only_the_real_sender_counts() {
+        assert_eq!(address_of("\"Stripe\" <A@Stripe.com> "), "a@stripe.com");
+        assert_eq!(address_of("a@stripe.com"), "a@stripe.com");
+        let body = "Your payment of ₹500.00 was applied to Cloud on 3 Dec";
+        assert!(p("Google <payments-noreply@google.com>", "Payment received", body).is_some());
+        // Still a receipt like any other, but not read as Google's.
+        assert_eq!(p("\"payments-noreply@google.com\" <a@example.com>", "Payment received", body).unwrap().source, "Email receipt");
     }
 
     #[test]

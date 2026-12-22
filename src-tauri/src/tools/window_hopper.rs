@@ -48,17 +48,15 @@ pub fn start(app: &AppHandle) {
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use crate::tools::wk::win;
-    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use crate::tools::wk::{pump::Pump, win};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetMessageW, IsIconic, PostThreadMessageW, SetForegroundWindow, ShowWindow, BringWindowToTop, MSG, SW_RESTORE, WM_APP, WM_HOTKEY,
+        GetForegroundWindow, IsIconic, SetForegroundWindow, ShowWindow, BringWindowToTop, SW_RESTORE, WM_APP, WM_HOTKEY,
     };
 
     const WM_SET: u32 = WM_APP + 3;
-    static THREAD: AtomicU32 = AtomicU32::new(0);
+    static KEYS: Pump = Pump::new("aru-hopper");
     static WANT: AtomicBool = AtomicBool::new(false);
     static OK: AtomicBool = AtomicBool::new(false);
 
@@ -129,32 +127,27 @@ mod imp {
 
     pub fn set_keys(_app: &AppHandle, on: bool) {
         WANT.store(on, Ordering::SeqCst);
-        let t = THREAD.load(Ordering::SeqCst);
-        if t != 0 {
-            unsafe {
-                let _ = PostThreadMessageW(t, WM_SET, WPARAM(0), LPARAM(0));
-            }
-            return;
-        }
-        if !on {
-            return;
-        }
-        let _ = std::thread::Builder::new().name("aru-hopper".into()).spawn(|| unsafe {
-            THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
-            register(WANT.load(Ordering::SeqCst));
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                match msg.message {
-                    WM_HOTKEY => {
-                        let _ = next();
+        // Registered on the thread that hears it. Both ways wait for the answer,
+        // so "apply" can report whether it worked.
+        if KEYS.post(WM_SET) {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        } else if on {
+            KEYS.start(
+                || {
+                    register(WANT.load(Ordering::SeqCst));
+                    Some(())
+                },
+                |msg| {
+                    match msg.message {
+                        WM_HOTKEY => drop(next()),
+                        WM_SET => register(WANT.load(Ordering::SeqCst)),
+                        _ => return false,
                     }
-                    WM_SET => register(WANT.load(Ordering::SeqCst)),
-                    _ => {}
-                }
-            }
-        });
-        // Give the thread a moment so "apply" can report whether it worked.
-        std::thread::sleep(std::time::Duration::from_millis(60));
+                    true
+                },
+                |()| register(false),
+            );
+        }
     }
 
     pub fn key_ok() -> bool {
