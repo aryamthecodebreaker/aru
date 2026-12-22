@@ -569,6 +569,17 @@ pub fn plain_text(m: &mail_parser::Message) -> String {
     }
 }
 
+/// How much of each message a list reads: enough for headers and a snippet.
+const LIST_BYTES: usize = 16_384;
+
+/// Whether to show the paper clip, going by the first `read` bytes. Files come
+/// after the text, so in a longer message they can start past what was read:
+/// there, "multipart/mixed" is how mail apps send text with files.
+fn has_attachment(m: &mail_parser::Message, read: usize) -> bool {
+    use mail_parser::MimeHeaders;
+    m.attachment_count() > 0 || (read >= LIST_BYTES && m.is_content_type("multipart", "mixed"))
+}
+
 fn summary(account: &str, f: &Fetch) -> Option<MessageSummary> {
     let uid = f.uid?;
     let raw = f.body().or_else(|| f.header())?;
@@ -588,7 +599,7 @@ fn summary(account: &str, f: &Fetch) -> Option<MessageSummary> {
         date: date_ms(f, m),
         unread,
         starred,
-        has_attachment: m.is_some_and(|m| m.attachment_count() > 0),
+        has_attachment: m.is_some_and(|m| has_attachment(m, raw.len())),
     })
 }
 
@@ -606,9 +617,8 @@ pub async fn list(cfg: &Config, account: &str, q: &str, page: Option<&str>, max:
             if uids.is_empty() {
                 return Ok(ListPage { messages: vec![], next_page_token: None });
             }
-            // The first 16 KB is enough for headers and a snippet.
             let stream = s
-                .uid_fetch(uid_set(&uids), "(UID FLAGS INTERNALDATE BODY.PEEK[]<0.16384>)")
+                .uid_fetch(uid_set(&uids), format!("(UID FLAGS INTERNALDATE BODY.PEEK[]<0.{LIST_BYTES}>)"))
                 .await
                 .map_err(|e| format!("Could not load messages: {e}"))?;
             let fetched: Vec<Fetch> = stream.try_collect().await.map_err(|e| format!("Could not load messages: {e}"))?;
@@ -840,6 +850,21 @@ pub async fn money_mail(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn paper_clip_for_files_past_the_first_part() {
+        let show = |kind: &str, text: usize| {
+            let raw = format!(
+                "Content-Type: multipart/{kind}; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n{}\r\n--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=a.pdf\r\n\r\nx\r\n--b--\r\n",
+                "word ".repeat(text)
+            );
+            let raw = &raw.as_bytes()[..raw.len().min(LIST_BYTES)];
+            has_attachment(&mail_parser::MessageParser::default().parse(raw).unwrap(), raw.len())
+        };
+        assert!(show("mixed", 10));
+        assert!(show("mixed", 10_000));
+        assert!(!show("alternative", 10_000), "a long newsletter has no files");
+    }
     /// Against a real local bridge-like server (self-signed cert, STARTTLS):
     /// ARU_LOCAL_IMAP_PORT=1143 ARU_LOCAL_IMAP_PASS=... cargo test local_bridge -- --ignored
     #[tokio::test]

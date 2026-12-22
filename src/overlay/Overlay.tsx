@@ -213,7 +213,7 @@ function Ruler({ mon, mac }: { mon: Mon; mac: boolean }) {
   const [tol, setTol] = useState(24);
   const [p, setP] = useState<{ x: number; y: number } | null>(null);
   const [box, setBox] = useState<{ a: { x: number; y: number }; b: { x: number; y: number }; done: boolean } | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
   const copiedTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
   const data = useRef<ImageData | null>(null);
@@ -240,11 +240,15 @@ function Ruler({ mon, mac }: { mon: Mon; mac: boolean }) {
 
   const label = (n: number) => `${Math.round(n / perUnit)}`;
   const copy = (text: string) => {
-    void api.clipCopy(text).then(() => {
-      setCopied(text);
+    const say = (ok: boolean) => {
+      setCopied({ text, ok });
       window.clearTimeout(copiedTimer.current);
       copiedTimer.current = window.setTimeout(() => setCopied(null), 1200);
-    });
+    };
+    void api.clipCopy(text).then(
+      () => say(true),
+      () => say(false),
+    );
   };
   useExit((e) => {
     const t = RULER_TOOLS.find((x) => x.key === e.key);
@@ -303,7 +307,7 @@ function Ruler({ mon, mac }: { mon: Mon; mac: boolean }) {
       {r && <div className="ovl-box" style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />}
       {p && text && (
         <div className="ovl-tag" style={besidePointer(p, 130, 28, cw, ch)}>
-          {copied === text ? "Copied" : `${text} ${mac ? "pt" : "px"}`}
+          {copied?.text === text ? (copied.ok ? "Copied" : "Couldn't copy") : `${text} ${mac ? "pt" : "px"}`}
         </div>
       )}
       <div className="ovl-bar" onMouseDown={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()}>
@@ -397,7 +401,8 @@ function Zoom({ mon }: { mon: Mon }) {
         if (typing.text) setMarks((m) => [...m, typing]);
         setTyping(null);
       } else if (e.key === "Backspace") setTyping({ ...typing, text: (typing.text ?? "").slice(0, -1) });
-      else if (e.key.length === 1) setTyping({ ...typing, text: (typing.text ?? "") + e.key });
+      // Shortcuts aren't text. AltGr is: Windows reports it as Ctrl + Alt.
+      else if (e.key.length === 1 && (e.getModifierState("AltGraph") || !(e.ctrlKey || e.metaKey))) setTyping({ ...typing, text: (typing.text ?? "") + e.key });
       e.preventDefault();
       return;
     }
