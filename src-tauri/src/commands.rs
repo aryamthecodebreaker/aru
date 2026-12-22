@@ -966,7 +966,11 @@ pub fn notch_hover_ack(app: AppHandle) {
     crate::notch::hover_ack(&app);
 }
 
-#[tauri::command]
+/// Async on purpose. Making a window inside a synchronous command jams
+/// WebView2 on Windows: the command runs inside the notch page's own event,
+/// and no page gets another answer until it returns, which it never does. The
+/// notch then hung until Aru was restarted (22 Dec 2026).
+#[tauri::command(async)]
 pub fn open_main(app: AppHandle, view: Option<String>) -> R<()> {
     crate::show_main_at(&app, view.as_deref());
     Ok(())
