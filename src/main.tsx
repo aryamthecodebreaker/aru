@@ -14,7 +14,10 @@ if (which === "overlay") {
   void Promise.all([import("./overlay/Overlay"), import("./overlay/overlay.css")]).then(([m]) => root.render(<m.Overlay />));
 } else if (notch) {
   document.documentElement.classList.add("notch");
-  void Promise.all([import("./notch/Notch"), import("./styles/notch.css"), import("./styles/panels.css")]).then(([m]) => root.render(<m.NotchApp />));
+  void Promise.all([import("./notch/Notch"), import("./styles/notch.css"), import("./styles/panels.css"), import("./notch/typing")]).then(([m, , , t]) => {
+    t.installTyping();
+    root.render(<m.NotchApp />);
+  });
 } else {
   void Promise.all([import("./app/App"), import("./styles/panels.css"), import("./styles/main.css")]).then(([m]) => root.render(<m.App />));
 }

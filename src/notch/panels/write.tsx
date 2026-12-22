@@ -1,7 +1,7 @@
 import { Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errText, type Note } from "../../lib/api";
-import { relative, textMeta } from "../../lib/format";
+import { plural, relative, textMeta } from "../../lib/format";
 import { saveSetting, useAsync, useJsonSetting, useNow, useSettings } from "../../lib/hooks";
 import { createTextSave } from "../../lib/textSave";
 import { Notice, Range, Seg, Switch } from "../../ui/controls";
@@ -112,7 +112,7 @@ export function ScratchpadPanel() {
           <SaveFailed retry={scratchpad.flush} />
         ) : (
           <span className="faint grow num">
-            {m.words} words · {m.chars} chars · {text ? text.split("\n").length : 0} lines{draft ? " · saving" : ""}
+            {plural(m.words, "word")} · {plural(m.chars, "char")} · {plural(text ? text.split("\n").length : 0, "line")}{draft ? " · saving" : ""}
           </span>
         )}
         {error && <span className="err">{error}</span>}

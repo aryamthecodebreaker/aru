@@ -80,6 +80,8 @@ pub struct NotchState {
     pub reset: AtomicBool,
     /// The window that had the keyboard before the command bar took it.
     pub prev_focus: Mutex<isize>,
+    /// A text box in the board was clicked since it opened.
+    pub typing: AtomicBool,
     /// The screen the notch was last placed on, with its scale (x1000), to
     /// notice a monitor being plugged in or out, a resolution or scale
     /// change, or the laptop waking up docked differently.
@@ -101,6 +103,7 @@ impl Default for NotchState {
             panel: Mutex::default(),
             reset: AtomicBool::new(false),
             prev_focus: Mutex::new(0),
+            typing: AtomicBool::new(false),
             placed_on: Mutex::new(None),
         }
     }
@@ -747,11 +750,47 @@ pub fn should_reload(waited: Duration, since_reload: Option<Duration>, gap: Dura
 /// clicks on whatever was under it.
 pub fn emit_hover(app: &AppHandle, open: bool) {
     let st = app.state::<NotchState>();
-    if !open {
+    if open {
+        remember_focus(app);
+    } else {
         *st.hit.lock().unwrap_or_else(|e| e.into_inner()) = PILL_HIT;
+        done_typing(app);
     }
     *st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     let _ = app.emit_to(LABEL, "notch:hover", open);
+}
+
+/// The board is opening: note which window has the keyboard, unless the
+/// notch itself still does.
+fn remember_focus(app: &AppHandle) {
+    let st = app.state::<NotchState>();
+    st.typing.store(false, Ordering::SeqCst);
+    if !app.get_webview_window(LABEL).is_some_and(|w| w.is_focused().unwrap_or(false)) {
+        *st.prev_focus.lock().unwrap_or_else(|e| e.into_inner()) = foreground();
+    }
+}
+
+/// A text box in the board was clicked. On Linux the notch is a dock, and
+/// window managers don't give docks the keyboard on a click: ask for it.
+pub fn start_typing(app: &AppHandle) {
+    app.state::<NotchState>().typing.store(true, Ordering::SeqCst);
+    #[cfg(target_os = "linux")]
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.set_focus();
+    }
+}
+
+/// The board is closing after someone typed in it: give the keyboard back
+/// to the window they came from, so they can carry on there without a click.
+/// Not while the mouse button is down: that click picks the next window.
+fn done_typing(app: &AppHandle) {
+    let st = app.state::<NotchState>();
+    if !st.typing.swap(false, Ordering::SeqCst) || primary_button_down() {
+        return;
+    }
+    if app.get_webview_window(LABEL).is_some_and(|w| w.is_focused().unwrap_or(false)) {
+        give_focus_back(*st.prev_focus.lock().unwrap_or_else(|e| e.into_inner()));
+    }
 }
 
 /// The page got an open/close.
@@ -925,6 +964,7 @@ pub fn command_close(app: &AppHandle, refocus: bool) {
     }
     st.open.store(false, Ordering::SeqCst);
     st.reset.store(true, Ordering::SeqCst);
+    st.typing.store(false, Ordering::SeqCst); // `refocus` decides here
     if let Some(w) = app.get_webview_window(LABEL) {
         pass_through(app, &w);
     }

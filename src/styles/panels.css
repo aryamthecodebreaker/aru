@@ -598,6 +598,11 @@ button.dropzone:hover {
   display: grid;
   gap: 14px;
 }
+.aip-connect {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
 .lim-row {
   display: grid;
   grid-template-columns: 56px 1fr 50px;
@@ -3366,15 +3371,6 @@ label.ctl-row {
 
 /* ----------------------------------------------------------------- news */
 
-.news-intro {
-  display: grid;
-  justify-items: start;
-  gap: 10px;
-  max-width: 620px;
-}
-.news-intro .bay-h {
-  margin: 0;
-}
 .news {
   display: grid;
   gap: 10px;

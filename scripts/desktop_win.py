@@ -3,6 +3,8 @@
 python scripts/desktop_win.py notch            centre of the pill, "x y"
 python scripts/desktop_win.py move X Y         move the pointer there
 python scripts/desktop_win.py key esc          press a key
+python scripts/desktop_win.py click 400 14     move there and click
+python scripts/desktop_win.py front            print the title of the window with the keyboard
 python scripts/desktop_win.py shot FILE.jpg    picture of the whole screen
 """
 
@@ -35,8 +37,24 @@ def move(x, y):
 
 
 def key(name):
+    # Held as long as a quick tap: pickers read the keyboard every few ms.
     user32.keybd_event(KEYS[name], 0, 0, 0)
+    time.sleep(0.08)
     user32.keybd_event(KEYS[name], 0, 2, 0)
+
+
+def click(x, y):
+    move(x, y)
+    time.sleep(0.15)
+    user32.mouse_event(0x0002, 0, 0, 0, 0)
+    time.sleep(0.05)
+    user32.mouse_event(0x0004, 0, 0, 0, 0)
+
+
+def front():
+    t = ctypes.create_unicode_buffer(256)
+    user32.GetWindowTextW(user32.GetForegroundWindow(), t, 256)
+    print(t.value)
 
 
 def shot(path):
@@ -50,6 +68,10 @@ if cmd == "notch":
     notch()
 elif cmd == "move":
     move(int(args[0]), int(args[1]))
+elif cmd == "click":
+    click(int(args[0]), int(args[1]))
+elif cmd == "front":
+    front()
 elif cmd == "key":
     key(args[0])
 elif cmd == "shot":

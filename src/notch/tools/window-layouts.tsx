@@ -1,3 +1,4 @@
+import { plural } from "../../lib/format";
 import { LayoutDashboard } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
@@ -59,7 +60,7 @@ function WindowLayouts({ flash, fail }: ToolCtx) {
   const fill = () =>
     void api
       .tool<{ placed: number }>("window-layouts", "fill")
-      .then((r) => flash(`Arranged ${r.placed} window${r.placed === 1 ? "" : "s"}`))
+      .then((r) => flash(`Arranged ${plural(r.placed, "window")}`))
       .catch(fail);
 
   return (

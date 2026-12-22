@@ -157,6 +157,40 @@ try {
     });
   }
 
+  // ---- typing in the board, then back to the app you came from
+  try {
+    desktop("move", x, y + 700);
+    await until(5000, "board to close", async () => !(await notch.locator(".board").count()));
+    const paper = spawn("notepad.exe", [], { stdio: "ignore" });
+    const notepad = await until(20_000, "Notepad in front", () => {
+      const t = desktop("front");
+      return /notepad/i.test(t) && t;
+    });
+    desktop("move", x, y);
+    await until(5000, "board over Notepad", () => notch.locator(".board").count());
+    await sleep(800);
+    await notch.locator("button.apps-btn").click();
+    await notch.locator(".apps-grid .app-tile").filter({ has: notch.getByText("Notes", { exact: true }) }).click();
+    const box = await notch.locator(".board textarea").first().boundingBox();
+    const at = await notch.evaluate(() => [window.screenX, window.screenY, devicePixelRatio]);
+    desktop("click", ...[at[0] + box.x + box.width / 2, at[1] + box.y + 30].map((v) => Math.round(v * at[2])));
+    await sleep(400);
+    if (!(await notch.evaluate(() => document.hasFocus() && document.activeElement?.tagName === "TEXTAREA"))) problem("typing", "clicking a note doesn't give it the keyboard");
+    desktop("move", x, y + 700);
+    await until(5000, "board to close after typing", async () => !(await notch.locator(".board").count()));
+    await sleep(400);
+    const now = desktop("front");
+    console.log(`TYPING  before "${notepad}", after "${now}"`);
+    if (now !== notepad) problem("typing", `the keyboard went to "${now}", not back to "${notepad}"`);
+    paper.kill();
+    execFileSync("taskkill", ["/IM", "notepad.exe", "/F"], { stdio: "ignore" });
+  } catch (e) {
+    problem("typing", e.message.split("\n")[0]);
+    desktop("shot", `${OUT}/04-typing-stuck.jpg`);
+  }
+  desktop("move", x, y);
+  await until(5000, "board again", () => notch.locator(".board").count());
+
   // ---- every tool
   const openTools = async () => {
     await notch.locator("button.apps-btn").click();

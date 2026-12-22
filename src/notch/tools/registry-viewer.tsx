@@ -1,3 +1,4 @@
+import { plural } from "../../lib/format";
 import { AlertTriangle, ArrowRight, ExternalLink, FileCode, FolderOpen, Import, KeyRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createSession } from "../../lib/store";
@@ -64,7 +65,7 @@ function RegistryViewer({ flash }: ToolCtx) {
     setErr(null);
     try {
       await ft("registry-viewer", "import", { text });
-      flash("Added to the registry", parsed ? `${parsed.keys.length} keys` : undefined);
+      flash("Added to the registry", parsed ? plural(parsed.keys.length, "key") : undefined);
       setParsed(await ft<Parsed>("registry-viewer", "parse", { text }));
     } catch (e) {
       setErr(errText(e));
@@ -163,7 +164,7 @@ function RegistryViewer({ flash }: ToolCtx) {
         </div>
       )}
       <div className="row">
-        <span className="faint grow">{parsed ? `${parsed.keys.length} keys · ${values} values · ${changes} changes${parsed.needs_admin ? " · needs administrator" : ""}` : "Nothing is changed until you press Import."}</span>
+        <span className="faint grow">{parsed ? `${plural(parsed.keys.length, "key")} · ${plural(values, "value")} · ${plural(changes, "change")}${parsed.needs_admin ? " · needs administrator" : ""}` : "Nothing is changed until you press Import."}</span>
         {confirm ? (
           <>
             <span className="err">Make {changes} {changes === 1 ? "change" : "changes"} to the registry?</span>

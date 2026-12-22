@@ -1,3 +1,4 @@
+import { plural } from "../../lib/format";
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Code2, Copy, Eye, ExternalLink, File, Folder, FolderOpen } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
@@ -215,7 +216,7 @@ export function PreviewView({ p, open }: { p: Preview; open?: (path: string) => 
 export function Details({ p }: { p: Preview }) {
   const bits = [
     KIND_NAME[p.kind] ?? "File",
-    p.kind === "folder" ? `${p.item_count ?? 0} items · ${fmtSize(p.size)} in files here` : fmtSize(p.size),
+    p.kind === "folder" ? `${plural(p.item_count ?? 0, "item")} · ${fmtSize(p.size)} in files here` : fmtSize(p.size),
     p.width && p.height ? `${p.width} × ${p.height}` : null,
     `Modified ${fmtDate(p.modified_ms)}`,
     p.readonly ? "Read-only" : null,

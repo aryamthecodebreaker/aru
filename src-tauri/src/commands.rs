@@ -1004,6 +1004,12 @@ pub fn notch_open(app: AppHandle) {
     notch::open_now(&app);
 }
 
+/// A text box in the board was clicked.
+#[tauri::command]
+pub fn notch_typing(app: AppHandle) {
+    notch::start_typing(&app);
+}
+
 // -------------------------------------------------------------- command bar
 
 #[tauri::command]

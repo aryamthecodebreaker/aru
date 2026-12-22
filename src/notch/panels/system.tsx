@@ -23,7 +23,7 @@ import {
   type ProcGroup,
   type ProcSnapshot,
 } from "../../lib/api";
-import { bytes, dayLong, duration, hourLabel, isoDay, pct, relative, tempC, weekdayNarrow, weekdayShort, windSpeed } from "../../lib/format";
+import { bytes, dayLong, duration, hourLabel, isoDay, pct, plural, relative, tempC, weekdayNarrow, weekdayShort, windSpeed } from "../../lib/format";
 import { useAsync, useDebounced, useNow, useSettings } from "../../lib/hooks";
 import { Meter, Notice, Seg, Spinner, Switch } from "../../ui/controls";
 import { CollectControl } from "../../ui/collect";
@@ -585,10 +585,12 @@ export function ScreenTimePanel() {
           </h2>
           <Led text={duration(sel).toUpperCase()} dot={5} />
           <p className="faint">
-            {delta == null
+            {!list.length
+              ? ""
+              : delta == null
               ? "No data the day before"
               : `${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)}% vs the day before`}
-            {top && ` · most: ${top.name}`} · {list.length} apps
+            {top && ` · most: ${top.name} · ${plural(list.length, "app")}`}
           </p>
         </div>
         <div className="stp-week" role="group" aria-label="Last 7 days">

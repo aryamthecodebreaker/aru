@@ -552,7 +552,7 @@ Object.assign(responses, {
   update_check: () => responses.update_status!(null),
 });
 // Window and OS plumbing with nothing to show in a browser: deliberately null.
-for (const c of ["notch_set_hit", "notch_hover_ack", "notch_panel", "notch_drag_start", "open_main", "app_quit", "lock_pc", "file_open", "show_in_folder", "startup_apps_settings", "color_pick", "update_install"])
+for (const c of ["notch_set_hit", "notch_hover_ack", "notch_panel", "notch_drag_start", "notch_typing", "open_main", "app_quit", "lock_pc", "file_open", "show_in_folder", "startup_apps_settings", "color_pick", "update_install"])
   responses[c] = () => null;
 
 const MINE: any[] = [];

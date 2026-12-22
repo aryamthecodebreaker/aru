@@ -2,6 +2,11 @@
 
 const SYMBOL: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£" };
 
+/** "1 app", "12 apps". */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 /** 125000 INR -> "₹1,250"; 1250 USD -> "$12.50". Indian grouping for INR. */
 export function money(minor: number, currency: string, opts: { sign?: boolean } = {}): string {
   const sym = SYMBOL[currency] ?? `${currency} `;

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, errText, type AgyTotals, type AntigravityUsage, type Limits, type UsageSnapshot, type UsageWindow } from "../../lib/api";
-import { count, dayMonth, duration, isoDay, relative } from "../../lib/format";
+import { count, dayMonth, duration, isoDay, plural, relative } from "../../lib/format";
 import { useAsync, useNow } from "../../lib/hooks";
 import { Meter } from "../../ui/controls";
 import { Led } from "../../ui/Led";
@@ -128,7 +128,7 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
             usage?.claude_connected ? (
               <p className="muted">Waiting for Claude Code to report its limits. Send any message in Claude Code in a terminal.</p>
             ) : (
-              <div>
+              <div className="aip-connect">
                 <p className="muted">Aru reads Claude's limits through Claude Code's status line.</p>
                 <ConnectClaude onDone={refreshUsage} />
               </div>
@@ -162,7 +162,7 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
           {cells.map((d, i) => (
             <i
               key={i}
-              title={d ? `${d.day}: ${d.messages} messages` : undefined}
+              title={d ? `${d.day}: ${plural(d.messages, "message")}` : undefined}
               style={d && d.messages && d.day !== today ? { opacity: 0.25 + 0.75 * Math.sqrt(d.messages / max) } : undefined}
               className={d ? `${d.messages ? "on" : ""}${d.day === today ? " today" : ""}` : "pad"}
             />
