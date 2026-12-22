@@ -62,6 +62,12 @@ fn chain(host: Host) -> Option<Vec<u32>> {
     let sys = processes();
     let mut p = sys.process(Pid::from_u32(host.pid)).filter(|p| p.start_time() == host.started)?;
     let mut out = vec![host.pid];
+    // Terminal and iTerm2 start each shell through `login`, which belongs to
+    // root: only `ps` may say what started that.
+    if cfg!(target_os = "macos") {
+        let list = std::process::Command::new("/bin/ps").args(["-axo", "pid=,ppid="]).output().ok()?;
+        return Some(climb(host.pid, &String::from_utf8_lossy(&list.stdout)));
+    }
     while let Some(up) = p.parent().and_then(|id| sys.process(id)) {
         let id = up.pid().as_u32();
         if out.contains(&id) || out.len() > 30 || up.start_time() > p.start_time() {
@@ -71,6 +77,17 @@ fn chain(host: Host) -> Option<Vec<u32>> {
         p = up;
     }
     Some(out)
+}
+
+/// A process and everything above it, from a `pid ppid` list.
+fn climb(pid: u32, list: &str) -> Vec<u32> {
+    let parents: std::collections::HashMap<u32, u32> =
+        list.lines().filter_map(|l| l.trim().split_once(char::is_whitespace).and_then(|(p, up)| Some((p.parse().ok()?, up.trim().parse().ok()?)))).collect();
+    let mut out = vec![pid];
+    while let Some(up) = parents.get(&out[out.len() - 1]).filter(|up| **up > 1 && !out.contains(up)) {
+        out.push(*up);
+    }
+    out
 }
 
 /// Of several windows of one app (an editor with two projects open), the one
@@ -330,9 +347,10 @@ mod os {
         let (pid, bundle) = chain.iter().find_map(|p| macos::app_bundle(*p as i32).map(|b| (*p as i32, b))).ok_or(NO_WINDOW)?;
         macos::activate_pid(pid);
         // macOS asks once whether Aru may control the terminal. Without it
-        // the app still came forward, just not the exact tab.
+        // the app still came forward, just not the exact tab. The script waits
+        // for that answer, so Aru doesn't wait for the script.
         if let Some(script) = tty(chain[0]).and_then(|t| tab_script(&bundle, &t)) {
-            let _ = macos::osascript(&script);
+            std::thread::spawn(move || macos::osascript(&script));
         }
         Ok(())
     }
@@ -389,6 +407,14 @@ mod tests {
     }
 
     #[test]
+    fn climbs_through_a_process_that_belongs_to_root() {
+        let list = "    1     0\n  500     1\n  610   500\n 1200   610\n junk\n 1300  1200\n";
+        assert_eq!(climb(1300, list), [1300, 1200, 610, 500]);
+        assert_eq!(climb(9, list), [9]);
+        assert_eq!(climb(7, "7 8\n8 7\n"), [7, 8]);
+    }
+
+    #[test]
     fn picks_the_window_that_names_the_project() {
         let w = [(1, "notes - Editor".to_string()), (2, "main.rs - Aru - Editor".to_string())];
         assert_eq!(pick(&w, "aru"), Some(2));
@@ -433,6 +459,10 @@ mod tests {
         let pid: u32 = std::env::var("ARU_SMOKE_PID").unwrap().parse().unwrap();
         let started = processes().process(Pid::from_u32(pid)).expect("the shell is running").start_time();
         show(Host { pid, started }, "").unwrap();
+        if cfg!(target_os = "macos") {
+            // The tab is picked in the background.
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
     }
 
     /// Prints the hook command Codex gets, for agents-smoke.yml.
