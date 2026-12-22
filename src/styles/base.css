@@ -437,7 +437,10 @@ a.link:hover {
 .tip {
   position: fixed;
   z-index: 100;
-  max-width: 340px;
+  /* Its own width wherever it was last: near an edge it would be measured
+     squeezed, then grow past the edge once moved. */
+  width: max-content;
+  max-width: min(340px, calc(100vw - 12px));
   padding: 4px 9px;
   border-radius: 6px;
   background: var(--ink);

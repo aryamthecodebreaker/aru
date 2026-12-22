@@ -583,7 +583,7 @@ export function ScreenTimePanel() {
               ? "Today"
               : dayLong(new Date(day + "T00:00"), "short")}
           </h2>
-          <Led text={duration(sel).toUpperCase()} dot={5} />
+          <Led text={sel < 60 ? "0M" : duration(sel).toUpperCase()} dot={5} />
           <p className="faint">
             {!list.length
               ? ""

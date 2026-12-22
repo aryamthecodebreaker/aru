@@ -153,6 +153,24 @@ async function everyTool(page, os) {
 }
 for (const [os, as] of Object.entries(SYSTEMS)) await check(`tools-${os}`, (p) => everyTool(p, os), "w=notch", undefined, as);
 
+// A tip by the right edge, after another one there: it must not grow past the board.
+async function tipsInside(page) {
+  await openBoard(page, "Tools");
+  await page.locator('[data-tool="window-layouts"]').click();
+  for (const el of [page.locator('[title^="Aru v"]'), page.getByRole("button", { name: "Fill with open windows" })]) {
+    await el.hover();
+    await page.clock.runFor(600);
+  }
+  const at = await page.evaluate(() => {
+    const [tip, board] = [".tip", ".shell"].map((s) => document.querySelector(s).getBoundingClientRect());
+    return { shown: tip.width > 0, over: Math.round(tip.right - board.right) };
+  });
+  await page.screenshot({ path: `${OUT}/tip-edge.png` });
+  if (!at.shown) return "no tip shown";
+  return at.over < 0 ? "" : `tip sticks out ${at.over}px past the board`;
+}
+await check("tips-inside", tipsInside, "w=notch", { width: 840, height: 480 }, SYSTEMS.windows);
+
 // The board closes when the pointer leaves it: what you typed must be there
 // when it opens again.
 await check(

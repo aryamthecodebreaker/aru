@@ -17,6 +17,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - On Linux, Aru no longer takes the shortcuts of screen tools that don't run there.
 - Home shows today's money in your own currency on a day without any, and leads with what you spent when nothing came in.
 - **The command bar understands more of what you type.** "timer 10", "set a timer for half an hour", "5'11 in cm", "150 lbs kg", "usd inr" and "what is 15% of 80" all work, and the bottom line says what Enter will do.
+- Aru no longer says Outlook mail works (Microsoft doesn't allow it), and the shortcut cheat sheet shows the command bar shortcut you really have.
 - Emoji your system can't draw are left out instead of showing an empty box.
 
 ## [0.3.18](docs/releases/v0.3.18.md)

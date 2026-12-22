@@ -202,7 +202,7 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
               <Inbox aria-hidden />
               <div className="grow">
                 <b>Mail, calendar and money</b>
-                <span className="faint">Gmail, Outlook, iCloud or any other mail.</span>
+                <span className="faint">Gmail, iCloud, Yahoo and most other mail.</span>
               </div>
               <button className="btn sm" onClick={() => onClose(true)}>
                 Connect email

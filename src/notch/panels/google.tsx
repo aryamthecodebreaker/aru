@@ -37,7 +37,7 @@ export function MailPanel() {
   // for anything newer behind it.
   const { refresh, failed } = latestMail;
   useEffect(() => refresh(), [refresh]);
-  if (!accounts.length) return <NotConnected what="See your newest unread mail here, from Gmail, Outlook, iCloud or any other mail." />;
+  if (!accounts.length) return <NotConnected what="See your newest unread mail here, from Gmail, iCloud, Yahoo and most other mail." />;
   const colors = Object.fromEntries(accounts.map((a) => [a.email, a.color]));
   const msgs = (latestMail.messages ?? []).slice(0, LATEST_MAX);
   return (
