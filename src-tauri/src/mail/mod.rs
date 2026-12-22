@@ -37,11 +37,15 @@ pub fn kind_of(state: &AppState, email: &str) -> String {
 }
 
 /// The IMAP settings for an app-password account, or None for Google ones.
-pub fn imap_config_for(state: &AppState, email: &str) -> Option<imap::Config> {
+pub fn imap_config_for(state: &AppState, email: &str) -> Result<Option<imap::Config>, String> {
     if kind_of(state, email) != "imap" {
-        return None;
+        return Ok(None);
     }
-    serde_json::from_str(&secrets::read(&imap_key(email))?).ok()
+    let saved = secrets::try_read(&imap_key(email)).map_err(|_| secrets::unreadable())?;
+    match saved.and_then(|s| serde_json::from_str(&s).ok()) {
+        Some(cfg) => Ok(Some(cfg)),
+        None => Err("This account's app password is no longer saved on this computer. Add the account again in Settings.".into()),
+    }
 }
 
 pub fn ical_url(email: &str) -> Result<Option<String>, String> {

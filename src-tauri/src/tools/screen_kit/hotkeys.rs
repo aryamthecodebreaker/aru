@@ -47,9 +47,9 @@ impl Key {
         }
     }
 
-    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+    /// None of these tools run on Linux yet, so their keys stay free there.
     fn available(self) -> bool {
-        self != Key::Crop || cfg!(windows)
+        cfg!(windows) || (cfg!(target_os = "macos") && self != Key::Crop)
     }
 }
 
@@ -58,7 +58,6 @@ pub fn shortcut_text(app: &AppHandle, k: Key) -> String {
 }
 
 /// Shortcuts that are on and parse, per tool.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn wanted(app: &AppHandle) -> Vec<(Key, Shortcut)> {
     ALL.iter().filter(|k| k.available()).filter_map(|&k| parse_shortcut(&shortcut_text(app, k)).map(|s| (k, s))).collect()
 }

@@ -378,7 +378,7 @@ pub async fn sync(state: &AppState, account: &str) -> Result<SyncResult, String>
     let started = chrono::Utc::now().timestamp();
     let since = since.map(|t| t - 2 * 86_400);
 
-    let got = match crate::mail::imap_config_for(state, account) {
+    let got = match crate::mail::imap_config_for(state, account)? {
         Some(cfg) => {
             let seen = seen_ids(state)?;
             crate::mail::imap::money_mail(&cfg, account, since.unwrap_or(started - 365 * 86_400), move |id| seen.contains(id)).await?

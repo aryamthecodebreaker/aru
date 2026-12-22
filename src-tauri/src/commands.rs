@@ -300,8 +300,9 @@ pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: Str
         let q = q.clone();
         async move {
             let r = match mail::imap_config_for(st, a) {
-                Some(cfg) => mail::imap::list(&cfg, a, &q, page.as_deref(), max).await,
-                None => gmail::list(st, a, &q, page.as_deref(), max).await,
+                Ok(Some(cfg)) => mail::imap::list(&cfg, a, &q, page.as_deref(), max).await,
+                Ok(None) => gmail::list(st, a, &q, page.as_deref(), max).await,
+                Err(e) => Err(e),
             };
             (a.clone(), r)
         }
@@ -332,7 +333,7 @@ pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: Str
 
 #[tauri::command]
 pub async fn mail_get(state: State<'_, AppState>, account: String, id: String) -> R<gmail::FullMessage> {
-    if let Some(cfg) = mail::imap_config_for(&state, &account) {
+    if let Some(cfg) = mail::imap_config_for(&state, &account)? {
         return mail::imap::get(&cfg, &account, &id).await;
     }
     let m = gmail::get(&state, &account, &id).await?;
@@ -348,7 +349,7 @@ pub async fn mail_modify(state: State<'_, AppState>, account: String, id: String
     if add.iter().chain(remove.iter()).any(|l| !OK.contains(&l.as_str())) {
         return Err("unsupported label".into());
     }
-    if let Some(cfg) = mail::imap_config_for(&state, &account) {
+    if let Some(cfg) = mail::imap_config_for(&state, &account)? {
         return mail::imap::modify(&cfg, &id, &add, &remove).await;
     }
     gmail::modify(&state, &account, &id, &add, &remove).await
@@ -359,8 +360,9 @@ pub async fn unread_all(state: &AppState) -> Vec<gmail::Unread> {
     // Together, so one slow mail server doesn't hold up the other accounts.
     futures_util::future::join_all(accounts.iter().map(|a| async move {
         match mail::imap_config_for(state, &a.email) {
-            Some(cfg) => mail::imap::unread(&cfg, &a.email).await,
-            None => gmail::unread(state, &a.email).await,
+            Ok(Some(cfg)) => mail::imap::unread(&cfg, &a.email).await,
+            Ok(None) => gmail::unread(state, &a.email).await,
+            Err(e) => gmail::Unread { account: a.email.clone(), primary: 0, inbox: 0, error: Some(e) },
         }
     }))
     .await
