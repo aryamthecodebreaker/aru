@@ -98,11 +98,18 @@ const missed = (a: Agent) => `${AGENT_APP[a.tool]} didn't get this answer. Answe
 /** Where a session runs, in the words of its buttons. */
 const placeOf = (a: Agent) => (a.place === "window" || (!a.place && a.tool !== "claude") ? AGENT_APP[a.tool] : (a.place ?? "terminal"));
 
+/** Two sessions in one folder are told apart by what they were asked. */
+export function showLabel(a: Agent, agents: Agent[]) {
+  const twin = agents.some((b) => b.id !== a.id && b.project === a.project && placeOf(b) === placeOf(a));
+  return `Show ${placeOf(a)} for ${a.project}${twin && a.prompt ? `: ${a.prompt}` : ""}`;
+}
+
 /** Bring the session's window forward. */
 function ShowButton({ a, className = "btn sm ghost", onError }: { a: Agent; className?: string; onError: (message: string) => void }) {
+  const { agents } = useNotch();
   if (!a.place) return null;
   return (
-    <button className={className} aria-label={`Show ${placeOf(a)} for ${a.project}`} title="Brings its window to the front" onClick={() => void api.agentsShow(a.id).catch((e) => onError(errText(e)))}>
+    <button className={className} aria-label={showLabel(a, agents)} title="Brings its window to the front" onClick={() => void api.agentsShow(a.id).catch((e) => onError(errText(e)))}>
       Show {placeOf(a)}
     </button>
   );
@@ -146,7 +153,7 @@ function AskCard({ a }: { a: Agent }) {
       <div className="ask-head">
         <Led text={`${a.project.toUpperCase()} ASKS`} dot={2.4} fit />
         <span className="faint grow">{ask.kind === "question" ? `${AGENT_APP[a.tool]} has a question` : ask.kind === "plan" ? "Its plan is ready" : `wants to use ${ask.tool}`}</span>
-        {live && <span className="faint num">{left > 90 ? duration(left) : `${left}s`}</span>}
+        {live && <span className="faint num">{left > 90 ? duration(left) : `${left}s`} left</span>}
       </div>
       <Body ask={ask} live={live} busy={busy} send={send} leave={leave} />
       {!live && (

@@ -7,6 +7,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Agent requests say everything they'll do.** An edit that replaces every match in a file says so before you allow it, and reading part of a file shows which lines. On Mac and Linux, other people with an account on your computer can no longer read the key Claude Code uses to reach Aru.
 - Your own Claude Code status line can't get stuck behind Aru's, and changing a Claude setting twice in a row keeps both backups. Settings says why when removing an account, disconnecting or starting with Windows fails.
 - Long emails with files show the paper clip in the inbox list for app-password accounts. While typing on a zoomed screen, shortcuts such as Ctrl+C no longer type a letter.
+- In Agents, the time on a request says it's the time left to answer, long project names stand still instead of scrolling, and screen readers can tell two sessions in one folder apart.
 
 ## [0.3.19](docs/releases/v0.3.19.md)
 
