@@ -10,6 +10,8 @@ pub mod zones;
 #[cfg(target_os = "macos")]
 pub mod mac;
 #[cfg(windows)]
+pub mod pump;
+#[cfg(windows)]
 pub mod win;
 
 use serde_json::Value;

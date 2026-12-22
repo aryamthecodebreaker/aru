@@ -14,6 +14,9 @@ Notable changes are summarized here. See the linked release notes for details.
 - A note that can't be saved when you leave it is kept, and Aru tells you so you can try again. A setting that can't be saved goes back to what's stored instead of only looking changed.
 - Pausing clipboard history or screen time while it's off never switches it on for a moment. Adding an account checks the provider before trying a password you copied, and the registry viewer only imports what its preview shows.
 - Editing an all-day event across a clock change keeps its last day.
+- **Share mouse is harder to break into.** Guessing a pairing code is now far slower, and a computer no longer answers a caller that hasn't proved it knows the code. **Update Aru on both computers**: this version can't pair with older ones. Keys like the arrows and right Ctrl no longer stay stuck when the link drops.
+- Switching Snippets, Key remapper, Window hopper or Share mouse on and off quickly can't leave a second copy running. Window layouts recovers if a window closes while you drag it, and the colour picker no longer reports white where the screen can't be read.
+- On Mac, Aru leaves key mappings you made with `hidutil` alone unless you add a rule in Key remapper.
 
 ## [0.3.18](docs/releases/v0.3.18.md)
 

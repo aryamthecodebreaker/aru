@@ -150,9 +150,9 @@ mod imp {
         SetTextColor, DT_CENTER, DT_SINGLELINE, DT_VCENTER, HDC, PAINTSTRUCT, TRANSPARENT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+    use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_WIN, VK_LEFT, VK_RIGHT, VK_SHIFT,
+        GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_WIN, VK_LBUTTON, VK_LEFT, VK_RBUTTON, VK_RIGHT, VK_SHIFT,
     };
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -328,7 +328,19 @@ mod imp {
     fn track(dragged: isize) {
         let mut shown: Option<(Rect, Option<usize>)> = None;
         let mut last: Option<(Rect, usize)> = None;
+        // Windows never says the drag ended if the window closes or hangs. A move
+        // from the keyboard has no button down, so wait to see one first.
+        let (mut had_button, mut let_go) = (false, None::<std::time::Instant>);
         while DRAGGING.load(Ordering::SeqCst) {
+            if held(VK_LBUTTON.0) || held(VK_RBUTTON.0) {
+                (had_button, let_go) = (true, None);
+            } else if had_button {
+                let_go.get_or_insert_with(std::time::Instant::now);
+            }
+            if !win::alive(dragged) || let_go.is_some_and(|t| t.elapsed().as_secs() >= 1) {
+                DRAGGING.store(false, Ordering::SeqCst);
+                break;
+            }
             let cfg = config();
             let (x, y) = cursor();
             if cfg.drag && held(VK_SHIFT.0) {
@@ -372,8 +384,9 @@ mod imp {
         match event {
             EVENT_SYSTEM_FOREGROUND => win::remember_foreground(h),
             EVENT_SYSTEM_MOVESIZESTART => {
-                if !DRAGGING.swap(true, Ordering::SeqCst) {
-                    let _ = std::thread::Builder::new().name("aru-zones-drag".into()).spawn(move || track(h));
+                let spawn = || std::thread::Builder::new().name("aru-zones-drag".into()).spawn(move || track(h));
+                if !DRAGGING.swap(true, Ordering::SeqCst) && spawn().is_err() {
+                    DRAGGING.store(false, Ordering::SeqCst);
                 }
             }
             EVENT_SYSTEM_MOVESIZEEND => DRAGGING.store(false, Ordering::SeqCst),
@@ -415,12 +428,12 @@ mod imp {
         let _ = std::thread::Builder::new().name("aru-wintools".into()).spawn(|| unsafe {
             THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
             let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
-            let _fg = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_event), 0, 0, flags);
-            let _mv = SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, None, Some(on_event), 0, 0, flags);
+            let fg = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_event), 0, 0, flags);
+            let mv = SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, None, Some(on_event), 0, 0, flags);
             make_overlay();
             register_keys(config().keys);
             let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
                 if msg.message == WM_HOTKEY {
                     if let Some(app) = APP.get() {
                         let id = msg.wParam.0 as u32;
@@ -437,6 +450,8 @@ mod imp {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            let _ = UnhookWinEvent(fg);
+            let _ = UnhookWinEvent(mv);
         });
     }
 
