@@ -8,6 +8,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Allow or Deny Codex too.** Turn on **Approve Codex from the notch** in Settings (or **Connect Codex** in Agents), then trust Aru's hooks when Codex asks you to review them.
 - **Show terminal.** Every Claude Code session, and Codex once connected, has a button that brings its window to the front: the right tab in Windows Terminal, Terminal and iTerm2, or the editor or app it runs in. On Linux this needs X11.
 - On Linux, text fields in the notch take the keyboard when you click them.
+- On a Mac, macOS now asks whether Aru may control Music, Spotify or your terminal, instead of being able to refuse without asking.
 
 ## [0.3.18](docs/releases/v0.3.18.md)
 

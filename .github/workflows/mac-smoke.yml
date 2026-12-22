@@ -57,6 +57,10 @@ jobs:
           cp -R src-tauri/target/release/bundle/macos/Aru.app /Applications/
           codesign --verify --deep --strict --verbose=2 /Applications/Aru.app
           /usr/libexec/PlistBuddy -c Print /Applications/Aru.app/Contents/Info.plist
+          # Without both of these macOS refuses Aru's requests to Music,
+          # Spotify and Terminal without ever asking the user.
+          /usr/libexec/PlistBuddy -c "Print NSAppleEventsUsageDescription" /Applications/Aru.app/Contents/Info.plist
+          codesign -d --entitlements - --xml /Applications/Aru.app | grep com.apple.security.automation.apple-events
           file /Applications/Aru.app/Contents/MacOS/*
 
       - name: Native readings (aru --diagnose)
