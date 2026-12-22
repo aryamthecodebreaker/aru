@@ -19,9 +19,10 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { canDraw } from "../../lib/emoji";
 import { api, errText, type Clip, type Converted, type FontInfo } from "../../lib/api";
 import { fontCss, fontDetail, fontStyle } from "../../lib/font";
-import { isUrl, relative, textMeta } from "../../lib/format";
+import { isUrl, plural, relative, textMeta } from "../../lib/format";
 import { useAsync, useEvent, useJsonSetting, useNow, useSettings } from "../../lib/hooks";
 import { createStore } from "../../lib/store";
 import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
@@ -99,7 +100,7 @@ export function ClipboardPanel({ go }: PanelProps) {
               <button className="clip-body" onClick={() => void copy(c)} title="Copy again">
                 {COLOUR.test(c.text.trim()) && <span className="clip-swatch" style={{ background: c.text.trim() }} aria-hidden />}
                 <span className={`clip-text ${link ? "link" : ""}`}>{c.text.slice(0, 400)}</span>
-                <span className="faint clip-meta" title={link ? "Link" : `${m.words} words · ${m.chars} chars`}>
+                <span className="faint clip-meta" title={link ? "Link" : `${plural(m.words, "word")} · ${plural(m.chars, "char")}`}>
                   {copied != null && copiedId === c.id ? <span className="amber">Copied</span> : relative(c.at * 1000, now)}
                 </span>
               </button>
@@ -519,8 +520,8 @@ export function EmojiPanel() {
   const shown = useMemo(() => {
     if (!all) return [];
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (words.length) return all.filter((e) => words.every((w) => e.label.toLowerCase().includes(w) || e.tags?.some((x) => x.startsWith(w)))).slice(0, 160);
-    return all.filter((e) => e.group === group);
+    if (words.length) return all.filter((e) => words.every((w) => e.label.toLowerCase().includes(w) || e.tags?.some((x) => x.startsWith(w))) && canDraw(e.unicode)).slice(0, 160);
+    return all.filter((e) => e.group === group && canDraw(e.unicode));
   }, [all, q, group]);
   const pick = async (u: string) => {
     if (await copy(u)) void setRecent([u, ...recent.filter((x) => x !== u)].slice(0, 24));

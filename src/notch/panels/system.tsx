@@ -23,7 +23,7 @@ import {
   type ProcGroup,
   type ProcSnapshot,
 } from "../../lib/api";
-import { bytes, dayLong, duration, hourLabel, isoDay, pct, relative, tempC, weekdayNarrow, weekdayShort, windSpeed } from "../../lib/format";
+import { bytes, dayLong, duration, hourLabel, isoDay, pct, plural, relative, tempC, weekdayNarrow, weekdayShort, windSpeed } from "../../lib/format";
 import { useAsync, useDebounced, useNow, useSettings } from "../../lib/hooks";
 import { Meter, Notice, Seg, Spinner, Switch } from "../../ui/controls";
 import { CollectControl } from "../../ui/collect";
@@ -479,14 +479,14 @@ function StartupView() {
       <div className="row">
         <p className="faint grow">
           {list.data
-            ? `${on} of ${items.length} open when you sign in. Changes match Task Manager and take effect next sign-in.`
+            ? `${on} of ${items.length} open when you sign in.${IS_LINUX ? " Changes take effect next sign-in." : " Changes match Task Manager and take effect next sign-in."}`
             : "Reading start-up apps…"}
         </p>
         {settingsBtn}
       </div>
       {(err || list.error) && <Notice>{err ?? list.error}</Notice>}
       {list.data && items.length === 0 && (
-        <p className="muted">Nothing else starts with Windows.</p>
+        <p className="muted">Nothing else starts {IS_LINUX ? "when you sign in" : "with Windows"}.</p>
       )}
       <ul className="list">
         {items.map((it) => (
@@ -524,7 +524,7 @@ function StartupView() {
                 onChange={(v) => {
                   if (!it.can_change) {
                     setErr(
-                      `${it.name} starts for every user, so changing it needs an administrator. Use Task Manager › Startup apps.`,
+                      `${it.name} starts for every user, so changing it needs an administrator. ${IS_LINUX ? "Use your system's startup settings." : "Use Task Manager › Startup apps."}`,
                     );
                     return;
                   }
@@ -583,12 +583,14 @@ export function ScreenTimePanel() {
               ? "Today"
               : dayLong(new Date(day + "T00:00"), "short")}
           </h2>
-          <Led text={duration(sel).toUpperCase()} dot={5} />
+          <Led text={sel < 60 ? "0M" : duration(sel).toUpperCase()} dot={5} />
           <p className="faint">
-            {delta == null
+            {!list.length
+              ? ""
+              : delta == null
               ? "No data the day before"
               : `${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)}% vs the day before`}
-            {top && ` · most: ${top.name}`} · {list.length} apps
+            {top && ` · most: ${top.name} · ${plural(list.length, "app")}`}
           </p>
         </div>
         <div className="stp-week" role="group" aria-label="Last 7 days">
@@ -683,7 +685,7 @@ export function ControlsPanel() {
           <h2 className="bay-h">Keep awake</h2>
           <p className="faint">
             {a === 0
-              ? `Screen and ${IS_MAC ? "Mac" : "PC"} sleep as usual.`
+              ? `Screen and ${IS_MAC ? "Mac" : IS_LINUX ? "computer" : "PC"} sleep as usual.`
               : a === -1
                 ? "Staying awake until you turn it off."
                 : `Staying awake, ${relative(a * 1000, now).replace("in ", "")} left.`}
@@ -938,6 +940,16 @@ export function WeatherPanel() {
   );
 }
 
+/** Cities to offer before anything is typed, guessed from the clock's time
+ *  zone alone: nothing is looked up until one is clicked. */
+function nearCities(): string[] {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // One zone, many big cities: naming only Kolkata would miss most of India.
+  if (zone === "Asia/Kolkata" || zone === "Asia/Calcutta") return ["Delhi", "Mumbai", "Bengaluru", "Hyderabad", "Chennai", "Kolkata", "Pune"];
+  const city = /^(?!Etc\/).+\/(.+)$/.exec(zone ?? "")?.[1];
+  return city ? [city.replace(/_/g, " ")] : [];
+}
+
 export function CitySearch({
   onDone,
   onCancel,
@@ -973,6 +985,15 @@ export function CitySearch({
           </button>
         )}
       </div>
+      {!q.trim() && (
+        <div className="row city-near">
+          {nearCities().map((c) => (
+            <button key={c} className="btn sm" onClick={() => setQ(c)}>
+              {c}
+            </button>
+          ))}
+        </div>
+      )}
       {q.trim().length >= 2 && (!current || res.loading) && <Spinner />}
       {(err || (current && res.error)) && <Notice>{err ?? res.error}</Notice>}
       {current && !res.loading && !res.error && res.data?.query === dq && res.data.places.length === 0 && (

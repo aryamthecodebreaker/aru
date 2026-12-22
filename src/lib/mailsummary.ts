@@ -72,7 +72,7 @@ export function mailCopy(s: MailSummary, clock: (ms: number) => string): { led: 
   const attention = `${accountsWord(s.failing.length)} need${s.failing.length === 1 ? "s" : ""} attention`;
   switch (s.state) {
     case "none":
-      return { led: null, label: "No email added", line: "No email added yet." };
+      return { led: null, label: "No email added", line: "Connect your email to see new mail here." };
     case "checking":
       return { led: null, label: "Checking mail", line: "Checking mail…" };
     case "unavailable":

@@ -1,0 +1,152 @@
+name: Agents smoke
+
+# Real Codex calling Aru's hook, and "Show terminal" with real terminals.
+# Run it by hand after changing agents.rs or terminal.rs, and when Codex or
+# Windows Terminal change how they start things.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/agents-smoke.yml
+      - scripts/agents-smoke/**
+      - src-tauri/src/terminal.rs
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build aru.exe and the tests (debug)
+        run: |
+          cargo build --locked --manifest-path src-tauri/Cargo.toml
+          cargo test --locked --lib --no-run --manifest-path src-tauri/Cargo.toml
+      - run: npm install -g @openai/codex
+      - name: Codex asks, Aru answers
+        shell: pwsh
+        run: |
+          # Once where Aru normally lives, once under a name with a space and a quote.
+          $fail = 0
+          foreach ($dir in "C:\lab\plain", "C:\lab\Jo O'Neil") {
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Copy-Item src-tauri\target\debug\aru.exe "$dir\aru.exe"
+            Copy-Item src-tauri\target\debug\*.dll $dir -ErrorAction SilentlyContinue
+            $env:ARU_SMOKE_EXE = "$dir\aru.exe"; $env:ARU_SMOKE_OUT = "C:\lab\hooks.json"
+            cargo test --locked --lib --manifest-path src-tauri/Cargo.toml prints_codex_hooks -- --ignored | Out-Null
+            Get-Content C:\lab\hooks.json
+            foreach ($answer in "allow", "deny") {
+              node scripts/agents-smoke/codex.mjs C:\lab\hooks.json C:\lab\codex $answer
+              if ($LASTEXITCODE) { $fail = 1 }
+            }
+          }
+          exit $fail
+      - name: Show the right terminal and tab
+        if: always()
+        shell: pwsh
+        run: |
+          $env:ARU_SMOKE_EXE = "$PWD\src-tauri\target\debug\aru.exe"
+          $test = (cargo test --locked --lib --no-run --message-format=json --manifest-path src-tauri/Cargo.toml | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object executable | Select-Object -Last 1).executable
+          New-Item -ItemType Directory -Force C:\lab\term | Out-Null
+          Set-Location C:\lab\term
+          # Every shell writes its own pid, and answers "who" with its name.
+          function Script($name) {
+            $f = "C:\lab\term\$name.ps1"
+            "`$Host.UI.RawUI.WindowTitle='same title'; Set-Content C:\lab\term\$name.pid `$PID; function who { Set-Content C:\lab\term\who.txt '$name' }" | Set-Content $f
+            return "powershell -NoLogo -NoExit -ExecutionPolicy Bypass -File $f"
+          }
+          Start-Process conhost.exe -ArgumentList (Script "classic")
+          Start-Sleep 3
+          Start-Process wt.exe -ArgumentList ("-w smoke new-tab " + (Script "tab1"))
+          Start-Sleep 6
+          Start-Process wt.exe -ArgumentList ("-w smoke new-tab " + (Script "tab2"))
+          Start-Sleep 6
+          Get-ChildItem *.pid | ForEach-Object { "$($_.Name) $(Get-Content $_)" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          # A background job isn't allowed to change the front window; the real
+          # Aru is, right after a click. Lift that limit for this session.
+          Add-Type 'using System; using System.Runtime.InteropServices; public class U { [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d); }'
+          [U]::SystemParametersInfo(0x2001, 0, [IntPtr]::Zero, 2) | Out-Null
+          $fail = 0; $n = 0
+          foreach ($name in "tab1", "classic", "tab2", "tab1", "tab2", "classic") {
+            $n++
+            Remove-Item who.txt -ErrorAction SilentlyContinue
+            if (-not (Test-Path "$name.pid")) { "FAIL ${name}: it never started"; $fail = 1; continue }
+            $env:ARU_SMOKE_PID = (Get-Content "$name.pid")
+            & $test shows_a_real_terminal --ignored --nocapture 2>&1 | Select-String "panicked|called|test result|left|right"
+            Start-Sleep 1
+            [System.Windows.Forms.SendKeys]::SendWait("who{ENTER}")
+            Start-Sleep 2
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+            $bmp.Save("C:\lab\term\$n-$name.png")
+            $got = if (Test-Path who.txt) { Get-Content who.txt } else { "nobody" }
+            if ($got -eq $name) { "PASS $name" } else { "FAIL ${name}: keys went to $got"; $fail = 1 }
+          }
+          exit $fail
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: terminals-windows
+          path: C:\lab\term\*.png
+
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: cargo test --locked --lib --no-run --manifest-path src-tauri/Cargo.toml
+      - run: npm install -g @openai/codex
+      - name: Codex asks, Aru answers
+        run: |
+          cargo build --locked --manifest-path src-tauri/Cargo.toml
+          export ARU_SMOKE_EXE="$PWD/src-tauri/target/debug/aru" ARU_SMOKE_OUT=/tmp/hooks.json
+          cargo test --locked --lib --manifest-path src-tauri/Cargo.toml prints_codex_hooks -- --ignored
+          for a in allow deny; do node scripts/agents-smoke/codex.mjs /tmp/hooks.json /tmp/codex-lab $a; done
+      - name: Show the right Terminal window
+        if: always()
+        run: |
+          test=$(cargo test --locked --lib --no-run --message-format=json --manifest-path src-tauri/Cargo.toml | jq -r 'select(.executable?) | .executable' | tail -1)
+          # Nobody is here to answer "allow this to control Terminal?", so the
+          # answer the machine already has for System Events is copied.
+          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "
+            CREATE TEMP TABLE t AS SELECT * FROM access WHERE service='kTCCServiceAppleEvents' AND indirect_object_identifier='com.apple.systemevents';
+            UPDATE t SET indirect_object_identifier='com.apple.Terminal', indirect_object_code_identity=NULL;
+            INSERT OR REPLACE INTO access SELECT * FROM t; SELECT count(*) || ' rules copied' FROM t;"
+          mkdir -p /tmp/term; cd /tmp/term; fail=0
+          for n in one two; do
+            printf '#!/bin/sh\necho $$ > /tmp/term/%s.pid\ntty > /tmp/term/%s.tty\nexec sleep 600\n' $n $n > $n.command; chmod +x $n.command
+            open -a Terminal $n.command; sleep 5
+          done
+          for n in one two one; do
+            open -a Finder; sleep 1
+            ARU_SMOKE_PID=$(cat $n.pid) "$test" shows_a_real_terminal --ignored --nocapture || fail=1
+            sleep 1
+            app=$(osascript -e 'id of application (path to frontmost application as text)')
+            tab=$(osascript -e 'tell application "Terminal" to tty of selected tab of front window')
+            if [ "$app" = com.apple.Terminal ] && [ "$tab" = "$(cat $n.tty)" ]; then echo "PASS $n"; else echo "FAIL $n: $app $tab, wanted $(cat $n.tty)"; fail=1; fi
+          done
+          exit $fail

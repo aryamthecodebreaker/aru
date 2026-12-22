@@ -47,9 +47,9 @@ impl Key {
         }
     }
 
-    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+    /// None of these tools run on Linux yet, so their keys stay free there.
     fn available(self) -> bool {
-        self != Key::Crop || cfg!(windows)
+        cfg!(windows) || (cfg!(target_os = "macos") && self != Key::Crop)
     }
 }
 
@@ -58,7 +58,6 @@ pub fn shortcut_text(app: &AppHandle, k: Key) -> String {
 }
 
 /// Shortcuts that are on and parse, per tool.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn wanted(app: &AppHandle) -> Vec<(Key, Shortcut)> {
     ALL.iter().filter(|k| k.available()).filter_map(|&k| parse_shortcut(&shortcut_text(app, k)).map(|s| (k, s))).collect()
 }
@@ -191,17 +190,9 @@ mod imp {
 mod imp {
     use super::*;
     use global_hotkey::hotkey::{Code, HotKey, Modifiers};
-    use global_hotkey::GlobalHotKeyManager;
     use std::sync::OnceLock;
 
-    struct Reg {
-        manager: GlobalHotKeyManager,
-        keys: Vec<(HotKey, Key)>,
-    }
-    // SAFETY: only touched on the main thread (run_on_main_thread).
-    unsafe impl Send for Reg {}
-
-    static REG: Mutex<Option<Reg>> = Mutex::new(None);
+    static KEYS: Mutex<Vec<(HotKey, Key)>> = Mutex::new(Vec::new());
     static APP: OnceLock<AppHandle> = OnceLock::new();
 
     pub fn start(app: &AppHandle) {
@@ -209,7 +200,7 @@ mod imp {
         // The launcher's shortcut loop owns the event channel; it hands us
         // the presses that aren't the command bar's.
         crate::launcher::add_hotkey_handler(Box::new(|id| {
-            let hit = REG.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|r| r.keys.iter().find(|(h, _)| h.id() == id).map(|(_, k)| *k));
+            let hit = KEYS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(h, _)| h.id() == id).map(|(_, k)| *k);
             match hit {
                 Some(k) => {
                     fire(k);
@@ -230,19 +221,16 @@ mod imp {
         let Some(app) = APP.get() else { return };
         let a = app.clone();
         let _ = app.run_on_main_thread(move || {
-            let mut reg = REG.lock().unwrap_or_else(|e| e.into_inner());
-            if reg.is_none() {
-                match GlobalHotKeyManager::new() {
-                    Ok(manager) => *reg = Some(Reg { manager, keys: Vec::new() }),
-                    Err(e) => {
-                        crate::life::log(&format!("screen tools: shortcuts unavailable: {e}"));
-                        return;
-                    }
+            let manager = match crate::launcher::hotkey_manager() {
+                Ok(m) => m,
+                Err(e) => {
+                    crate::life::log(&format!("screen tools: shortcuts unavailable: {e}"));
+                    return;
                 }
-            }
-            let Some(r) = reg.as_mut() else { return };
-            for (h, _) in r.keys.drain(..) {
-                let _ = r.manager.unregister(h);
+            };
+            let mut keys = KEYS.lock().unwrap_or_else(|e| e.into_inner());
+            for (h, _) in keys.drain(..) {
+                let _ = manager.unregister(h);
             }
             let mut got = Vec::new();
             for (k, s) in wanted(&a) {
@@ -261,8 +249,8 @@ mod imp {
                 }
                 let Some(c) = code(s.key) else { continue };
                 let h = HotKey::new(Some(m), c);
-                if r.manager.register(h).is_ok() {
-                    r.keys.push((h, k));
+                if manager.register(h).is_ok() {
+                    keys.push((h, k));
                     got.push(k);
                 } else {
                     crate::life::log(&format!("screen tools: shortcut for {k:?} is taken by another app"));

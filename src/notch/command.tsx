@@ -46,6 +46,7 @@ import { joinableCalls, revalidate, type Call } from "../lib/calls";
 import { parseTranslate } from "../lib/translate";
 import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
+import { canDraw } from "../lib/emoji";
 import { dropGuesses, emojiScore, fuzzy, fuzzyAny, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useFeatures } from "../lib/features";
@@ -78,6 +79,23 @@ type Emoji = { unicode: string; label: string; tags?: string[] };
 type Usage = Record<string, { n: number; at: number }>;
 
 /** Panels by other names people type. */
+/** What Enter does to each kind of row, for the footer; anything else opens. */
+const ENTER_DOES: Record<string, string> = {
+  "Copy answer": "copy",
+  "Copy time": "copy",
+  Emoji: "copy",
+  Snippet: "copy",
+  Copy: "copy",
+  Timer: "start",
+  Command: "run",
+  Web: "search",
+  Meeting: "join",
+};
+
+/** "9:00 AM London =" is written to go before its answer; after it, it reads
+ *  "= 9:00 AM London". */
+const equals = (sub: string) => sub.replace(/^(.*?) =(.*)$/, "= $1$2");
+
 const PANEL_WORDS: Record<string, string[]> = {
   home: ["dashboard", "overview"],
   agents: ["coding agents", "agent sessions", "aru judge", "permissions"],
@@ -122,6 +140,8 @@ const ENGINES: Record<string, { label: string; url: string }> = {
 const BANGS: Record<string, string> = { g: "google", ddg: "ddg", p: "perplexity", yt: "youtube", gh: "github" };
 
 /** Shown with nothing typed, after what this person uses most. */
+/** Commands for things Aru can't do on Linux yet (the panels and tools hide there too). */
+const NOT_ON_LINUX = ["act:grabtext", "act:color", "act:font"];
 const STARTERS = ["panel:clipboard", "panel:timers", "act:grabtext", "act:color", "act:awake1h", "act:inbox", "act:lock"];
 const EMPTY_ROWS = 8;
 
@@ -256,7 +276,7 @@ export function CommandBar(props: {
     // Emoji: ":fire"
     if (text.startsWith(":")) {
       const t = text.slice(1).toLowerCase();
-      const found = t ? (emoji ?? []).map((e) => ({ e, s: emojiScore(e, t) })).filter((x) => x.s > 0) : [];
+      const found = t ? (emoji ?? []).map((e) => ({ e, s: emojiScore(e, t) })).filter((x) => x.s > 0 && canDraw(x.e.unicode)) : [];
       // Best match first: ":fire" is 🔥, not "heart on fire".
       found.sort((a, b) => b.s - a.s || a.e.label.length - b.e.label.length);
       for (const { e, s } of found.slice(0, 30)) {
@@ -276,7 +296,7 @@ export function CommandBar(props: {
       push({
         id: `convert:${i}`,
         title: c.title,
-        sub: `${c.sub}${old ? ` · rates from ${rates!.date}` : ""}`,
+        sub: `${equals(c.sub)}${old ? ` · rates from ${rates!.date}` : ""}`,
         kind: "Copy answer",
         icon: ArrowRightLeft,
         score: 2950 - i,
@@ -288,7 +308,7 @@ export function CommandBar(props: {
     }
     const zone = zoneAnswer(text, now);
     if (zone) {
-      push({ id: "zone", title: zone.title, sub: zone.sub, kind: "Copy time", icon: Clock, score: 2950, run: () => copy(zone.copy, `${zone.sub} ${zone.title}`) });
+      push({ id: "zone", title: zone.title, sub: equals(zone.sub), kind: "Copy time", icon: Clock, score: 2950, run: () => copy(zone.copy, `${zone.sub} ${zone.title}`) });
     }
     // No translator inside Aru (no AI, no keys): this opens Google Translate
     // in the browser with the text filled in.
@@ -536,7 +556,7 @@ export function CommandBar(props: {
         icon: Mail,
         run: go("setup"),
       },
-      { id: "act:settings", title: "Open Aru settings", words: ["preferences", "options"], icon: AppWindow, run: go("settings") },
+      { id: "act:settings", title: "Open Aru settings", words: ["settings", "preferences", "options"], icon: AppWindow, run: go("settings") },
       {
         id: "act:update",
         title: "Check for Aru updates",
@@ -548,7 +568,7 @@ export function CommandBar(props: {
             .then((s) => done(s.ready || s.manual ? `Aru v${s.ready ?? s.manual?.version} is out` : "Aru is up to date", s.ready ? "Click the version on the board to update" : `v${s.current}`))
             .catch((e) => fail(e)),
       },
-    ];
+    ].filter((a) => !(IS_LINUX && NOT_ON_LINUX.includes(a.id)));
   }
 
   // Load icons for the apps on screen.
@@ -696,7 +716,7 @@ export function CommandBar(props: {
               <kbd>↓</kbd> move
             </span>
             <span>
-              <kbd>Enter</kbd> open
+              <kbd>Enter</kbd> {ENTER_DOES[items[sel]?.kind] ?? "open"}
             </span>
           </>
         )}
@@ -706,7 +726,7 @@ export function CommandBar(props: {
             Try <b>{TRY[tip]}</b>
           </button>
         )}
-        <span>{apps.length ? `${apps.length} apps` : "Loading apps…"}</span>
+        {!apps.length && !err && <span>Loading apps…</span>}
       </footer>
     </div>
   );

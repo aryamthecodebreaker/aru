@@ -300,8 +300,9 @@ pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: Str
         let q = q.clone();
         async move {
             let r = match mail::imap_config_for(st, a) {
-                Some(cfg) => mail::imap::list(&cfg, a, &q, page.as_deref(), max).await,
-                None => gmail::list(st, a, &q, page.as_deref(), max).await,
+                Ok(Some(cfg)) => mail::imap::list(&cfg, a, &q, page.as_deref(), max).await,
+                Ok(None) => gmail::list(st, a, &q, page.as_deref(), max).await,
+                Err(e) => Err(e),
             };
             (a.clone(), r)
         }
@@ -332,7 +333,7 @@ pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: Str
 
 #[tauri::command]
 pub async fn mail_get(state: State<'_, AppState>, account: String, id: String) -> R<gmail::FullMessage> {
-    if let Some(cfg) = mail::imap_config_for(&state, &account) {
+    if let Some(cfg) = mail::imap_config_for(&state, &account)? {
         return mail::imap::get(&cfg, &account, &id).await;
     }
     let m = gmail::get(&state, &account, &id).await?;
@@ -348,7 +349,7 @@ pub async fn mail_modify(state: State<'_, AppState>, account: String, id: String
     if add.iter().chain(remove.iter()).any(|l| !OK.contains(&l.as_str())) {
         return Err("unsupported label".into());
     }
-    if let Some(cfg) = mail::imap_config_for(&state, &account) {
+    if let Some(cfg) = mail::imap_config_for(&state, &account)? {
         return mail::imap::modify(&cfg, &id, &add, &remove).await;
     }
     gmail::modify(&state, &account, &id, &add, &remove).await
@@ -359,8 +360,9 @@ pub async fn unread_all(state: &AppState) -> Vec<gmail::Unread> {
     // Together, so one slow mail server doesn't hold up the other accounts.
     futures_util::future::join_all(accounts.iter().map(|a| async move {
         match mail::imap_config_for(state, &a.email) {
-            Some(cfg) => mail::imap::unread(&cfg, &a.email).await,
-            None => gmail::unread(state, &a.email).await,
+            Ok(Some(cfg)) => mail::imap::unread(&cfg, &a.email).await,
+            Ok(None) => gmail::unread(state, &a.email).await,
+            Err(e) => gmail::Unread { account: a.email.clone(), primary: 0, inbox: 0, error: Some(e) },
         }
     }))
     .await
@@ -644,6 +646,23 @@ pub fn refresh_claude_hooks(app: &AppHandle) {
     }
 }
 
+/// At start: the same for Codex, only when Aru moved or its hooks changed
+/// (Codex asks the user to trust them again after that).
+pub fn refresh_codex_hooks(app: &AppHandle) {
+    if cfg!(debug_assertions) || !crate::agents::codex_approve_on(app) {
+        return;
+    }
+    let Ok(exe) = exe_path() else { return };
+    match usage::connect_codex(&exe) {
+        Ok(true) => {
+            crate::life::log("Codex hooks updated");
+            let _ = set_codex(app, &app.state::<AppState>(), crate::agents::CODEX_HEARD, "0");
+        }
+        Ok(false) => {}
+        Err(e) => crate::life::log(&format!("Codex hooks not updated: {e}")),
+    }
+}
+
 #[tauri::command]
 pub fn judge_status() -> crate::agents::JudgeStatus {
     crate::agents::judge_status()
@@ -672,6 +691,52 @@ pub fn agents_decide(app: AppHandle, id: u64, allow: bool) -> bool {
 #[tauri::command]
 pub fn agents_hand_off(app: AppHandle, id: u64) {
     crate::agents::hand_off(&app, id)
+}
+
+/// Send the user's answers to Claude's questions: question text to the chosen
+/// labels, or their own words.
+#[tauri::command(async)]
+pub fn agents_answer(app: AppHandle, id: u64, answers: std::collections::HashMap<String, Vec<String>>) -> R<bool> {
+    crate::agents::answer(&app, id, &answers)
+}
+
+/// Start Claude's plan, or send it back with a note.
+#[tauri::command(async)]
+pub fn agents_answer_plan(app: AppHandle, id: u64, choice: crate::agents::PlanChoice, note: String) -> bool {
+    crate::agents::answer_plan(&app, id, choice, &note)
+}
+
+/// Bring forward the terminal, editor or app an agent runs in.
+#[tauri::command(async)]
+pub fn agents_show(app: AppHandle, id: String) -> R<()> {
+    crate::agents::show(&id)?;
+    crate::notch::fold(&app);
+    Ok(())
+}
+
+fn set_codex(app: &AppHandle, state: &State<AppState>, key: &str, value: &str) -> R<()> {
+    {
+        let db = state.db.lock().map_err(|_| "database busy")?;
+        db::set_setting(&db, key, value).map_err(|e| e.to_string())?;
+    }
+    let _ = app.emit("settings:changed", (key, value));
+    Ok(())
+}
+
+/// Turn "approve Codex from the notch" on: add Aru's hooks to Codex.
+#[tauri::command]
+pub fn codex_connect(app: AppHandle, state: State<AppState>) -> R<()> {
+    if usage::connect_codex(&exe_path()?)? {
+        // New hooks: Codex runs them once the user has trusted them there.
+        set_codex(&app, &state, crate::agents::CODEX_HEARD, "0")?;
+    }
+    set_codex(&app, &state, "agents.codex", "1")
+}
+
+#[tauri::command]
+pub fn codex_disconnect(app: AppHandle, state: State<AppState>) -> R<()> {
+    set_codex(&app, &state, "agents.codex", "0")?;
+    usage::disconnect_codex()
 }
 
 /// Turn "approve from the notch" on or off (and set how long to wait), then
@@ -1002,6 +1067,12 @@ pub fn notch_drag_start(app: AppHandle) -> R<()> {
 #[tauri::command]
 pub fn notch_open(app: AppHandle) {
     notch::open_now(&app);
+}
+
+/// A text box in the board was clicked.
+#[tauri::command]
+pub fn notch_typing(app: AppHandle) {
+    notch::start_typing(&app);
 }
 
 // -------------------------------------------------------------- command bar

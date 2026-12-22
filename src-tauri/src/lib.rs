@@ -28,6 +28,7 @@ mod startup;
 mod updater;
 mod system;
 mod timers;
+pub mod terminal;
 pub mod tools;
 pub mod usage;
 mod vault;
@@ -325,6 +326,7 @@ pub fn run() {
             tools::start(app.handle());
             agents::start(app.handle());
             commands::refresh_claude_hooks(app.handle());
+            commands::refresh_codex_hooks(app.handle());
             updater::start(app.handle());
             let background = std::env::args().any(|a| a == "--background" || a == "--command-bar") || startup::launched_at_startup() || after_update;
             if !background {
@@ -385,6 +387,11 @@ pub fn run() {
             commands::agents_list,
             commands::agents_decide,
             commands::agents_hand_off,
+            commands::agents_answer,
+            commands::agents_answer_plan,
+            commands::agents_show,
+            commands::codex_connect,
+            commands::codex_disconnect,
             commands::agents_set_approve,
             commands::claude_disconnect,
             commands::clip_history,
@@ -416,6 +423,7 @@ pub fn run() {
             commands::notch_test_alert,
             commands::notch_drag_start,
             commands::notch_open,
+            commands::notch_typing,
             commands::command_open,
             commands::command_close,
             commands::command_status,

@@ -38,7 +38,7 @@ export type TickerInput = {
 };
 
 function until(ms: number): string {
-  const m = Math.round(ms / 60_000);
+  const m = Math.max(1, Math.round(ms / 60_000));
   if (m < 60) return `${m}M`;
   const h = Math.floor(m / 60);
   return m % 60 ? `${h}H ${m % 60}M` : `${h}H`;

@@ -147,7 +147,7 @@ const PAIR: Record<string, string> = {
   kcal: "kJ", kJ: "kcal", kWh: "kJ",
 };
 
-function convertUnits(amount: number, fromS: string, toS: string | null, asked: string): Converted | null {
+function convertUnits(amount: number, fromS: string, toS: string | null, said?: string): Converted | null {
   const ft = TEMPS[fromS.trim().toLowerCase()];
   if (ft) {
     const tt = toS ? TEMPS[toS.trim().toLowerCase()] : ft === "C" ? "F" : "C";
@@ -167,8 +167,10 @@ function convertUnits(amount: number, fromS: string, toS: string | null, asked: 
   }
   if (!to || to.dim !== from.dim || to === from) return null;
   const v = (amount * from.f) / to.f;
-  void asked;
-  return { title: `${nice(v)} ${to.label}`, sub: `${nice(amount)} ${from.label} =`, copy: nice(v).replace(/,/g, "") };
+  // Nobody is "5.91 feet" tall.
+  const inches = Math.round(v * 12);
+  const tall = to.label === "ft" && from.dim === "len" && v >= 1 && v < 10 && inches % 12 ? ` (${Math.floor(inches / 12)} ft ${inches % 12} in)` : "";
+  return { title: `${nice(v)} ${to.label}${tall}`, sub: `${said ?? `${nice(amount)} ${from.label}`} =`, copy: nice(v).replace(/,/g, "") };
 }
 
 // --------------------------------------------------------------- currencies
@@ -232,17 +234,60 @@ function convertMoney(amount: number, from: string, to: string, rates: Rates): C
 
 export type Ask =
   | { kind: "money"; amount: number; from: string; to: string | null }
-  | { kind: "units"; amount: number; from: string; to: string | null };
+  /** `said`: how to show an amount given in two units, "5 ft 11 in". */
+  | { kind: "units"; amount: number; from: string; to: string | null; said?: string };
+
+/** Units people say in twos, and how many of the small one make the big one. */
+const TWOS: Record<string, [small: string, per: number]> = { ft: ["in", 12], lb: ["oz", 16], st: ["lb", 14] };
+
+/** "5 ft 11", "5'11\"", "6 lb 4 oz" */
+function twoUnits(left: string): { amount: number; from: string; said: string } | null {
+  const m = /^(\d+)\s*([a-z']+)\s*(\d+(?:\.\d+)?)\s*([a-z"]*)$/i.exec(left);
+  const big = m && unitOf(m[2]);
+  const two = big && TWOS[big.label];
+  if (!m || !two || (m[4] && unitOf(m[4])?.label !== two[0]) || Number(m[3]) >= two[1]) return null;
+  return { amount: Number(m[1]) + Number(m[3]) / two[1], from: big.label, said: `${m[1]} ${big.label} ${m[3]} ${two[0]}` };
+}
+
+const isCurrency = (s: string, rates: Rates | null) => {
+  const k = s.trim().toLowerCase();
+  return !!CUR_WORDS[k] || (/^[a-z]{3}$/.test(k) && (rates ? k.toUpperCase() in rates.rates : COMMON.has(k)));
+};
+/** Codes read as money before any rates have loaded; other three-letter words are just words. */
+const COMMON = new Set("usd inr eur gbp jpy cny aud cad sgd hkd nzd chf krw aed".split(" "));
+
+/** The many ways people ask, as "<amount> <from> to <to>". */
+function plainAsk(src: string, rates: Rates | null): string {
+  const text = src.trim().replace(/\s+/g, " ").replace(/\s*\?$/, "").replace(/^(?:what(?:'s| is)|convert)\s+/i, "");
+  const many = /^how (?:many|much) (.+?) (?:is |are |are there )?in (?:(?:an?|one) |([\d.,]+) ?)?(.+)$/i.exec(text);
+  if (many) return `${many[2] ?? 1} ${many[3]} to ${many[1]}`;
+  // "usd to inr", "usd inr"
+  const pair = /^(\S+)(?: (?:to|in|into))? (\S+)$/i.exec(text);
+  if (pair && isCurrency(pair[1], rates) && isCurrency(pair[2], rates)) return `1 ${pair[1]} to ${pair[2]}`;
+  // "150 lbs kg"
+  const bare = /^([\d.,]+) ?([a-z°"']+) ([a-z°²]+)$/i.exec(text);
+  if (bare && !unitOf(`${bare[2]} ${bare[3]}`)) {
+    const [a, b] = [unitOf(bare[2]), unitOf(bare[3])];
+    if ((a && b && a.dim === b.dim && a !== b) || (isCurrency(bare[2], rates) && isCurrency(bare[3], rates))) return `${bare[1]} ${bare[2]} to ${bare[3]}`;
+  }
+  return text;
+}
 
 /** Is this "100 usd to inr", "$20", "5 km in miles", "72f"? */
 export function parseConvert(src: string, rates: Rates | null = null): Ask | null {
-  const text = src.trim().replace(/\s+/g, " ");
+  const text = plainAsk(src, rates);
   if (!text || text.length > 60) return null;
   // Split off "to X" at the last separator: "5 in to cm" is inches.
   const split = new RegExp(String.raw`^(.+)(?:${SEP})(.+)$`, "i").exec(text);
   const left = split ? split[1] : text;
   const right = split ? split[2].trim() : null;
 
+  const two = twoUnits(left);
+  if (two) {
+    if (right && !unitOf(right)) return null;
+    // A height on its own is wanted in centimetres.
+    return { kind: "units", ...two, to: right ?? (two.from === "ft" ? "cm" : null) };
+  }
   // "$20", "₹1,500", "€5k", "us$ 3"
   const pre = new RegExp(String.raw`^(us\$|a\$|c\$|s\$|hk\$|nz\$|\$|₹|€|£|¥|₩|rs\.?)\s*(${NUM})\s*(k|m|mn|bn|lakhs?|lac|crores?|cr|million|billion)?$`, "i").exec(left);
   // "20 usd", "1.5k inr", "2 lakh rupees", "5 km", "72f", "3 fl oz"
@@ -291,7 +336,7 @@ export function convert(src: string, rates: Rates | null, home = homeCurrency())
   const ask = parseConvert(src, rates);
   if (!ask) return [];
   if (ask.kind === "units") {
-    const c = convertUnits(ask.amount, ask.from, ask.to, src);
+    const c = convertUnits(ask.amount, ask.from, ask.to, ask.said);
     return c ? [c] : [];
   }
   if (!rates) return [];

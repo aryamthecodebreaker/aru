@@ -547,7 +547,9 @@ fn watch() {
             want = wants(app);
             continue;
         }
-        std::thread::sleep(Duration::from_millis(12));
+        // Following the pointer needs a quick look; spotting a tap doesn't.
+        let follow = want.wrap || fx.rings || fx.cross || fx.spot;
+        std::thread::sleep(Duration::from_millis(if follow { 12 } else { 25 }));
         if checked.elapsed() > Duration::from_millis(700) || std::mem::take(&mut *WATCH.0.lock().unwrap_or_else(|e| e.into_inner())) {
             want = wants(app);
             checked = Instant::now();
@@ -556,8 +558,14 @@ fn watch() {
         let pos = input::cursor();
         let b = input::buttons();
 
-        if want.find && tap.feed(input::ctrl_down(), input::other_down(), now) {
-            spotlight();
+        if want.find {
+            let ctrl = input::ctrl_down();
+            // Checking every other key takes some 250 calls to Windows, so
+            // only while a double tap could be on its way.
+            let other = (ctrl || !tap.idle()) && input::other_down();
+            if tap.feed(ctrl, other, now) {
+                spotlight();
+            }
         }
         if fx.spot && with(|s| s.spot_until.is_some_and(|t| now >= t)) {
             with(|s| {

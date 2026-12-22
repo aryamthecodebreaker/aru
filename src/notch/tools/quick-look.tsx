@@ -1,3 +1,5 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { plural } from "../../lib/format";
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Code2, Copy, Eye, ExternalLink, File, Folder, FolderOpen } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
@@ -155,7 +157,22 @@ export function PreviewView({ p, open }: { p: Preview; open?: (path: string) => 
       body = <FontSample p={p} />;
       break;
     case "markdown":
-      body = source ? <Lines text={p.text ?? ""} /> : <div className="ql-md note-read" dangerouslySetInnerHTML={{ __html: md }} />;
+      body = source ? (
+        <Lines text={p.text ?? ""} />
+      ) : (
+        <div
+          className="ql-md note-read"
+          dangerouslySetInnerHTML={{ __html: md }}
+          onClick={(e) => {
+            // A link must never load inside the notch: it would replace it.
+            const a = (e.target as HTMLElement).closest("a");
+            if (!a) return;
+            e.preventDefault();
+            const href = a.getAttribute("href") ?? "";
+            if (/^(https?:|mailto:)/i.test(href)) void openUrl(href);
+          }}
+        />
+      );
       break;
     case "csv":
       body = (
@@ -215,7 +232,7 @@ export function PreviewView({ p, open }: { p: Preview; open?: (path: string) => 
 export function Details({ p }: { p: Preview }) {
   const bits = [
     KIND_NAME[p.kind] ?? "File",
-    p.kind === "folder" ? `${p.item_count ?? 0} items · ${fmtSize(p.size)} in files here` : fmtSize(p.size),
+    p.kind === "folder" ? `${plural(p.item_count ?? 0, "item")} · ${fmtSize(p.size)} in files here` : fmtSize(p.size),
     p.width && p.height ? `${p.width} × ${p.height}` : null,
     `Modified ${fmtDate(p.modified_ms)}`,
     p.readonly ? "Read-only" : null,

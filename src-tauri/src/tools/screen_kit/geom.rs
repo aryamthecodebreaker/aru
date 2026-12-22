@@ -109,6 +109,11 @@ impl DoubleTap {
     const TAP: Duration = Duration::from_millis(300);
     const GAP: Duration = Duration::from_millis(450);
 
+    /// Between taps: whether another key is held makes no difference now.
+    pub fn idle(&self) -> bool {
+        self.down_at.is_none() && self.last_tap.is_none()
+    }
+
     /// Feed the key's state and whether any other key is held; true on the
     /// second tap.
     pub fn feed(&mut self, down: bool, other: bool, now: Instant) -> bool {
@@ -139,7 +144,7 @@ impl DoubleTap {
                 false
             }
             (None, false) => {
-                if other {
+                if other || self.last_tap.is_some_and(|t| now.duration_since(t) > Self::GAP) {
                     self.last_tap = None;
                 }
                 false
@@ -199,6 +204,15 @@ mod tests {
         assert!(!d.feed(false, false, ms(80)));
         assert!(!d.feed(true, false, ms(200)));
         assert!(d.feed(false, false, ms(260)));
+        // Waiting for a second tap that never comes ends by itself.
+        let mut d = DoubleTap::default();
+        assert!(d.idle());
+        d.feed(true, false, ms(0));
+        d.feed(false, false, ms(80));
+        d.feed(false, false, ms(300));
+        assert!(!d.idle());
+        d.feed(false, false, ms(600));
+        assert!(d.idle());
         // Ctrl+C then Ctrl+V is not a double tap.
         let mut d = DoubleTap::default();
         d.feed(true, false, ms(0));

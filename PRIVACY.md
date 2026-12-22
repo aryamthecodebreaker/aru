@@ -29,13 +29,16 @@ Every request goes straight from your computer to the service named here.
 | Updates | A minute after Aru starts, then every two hours | github.com and api.github.com (this project's releases) | A normal download request. Updates are signed and checked before they install. The Microsoft Store version is updated by the Store instead |
 | Share mouse and keyboard | You switch the tool on | The other computer you pair, on your own network (TCP port 47811; UDP port 47812 to find it) | Mouse moves, keys and, if you leave that on, copied text, encrypted with your pairing code. To be found, Aru also announces this computer's name to your network |
 | Coding agents | You click **Connect Claude Code** | Nothing leaves your computer | Claude Code's hooks hand events to Aru on 127.0.0.1 only |
+| Codex requests | You turn on **Approve Codex from the notch** | Nothing leaves your computer | Codex's hooks hand events to Aru on 127.0.0.1 only |
 
 You can turn each one off: remove the account in Settings, switch weather off, switch News off or remove its sources, switch Share mouse off, or disconnect Claude Code.
 
 ## Changes Aru makes to your system
 
 - **Start with Windows:** a startup entry and a scheduled task named "Aru start" (in the Microsoft Store version, a startup task that Windows manages). Switch this off in Settings, or in Windows' Startup apps list. On a Mac, **Open at login** adds a LaunchAgent (`~/Library/LaunchAgents/Aru.plist`), listed under System Settings > General > Login Items.
-- **Connect Claude Code (only if you click it):** adds Aru's hooks and a small status-line command to Claude Code's settings (`~/.claude/settings.json`), leaving other hooks alone. Your old status line is saved and put back, and Aru's hooks are removed, when you disconnect. With hooks connected, Allow / Deny on the notch answers Claude Code's permission prompts.
+- **Connect Claude Code (only if you click it):** adds Aru's hooks and a small status-line command to Claude Code's settings (`~/.claude/settings.json`), leaving other hooks alone. Your old status line is saved and put back, and Aru's hooks are removed, when you disconnect. With hooks connected, the notch can answer Claude Code's permission prompts, questions and plans.
+- **Approve Codex from the notch (only if you turn it on):** adds Aru's hooks to `~/.codex/hooks.json`, after a copy, leaving other hooks alone. Codex asks you to trust them before it runs them. Switching it off removes them.
+- **Show terminal:** looks up which program an agent runs in and brings its window to the front. Aru doesn't read or type into the terminal. On a Mac, macOS asks once before Aru may pick a tab in Terminal or iTerm2.
 
 - **Aru Judge (optional):** evaluates supported Claude Code permission prompts locally using Rust rules and filesystem metadata. No model, account, telemetry or external service is involved. Auto holds the selected session and project in memory. Judge keeps up to 32 evaluations in memory with time, rule, verdict, reason and routing outcome. The history excludes paths, commands and prompts. Clear it in Agents or quit Aru. Files approved for Claude Code are then handled by Claude Code under its own settings.
 

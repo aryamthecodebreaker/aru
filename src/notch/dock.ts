@@ -1,12 +1,17 @@
 /** Which panels sit in the board's dock. Stored as a versioned list of
  * panel ids in the "dock.pins" setting; unset means every panel, so
- * existing installs keep the full row until they choose otherwise. Apps
+ * existing installs keep the full row until they choose otherwise (new ones
+ * start with STARTER, set when the tour first opens). Apps
  * and the command bar always list every panel. */
 
 export const DOCK_KEY = "dock.pins";
 
 /** A short starting row for people who want a calmer dock. */
 export const COMPACT = ["home", "news", "agents", "calendar", "timers", "mail", "clipboard", "media"];
+
+/** The dock a new install starts with: what most people open in their first
+ * week. Thirty unnamed icons in a row is a lot to meet at once. */
+export const STARTER = ["home", "news", "agents", "media", "mail", "calendar", "timers", "clipboard", "shelf", "notes", "weather", "stats", "tools"];
 
 export type DockPins = { v: 1; ids: string[] };
 

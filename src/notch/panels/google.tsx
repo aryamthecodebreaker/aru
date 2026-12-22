@@ -10,15 +10,18 @@ import { meetingUrl } from "../../lib/links";
 import { useNotch } from "../data";
 import { LATEST_MAX } from "../latestmail";
 import { friendlyGoogleSignInError, friendlySyncError, missingPermission, needsSignIn } from "../../lib/syncerror";
+import { THIS_COMPUTER } from "../../lib/platform";
 import { mailCopy } from "../../lib/mailsummary";
 
 function NotConnected({ what }: { what: string }) {
   return (
     <div className="empty">
-      <h3>Add your email first</h3>
-      <p>Add your email in Settings and {what} shows up here.</p>
-      <button className="btn primary" onClick={() => void api.openMain("settings")}>
-        Open settings
+      <h3>Connect your email</h3>
+      <p>
+        {what} It all stays on {THIS_COMPUTER}.
+      </p>
+      <button className="btn primary" onClick={() => void api.openMain("setup")}>
+        Connect email
       </button>
     </div>
   );
@@ -34,7 +37,7 @@ export function MailPanel() {
   // for anything newer behind it.
   const { refresh, failed } = latestMail;
   useEffect(() => refresh(), [refresh]);
-  if (!accounts.length) return <NotConnected what="your unread mail" />;
+  if (!accounts.length) return <NotConnected what="See your newest unread mail here, from Gmail, iCloud, Yahoo and most other mail." />;
   const colors = Object.fromEntries(accounts.map((a) => [a.email, a.color]));
   const msgs = (latestMail.messages ?? []).slice(0, LATEST_MAX);
   return (
@@ -212,7 +215,21 @@ export function CalendarPanel() {
   const [joinError, setJoinError] = useState(false);
   const now = useNow(30_000);
   // My events work without any account, so only an empty calendar asks for one.
-  if (!accounts.length && !events.length) return <NotConnected what="your next week of events" />;
+  if (!accounts.length && !events.length)
+    return (
+      <div className="empty">
+        <h3>Nothing planned</h3>
+        <p>Add your own events, which need no account, or bring in your Google or iCloud calendar.</p>
+        <div className="row">
+          <button className="btn primary" onClick={() => void api.openMain("calendar:new")}>
+            New event
+          </button>
+          <button className="btn" onClick={() => void api.openMain("calendar:connect")}>
+            Connect calendar
+          </button>
+        </div>
+      </div>
+    );
   const upcoming = events.filter((e) => e.end * 1000 > now).sort((a, b) => a.start - b.start);
   if (!upcoming.length) {
     // "Clear" only when every calendar you show actually answered.
@@ -289,7 +306,7 @@ export function MoneyPanel() {
     void recent.reload();
     void subs.reload();
   });
-  if (!accounts.length) return <NotConnected what="money in and out from your receipts" />;
+  if (!accounts.length) return <NotConnected what="See money in and out here, read from the receipts and bank alerts in your inbox." />;
   // Rupees first (the receipt readers are Indian banks), else whatever there is.
   const totals = sum.data?.totals ?? [];
   const inr = totals.find((t) => t.currency === "INR") ?? totals[0];

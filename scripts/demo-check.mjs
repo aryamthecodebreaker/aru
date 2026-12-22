@@ -153,6 +153,24 @@ async function everyTool(page, os) {
 }
 for (const [os, as] of Object.entries(SYSTEMS)) await check(`tools-${os}`, (p) => everyTool(p, os), "w=notch", undefined, as);
 
+// A tip by the right edge, after another one there: it must not grow past the board.
+async function tipsInside(page) {
+  await openBoard(page, "Tools");
+  await page.locator('[data-tool="window-layouts"]').click();
+  for (const el of [page.locator('[title^="Aru v"]'), page.getByRole("button", { name: "Fill with open windows" })]) {
+    await el.hover();
+    await page.clock.runFor(600);
+  }
+  const at = await page.evaluate(() => {
+    const [tip, board] = [".tip", ".shell"].map((s) => document.querySelector(s).getBoundingClientRect());
+    return { shown: tip.width > 0, over: Math.round(tip.right - board.right) };
+  });
+  await page.screenshot({ path: `${OUT}/tip-edge.png` });
+  if (!at.shown) return "no tip shown";
+  return at.over < 0 ? "" : `tip sticks out ${at.over}px past the board`;
+}
+await check("tips-inside", tipsInside, "w=notch", { width: 840, height: 480 }, SYSTEMS.windows);
+
 // The board closes when the pointer leaves it: what you typed must be there
 // when it opens again.
 await check(
@@ -232,6 +250,8 @@ await scenario("update-retry", "w=notch&fixture=update-retry", async (page) => {
   const wait = (label) => version.filter({ hasText: label }).waitFor({ timeout: 2500 });
   await version.click();
   await wait("Retry check");
+  // Aru's own tooltip holds the title while the pointer is on it.
+  await page.mouse.move(5, 700);
   if (!(await version.getAttribute("title")).includes("GitHub")) return "check failure has no explanation";
   await version.click();
   await wait("Update to v0.2.5");
@@ -435,7 +455,7 @@ async function collision(page) {
   await step(page); // B asks
   await step(page); // A's wait runs out
   await page.clock.runFor(25_000); // past every peek timeout
-  if ((await page.locator(".pill-lamp.ask").count()) !== 1) return "the pill shows no sign that agents are waiting";
+  if ((await page.locator(".pill-lamp.asking").count()) !== 1) return "the pill shows no sign that agents are waiting";
   await openBoard(page); // hovering goes straight to the requests
   const a = page.getByRole("region", { name: /website asks/ });
   const b = page.getByRole("region", { name: /aru asks/ });
@@ -461,6 +481,35 @@ await scenario("P02-allow-undelivered", "w=notch&fixture=undelivered", async (pa
   await page.waitForTimeout(300);
   if (await a.getByRole("button", { name: "Allow once" }).count()) return "Allow still offered after the answer didn't arrive";
   if (!(await a.getByText(/didn't get this answer/).count())) return "notch doesn't say the answer didn't arrive";
+  return "";
+});
+
+// P03: Claude's questions and plan, and a Codex request, answered from the
+// notch. What is sent must be exactly what was picked and typed.
+await scenario("P03-questions-and-plans", "w=notch&fixture=questions", async (page) => {
+  await openBoard(page, "Agents");
+  const sent = () => page.evaluate(() => JSON.stringify(window.__aruAnswered ?? null));
+  const ask = page.getByRole("region", { name: /website has a question/ });
+  const send = ask.getByRole("button", { name: "Send answers" });
+  await ask.getByRole("button", { name: /SQLite/ }).click();
+  if (!(await send.isDisabled())) return "answers can be sent with a question still open";
+  await ask.getByRole("button", { name: /Postgres/ }).click();
+  await ask.getByRole("button", { name: /Email link/ }).click();
+  await ask.getByLabel("Your own answer to: What should sign-in support?").fill("SMS codes");
+  await send.click();
+  await ask.waitFor({ state: "detached" });
+  if ((await sent()) !== '{"id":11,"answers":{"Where should sessions be stored?":["Postgres"],"What should sign-in support?":["Email link","SMS codes"]}}') return `wrong answers sent: ${await sent()}`;
+  const plan = page.getByRole("region", { name: /aru has a plan ready/ });
+  await plan.getByLabel("What to change in the plan").fill("Start with refunds");
+  if (!(await plan.getByRole("button", { name: "Start, ask before edits" }).isDisabled())) return "starting the plan would drop the typed note";
+  await plan.getByRole("button", { name: "Send changes" }).click();
+  await plan.waitFor({ state: "detached" });
+  if ((await sent()) !== '{"id":12,"choice":"keep","note":"Start with refunds"}') return `wrong plan answer sent: ${await sent()}`;
+  const codex = page.getByRole("region", { name: /api asks for permission/ });
+  await codex.getByRole("button", { name: "Allow once" }).click();
+  await codex.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Show terminal for website" }).click();
+  if ((await page.evaluate(() => window.__aruShown)) !== "a1") return "Show didn't ask for the right session";
   return "";
 });
 
@@ -586,6 +635,33 @@ await scenario("F01-fresh-skip-tour", "fresh", async (page) => {
   if (await page.getByText(/app password|add (an )?email|sign in to/i).count()) return "an email sign-in prompt appeared after skipping the tour";
   return "";
 });
+// F02: a button on the notch opens what it names, without an account, and
+// the tour gets out of its way.
+await scenario("F02-new-event-over-tour", "fresh", async (page) => {
+  await page.getByRole("button", { name: /Skip tour/ }).waitFor({ timeout: 3000 });
+  await page.evaluate(() => window.__aruEmit("navigate", "calendar:new"));
+  await page.getByRole("dialog", { name: "New event" }).waitFor({ timeout: 3000 });
+  return (await page.locator(".tour").count()) ? "the tour still covers the new event" : "";
+});
+
+// U01: Aru's own tooltips. Shown after a short rest, on screen, never in the
+// way of a click, and the title is back once the pointer leaves.
+await scenario("U01-tooltips", "", async (page) => {
+  const inbox = page.locator("nav.rail .rail-btn").first();
+  const title = await inbox.getAttribute("title");
+  await inbox.hover();
+  await page.clock.runFor(1000);
+  const tip = page.locator(".tip");
+  if (!(await tip.isVisible())) return "no tooltip after resting on a section";
+  if ((await tip.innerText()) !== title) return `tooltip says "${await tip.innerText()}", not "${title}"`;
+  const next = await page.locator("nav.rail .rail-btn").nth(1).boundingBox();
+  const at = await tip.boundingBox();
+  if (at.x < next.x + next.width && at.y + at.height > next.y) return "the tooltip covers the next section";
+  await page.mouse.move(700, 500);
+  if (await tip.isVisible()) return "the tooltip stays after the pointer leaves";
+  return (await inbox.getAttribute("title")) === title ? "" : "the title was lost";
+});
+
 await scenario("F01-fresh-timer", "w=notch&fresh", async (page) => {
   await openBoard(page, "Timers");
   await page.getByLabel("Custom minutes").fill("5");

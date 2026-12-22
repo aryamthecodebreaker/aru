@@ -366,6 +366,92 @@ fn amazon_cashback(e: &Email) -> Option<Parsed> {
     })
 }
 
+/// Banks whose alert emails Aru reads (their old domains and the bank.in ones).
+const BANKS: &[(&str, &str)] = &[
+    ("hdfcbank.net", "HDFC Bank"),
+    ("hdfcbank.bank.in", "HDFC Bank"),
+    ("icicibank.com", "ICICI Bank"),
+    ("icici.bank.in", "ICICI Bank"),
+    ("axisbank.com", "Axis Bank"),
+    ("axis.bank.in", "Axis Bank"),
+];
+
+/// The bank a sender's domain belongs to: the domain itself or under it.
+fn bank_of(domain: &str) -> Option<&'static str> {
+    BANKS.iter().find(|(d, _)| domain == *d || domain.strip_suffix(d).is_some_and(|s| s.ends_with('.'))).map(|(_, name)| *name)
+}
+
+/// "SWIGGY LIMITED" -> "Swiggy Limited"; "swiggy@icici" -> "swiggy". Names
+/// already in mixed case are kept.
+fn payee(vpa: &str, name: &str) -> String {
+    let name = tidy(name);
+    if name.is_empty() {
+        return vpa.split('@').next().unwrap_or(vpa).to_string();
+    }
+    if name.chars().any(char::is_lowercase) {
+        return name;
+    }
+    name.split(' ')
+        .map(|w| {
+            let mut c = w.chars();
+            c.next().map_or(String::new(), |f| f.to_string() + &c.as_str().to_lowercase())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// "Rs.450.00 has been debited from account **1234 to VPA shop@bank NAME on
+/// 02-12-26" and the banks' other wordings for money that has moved. Only
+/// whole sentences count: one-time codes, declined payments, statements and
+/// offers name amounts too.
+fn bank_alert(e: &Email, bank: &'static str) -> Option<Parsed> {
+    static OUT_UPI: OnceLock<Regex> = OnceLock::new();
+    static OUT_CARD: OnceLock<Regex> = OnceLock::new();
+    static OUT_CARD_OLD: OnceLock<Regex> = OnceLock::new();
+    static IN_UPI: OnceLock<Regex> = OnceLock::new();
+    static ICICI_CARD: OnceLock<Regex> = OnceLock::new();
+    static AXIS: OnceLock<Regex> = OnceLock::new();
+    const AMT: &str = r"(?:Rs\.?|INR|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)";
+    let text = e.body.split_whitespace().collect::<Vec<_>>().join(" ").replace('*', "");
+    let made = |amount: &str, direction: Direction, who: String| {
+        Some(Parsed {
+            amount_minor: to_minor(amount)?,
+            currency: "INR".into(),
+            direction,
+            category: if direction == Direction::In { "Money received".into() } else { categorize(&who, direction, "Payments") },
+            counterparty: if who.is_empty() { bank.to_string() } else { who },
+            source: bank,
+            kind: Kind::Wallet,
+            period: None,
+        })
+    };
+    let out_upi = re(&OUT_UPI, &format!(r"(?i){AMT} (?:has been|is) debited from (?:your )?(?:account|a/c) ?\w* to VPA (\S+) ?(.{{0,80}}?) ?on \d"));
+    if let Some(c) = out_upi.captures(&text) {
+        return made(&c[1], Direction::Out, payee(&c[2], &c[3]));
+    }
+    let out_card = re(&OUT_CARD, &format!(r"(?i){AMT} (?:has been|is) debited from your [\w ]{{0,40}}Card ending \w+ towards (.{{1,80}}?) on \d"));
+    if let Some(c) = out_card.captures(&text) {
+        return made(&c[1], Direction::Out, payee("", &c[2]));
+    }
+    let out_card_old = re(&OUT_CARD_OLD, &format!(r"(?i)using your [\w ]{{0,40}}Card ending \w+ for {AMT} at (.{{1,80}}?) on \d"));
+    if let Some(c) = out_card_old.captures(&text) {
+        return made(&c[1], Direction::Out, payee("", &c[2]));
+    }
+    let in_upi = re(&IN_UPI, &format!(r"(?i){AMT} (?:is|has been) (?:successfully )?credited to your (?:account|a/c) ?\w* by VPA (\S+) ?(.{{0,80}}?) ?on \d"));
+    if let Some(c) = in_upi.captures(&text) {
+        return made(&c[1], Direction::In, payee(&c[2], &c[3]));
+    }
+    let icici_card = re(&ICICI_CARD, &format!(r"(?i)Card \w+ has been used for a transaction of {AMT} on .{{1,40}}?\. ?Info: ?(.{{1,80}}?)(?:\. |\.?$)"));
+    if let Some(c) = icici_card.captures(&text) {
+        return made(&c[1], Direction::Out, payee("", &c[2]));
+    }
+    // Axis lists fields: "Amount Debited: INR 560.00 … Transaction Info: UPI/P2M/631812345678/BLINKIT".
+    let axis = re(&AXIS, &format!(r"(?i)Amount (Debited|Credited): ?{AMT} .{{0,160}}?Transaction Info: ?UPI/\w+/\d+/([^/]{{1,40}}?)(?:/| If | Always | Not you|$)"));
+    let c = axis.captures(&text)?;
+    let direction = if c[1].eq_ignore_ascii_case("credited") { Direction::In } else { Direction::Out };
+    made(&c[2], direction, payee("", &c[3]))
+}
+
 /// Receipts from anyone else ("receipt", "invoice", "order confirmed",
 /// "payment successful"). Counterparty = sender display name or domain.
 fn generic_receipt(e: &Email, sender_name: &str) -> Option<Parsed> {
@@ -417,6 +503,12 @@ pub const MONEY_SENDERS: &[&str] = &[
     "payments-noreply@google.com",
     "amazonpay.in",
     "noreply-purchases@youtube.com",
+    "hdfcbank.net",
+    "hdfcbank.bank.in",
+    "icicibank.com",
+    "icici.bank.in",
+    "axisbank.com",
+    "axis.bank.in",
 ];
 pub const MONEY_SUBJECTS: &[&str] = &["receipt", "invoice", "order confirmation"];
 
@@ -460,6 +552,9 @@ fn parse_any(e: &Email) -> Option<Parsed> {
     }
     if at("amazonpay.in") {
         return amazon_cashback(e);
+    }
+    if let Some(bank) = bank_of(domain) {
+        return bank_alert(e, bank);
     }
     // Never treat newsletters/notifications from these as purchases.
     if at("github.com") || at("accounts.google.com") {
@@ -570,8 +665,41 @@ mod tests {
     fn money_query_matches_the_old_search() {
         assert_eq!(
             money_query(),
-            "from:(famapp.in OR razorpay.com OR stripe.com OR polar.sh OR googleplay-noreply@google.com OR payments-noreply@google.com OR amazonpay.in OR noreply-purchases@youtube.com) OR subject:(receipt OR invoice OR \"order confirmation\")"
+            "from:(famapp.in OR razorpay.com OR stripe.com OR polar.sh OR googleplay-noreply@google.com OR payments-noreply@google.com OR amazonpay.in OR noreply-purchases@youtube.com OR hdfcbank.net OR hdfcbank.bank.in OR icicibank.com OR icici.bank.in OR axisbank.com OR axis.bank.in) OR subject:(receipt OR invoice OR \"order confirmation\")"
         );
+    }
+
+    #[test]
+    fn bank_alerts() {
+        let hdfc = "HDFC Bank InstaAlerts <alerts@hdfcbank.net>";
+        let t = p(hdfc, "You have done a UPI txn. Check details!", "Dear Customer,\n\nRs.450.00 has been debited from account **1234 to VPA shop@icici CORNER SHOP LIMITED on 02-12-26. Your UPI transaction reference number is 433600000000.").unwrap();
+        assert_eq!((t.amount_minor, t.direction, t.counterparty.as_str(), t.source), (45_000, Direction::Out, "Corner Shop Limited", "HDFC Bank"));
+        let t = p(hdfc, "UPI", "Rs. 1,499.00 has been debited from account 1234 to VPA shop@icici on 02-12-26.").unwrap();
+        assert_eq!((t.amount_minor, t.counterparty.as_str()), (149_900, "shop"));
+        let t = p("alerts@hdfcbank.bank.in", "UPI", "Rs.86.00 is successfully credited to your account **1234 by VPA asha@okbank ASHA K on 04-10-26. UPI Ref 1.").unwrap();
+        assert_eq!((t.amount_minor, t.direction, t.counterparty.as_str(), t.category.as_str()), (8_600, Direction::In, "Asha K", "Money received"));
+        let t = p(hdfc, "debited via Credit Card", "We would like to inform you that Rs. 939.00 has been debited from your HDFC Bank Credit Card ending 1234 towards BOOKSHOP on 29 May, 2026 at 21:04:11.").unwrap();
+        assert_eq!((t.amount_minor, t.counterparty.as_str()), (93_900, "Bookshop"));
+        let t = p(hdfc, "Alert", "Thank you for using your HDFC Bank Credit Card ending 1234 for Rs 120.50 at CAFE on 12-12-2025 10:00:00.").unwrap();
+        assert_eq!((t.amount_minor, t.counterparty.as_str()), (12_050, "Cafe"));
+        // The available limit is an amount too: only the transaction counts.
+        let t = p("ICICI Bank <credit_cards@icicibank.com>", "Transaction alert", "Your ICICI Bank Credit Card XX1234 has been used for a transaction of INR 2,349.00 on Nov 12, 2026 at 01:02:04. Info: GROCER. The Available Credit Limit on your card is INR 1,50,321.18").unwrap();
+        assert_eq!((t.amount_minor, t.counterparty.as_str()), (234_900, "Grocer"));
+        let t = p("alerts@axis.bank.in", "INR 560.00 was debited", "Amount Debited: INR 560.00\nAccount Number: XX1234\nDate & Time: 15-11-26, 10:04:11 IST\nTransaction Info: UPI/P2M/631812345678/GROCER\n\nAlways open to help you.").unwrap();
+        assert_eq!((t.amount_minor, t.direction, t.counterparty.as_str()), (56_000, Direction::Out, "Grocer"));
+    }
+
+    #[test]
+    fn bank_mail_that_moved_no_money_is_ignored() {
+        let hdfc = "HDFC Bank <alerts@hdfcbank.net>";
+        assert_eq!(p(hdfc, "OTP", "123456 is the OTP for your transaction of Rs.450.00 at SHOP on your card ending 1234."), None);
+        assert_eq!(p(hdfc, "Declined", "Your transaction of Rs.450.00 at SHOP on 02-12-26 was declined."), None);
+        assert_eq!(p(hdfc, "Your invoice offer", "Get Rs.500 off. Total Rs. 9,999"), None);
+        assert_eq!(p(hdfc, "Statement", "Your account statement for November. Total due Rs.12,000.00"), None);
+        // Look-alike domains aren't the bank.
+        assert_eq!(p("alerts@nothdfcbank.net", "UPI", "Rs.450.00 has been debited from account 1234 to VPA a@b SHOP on 02-12-26."), None);
+        assert_eq!(bank_of("mail.hdfcbank.net"), Some("HDFC Bank"));
+        assert_eq!(bank_of("nothdfcbank.net"), None);
     }
 
     #[test]

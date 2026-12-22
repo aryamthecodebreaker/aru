@@ -5,12 +5,12 @@ import { useRef, useState, type ReactNode } from "react";
 import { api, errText, type Account } from "../lib/api";
 import { AddAccount, CalendarLink } from "./AddAccount";
 import { GoogleKeyGuide } from "./GoogleSignIn";
-import { tourOpen } from "./Tour";
+import { tourOpen } from "./tourstate";
 import { setupOpen } from "./EmailSetup";
 import { useAsync, useEvent, useJsonSetting, useSettings } from "../lib/hooks";
 import { prettyHotkey } from "../notch/command";
 import { ConnectClaude } from "../notch/panels/ai";
-import { useAgentApprove } from "../notch/panels/agents";
+import { CODEX_TRUST, useAgentApprove, useCodexApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
 import { CLICK_OPEN_KEY, WAVE_KEY } from "../notch/look";
@@ -35,7 +35,7 @@ const ALERTS: { kind: string; label: string; hint: string }[] = [
 ];
 
 /** The groups, in page order: the list down the side jumps to each. */
-const SECTIONS = ["Email accounts", "Notch", "Command bar", "Features", "Alerts", "Claude Code", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
+const SECTIONS = ["Email accounts", "Notch", "Command bar", "Features", "Alerts", "Claude Code", "Codex", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
 type Section = (typeof SECTIONS)[number];
 const sectionId = (s: Section) => `set-${s.toLowerCase().replace(/ /g, "-")}`;
 
@@ -64,6 +64,7 @@ export function SettingsView() {
   const autostart = useAsync(() => api.autostartGet(), []);
   const usage = useAsync(() => api.usage(), []);
   const approve = useAgentApprove();
+  const codex = useCodexApprove();
   const [city, setCity] = useState(false);
   const [tested, setTested] = useState(false);
   let place = "";
@@ -182,17 +183,23 @@ export function SettingsView() {
             <>
               <Row
                 label="Approve from the notch"
-                hint={approve.err ?? "Answer Claude Code prompts here or in the terminal on timeout. Try experimental Aru Judge in the Agents panel. Judge resets to Manual when Aru quits."}
+                hint={approve.err ?? "Answer Claude Code's permission requests, questions and plans on the notch. No answer in time, and it waits for you in the terminal. Try experimental Aru Judge in the Agents panel. Judge resets to Manual when Aru quits."}
               >
                 <Switch on={approve.on} onChange={(v) => approve.set(v)} label="Approve from the notch" />
               </Row>
               {approve.on && (
-                <Row label="Wait for the notch" hint="How long Claude Code waits for your click before asking in the terminal.">
+                <Row label="Wait for the notch" hint="How long a permission request waits for your click. Questions and plans wait at least 3 minutes.">
                   <Seg value={approve.hold} options={[{ value: 20, label: "20 s" }, { value: 45, label: "45 s" }, { value: 90, label: "90 s" }]} onChange={(h) => approve.set(true, h)} label="Wait for the notch" />
                 </Row>
               )}
             </>
           )}
+        </Group>
+
+        <Group title="Codex" note={`Sessions show up by themselves, read from Codex's own files. Approving from the notch adds a few small hooks to Codex, which talk only to Aru on ${THIS_COMPUTER}.`}>
+          <Row label="Approve Codex from the notch" hint={codex.err ?? (codex.on ? (codex.heard ? "Working. Codex asks in its own window if you don't answer in time." : CODEX_TRUST) : "Allow or Deny Codex's permission requests on the notch.")}>
+            <Switch on={codex.on} onChange={codex.set} label="Approve Codex from the notch" />
+          </Row>
         </Group>
 
         <Group title="Weather">
@@ -476,7 +483,6 @@ function AccountsSection() {
       ))}
       {showForm ? (
         <AddAccount
-          first={list.length === 0}
           onAdded={() => {
             setAdding(false);
             void accounts.reload();

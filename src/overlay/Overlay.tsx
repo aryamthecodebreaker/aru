@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Copy, Eraser, Minus, MoveUpRight, Pencil, Square, Type, Undo2, type LucideIcon } from "lucide-react";
 import { api, errText, on } from "../lib/api";
+import { IS_MAC } from "../lib/platform";
 import { besidePointer, clamp, findEdges, rectOf, screenToImage, toGlobal, toLocal, viewOrigin, type Mon } from "./geometry";
 
 type Mode = { kind: "none" } | { kind: "ruler" } | { kind: "zoom" } | { kind: "jump" } | { kind: "crop"; x: number; y: number; w: number; h: number; title: string };
@@ -481,13 +482,13 @@ function Zoom({ mon }: { mon: Mon }) {
             </button>
           ))}
           <i />
-          <button aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!marks.length} onClick={() => setMarks((m) => m.slice(0, -1))}>
+          <button aria-label="Undo" title={`Undo (${IS_MAC ? "⌘Z" : "Ctrl+Z"})`} disabled={!marks.length} onClick={() => setMarks((m) => m.slice(0, -1))}>
             <Undo2 />
           </button>
           <button aria-label="Clear the drawing" title="Clear (E)" disabled={!marks.length} onClick={() => setMarks([])}>
             <Eraser />
           </button>
-          <button aria-label="Copy the picture" title="Copy the picture (Ctrl+C)" onClick={() => void copyView()}>
+          <button aria-label="Copy the picture" title={`Copy the picture (${IS_MAC ? "⌘C" : "Ctrl+C"})`} onClick={() => void copyView()}>
             <Copy />
           </button>
           <span className="ovl-bar-note" title="Scroll, or ↑ and ↓">

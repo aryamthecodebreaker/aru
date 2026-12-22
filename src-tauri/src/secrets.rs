@@ -24,6 +24,12 @@ pub fn read(name: &str) -> Option<String> {
     try_read(name).ok().flatten()
 }
 
+/// What to say when an account's sign-in couldn't be read (a locked keyring,
+/// or none running): it's still there, so nothing needs setting up again.
+pub fn unreadable() -> String {
+    format!("Couldn't read this account's sign-in from {STORE}. Unlock it and Aru tries again by itself.")
+}
+
 /// Preserve keychain errors for callers that distinguish missing credentials.
 pub fn try_read(name: &str) -> Result<Option<String>, String> {
     match entry(name)?.get_password() {

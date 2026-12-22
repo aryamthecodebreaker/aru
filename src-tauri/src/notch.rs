@@ -80,6 +80,8 @@ pub struct NotchState {
     pub reset: AtomicBool,
     /// The window that had the keyboard before the command bar took it.
     pub prev_focus: Mutex<isize>,
+    /// A text box in the board was clicked since it opened.
+    pub typing: AtomicBool,
     /// The screen the notch was last placed on, with its scale (x1000), to
     /// notice a monitor being plugged in or out, a resolution or scale
     /// change, or the laptop waking up docked differently.
@@ -101,6 +103,7 @@ impl Default for NotchState {
             panel: Mutex::default(),
             reset: AtomicBool::new(false),
             prev_focus: Mutex::new(0),
+            typing: AtomicBool::new(false),
             placed_on: Mutex::new(None),
         }
     }
@@ -340,7 +343,7 @@ mod lift {
         SWP_NOSIZE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
     };
 
-    static NOTCH: AtomicIsize = AtomicIsize::new(0);
+    pub static NOTCH: AtomicIsize = AtomicIsize::new(0);
     pub static INSIDE: AtomicBool = AtomicBool::new(false);
 
     unsafe extern "system" fn on_reorder(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
@@ -747,11 +750,47 @@ pub fn should_reload(waited: Duration, since_reload: Option<Duration>, gap: Dura
 /// clicks on whatever was under it.
 pub fn emit_hover(app: &AppHandle, open: bool) {
     let st = app.state::<NotchState>();
-    if !open {
+    if open {
+        remember_focus(app);
+    } else {
         *st.hit.lock().unwrap_or_else(|e| e.into_inner()) = PILL_HIT;
+        done_typing(app);
     }
     *st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     let _ = app.emit_to(LABEL, "notch:hover", open);
+}
+
+/// The board is opening: note which window has the keyboard, unless the
+/// notch itself still does.
+fn remember_focus(app: &AppHandle) {
+    let st = app.state::<NotchState>();
+    st.typing.store(false, Ordering::SeqCst);
+    if !app.get_webview_window(LABEL).is_some_and(|w| w.is_focused().unwrap_or(false)) {
+        *st.prev_focus.lock().unwrap_or_else(|e| e.into_inner()) = foreground();
+    }
+}
+
+/// A text box in the board was clicked. On Linux the notch is a dock, and
+/// window managers don't give docks the keyboard on a click: ask for it.
+pub fn start_typing(app: &AppHandle) {
+    app.state::<NotchState>().typing.store(true, Ordering::SeqCst);
+    #[cfg(target_os = "linux")]
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.set_focus();
+    }
+}
+
+/// The board is closing after someone typed in it: give the keyboard back
+/// to the window they came from, so they can carry on there without a click.
+/// Not while the mouse button is down: that click picks the next window.
+fn done_typing(app: &AppHandle) {
+    let st = app.state::<NotchState>();
+    if !st.typing.swap(false, Ordering::SeqCst) || primary_button_down() {
+        return;
+    }
+    if app.get_webview_window(LABEL).is_some_and(|w| w.is_focused().unwrap_or(false)) {
+        give_focus_back(*st.prev_focus.lock().unwrap_or_else(|e| e.into_inner()));
+    }
 }
 
 /// The page got an open/close.
@@ -925,6 +964,7 @@ pub fn command_close(app: &AppHandle, refocus: bool) {
     }
     st.open.store(false, Ordering::SeqCst);
     st.reset.store(true, Ordering::SeqCst);
+    st.typing.store(false, Ordering::SeqCst); // `refocus` decides here
     if let Some(w) = app.get_webview_window(LABEL) {
         pass_through(app, &w);
     }
@@ -936,6 +976,22 @@ pub fn command_close(app: &AppHandle, refocus: bool) {
     }
 }
 
+/// Fold the open board away without waiting for the pointer to leave it: the
+/// user just went to another window from it.
+pub fn fold(app: &AppHandle) {
+    let st = app.state::<NotchState>();
+    if st.command.load(Ordering::SeqCst) || !st.open.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    st.reset.store(true, Ordering::SeqCst);
+    // The keyboard goes to the window that was just shown.
+    st.typing.store(false, Ordering::SeqCst);
+    if let Some(w) = app.get_webview_window(LABEL) {
+        pass_through(app, &w);
+    }
+    emit_hover(app, false);
+}
+
 /// Cursor poll. Emits `notch:hover` (bool): true once the pointer has rested
 /// on the visible area for `DWELL` with no button held, false when it leaves
 /// (debounced, so moving from the pill into the opening board doesn't
@@ -943,8 +999,6 @@ pub fn command_close(app: &AppHandle, refocus: bool) {
 /// How long the notch must sit untouched before its page is asked to use
 /// less memory.
 const TRIM_AFTER: Duration = Duration::from_secs(30);
-/// Trimmed again this often while the notch stays idle.
-const RETRIM_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// Ask WebView2 to keep the notch page small ("low" memory target: it trims
 /// caches and lets idle memory be paged out) while the pill is just sitting
@@ -972,10 +1026,15 @@ pub fn webview_memory_low(w: &WebviewWindow, low: bool) {
 pub fn webview_memory_low(_w: &WebviewWindow, _low: bool) {}
 
 /// While the notch sits idle, hand the memory nobody is touching back to
-/// Windows: Aru's own working set and its WebView2 processes' (browser, GPU,
-/// renderer, utilities). Nothing is freed or lost; pages come back the
-/// moment they're used. On a real GPU the WebView2 GPU process alone holds
-/// 15-20 MB that only the open board needs.
+/// Windows: its WebView2 processes' working sets (browser, GPU, renderer,
+/// utilities). Nothing is freed or lost; pages come back the moment they're
+/// used. On a real GPU the WebView2 GPU process alone holds 15-20 MB that only
+/// the open board needs.
+///
+/// Once per quiet spell, and never aru.exe itself. From 0.3.6 to 0.3.18 this
+/// also emptied aru.exe, every 10 minutes: the main thread then had to read
+/// its own code and data back, from disk when the PC is short of memory (as
+/// it often is just after waking), before it could answer anything.
 #[cfg(windows)]
 pub fn trim_idle_memory(w: &WebviewWindow) {
     let _ = w.with_webview(|wv| {
@@ -1002,9 +1061,9 @@ fn trim_tree(browser: u32) {
     use windows::Win32::System::Threading::{OpenProcess, SetProcessWorkingSetSize, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA};
     let mut sys = System::new();
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
-    // Aru, the WebView2 browser process and everything under it.
-    let mut pids = vec![std::process::id(), browser];
-    let mut i = 1;
+    // The WebView2 browser process and everything under it.
+    let mut pids = vec![browser];
+    let mut i = 0;
     while i < pids.len() {
         let parent = pids[i];
         for (pid, p) in sys.processes() {
@@ -1025,6 +1084,44 @@ fn trim_tree(browser: u32) {
             }
         }
     }
+}
+
+/// The notch's window handle, kept by `lift::install` (0 before that).
+#[cfg(windows)]
+fn notch_handle() -> Option<windows::Win32::Foundation::HWND> {
+    let h = lift::NOTCH.load(std::sync::atomic::Ordering::Relaxed);
+    (h != 0).then_some(windows::Win32::Foundation::HWND(h as *mut _))
+}
+
+/// Whether the notch is on screen. The hover loop asks this and `whereabouts`
+/// up to 33 times a second, all day, so on Windows both ask Windows itself:
+/// Tauri's own versions make the main thread wake up and answer each time.
+fn on_show(w: &WebviewWindow) -> bool {
+    #[cfg(windows)]
+    if let Some(h) = notch_handle() {
+        // SAFETY: a query; a dead handle only answers no.
+        return unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(h) }.as_bool();
+    }
+    w.is_visible().unwrap_or(false)
+}
+
+/// The pointer, the notch window's corner (both in physical px) and its scale.
+fn whereabouts(app: &AppHandle, w: &WebviewWindow) -> Option<(PhysicalPosition<f64>, PhysicalPosition<i32>, f64)> {
+    #[cfg(windows)]
+    if let Some(h) = notch_handle() {
+        use windows::Win32::Foundation::{POINT, RECT};
+        use windows::Win32::UI::HiDpi::GetDpiForWindow;
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
+        let (mut p, mut r) = (POINT::default(), RECT::default());
+        // SAFETY: queries that write into local structs.
+        let dpi = unsafe {
+            GetCursorPos(&mut p).ok()?;
+            GetWindowRect(h, &mut r).ok()?;
+            GetDpiForWindow(h)
+        };
+        return (dpi != 0).then(|| (PhysicalPosition::new(p.x as f64, p.y as f64), PhysicalPosition::new(r.left, r.top), dpi as f64 / 96.0));
+    }
+    Some((app.cursor_position().ok()?, w.outer_position().ok()?, w.scale_factor().ok()?))
 }
 
 pub fn start_hover_loop(app: AppHandle) {
@@ -1056,7 +1153,6 @@ pub fn start_hover_loop(app: AppHandle) {
         // The page's memory is trimmed while nobody is near the notch.
         let mut last_active = Instant::now();
         let mut trimmed = false;
-        let mut last_trim = Instant::now();
         // Reloads of a page that stopped answering, spaced out (see RELOAD_GAP).
         let mut last_reload: Option<Instant> = None;
         let mut reload_gap = RELOAD_GAP;
@@ -1079,7 +1175,7 @@ pub fn start_hover_loop(app: AppHandle) {
                     30
                 }));
                 let Some(w) = app.get_webview_window(LABEL) else { return };
-                if !w.is_visible().unwrap_or(false) {
+                if !on_show(&w) {
                     // A pending open/close must not age while the notch is hidden:
                     // showing it again would otherwise look like a stuck page.
                     if let Ok(mut wait) = st.ack_wait.lock() {
@@ -1109,15 +1205,10 @@ pub fn start_hover_loop(app: AppHandle) {
                     }
                 } else if !trimmed && last_active.elapsed() >= TRIM_AFTER {
                     trimmed = true;
-                    last_trim = Instant::now();
                     webview_memory_low(&w, true);
                     trim_idle_memory(&w);
-                } else if trimmed && last_trim.elapsed() >= RETRIM_EVERY {
-                    // The pill's ticker slowly pages memory back in.
-                    last_trim = Instant::now();
-                    trim_idle_memory(&w);
                 }
-                let (Ok(cur), Ok(pos), Ok(scale)) = (app.cursor_position(), w.outer_position(), w.scale_factor()) else {
+                let Some((cur, pos, scale)) = whereabouts(&app, &w) else {
                     return;
                 };
                 if let Some(d) = drag {

@@ -71,6 +71,19 @@ Start-Process -FilePath $Exe -ArgumentList "--background"
 Start-Sleep $Settle
 $results += Get-Mem "idle"
 
+# CPU time the untouched pill costs, as a share of one core. Printed, not
+# judged: a runner has no GPU, so drawing costs more here than on a real PC.
+function Get-Cpu {
+  $aru = Get-Process -Name Aru | Sort-Object StartTime | Select-Object -First 1
+  $sum = 0.0
+  foreach ($p in (Tree $aru.Id)) { $sum += (Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue).CPU }
+  return $sum
+}
+$before = Get-Cpu
+Start-Sleep 60
+$cpu = [math]::Round(((Get-Cpu) - $before) / 60 * 100, 1)
+Write-Host "$Label / idle CPU: $cpu% of one core"
+
 Start-Process -FilePath $Exe
 Start-Sleep 20
 $results += Get-Mem "main"
@@ -95,6 +108,7 @@ foreach ($r in $results) {
   if ($b -and $r.MB -gt $b) { $over += "$($r.Phase) $($r.MB) MB > $b MB"; $mark = " (over)" }
   $md += "| $($r.Phase) | $($r.MB) MB$mark | $($r.Commit) MB | $($r.Procs) | $(if ($b) { "$b MB" } else { "-" }) |`n"
 }
+$md += "`nIdle CPU: $cpu% of one core over a minute`n"
 Write-Host $md
 if ($env:GITHUB_STEP_SUMMARY) { Add-Content $env:GITHUB_STEP_SUMMARY $md }
 if ($over.Count) { throw "Over memory budget: $($over -join '; ')" }

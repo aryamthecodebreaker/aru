@@ -129,6 +129,34 @@ pub fn active_window_not_ours() -> u32 {
     .unwrap_or(0)
 }
 
+/// Every app window the window manager lists, front first: its id, its
+/// program's pid (0 when it doesn't say) and its title.
+pub fn windows() -> Vec<(u32, u32, String)> {
+    with_x(|conn, root| {
+        let read = |win: Window, name: &str, len: u32| conn.get_property(false, win, atom(conn, name)?, AtomEnum::ANY, 0, len).ok()?.reply().ok();
+        let list = read(root, "_NET_CLIENT_LIST_STACKING", 4096).filter(|r| r.value_len > 0).or_else(|| read(root, "_NET_CLIENT_LIST", 4096))?;
+        let mut ids: Vec<u32> = list.value32()?.collect();
+        ids.reverse();
+        let title = |w: u32| read(w, "_NET_WM_NAME", 256).map(|r| String::from_utf8_lossy(&r.value).into_owned()).unwrap_or_default();
+        Some(ids.into_iter().map(|w| (w, prop_u32(conn, w, "_NET_WM_PID").unwrap_or(0), title(w))).collect())
+    })
+    .unwrap_or_default()
+}
+
+/// The app window that `win` is, or is a part of.
+pub fn app_window_of(win: u32, is_app: impl Fn(u32) -> bool) -> Option<u32> {
+    with_x(|conn, root| {
+        let mut w = win;
+        while w != root && w != 0 {
+            if is_app(w) {
+                return Some(w);
+            }
+            w = conn.query_tree(w).ok()?.reply().ok()?.parent;
+        }
+        None
+    })
+}
+
 /// Give the keyboard back to a window (EWMH _NET_ACTIVE_WINDOW request,
 /// sent as a pager so window managers don't refuse it as focus stealing).
 pub fn activate_window(win: u32) {

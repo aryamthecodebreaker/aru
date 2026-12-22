@@ -1,6 +1,10 @@
 import { ZoomIn } from "lucide-react";
+import { IS_MAC } from "../../lib/platform";
 import { act, Keys, StartCard, useStatus, type KeyStatus } from "./screen-kit";
 import type { ToolCtx, ToolDef } from "./types";
+
+// Undo and copy take ⌘ on a Mac. Boxes and arrows are drawn with Ctrl everywhere.
+const MOD = IS_MAC ? "⌘" : "Ctrl";
 
 function ZoomScreen({ fail }: ToolCtx) {
   const st = useStatus<{ shortcut: KeyStatus }>("zoom-draw");
@@ -19,11 +23,11 @@ function ZoomScreen({ fail }: ToolCtx) {
       <Keys
         rows={[
           [["Scroll"], "or ↑ ↓: zoom in and out"],
-          [["Ctrl", "Z"], "Undo"],
+          [[MOD, "Z"], "Undo"],
           [["Drag"], "Draw freely"],
           [["E"], "Clear the drawing"],
           [["Shift", "Drag"], "Straight line"],
-          [["Ctrl", "C"], "Copy the picture"],
+          [[MOD, "C"], "Copy the picture"],
           [["Ctrl", "Drag"], "Box"],
           [["[", "]"], "Thinner or thicker pen"],
           [["Ctrl", "Shift", "Drag"], "Arrow"],

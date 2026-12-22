@@ -390,10 +390,10 @@ fn connect_claude_with(path: &Path, data_dir: &Path, exe: &str, approve: Option<
 fn save_settings(path: &Path, v: &Value) -> Result<(), String> {
     let out = serde_json::to_string_pretty(v).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("json.aru-tmp");
-    fs::write(&tmp, out).map_err(|e| format!("could not write Claude settings: {e}"))?;
+    fs::write(&tmp, out).map_err(|e| format!("could not write {}: {e}", path.display()))?;
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("could not write Claude settings: {e}")
+        format!("could not write {}: {e}", path.display())
     })
 }
 
@@ -493,6 +493,64 @@ fn refresh_at(path: &Path, data_dir: &Path, exe: &str, approve: Option<u64>, win
     crate::agents::install_hooks(obj, exe, approve)?;
     save_settings(path, &v)?;
     Ok(true)
+}
+
+fn codex_hooks_path() -> Option<PathBuf> {
+    home().map(|h| h.join(".codex").join("hooks.json"))
+}
+
+/// Codex's hooks.json as an object; an empty one when there is no file.
+fn read_codex_hooks(path: &Path) -> Result<(Option<String>, Value), String> {
+    let text = match fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((None, serde_json::json!({}))),
+        Err(e) => return Err(format!("could not read Codex's hooks.json: {e}")),
+    };
+    let v: Value = serde_json::from_str(&text).ok().filter(Value::is_object).ok_or("Codex's hooks.json is not valid JSON; not touching it")?;
+    Ok((Some(text), v))
+}
+
+/// Add Aru's hooks to Codex's hooks.json (agents.rs), after a backup. False
+/// when they were already there, so Codex doesn't ask to trust them again.
+pub fn connect_codex(exe: &str) -> Result<bool, String> {
+    connect_codex_at(&codex_hooks_path().ok_or("home folder not found")?, exe, cfg!(windows))
+}
+
+fn connect_codex_at(path: &Path, exe: &str, windows: bool) -> Result<bool, String> {
+    if !path.parent().is_some_and(Path::is_dir) {
+        return Err("Codex isn't set up on this computer yet. Install it, run it once, then try again.".into());
+    }
+    let (text, mut v) = read_codex_hooks(path)?;
+    if crate::agents::codex_hooks_current(&v, exe, windows) {
+        return Ok(false);
+    }
+    if let Some(text) = text {
+        backup_settings(path, &text).map_err(|e| format!("could not back up Codex's hooks: {e}"))?;
+    }
+    crate::agents::install_codex_hooks(v.as_object_mut().ok_or("not an object")?, exe, windows)?;
+    save_settings(path, &v)?;
+    Ok(true)
+}
+
+/// Take Aru's hooks out of Codex's hooks.json; the file goes too when
+/// nothing else is in it.
+pub fn disconnect_codex() -> Result<(), String> {
+    disconnect_codex_at(&codex_hooks_path().ok_or("home folder not found")?)
+}
+
+fn disconnect_codex_at(path: &Path) -> Result<(), String> {
+    let (Some(text), mut v) = read_codex_hooks(path)? else { return Ok(()) };
+    let before = v.clone();
+    let obj = v.as_object_mut().ok_or("not an object")?;
+    crate::agents::remove_hooks(obj);
+    if *obj == *before.as_object().ok_or("not an object")? {
+        return Ok(());
+    }
+    if obj.len() == 1 && obj.get("hooks").and_then(Value::as_object).is_some_and(|h| h.is_empty()) {
+        return fs::remove_file(path).map_err(|e| e.to_string());
+    }
+    backup_settings(path, &text).map_err(|e| format!("could not back up Codex's hooks: {e}"))?;
+    save_settings(path, &v)
 }
 
 /// `aru --aru-statusline`: what Claude Code runs for its status line on
@@ -605,6 +663,8 @@ pub fn codex_live(at: i64) -> Vec<crate::agents::Agent> {
                 since: t,
                 updated: t,
                 ask: None,
+                place: None,
+                host: None,
             })
         })
         .collect()
@@ -825,5 +885,33 @@ mod tests {
         let l = codex_limits_in(&root).expect("reading found");
         assert_eq!(l.read_at, 1_796_301_285);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn codex_hooks_connect_and_disconnect() {
+        let dir = std::env::temp_dir().join(format!("aru-codex-hooks-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("hooks.json");
+        assert!(connect_codex_at(&path, "/usr/bin/aru", false).is_err(), "Codex was never run here");
+        fs::create_dir_all(&dir).unwrap();
+        // No file before: it comes and goes with Aru.
+        assert!(connect_codex_at(&path, "/usr/bin/aru", false).unwrap());
+        assert!(!connect_codex_at(&path, "/usr/bin/aru", false).unwrap(), "nothing to change the second time");
+        disconnect_codex_at(&path).unwrap();
+        assert!(!path.exists());
+        disconnect_codex_at(&path).unwrap();
+        // The user's own hooks stay, and the old file is kept beside it.
+        let mine = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine.sh"}]}]}}"#;
+        fs::write(&path, mine).unwrap();
+        connect_codex_at(&path, "/usr/bin/aru", false).unwrap();
+        disconnect_codex_at(&path).unwrap();
+        let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v, serde_json::from_str::<Value>(mine).unwrap());
+        assert!(fs::read_dir(&dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains("aru-backup")));
+        // Never touch a file that can't be read back.
+        fs::write(&path, "{ not json").unwrap();
+        assert!(connect_codex_at(&path, "/usr/bin/aru", false).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

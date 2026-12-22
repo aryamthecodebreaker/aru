@@ -54,7 +54,7 @@ function hasCalendar(a: Account) {
   return a.kind === "google" || a.has_calendar;
 }
 
-export function CalendarView({ goSettings }: { goSettings: () => void }) {
+export function CalendarView({ open, onOpened, goSettings }: { /** From the notch's buttons: "new" adds an event, "connect" brings in a calendar. */ open?: string; onOpened: () => void; goSettings: () => void }) {
   const now = useNow(60_000);
   const [week, setWeek] = useState(() => mondayOf(Date.now()));
   const accounts = useCached("accounts", () => api.accounts());
@@ -140,6 +140,14 @@ export function CalendarView({ goSettings }: { goSettings: () => void }) {
     }
     setEditing(blankEvent(s));
   };
+
+  useEffect(() => {
+    if (open === "new") newEvent();
+    else if (open === "connect") setEnabling(true);
+    else return;
+    onOpened();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const editSel = async (e: CalEvent) => {
     const id = myEventId(e);

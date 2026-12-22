@@ -4,6 +4,28 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.19](docs/releases/v0.3.19.md)
+
+- **Less work while Aru just sits there.** The pill redraws only when something changes, and Aru no longer pushes its own memory out every 10 minutes. The "needs you" lamp is a small light again, not a large blob.
+- **Answer Claude's questions from the notch.** When Claude Code asks you to choose something, pick an answer or type your own right there. When it has a plan ready, read it, start it, or send it back with what to change. The terminal asks at the same time, and whichever you answer first counts.
+- **Allow or Deny Codex too.** Turn on **Approve Codex from the notch** in Settings (or **Connect Codex** in Agents), then trust Aru's hooks when Codex asks you to review them.
+- **Show terminal.** Every Claude Code session, and Codex once connected, has a button that brings its window to the front: the right tab in Windows Terminal, Terminal and iTerm2, or the editor or app it runs in. On Linux this needs X11.
+- On a Mac, macOS now asks whether Aru may control Music, Spotify or your terminal, instead of being able to refuse without asking.
+- **Setting up Aru takes less reading.** The tour is five short steps instead of seven and ends with three things you can switch on right there: a timer, your email, Claude Code. New installs start with thirteen icons in the dock instead of every panel; Apps still shows them all, and your own dock stays as it is.
+- **The command bar shortcut works on Macs again.** Option+Space did nothing because macOS lets an app listen for shortcuts only once, and the screen tools asked first. All of Aru's shortcuts now share one listener, so the window layout shortcuts work too.
+- **Tooltips look like Aru and stay out of the way.** They no longer cover the button below or, on Linux, take its click.
+- Empty panels have a button that does the next thing. Mail and Money open the email setup itself, Calendar lets you add an event without an account, Weather suggests cities near you, and AI usage explains itself instead of showing zeros.
+- **On Linux, you can type in the notch again.** Clicking a text box in the board now gives it the keyboard. On every system, the app you came from gets the keyboard back when the board closes, so you can carry on typing there.
+- **Money reads bank alerts.** Emails about UPI payments, money received and card payments from HDFC Bank, ICICI Bank (cards) and Axis Bank now show up in Money. A new inbox is read right away, and Aru goes through the past year once more to add what it missed.
+- Emails with a wide fixed layout shrink to fit instead of being cut off, the sender's name isn't shown twice, and yesterday's mail shows its time.
+- **Vault notes work when you read them.** Links to other notes (`[[Note]]`) open them, tick boxes can be ticked, and the properties block at the top is left out.
+- A link in a Markdown file opened in Quick look opens in your browser instead of replacing the notch.
+- When your keyring is locked, Mail says so and keeps the account. Before, an email account asked for a Google client ID, and a Google account was signed out for good.
+- On Linux, Aru no longer takes the shortcuts of screen tools that don't run there.
+- Home shows today's money in your own currency on a day without any, and leads with what you spent when nothing came in.
+- **The command bar understands more of what you type.** "timer 10", "set a timer for half an hour", "5'11 in cm", "150 lbs kg", "usd inr" and "what is 15% of 80" all work, and the bottom line says what Enter will do.
+- Aru no longer says Outlook mail works (Microsoft doesn't allow it), and the shortcut cheat sheet shows the command bar shortcut you really have.
+- Emoji your system can't draw are left out instead of showing an empty box.
 - **Safer file tools.** Bulk rename can no longer replace a file that isn't part of the rename, New from template leaves out shortcuts that point outside the folder, and saving a linked note updates the real note instead of swapping the link for a copy.
 - Renaming an environment variable saves the new one before removing the old, and a value with a line break can't add other registry entries. Saving the hosts file works when the temp folder's name contains `&`.
 - Copying from an app that leaves its text unfinished can't crash Aru, and very large GIFs no longer stall Quick look. On Linux, commands with long output don't time out, and cover art is only read from picture files.
@@ -21,6 +43,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - End task checks every process first, so a refusal never comes after some have already ended. Switching a startup app off on Linux leaves its menu entries as they were.
 - Files dropped on the notch while Shelf's file picker is open stay on the shelf, and undoing Clear shelf keeps what you added since. Notes counts words in Chinese, Japanese and Thai.
 - The privacy page lists what Share mouse sends on your own network.
+- On Mac and Linux, start-up apps, Keep awake, File in use and Zoom no longer talk about Windows, Task Manager or the wrong keys.
 
 ## [0.3.18](docs/releases/v0.3.18.md)
 

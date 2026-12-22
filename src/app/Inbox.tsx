@@ -45,6 +45,7 @@ export function InboxView({ account, message, unread, onCount, onAccount, goSett
   // First launch: connect an email right here. Stays up after mail connects
   // so the calendar step that follows isn't swapped out from under the user.
   const [setup, setSetup] = useState(false);
+  const [connected, setConnected] = useState(false);
   // No email yet: say so calmly and let the person choose to connect. The
   // form only appears once they ask for it, so a first run that skipped
   // the tour doesn't land on a sign-in form.
@@ -68,14 +69,18 @@ export function InboxView({ account, message, unread, onCount, onAccount, goSett
   if (setup)
     return (
       <div className="empty first-run">
-        <h3>Add your email</h3>
-        <p className="muted first-run-note">Optional. The notch and everything else in Aru work without it.</p>
+        <h3>{connected ? "Email connected" : "Add your email"}</h3>
+        {!connected && <p className="muted first-run-note">Optional. The notch and everything else in Aru work without it.</p>}
         <AddAccount
           first
           onCancel={accounts.data?.length === 0 ? () => setSetup(false) : undefined}
-          onConnected={() => setSetup(true)}
+          onConnected={() => {
+            setSetup(true);
+            setConnected(true);
+          }}
           onAdded={(email) => {
             setSetup(false);
+            setConnected(false);
             void accounts.reload();
             onAccount(email);
           }}
@@ -494,7 +499,7 @@ function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: (
           </span>
           <div className="grow">
             <div className="truncate">
-              <strong>{m.from_name || m.from}</strong> <span className="faint">{m.from_name ? `<${m.from}>` : ""}</span>
+              <strong>{m.from_name || m.from}</strong> <span className="faint">{m.from_name ? address(m.from) : ""}</span>
             </div>
             <div className="faint truncate">
               to {f?.to || m.account}
@@ -525,6 +530,12 @@ function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: (
   );
 }
 
+/** The address in a "Name <address>" header. */
+const address = (from: string) => /<([^<>]+)>\s*$/.exec(from)?.[1] ?? from;
+
+/** Wide emails shrink to fit, down to this; below it they'd be unreadable. */
+const MIN_FIT = 0.6;
+
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
 
 /** The email renders in a sandboxed frame: no scripts, links open in the
@@ -549,7 +560,7 @@ function MailBody({ html, text, from }: { html: string; text: string; from: stri
   const load = shown || s["mail.images"] === "always" || trusted.includes(sender);
   const doc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${mailCsp(load)}"><base target="_blank"><style>
     html,body{margin:0;background:#fff;color:#1b1b1f;font:14px/1.55 "Segoe UI",system-ui,sans-serif;word-wrap:break-word}
-    body{padding:20px 24px}img{max-width:100%;height:auto}pre{white-space:pre-wrap;font:inherit}a{color:#0b57d0}
+    body{padding:20px 24px;box-sizing:border-box;transform-origin:0 0}img{max-width:100%;height:auto}pre{white-space:pre-wrap;font:inherit}a{color:#0b57d0}
     blockquote{margin:0 0 0 8px;padding-left:12px;border-left:3px solid #d0d0d6;color:#55555e}
   </style></head><body>${html || `<pre>${esc(text)}</pre>`}</body></html>`;
   const onLoad = () => {
@@ -565,11 +576,24 @@ function MailBody({ html, text, from }: { html: string; text: string; from: stri
     // The body's own height, not the document's: that is never less than the
     // frame, so a short email would keep the tall frame it started with. The
     // observer follows images loading and the window changing width.
-    const fit = () => setH(Math.max(120, Math.ceil(d.body.getBoundingClientRect().height)));
+    // Newsletters are often laid out at a fixed 600-700 px: scale those down
+    // instead of cutting them off.
+    const fit = () => {
+      const { style } = d.body;
+      style.width = style.transform = d.documentElement.style.overflowY = "";
+      const [room, needs] = [d.documentElement.clientWidth, d.documentElement.scrollWidth];
+      if (room && needs > room + 1) {
+        style.width = `${needs}px`;
+        style.transform = `scale(${Math.max(MIN_FIT, room / needs)})`;
+        // The page still counts the unscaled height as scrollable.
+        d.documentElement.style.overflowY = "hidden";
+      }
+      setH(Math.max(120, Math.ceil(d.body.getBoundingClientRect().height)));
+    };
     fit();
     watch.current?.disconnect();
     watch.current = new ResizeObserver(fit);
-    watch.current.observe(d.body);
+    watch.current.observe(d.documentElement);
   };
   useEffect(() => () => watch.current?.disconnect(), []);
   return (
