@@ -87,17 +87,40 @@ export async function saveSetting(key: string, value: string) {
   if (settings[key] !== value) applySetting(key, value);
 }
 
+let listening = false;
+let loadFailures = 0;
+let retryTimer: number | undefined;
+
+// Retry a failed load on a timer with exponential backoff (1s, 2s, 4s ... 30s),
+// so the window recovers without a manual reload and a persistent failure
+// cannot flood the backend on every render.
+function scheduleRetry() {
+  const delay = Math.min(1000 * 2 ** loadFailures, 30_000);
+  loadFailures++;
+  retryTimer = window.setTimeout(() => {
+    retryTimer = undefined;
+    ensureLoaded();
+  }, delay);
+}
+
 function ensureLoaded() {
-  if (loaded) return;
+  if (loaded || retryTimer !== undefined) return;
   loaded = true;
+  if (!listening) {
+    listening = true;
+    on<[string, string]>("settings:changed", ([k, v]) => applySetting(k, v));
+  }
   api
     .settingsAll()
     .then((s) => {
       settings = { ...s, ...settings };
+      loadFailures = 0;
       notify();
     })
-    .catch(() => {});
-  on<[string, string]>("settings:changed", ([k, v]) => applySetting(k, v));
+    .catch(() => {
+      loaded = false;
+      scheduleRetry();
+    });
 }
 
 export function useSettings() {
