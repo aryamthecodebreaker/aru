@@ -1,7 +1,7 @@
 import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { api, errText, type Account } from "../lib/api";
 import { AddAccount, CalendarLink } from "./AddAccount";
 import { GoogleKeyGuide } from "./GoogleSignIn";
@@ -34,7 +34,29 @@ const ALERTS: { kind: string; label: string; hint: string }[] = [
   { kind: "news", label: "News", hint: "Breaking or cool stories from your own sources, if you turned News on" },
 ];
 
+/** The groups, in page order: the list down the side jumps to each. */
+const SECTIONS = ["Email accounts", "Notch", "Command bar", "Features", "Alerts", "Claude Code", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
+type Section = (typeof SECTIONS)[number];
+const sectionId = (s: Section) => `set-${s.toLowerCase().replace(/ /g, "-")}`;
+
+/** Which group the page is scrolled to: the last one whose top has passed. */
+function sectionAt(page: HTMLElement): Section {
+  // The last groups are too short to reach the top: at the end, it's the last.
+  if (page.scrollTop > 0 && page.scrollTop + page.clientHeight >= page.scrollHeight - 2) return SECTIONS[SECTIONS.length - 1];
+  const top = page.getBoundingClientRect().top + 60;
+  return [...SECTIONS].reverse().find((s) => (document.getElementById(sectionId(s))?.getBoundingClientRect().top ?? Infinity) <= top) ?? SECTIONS[0];
+}
+
 export function SettingsView() {
+  const page = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<Section>(SECTIONS[0]);
+  // A click lights its own entry, even for a group too low to reach the top.
+  const jumped = useRef(false);
+  const jump = (to: Section) => {
+    jumped.current = true;
+    document.getElementById(sectionId(to))?.scrollIntoView({ block: "start" });
+    setAt(to);
+  };
   const { s, set } = useSettings();
   const flag = (k: string, dflt = false) => (s[k] == null ? dflt : s[k] === "1");
   const toggle = (k: string) => (v: boolean) => void set(k, v ? "1" : "0");
@@ -56,7 +78,22 @@ export function SettingsView() {
       <header className="view-head">
         <h1>Settings</h1>
       </header>
-      <div className="settings-body">
+      <div className="settings-main">
+      <nav className="settings-nav" aria-label="Settings sections">
+        {SECTIONS.map((x) => (
+          <button key={x} className={`acct ${at === x ? "on" : ""}`} aria-current={at === x ? "true" : undefined} onClick={() => jump(x)}>
+            {x}
+          </button>
+        ))}
+      </nav>
+      <div
+        className="settings-body"
+        ref={page}
+        onScroll={(e) => {
+          if (jumped.current) jumped.current = false;
+          else setAt(sectionAt(e.currentTarget));
+        }}
+      >
         <AccountsSection />
 
         <Group
@@ -97,7 +134,7 @@ export function SettingsView() {
           <Row label="Colour wave" hint="Rivers of colour flow round the inside of the notch's rim while you use it">
             <Switch on={s[WAVE_KEY] === "1"} onChange={(v) => void set(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
           </Row>
-          <Row label="Ticker" hint="What the pill cycles through when nothing else is happening">
+          <Row wide label="Ticker" hint="What the pill cycles through when nothing else is happening">
             <div className="chips">
               {TICKER_KEYS.map((k) => {
                 const on = ticker.includes(k);
@@ -244,6 +281,7 @@ export function SettingsView() {
           </Row>
         </Group>
       </div>
+      </div>
     </div>
   );
 }
@@ -341,9 +379,9 @@ function TimerSoundSection() {
   );
 }
 
-function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+function Group({ title, note, children }: { title: Section; note?: string; children: ReactNode }) {
   return (
-    <section className="group">
+    <section className="group" id={sectionId(title)}>
       <div className="group-h">
         <h2>{title}</h2>
         {note && <p className="muted">{note}</p>}
@@ -353,9 +391,10 @@ function Group({ title, note, children }: { title: string; note?: string; childr
   );
 }
 
-function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children?: ReactNode }) {
+/** `wide` puts the control under its label, across the row. */
+function Row({ label, hint, wide, children }: { label: ReactNode; hint?: ReactNode; wide?: boolean; children?: ReactNode }) {
   return (
-    <div className="srow">
+    <div className={`srow ${wide ? "wide" : ""}`}>
       <div className="grow">
         <div className="srow-l">{label}</div>
         {hint && <div className="faint srow-h">{hint}</div>}
@@ -541,10 +580,10 @@ function FeaturesSection() {
           <Switch on={f.on(t.id)} onChange={(v) => f.setOn(t.id, v)} label={t.label} />
         </Row>
       ))}
-      <Row label="Panels" hint="Untick one to hide it from the dock, Apps and the command bar">
+      <Row wide label="Panels" hint="Untick one to hide it from the dock, Apps and the command bar">
         {chips(panels, panelId, f.panelOn, "panel")}
       </Row>
-      <Row label="Tools" hint="Untick one to hide it from the Tools panel, Home and the command bar">
+      <Row wide label="Tools" hint="Untick one to hide it from the Tools panel, Home and the command bar">
         {chips(tools.map((t) => ({ id: t.id, title: t.name })), toolId, f.toolOn, "tool")}
       </Row>
     </Group>

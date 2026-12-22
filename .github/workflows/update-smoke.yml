@@ -1,0 +1,77 @@
+# A real self-update on a real Windows PC. This branch is built as version
+# 0.0.1 and installed, so it has to find, verify and install the latest
+# published release by itself. On the way the first install is made to fail
+# (its temp folder is missing), and the notch has to recover from that.
+name: Update smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - src-tauri/src/updater.rs
+      - scripts/update-smoke.mjs
+      - .github/workflows/update-smoke.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Self-update on Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build an installer that calls itself 0.0.1
+        shell: pwsh
+        # The debugging port lets the script press the notch's own button. It
+        # has to be built in: WebView2 ignores the environment variable for it
+        # when the app runs as administrator, as everything does on CI. Every
+        # window needs the same arguments (the disabled features are Tauri's defaults).
+        run: |
+          $conf = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $browser = '--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9222'
+          $conf.app.windows | ForEach-Object { $_ | Add-Member additionalBrowserArgs $browser }
+          @{ version = '0.0.1'; app = @{ windows = $conf.app.windows } } | ConvertTo-Json -Depth 5 | Set-Content old-version.json
+          npx tauri build --bundles nsis --config old-version.json
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+
+      - name: Install it
+        shell: pwsh
+        run: |
+          $setup = Get-Item src-tauri/target/release/bundle/nsis/*_0.0.1_x64-setup.exe
+          $p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exited $($p.ExitCode)" }
+
+      - name: Fail one install, recover, then update to the latest release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm install --no-save playwright@1
+          $env:LATEST = (gh release view --json tagName -q .tagName).TrimStart('v')
+          node scripts/update-smoke.mjs
+          if ($LASTEXITCODE -ne 0) { throw "update smoke failed" }
+
+      - name: Aru's log
+        if: always()
+        shell: pwsh
+        run: Get-Content "$env:APPDATA\dev.aru.app\aru.log" -ErrorAction SilentlyContinue

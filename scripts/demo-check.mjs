@@ -5,6 +5,7 @@
 //   npx vite --port 1420 &           (or: npm run demo)
 //   node scripts/demo-check.mjs      [--url http://localhost:1420] [--out demo-check] [--loose]
 //
+// --only I01: just the checks whose ID contains that text.
 // --loose: warn about unknown commands instead of failing (for exploring).
 // Exit code 1 on any unknown command, page error or failed scenario.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -20,6 +21,7 @@ const arg = (k, d) => {
 };
 const BASE = arg("--url", "http://localhost:1420");
 const OUT = arg("--out", "demo-check");
+const ONLY = arg("--only", "");
 const LOOSE = process.argv.includes("--loose");
 // A fixed, ordinary weekday afternoon so every run renders the same board.
 const CLOCK = new Date("2026-12-09T14:05:00");
@@ -41,7 +43,9 @@ async function open(query, viewport = { width: 1280, height: 800 }, os) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.message ?? e)));
   page.on("console", (m) => {
-    if (m.type() === "error") errors.push(m.text());
+    // The fixed clock above is itself a script, which an email's sandboxed
+    // frame rightly refuses to run.
+    if (m.type() === "error" && !/Blocked script execution in 'about:srcdoc'/.test(m.text())) errors.push(m.text());
   });
   const q = new URLSearchParams(query);
   if (!LOOSE) q.set("strict", "");
@@ -55,6 +59,7 @@ async function unknownOf(page) {
 }
 
 async function check(id, run, query = "", viewport, os) {
+  if (!id.includes(ONLY)) return;
   const { page, ctx, errors } = await open(query, viewport, os);
   let fail = "";
   try {
@@ -185,6 +190,7 @@ await check("main-sections", (p) => mainSections(p, "main"), "");
 // issue that owns the fix: it's reported, not failed. Remove the marker in
 // the change that fixes it.
 async function scenario(id, query, run, gap) {
+  if (!id.includes(ONLY)) return "";
   const { page, ctx, errors } = await open(query);
   let fail = "";
   try {
@@ -208,6 +214,42 @@ const step = async (page) => {
   await page.clock.runFor(1000);
   await page.waitForTimeout(200);
 };
+
+await scenario("update-status", "w=notch&fixture=update-status", async (page) => {
+  await openBoard(page);
+  const version = page.locator("button.ver");
+  await version.filter({ hasText: "Retry status" }).waitFor({ timeout: 2500 });
+  await step(page);
+  await version.click();
+  await version.filter({ hasText: /^v0\.2\.4$/ }).waitFor({ timeout: 2500 });
+  return "";
+});
+
+// The mock consumes the package on install failure, just like the native updater.
+await scenario("update-retry", "w=notch&fixture=update-retry", async (page) => {
+  await openBoard(page);
+  const version = page.locator("button.ver");
+  const wait = (label) => version.filter({ hasText: label }).waitFor({ timeout: 2500 });
+  await version.click();
+  await wait("Retry check");
+  if (!(await version.getAttribute("title")).includes("GitHub")) return "check failure has no explanation";
+  await version.click();
+  await wait("Update to v0.2.5");
+  await version.click();
+  await wait("Install failed");
+  await version.click();
+  await wait("Update to v0.2.5");
+  return "";
+});
+
+await scenario("update-notes", "w=notch&updated", async (page) => {
+  await openBoard(page);
+  const version = page.locator("button.ver");
+  await version.filter({ hasText: "what's new" }).click({ timeout: 2500 });
+  await version.filter({ hasText: /^v0\.2\.4$/ }).click({ timeout: 2500 });
+  await version.filter({ hasText: "Up to date" }).waitFor({ timeout: 2500 });
+  return "";
+});
 
 // Save, switch away immediately and read back the actual stored values.
 await scenario("write-switch", "w=notch", async (page) => {
@@ -616,6 +658,100 @@ await scenario("L01-translate", "w=notch", async (page) => {
   await page.getByRole("button", { name: "Translate to Tamil" }).click();
   await page.screenshot({ path: `${OUT}/translate.png` });
   return "";
+});
+
+// I01: Inbox. The keyboard keeps the open row in view, a short email gets a
+// short frame, a change the mail server refuses is put back, and a list seen
+// before is there at once.
+const section = (page, name) => page.locator("nav.rail .rail-btn", { hasText: name }).first().click();
+await scenario("I01-inbox", "", async (page) => {
+  const rows = page.locator("button.mail-row");
+  await rows.first().waitFor();
+  const n = await rows.count();
+  await page.setViewportSize({ width: 960, height: 620 });
+  for (let i = 0; i < n; i++) await page.keyboard.press("j");
+  await page.waitForTimeout(300);
+  const at = await page.evaluate(() => {
+    const r = document.querySelector(".mail-row.on").getBoundingClientRect();
+    const l = document.querySelector(".mail-rows").getBoundingClientRect();
+    return r.top >= l.top && r.bottom <= l.bottom + 1;
+  });
+  if (!at) return "J moved past the edge of the list";
+  const tall = await page.locator("iframe.msg-body").evaluate((f) => f.clientHeight);
+  if (tall > 300) return `a three-line email got a ${tall}px frame`;
+  await page.evaluate(() => {
+    const t = window.__TAURI_INTERNALS__;
+    const real = t.invoke;
+    t.invoke = (cmd, ...a) => (cmd === "mail_modify" ? Promise.reject("Could not archive") : real(cmd, ...a));
+  });
+  await page.keyboard.press("e");
+  await page.locator(".mail-list [role=alert]").waitFor({ timeout: 2000 });
+  if ((await rows.count()) !== n) return "an archive that failed lost the message";
+  await page.keyboard.press("/");
+  await page.keyboard.type("x");
+  await page.keyboard.press("Escape");
+  if (await page.getByLabel("Search mail", { exact: true }).inputValue()) return "Escape didn't clear the search";
+  await section(page, "Money");
+  await page.locator(".txn-day").first().waitFor();
+  await page.evaluate(() => {
+    window.__TAURI_INTERNALS__.invoke = () => new Promise(() => {});
+  });
+  await page.locator("nav.rail .rail-btn").first().click();
+  await page.waitForTimeout(100);
+  return (await rows.count()) === n ? "" : "going back to Inbox didn't show the last list at once";
+});
+
+// I02: the notch links to one message.
+await scenario("I02-open-message", "", async (page) => {
+  const row = page.locator("button.mail-row").nth(3);
+  await row.waitFor();
+  const subject = (await row.locator(".mail-subj").innerText()).trim();
+  const m = await page.evaluate(async () => (await window.__TAURI_INTERNALS__.invoke("mail_list", { accounts: ["alex@example.com"], q: "", pages: {} })).messages);
+  const target = m.find((x) => x.subject === subject) ?? m[0];
+  for (let i = 0; i < 2; i++) {
+    await section(page, "Money");
+    await page.evaluate((r) => window.__aruEmit("navigate", r), `inbox:${target.account}#${target.id}`);
+    await page.locator(".msg-subj", { hasText: target.subject }).waitFor({ timeout: 2000 });
+  }
+  return "";
+});
+
+// S01: Settings. The list down the side jumps to a group and follows the scroll.
+await scenario("S01-settings-sections", "", async (page) => {
+  await section(page, "Settings");
+  const nav = page.getByRole("navigation", { name: "Settings sections" });
+  await nav.getByText("Weather", { exact: true }).click();
+  await page.waitForTimeout(800);
+  if (!(await page.getByRole("heading", { name: "Weather" }).isVisible())) return "Weather isn't on screen after clicking it";
+  await page.locator(".settings-body").evaluate((e) => e.scrollTo({ top: 0, behavior: "instant" }));
+  await page.waitForTimeout(200);
+  await page.locator(".settings-body").evaluate((e) => e.scrollTo({ top: 1, behavior: "instant" }));
+  await page.waitForTimeout(200);
+  return (await nav.locator("[aria-current]").innerText()) === "Email accounts" ? "" : "the list doesn't follow the scroll";
+});
+
+// E01: an event being typed survives a stray click outside it.
+await scenario("E01-event-draft", "", async (page) => {
+  await section(page, "Calendar");
+  await page.getByRole("button", { name: "New event" }).click();
+  await page.getByLabel("Title", { exact: true }).fill("Dentist");
+  await page.mouse.click(10, 700);
+  if ((await page.getByLabel("Title", { exact: true }).inputValue()) !== "Dentist") return "clicking outside lost the event";
+  await page.getByRole("button", { name: "Cancel" }).click();
+  return (await page.getByRole("dialog").count()) ? "Cancel didn't close it" : "";
+});
+
+// B01: the command bar. Something to pick before typing, and no wild guesses
+// once something really matches.
+await scenario("B01-command-bar", "w=notch", async (page) => {
+  await page.evaluate(() => window.__aruEmit("notch:command", true));
+  const rows = page.locator(".cmd-row");
+  await rows.first().waitFor();
+  if ((await rows.count()) < 6) return "the empty command bar offers too little";
+  await page.getByLabel("Command bar").fill("calendar");
+  await page.waitForTimeout(200);
+  const titles = await page.locator(".cmd-title").allInnerTexts();
+  return titles.every((t) => /calendar|event/i.test(t)) ? "" : `loose matches for "calendar": ${titles.join(" / ")}`;
 });
 
 // P01: memory. Open the board, visit every panel, close it, many times

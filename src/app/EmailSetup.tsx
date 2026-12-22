@@ -14,8 +14,11 @@ export const setupOpen = createStore(false);
  */
 export function EmailSetup({ onClose, goInbox }: { onClose: () => void; goInbox: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { title.current?.focus(); }, []);
   const [connected, setConnected] = useState<string | null>(null);
+  // The address box has the focus first; once connected, the news does.
+  useEffect(() => {
+    if (connected) title.current?.focus();
+  }, [connected]);
 
   useEffect(() => {
     // Esc closes, but not while typing (it would throw away the guide mid-step).
@@ -34,15 +37,15 @@ export function EmailSetup({ onClose, goInbox }: { onClose: () => void; goInbox:
           <Led text={connected ? "CONNECTED" : "ADD EMAIL"} dot={3} label={connected ? "Connected" : "Add email"} className="grow" />
         </header>
         <div className="tour-body">
-          <h2 id="setup-title" tabIndex={-1} ref={title}>{connected ? "You're all set" : "Add your Gmail"}</h2>
+          <h2 id="setup-title" tabIndex={-1} ref={title}>{connected ? "You're all set" : "Add your email"}</h2>
           {connected ? (
             <div className="tour-status ok" role="status">
               <Check aria-hidden /> {connected} is connected. New mail and your next meeting show on the notch.
             </div>
           ) : (
             <>
-              <p className="muted">Type your email and follow the steps. Gmail signs in with Google; other mail uses an app password.</p>
-              <AddAccount first onAdded={(email) => setConnected(email)} />
+              <p className="muted">Type your address and follow the steps. Gmail signs in with Google; other mail uses an app password. It all stays on this computer.</p>
+              <AddAccount onAdded={(email) => setConnected(email)} />
             </>
           )}
         </div>

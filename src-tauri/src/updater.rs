@@ -40,9 +40,21 @@ const REPO: &str = "aryamthecodebreaker/aru";
 /// A downloaded, verified update waiting to be installed, and a newer release
 /// that can only be downloaded by hand.
 #[derive(Default)]
-pub struct Pending(Mutex<Option<(Update, Vec<u8>)>>, Mutex<Option<Manual>>);
+pub struct Pending {
+    ready: Mutex<Option<(Update, Vec<u8>)>>,
+    manual: Mutex<Option<Manual>>,
+    // Manual and scheduled checks share one download. Installation also takes
+    // this guard so a check cannot race a failed install and refill the slot.
+    operation: tokio::sync::Mutex<()>,
+}
 
-#[derive(Clone, Serialize)]
+impl Pending {
+    fn begin(&self) -> Result<tokio::sync::MutexGuard<'_, ()>, String> {
+        self.operation.try_lock().map_err(|_| "An update is already in progress.".to_owned())
+    }
+}
+
+#[derive(Clone, PartialEq, Serialize)]
 pub struct Manual {
     pub version: String,
     pub url: String,
@@ -60,8 +72,8 @@ pub struct Status {
 
 pub fn status(app: &AppHandle) -> Status {
     let p = app.state::<Pending>();
-    let ready = p.0.lock().ok().and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
-    let manual = if ready.is_some() { None } else { p.1.lock().ok().and_then(|m| m.clone()) };
+    let ready = p.ready.lock().ok().and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
+    let manual = if ready.is_some() { None } else { p.manual.lock().ok().and_then(|m| m.clone()) };
     Status { current: app.package_info().version.to_string(), ready, manual }
 }
 
@@ -114,13 +126,13 @@ async fn latest_release(app: &AppHandle) -> Option<Manual> {
         .json::<Rel>()
         .await
         .ok()?;
-    Some(Manual { version: r.tag_name.trim_start_matches('v').to_string(), url: r.html_url })
+    Some(Manual { version: r.tag_name.strip_prefix('v').unwrap_or(&r.tag_name).to_owned(), url: r.html_url })
 }
 
 /// Time for another check? `last` is the wall-clock time of the last one.
 /// A clock that jumped backwards (time zone fix, dead CMOS) also counts.
 fn due(last: i64, now: i64) -> bool {
-    last == i64::MIN || now - last >= CHECK_EVERY_SECS || now < last
+    last == i64::MIN || now < last || now.saturating_sub(last) >= CHECK_EVERY_SECS
 }
 
 /// Whether this build updates itself (installed NSIS builds only).
@@ -153,7 +165,7 @@ pub fn start(app: &AppHandle) {
         .name("aru-update-idle".into())
         .spawn(move || loop {
             std::thread::sleep(IDLE_TICK);
-            let ready = a.state::<Pending>().0.lock().is_ok_and(|p| p.is_some());
+            let ready = a.state::<Pending>().ready.lock().is_ok_and(|p| p.is_some());
             // No input for a while isn't "away" if a film or a call is
             // playing: don't pop an installer over it.
             // A running timer waits too: it would survive the restart, but a
@@ -198,7 +210,24 @@ pub async fn check_now(app: AppHandle) -> Result<Status, String> {
     Ok(status(&app))
 }
 
+// Return true only when a newly discovered manual release needs an alert.
+// A confirmed current release clears an old offer. A failed lookup does not.
+fn reconcile_manual(known: &mut Option<Manual>, rel: &Manual, current: &str) -> Result<bool, String> {
+    if parse_version(&rel.version).is_none() || rel.version.contains(['-', '+', 'v']) {
+        return Err("Couldn’t read the latest stable version. Try again later.".into());
+    }
+    if !is_newer(&rel.version, current) {
+        *known = None;
+        return Ok(false);
+    }
+    let notify = known.as_ref().is_none_or(|m| m.version != rel.version);
+    *known = Some(rel.clone());
+    Ok(notify)
+}
+
 async fn check(app: AppHandle) -> Result<(), String> {
+    let st = app.state::<Pending>();
+    let _guard = st.begin()?;
     if signed(&app).await {
         return Ok(());
     }
@@ -207,23 +236,22 @@ async fn check(app: AppHandle) -> Result<(), String> {
         return Err("Couldn't reach GitHub. Check your connection and try again.".into());
     };
     let current = app.package_info().version.to_string();
-    if !is_newer(&rel.version, &current) {
+    if st.ready.lock().is_ok_and(|p| p.is_some()) {
         return Ok(());
     }
-    let st = app.state::<Pending>();
-    if st.0.lock().is_ok_and(|p| p.is_some()) {
-        return Ok(());
+    let (notify, changed) = {
+        let mut known = st.manual.lock().map_err(|e| e.to_string())?;
+        let before = known.clone();
+        let notify = reconcile_manual(&mut known, &rel, &current)?;
+        (notify, before != *known)
+    };
+    if notify {
+        log(&format!("v{} is out but can't update by itself; asking the user to download it", rel.version));
+        crate::notch::alert(&app, "update", format!("Aru v{} is out", rel.version), "Open the notch and click it to download", None);
     }
-    let known = st.1.lock().ok().and_then(|m| m.as_ref().map(|m| m.version.clone()));
-    if known.as_deref() == Some(rel.version.as_str()) {
-        return Ok(());
+    if changed {
+        let _ = app.emit("update:status", status(&app));
     }
-    log(&format!("v{} is out but can't update by itself; asking the user to download it", rel.version));
-    if let Ok(mut m) = st.1.lock() {
-        *m = Some(rel.clone());
-    }
-    crate::notch::alert(&app, "update", format!("Aru v{} is out", rel.version), "Open the notch and click it to download", None);
-    let _ = app.emit("update:status", status(&app));
     Ok(())
 }
 
@@ -238,13 +266,13 @@ async fn signed(app: &AppHandle) -> bool {
     };
     let update = match updater.check().await {
         Ok(Some(u)) => u,
-        Ok(None) => return app.state::<Pending>().0.lock().is_ok_and(|p| p.is_some()),
+        Ok(None) => return app.state::<Pending>().ready.lock().is_ok_and(|p| p.is_some()),
         Err(e) => {
             log(&format!("update check failed: {e}"));
             return false;
         }
     };
-    let already = app.state::<Pending>().0.lock().ok().and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
+    let already = app.state::<Pending>().ready.lock().ok().and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
     if already.as_deref() == Some(update.version.as_str()) {
         return true;
     }
@@ -253,8 +281,12 @@ async fn signed(app: &AppHandle) -> bool {
     match update.download(|_, _| {}, || {}).await {
         Ok(bytes) => {
             let version = update.version.clone();
-            if let Ok(mut p) = app.state::<Pending>().0.lock() {
-                *p = Some((update, bytes));
+            let state = app.state::<Pending>();
+            let Ok(mut ready) = state.ready.lock() else { return false };
+            *ready = Some((update, bytes));
+            drop(ready);
+            if let Ok(mut manual) = state.manual.lock() {
+                *manual = None;
             }
             log(&format!("update {version} downloaded and verified"));
             let _ = app.emit("update:status", status(app));
@@ -275,13 +307,15 @@ pub fn take_quiet_relaunch(data_dir: &std::path::Path) -> bool {
     let p = data_dir.join(QUIET_RELAUNCH);
     let Ok(text) = std::fs::read_to_string(&p) else { return false };
     let _ = std::fs::remove_file(&p);
-    text.trim().parse::<i64>().is_ok_and(|t| (chrono::Utc::now().timestamp() - t).abs() < 600)
+    text.trim().parse::<i64>().is_ok_and(|t| chrono::Utc::now().timestamp().abs_diff(t) < 600)
 }
 
 /// Run the downloaded installer. On Windows this ends Aru; the installer
 /// starts it again when it's done.
 pub fn install(app: &AppHandle) -> Result<(), String> {
-    let taken = app.state::<Pending>().0.lock().map_err(|e| e.to_string())?.take();
+    let state = app.state::<Pending>();
+    let _guard = state.begin()?;
+    let taken = state.ready.lock().map_err(|e| e.to_string())?.take();
     let Some((update, bytes)) = taken else { return Err("No update is ready yet.".into()) };
     log(&format!("installing update {}", update.version));
     // The installer starts Aru again with no arguments; this note tells that
@@ -293,6 +327,9 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
         if let Ok(dir) = app.path().app_data_dir() {
             let _ = std::fs::remove_file(dir.join(QUIET_RELAUNCH));
         }
+        // install consumed the bytes. Tell every open view to offer a new
+        // check instead of retrying a package that is no longer there.
+        let _ = app.emit("update:status", status(app));
         return Err(e.to_string());
     }
     // Reached only where install doesn't exit the process itself.
@@ -309,6 +346,70 @@ mod tests {
         assert!(!due(1000, 1000 + 60));
         assert!(due(1000, 1000 + CHECK_EVERY_SECS));
         assert!(due(1000, 500));
+    }
+
+    #[test]
+    fn checks_survive_extreme_clock_changes() {
+        assert!(due(i64::MIN + 1, i64::MAX));
+        assert!(due(i64::MAX, i64::MIN));
+        assert!(!due(100, 100 + CHECK_EVERY_SECS - 1));
+    }
+
+    #[test]
+    fn a_second_operation_cannot_race_a_download_or_install() {
+        let state = Pending::default();
+        let first = state.begin().unwrap();
+        assert!(state.begin().is_err());
+        drop(first);
+        assert!(state.begin().is_ok());
+    }
+
+    fn release(version: &str) -> Manual {
+        Manual {
+            version: version.to_owned(),
+            url: format!("https://github.com/{REPO}/releases/tag/v{version}"),
+        }
+    }
+
+    #[test]
+    fn fallback_notifies_once_per_version_and_clears_stale_offers() {
+        let mut known = None;
+        let current = "0.3.11";
+        let next = release("0.3.12");
+        assert!(reconcile_manual(&mut known, &next, current).unwrap());
+        assert!(!reconcile_manual(&mut known, &next, current).unwrap());
+        assert!(reconcile_manual(&mut known, &release("0.4.0"), current).unwrap());
+        assert_eq!(known.as_ref().unwrap().version, "0.4.0");
+        assert!(!reconcile_manual(&mut known, &release(current), current).unwrap());
+        assert!(known.is_none());
+        assert!(!reconcile_manual(&mut known, &release("0.3.10"), current).unwrap());
+        assert!(known.is_none());
+    }
+
+    #[test]
+    fn bad_metadata_never_claims_success_or_discards_a_known_offer() {
+        let mut known = Some(release("0.3.12"));
+        for bad in ["", "nightly", "4.z.0", "1..3", "4.0.", "1.2.3.4.5", "1.0.0-beta.1", "18446744073709551616.0.0"] {
+            assert!(reconcile_manual(&mut known, &release(bad), "0.3.11").is_err(), "{bad}");
+            assert_eq!(known.as_ref().unwrap().version, "0.3.12");
+        }
+    }
+
+    #[test]
+    fn relaunch_marker_is_single_use_and_invalid_timestamps_are_harmless() {
+        let dir = std::env::temp_dir().join(format!("aru-relaunch-{}", rand::random::<u64>()));
+        std::fs::create_dir(&dir).unwrap();
+        let marker = dir.join(QUIET_RELAUNCH);
+        let now = chrono::Utc::now().timestamp();
+        for value in ["bad".to_owned(), i64::MIN.to_string(), (now - 601).to_string()] {
+            std::fs::write(&marker, value).unwrap();
+            assert!(!take_quiet_relaunch(&dir));
+            assert!(!marker.exists());
+        }
+        std::fs::write(&marker, now.to_string()).unwrap();
+        assert!(take_quiet_relaunch(&dir));
+        assert!(!take_quiet_relaunch(&dir));
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
