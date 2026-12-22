@@ -8,6 +8,10 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Every notch panel is a little better.** Highlights: Pause answers the click straight away, volume sliders no longer jump while you drag, deleted notes, snippets and cleared text can be undone, agents that need you come first, timers show how much is left, all panels fit on the Apps page without scrolling, and Links remembers your search engine.
 - **A short stall no longer empties the notch.** When Aru's main thread pauses, a healthy notch page isn't reloaded any more, so it keeps the mail it had loaded. The log says which panel was open.
 
+## [0.3.17](docs/releases/v0.3.17.md)
+
+- **Clicking an email or "Open" in the notch no longer jams Aru on Windows.** Opening the main window from the notch could leave both stuck until Aru was restarted.
+
 ## [0.3.16](docs/releases/v0.3.16.md)
 
 - **Tools look right again.** A broken stylesheet rule had stripped the layout from Window layouts, App sets, Key remapper, Share mouse, Command helper, Monitor controls, Window hopper, Hosts file, Registry viewer and Environment variables.
