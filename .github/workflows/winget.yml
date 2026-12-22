@@ -59,7 +59,7 @@ jobs:
         shell: pwsh
         run: |
           $key = Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Aru'
-          $key | Format-List PSChildName, DisplayName, DisplayVersion, Publisher, InstallLocation, UninstallString
+          $key | Format-List PSChildName, DisplayName, DisplayVersion, Publisher, InstallLocation, UninstallString, QuietUninstallString
           if (-not $key) { throw "Aru isn't in the installed apps list" }
           # winget finds an installed app again by this key's name.
           if (-not (Select-String -Path "$env:DIR/*.installer.yaml" -SimpleMatch "ProductCode: $($key.PSChildName)")) { throw "the manifest's ProductCode isn't '$($key.PSChildName)'" }
@@ -72,8 +72,11 @@ jobs:
         run: |
           winget uninstall --manifest $env:DIR --silent --accept-source-agreements --disable-interactivity
           if ($LASTEXITCODE) { throw "uninstall failed: $LASTEXITCODE" }
-          Start-Sleep 5
-          if (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Aru') { throw "Aru is still installed" }
+          # The uninstaller carries on in a copy of itself after winget returns.
+          function Installed { Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Aru' }
+          foreach ($i in 1..30) { if (-not (Installed)) { "Removed after $i s"; exit 0 }; Start-Sleep 1 }
+          Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match '^(Un_|Au_|uninstall|aru)' } | Format-Table Name, Id, MainWindowTitle, Path
+          throw "Aru is still installed"
       - name: winget's own log
         if: failure()
         shell: pwsh
