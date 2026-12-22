@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Updates recover by themselves.** If an update can't install, Aru keeps running and the version button on the notch offers a new download. Failed checks stay visible with the reason, and an old "available" notice clears once you're up to date.
+- If your settings can't be read when Aru starts, it keeps trying instead of showing the defaults until a restart.
+
 ## [0.3.17](docs/releases/v0.3.17.md)
 
 - **Clicking an email or "Open" in the notch no longer jams Aru on Windows.** Opening the main window from the notch could leave both stuck until Aru was restarted.
