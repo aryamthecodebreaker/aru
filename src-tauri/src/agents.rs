@@ -30,7 +30,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -247,14 +247,22 @@ pub fn review(tool: &str, input: &Value) -> Option<String> {
     let s = |k: &str| input.get(k).and_then(Value::as_str);
     let text = match tool {
         "Bash" | "PowerShell" | "apply_patch" => s("command")?.to_string(),
-        "Read" => s("file_path")?.to_string(),
+        "Read" => {
+            let n = |k: &str| input.get(k).and_then(Value::as_u64);
+            let part = match (n("offset"), n("limit")) {
+                (None, None) => String::new(),
+                (from, None) => format!("\n\nFrom line {}", from.unwrap_or(1)),
+                (from, Some(count)) => format!("\n\n{count} lines from line {}", from.unwrap_or(1)),
+            };
+            format!("{}{part}", s("file_path")?)
+        }
         "Write" => format!("{}\n\n{}", s("file_path")?, s("content").unwrap_or("")),
-        "Edit" => format!("{}\n\n{}", s("file_path")?, diff(s("old_string").unwrap_or(""), s("new_string").unwrap_or(""))),
+        "Edit" => format!("{}\n\n{}{}", s("file_path")?, everywhere(input), diff(s("old_string").unwrap_or(""), s("new_string").unwrap_or(""))),
         "MultiEdit" => {
             let edits = input.get("edits")?.as_array()?;
             let parts: Option<Vec<String>> = edits
                 .iter()
-                .map(|e| Some(diff(e.get("old_string")?.as_str()?, e.get("new_string")?.as_str()?)))
+                .map(|e| Some(format!("{}{}", everywhere(e), diff(e.get("old_string")?.as_str()?, e.get("new_string")?.as_str()?))))
                 .collect();
             format!("{}\n\n{}", s("file_path")?, parts?.join("\n\n"))
         }
@@ -285,6 +293,15 @@ fn card(tool: &str, input: &Value) -> Option<(Kind, String, Vec<Question>)> {
             (!plan.is_empty() && plan.chars().count() <= PLAN_MAX).then(|| (Kind::Plan, plan.to_string(), Vec::new()))
         }
         _ => review(tool, input).map(|full| (Kind::Tool, full, Vec::new())),
+    }
+}
+
+/// Says so when an edit changes every match in the file, not just one.
+fn everywhere(edit: &Value) -> &'static str {
+    if edit.get("replace_all").and_then(Value::as_bool) == Some(true) {
+        "Everywhere in the file:\n"
+    } else {
+        ""
     }
 }
 
@@ -958,18 +975,40 @@ fn wants_place(name: &str) -> bool {
 
 // ------------------------------------------------------------------ server
 
+/// The longest request or header line; Aru's own are far shorter.
+const LINE_MAX: u64 = 8 * 1024;
+
+/// Requests that haven't shown the token yet. Only a few at a time get a
+/// thread; one that has may wait for minutes and no longer counts.
+static UNPROVED: AtomicUsize = AtomicUsize::new(0);
+const UNPROVED_MAX: usize = 32;
+
+struct Unproved;
+impl Unproved {
+    fn enter() -> Option<Self> {
+        UNPROVED.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < UNPROVED_MAX).then_some(n + 1)).ok().map(|_| Self)
+    }
+}
+impl Drop for Unproved {
+    fn drop(&mut self) {
+        UNPROVED.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// Minimal HTTP/1.1: one POST, Content-Length body, then close.
 pub fn read_request(stream: &mut impl Read) -> Option<(String, HashMap<String, String>, Vec<u8>)> {
     let mut r = BufReader::new(stream);
-    let mut line = String::new();
-    r.read_line(&mut line).ok()?;
+    // Callers are unknown until their token is read, so no endless lines.
+    let mut next = || {
+        let mut l = String::new();
+        r.by_ref().take(LINE_MAX).read_line(&mut l).ok()?;
+        (l.is_empty() || l.ends_with('\n')).then_some(l)
+    };
+    let line = next()?;
     let path = line.split_whitespace().nth(1)?.to_string();
     let mut headers = HashMap::new();
     loop {
-        let mut h = String::new();
-        if r.read_line(&mut h).ok()? == 0 {
-            break;
-        }
+        let h = next()?;
         let h = h.trim_end();
         if h.is_empty() {
             break;
@@ -999,7 +1038,7 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) {
     let _ = stream.flush();
 }
 
-fn handle(app: &AppHandle, mut stream: TcpStream, token: &str) {
+fn handle(app: &AppHandle, mut stream: TcpStream, token: &str, unproved: Unproved) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let Some((path, headers, body)) = read_request(&mut stream) else { return };
     let who = match path.as_str() {
@@ -1014,6 +1053,7 @@ fn handle(app: &AppHandle, mut stream: TcpStream, token: &str) {
         respond(&mut stream, "403 Forbidden", "");
         return;
     }
+    drop(unproved);
     let Ok(ev) = serde_json::from_slice::<Value>(&body) else {
         respond(&mut stream, "200 OK", "");
         return;
@@ -1097,14 +1137,35 @@ pub fn token(data_dir: &Path) -> String {
     if let Ok(t) = fs::read_to_string(&path) {
         let t = t.trim();
         if t.len() >= 32 && t.chars().all(|c| c.is_ascii_alphanumeric()) {
+            only_mine(&path);
             return t.to_string();
         }
     }
     use rand::Rng;
     let t: String = rand::thread_rng().sample_iter(&rand::distributions::Alphanumeric).take(40).map(char::from).collect();
     let _ = fs::create_dir_all(data_dir);
-    let _ = fs::write(&path, &t);
+    // Private from the moment it exists, so nobody can read it in between.
+    let mut open = fs::OpenOptions::new();
+    open.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    let _ = open.open(&path).and_then(|mut f| {
+        only_mine(&path);
+        f.write_all(t.as_bytes())
+    });
     t
+}
+
+/// Keep other people with an account on this computer out of a file. On
+/// Windows the folder it's in already does that.
+fn only_mine(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 pub fn start(app: &AppHandle) {
@@ -1144,11 +1205,12 @@ pub fn start(app: &AppHandle) {
         .name("aru-agents-http".into())
         .spawn(move || {
             for stream in listener.incoming().flatten() {
+                let Some(unproved) = Unproved::enter() else { continue };
                 let app = app.clone();
                 let token = token.clone();
                 // Own thread: a permission request can wait for minutes.
                 let _ = std::thread::Builder::new().name("aru-agents-req".into()).spawn(move || {
-                    crate::life::guarded(|| handle(&app, stream, &token));
+                    crate::life::guarded(|| handle(&app, stream, &token, unproved));
                 });
             }
         })
@@ -1160,14 +1222,14 @@ pub fn start(app: &AppHandle) {
 /// Aru's data folder without a running app (same place Tauri uses).
 pub(crate) fn data_dir_guess() -> Option<PathBuf> {
     const ID: &str = "dev.aru.app";
-    if let Some(d) = std::env::var_os("APPDATA") {
-        return Some(PathBuf::from(d).join(ID));
+    if cfg!(windows) {
+        return Some(PathBuf::from(std::env::var_os("APPDATA")?).join(ID));
     }
     let home = PathBuf::from(std::env::var_os("HOME")?);
     if cfg!(target_os = "macos") {
         return Some(home.join("Library").join("Application Support").join(ID));
     }
-    Some(std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local").join("share")).join(ID))
+    Some(std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".local").join("share")).join(ID))
 }
 
 /// `aru --aru-hook`: what Claude Code runs for each hook event. Forwards the
@@ -1443,6 +1505,9 @@ mod tests {
         // An edit shows the change, not only the file name.
         let e = review("Edit", &json!({ "file_path": "/a/b.rs", "old_string": "let x = 1;", "new_string": "let x = 2;" })).unwrap();
         assert_eq!(e, "/a/b.rs\n\n- let x = 1;\n+ let x = 2;");
+        let all = review("Edit", &json!({ "file_path": "/a/b.rs", "old_string": "x", "new_string": "y", "replace_all": true })).unwrap();
+        assert_eq!(all, "/a/b.rs\n\nEverywhere in the file:\n- x\n+ y");
+        assert_eq!(review("Read", &json!({ "file_path": "/a", "offset": 40, "limit": 20 })).as_deref(), Some("/a\n\n20 lines from line 40"));
         let w = review("Write", &json!({ "file_path": "/a/new.txt", "content": "hello" })).unwrap();
         assert!(w.ends_with("hello"));
         let m = review("MultiEdit", &json!({ "file_path": "/f", "edits": [{ "old_string": "a", "new_string": "b" }, { "old_string": "c", "new_string": "d" }] })).unwrap();
@@ -1473,6 +1538,25 @@ mod tests {
         assert_eq!(path, "/claude");
         assert_eq!(h["x-aru-token"], "abc");
         assert_eq!(body, b"{}");
+        // A line with no end is refused, not read for ever.
+        assert!(read_request(&mut std::io::repeat(b'a')).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_owner_reads_the_token() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("aru-token-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let t = token(&dir);
+        let f = token_file(&dir);
+        let mode = || fs::metadata(&f).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(), 0o600);
+        // One made by an older Aru is kept, and closed off.
+        fs::set_permissions(&f, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(token(&dir), t);
+        assert_eq!(mode(), 0o600);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
