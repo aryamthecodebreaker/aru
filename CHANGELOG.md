@@ -5,6 +5,7 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [Unreleased]
 
 - **Setting up Aru takes less reading.** The tour is five short steps instead of seven and ends with three things you can switch on right there: a timer, your email, Claude Code. New installs start with thirteen icons in the dock instead of every panel; Apps still shows them all, and your own dock stays as it is.
+- **The command bar shortcut works on Macs again.** Option+Space did nothing because macOS lets an app listen for shortcuts only once, and the screen tools asked first. All of Aru's shortcuts now share one listener, so the window layout shortcuts work too.
 - **Tooltips look like Aru and stay out of the way.** They no longer cover the button below or, on Linux, take its click.
 - Empty panels have a button that does the next thing. Mail and Money open the email setup itself, Calendar lets you add an event without an account, Weather suggests cities near you, and AI usage explains itself instead of showing zeros.
 - **On Linux, you can type in the notch again.** Clicking a text box in the board now gives it the keyboard. On every system, the app you came from gets the keyboard back when the board closes, so you can carry on typing there.

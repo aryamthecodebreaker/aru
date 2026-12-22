@@ -455,7 +455,6 @@ mod imp {
     use super::*;
     use crate::tools::wk::mac;
     use global_hotkey::hotkey::{Code, HotKey, Modifiers};
-    use global_hotkey::GlobalHotKeyManager;
 
     pub fn target() -> Option<(isize, String)> {
         mac::target_app().map(|(pid, name)| (pid as isize, name))
@@ -498,27 +497,19 @@ mod imp {
         reload_keys(app);
     }
 
-    struct Manager(GlobalHotKeyManager);
-    // SAFETY: only touched on the main thread (run_on_main_thread below).
-    unsafe impl Send for Manager {}
-    static MANAGER: Mutex<Option<Manager>> = Mutex::new(None);
     static KEYS: Mutex<Vec<(HotKey, u32)>> = Mutex::new(Vec::new());
 
     /// Ctrl+Option+Cmd + 1..9 and Left/Right. AppKit wants the main thread.
     pub fn reload_keys(app: &AppHandle) {
         let on = config().keys;
         let _ = app.run_on_main_thread(move || {
-            let mut m = MANAGER.lock().unwrap_or_else(|e| e.into_inner());
-            if m.is_none() {
-                match GlobalHotKeyManager::new() {
-                    Ok(g) => *m = Some(Manager(g)),
-                    Err(e) => {
-                        crate::life::log(&format!("zones: shortcuts unavailable: {e}"));
-                        return;
-                    }
+            let g = match crate::launcher::hotkey_manager() {
+                Ok(m) => m,
+                Err(e) => {
+                    crate::life::log(&format!("zones: shortcuts unavailable: {e}"));
+                    return;
                 }
-            }
-            let Some(Manager(g)) = m.as_ref() else { return };
+            };
             let mut keys = KEYS.lock().unwrap_or_else(|e| e.into_inner());
             for (k, _) in keys.drain(..) {
                 let _ = g.unregister(k);

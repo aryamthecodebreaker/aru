@@ -156,6 +156,16 @@ jobs:
           sleep 1
           pgrep -fl Aru.app || echo "::error::Aru stopped during the UI checks"
 
+      - name: Global shortcuts are registered
+        if: success() || failure()
+        run: |
+          log="$HOME/Library/Application Support/dev.aru.app/aru.log"
+          grep -E "shortcut" "$log" || true
+          fail=0
+          grep -q "command bar shortcut: alt+space" "$log" || { fail=1; echo "::error::Option+Space isn't registered for the command bar"; }
+          if grep -q "unavailable" "$log"; then fail=1; echo "::error::a feature couldn't register its shortcuts"; fi
+          exit $fail
+
       - name: Clipboard history skips concealed copies
         if: success() || failure()
         run: |
