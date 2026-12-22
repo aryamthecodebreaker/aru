@@ -11,6 +11,8 @@ const BASE: &str = "https://www.googleapis.com/calendar/v3";
 #[derive(Deserialize)]
 struct CalList {
     items: Option<Vec<CalItem>>,
+    #[serde(rename = "nextPageToken")]
+    next: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -26,6 +28,8 @@ struct CalItem {
 #[derive(Deserialize)]
 struct EventList {
     items: Option<Vec<RawEvent>>,
+    #[serde(rename = "nextPageToken")]
+    next: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -84,13 +88,40 @@ fn rfc3339(ts: i64) -> String {
     chrono::DateTime::from_timestamp(ts, 0).unwrap_or_default().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+/// Google sends long lists in pages. Far more than anyone's calendar needs,
+/// but a reply that always names a next page must end somewhere.
+const MAX_PAGES: usize = 20;
+
+fn page_url(url: &str, token: Option<&str>) -> String {
+    token.map_or_else(|| url.to_string(), |t| format!("{url}&pageToken={}", enc(t)))
+}
+
 async fn calendars(state: &AppState, email: &str) -> Result<Vec<CalItem>, String> {
-    let l: CalList = get_json(state, email, &format!("{BASE}/users/me/calendarList?minAccessRole=reader")).await?;
-    Ok(l.items
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|c| c.primary.unwrap_or(false) || c.selected.unwrap_or(false))
-        .collect())
+    let url = format!("{BASE}/users/me/calendarList?minAccessRole=reader");
+    let (mut out, mut token) = (vec![], None::<String>);
+    for _ in 0..MAX_PAGES {
+        let l: CalList = get_json(state, email, &page_url(&url, token.as_deref())).await?;
+        out.extend(l.items.unwrap_or_default().into_iter().filter(|c| c.primary.unwrap_or(false) || c.selected.unwrap_or(false)));
+        token = l.next;
+        if token.is_none() {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// Every event a calendar's list URL returns, across its pages.
+async fn all_events(state: &AppState, email: &str, url: &str) -> Result<Vec<RawEvent>, String> {
+    let (mut out, mut token) = (vec![], None::<String>);
+    for _ in 0..MAX_PAGES {
+        let l: EventList = get_json(state, email, &page_url(url, token.as_deref())).await?;
+        out.extend(l.items.unwrap_or_default());
+        token = l.next;
+        if token.is_none() {
+            break;
+        }
+    }
+    Ok(out)
 }
 
 /// Events in [from, to) for one account across its visible calendars.
@@ -103,12 +134,12 @@ pub async fn events(state: &AppState, email: &str, account_color: &str, from: i6
             enc(&rfc3339(from)),
             enc(&rfc3339(to))
         );
-        let list: EventList = match get_json(state, email, &url).await {
+        let list = match all_events(state, email, &url).await {
             Ok(l) => l,
             Err(e) if cal.primary.unwrap_or(false) => return Err(e),
             Err(_) => continue, // a broken shared calendar shouldn't hide the rest
         };
-        for e in list.items.unwrap_or_default() {
+        for e in list {
             if e.status.as_deref() == Some("cancelled") {
                 continue;
             }

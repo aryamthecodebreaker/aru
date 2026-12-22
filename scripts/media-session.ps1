@@ -6,8 +6,8 @@
 #
 #   powershell -File scripts/media-session.ps1   (returns once it's playing)
 $ErrorActionPreference = "Stop"
-$dir = Join-Path $env:RUNNER_TEMP "aru-media"
-if (-not $env:RUNNER_TEMP) { $dir = Join-Path $env:TEMP "aru-media" }
+$temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
+$dir = Join-Path $temp "aru-media"
 New-Item -ItemType Directory -Force $dir | Out-Null
 
 # A 400x400 noisy cover (~0.5 MB PNG), so art that is re-sent shows up.

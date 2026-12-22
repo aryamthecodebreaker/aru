@@ -48,7 +48,8 @@ function Get-Mem([string]$phase) {
   foreach ($s in (Get-CimInstance Win32_PerfRawData_PerfProc_Process)) { $pws[[int]$s.IDProcess] = [int64]$s.WorkingSetPrivate }
   $rows = foreach ($p in $procs) {
     $gp = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
-    if (-not $gp) { continue }
+    # Gone, or started since the counters were read.
+    if (-not $gp -or -not $pws.ContainsKey([int]$p.ProcessId)) { continue }
     [pscustomobject]@{
       Name = $p.Name; Id = $p.ProcessId
       PrivateMB = [math]::Round($pws[[int]$p.ProcessId] / 1MB, 1)
@@ -75,12 +76,14 @@ Start-Sleep 20
 $results += Get-Mem "main"
 
 $h = [W]::FindWindow([NullString]::Value, "Aru")
-if ($h -ne [IntPtr]::Zero) { [void][W]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) } else { Write-Host "main window not found" }
+if ($h -eq [IntPtr]::Zero) { throw "main window not found, so there is nothing to close and measure" }
+[void][W]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
 Start-Sleep $AfterClose
 $results += Get-Mem "closed"
 
 Get-Process -Name Aru -ErrorAction SilentlyContinue | Stop-Process -Force
-Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*EBWebView*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+# Only Aru's own: other apps have WebView2 processes too.
+Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like "*dev.aru.app*EBWebView*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
 $over = @()
 $limits = $null

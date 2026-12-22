@@ -2,7 +2,7 @@
 //! one-shot loopback listener on 127.0.0.1). Refresh tokens live in Windows
 //! Credential Manager under `google.rt.<email>`; access tokens only in memory.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
@@ -175,13 +175,16 @@ fn wait_for_code(listener: TcpListener, expected_state: &str) -> Result<String, 
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let deadline = Instant::now() + Duration::from_secs(300);
     loop {
+        if Instant::now() > deadline {
+            return Err("Sign-in timed out after 5 minutes.".into());
+        }
         match listener.accept() {
             Ok((mut stream, _)) => {
                 let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                 let mut line = String::new();
-                let _ = BufReader::new(&stream).read_line(&mut line);
-                if !line.starts_with("GET ") || line.contains("favicon") {
+                let _ = BufReader::new((&stream).take(16_384)).read_line(&mut line);
+                if !line.starts_with("GET ") || line.starts_with("GET /favicon") {
                     continue;
                 }
                 let result = parse_redirect(&line).and_then(|(code, state)| {
@@ -195,9 +198,6 @@ fn wait_for_code(listener: TcpListener, expected_state: &str) -> Result<String, 
                 return result;
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                if Instant::now() > deadline {
-                    return Err("Sign-in timed out after 5 minutes.".into());
-                }
                 std::thread::sleep(Duration::from_millis(150));
             }
             Err(e) => return Err(e.to_string()),

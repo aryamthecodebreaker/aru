@@ -114,6 +114,9 @@ pub fn write(root: &Path, rel: &str, body: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    // A linked note (Obsidian allows them) is saved where it points: renaming
+    // over the link would swap it for a copy and leave the real note behind.
+    let path = if path.is_symlink() { path.canonicalize().map_err(|e| format!("Could not save note: {e}"))? } else { path };
     let tmp = path.with_extension("md.aru-tmp");
     fs::write(&tmp, body).map_err(|e| e.to_string())?;
     fs::rename(&tmp, &path).map_err(|e| e.to_string())
@@ -202,6 +205,20 @@ mod tests {
         }
         assert!(resolve(root, "/etc/x.md").is_err());
         assert!(resolve(root, "").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_a_linked_note_keeps_the_link() {
+        let base = std::env::temp_dir().join(format!("aru-vault-link-{}", rand::random::<u64>()));
+        let vault = base.join("vault");
+        fs::create_dir_all(&vault).unwrap();
+        fs::write(base.join("real.md"), "old").unwrap();
+        std::os::unix::fs::symlink(base.join("real.md"), vault.join("linked.md")).unwrap();
+        write(&vault, "linked.md", "new").unwrap();
+        assert_eq!(fs::read_to_string(base.join("real.md")).unwrap(), "new");
+        assert!(vault.join("linked.md").is_symlink());
+        fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

@@ -280,7 +280,9 @@ pub fn preview(path_str: &str) -> Result<Preview, String> {
     p.lang = lang.to_string();
     match kind {
         "image" => {
-            if meta.len() > 200 * 1024 * 1024 {
+            // A GIF goes to the page whole, to keep it moving.
+            let limit = if mime == "image/gif" { EMBED_LIMIT } else { 200 * 1024 * 1024 };
+            if meta.len() > limit {
                 p.note = Some("This image is too big to preview".into());
             } else if let Err(e) = image_data(path, mime, 1600, &mut p) {
                 p.note = Some(e);

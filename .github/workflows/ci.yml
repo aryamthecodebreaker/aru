@@ -57,7 +57,8 @@ jobs:
 
   macos:
     name: macOS checks
-    runs-on: macos-latest
+    # Not macos-latest: GitHub often has none of those free for hours.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: always

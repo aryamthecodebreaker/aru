@@ -159,7 +159,7 @@ pub fn save(lines: &[Line], expected_stamp: &str, backup_dir: &Path) -> Result<S
     prune_backups(backup_dir, 20);
 
     if std::fs::write(&p, &new).is_err() {
-        let tmp = std::env::temp_dir().join(format!("aru-hosts-{}.txt", std::process::id()));
+        let tmp = super::temp_path("hosts", "txt");
         std::fs::write(&tmp, &new).map_err(|e| e.to_string())?;
         let r = write_as_admin(&tmp, &p);
         let _ = std::fs::remove_file(&tmp);
@@ -200,13 +200,17 @@ fn prune_backups(dir: &Path, keep: usize) {
 
 #[cfg(windows)]
 fn write_as_admin(tmp: &Path, dest: &Path) -> Result<(), String> {
-    use self::elevate::{quote_win, run};
-    let args = format!(
+    elevate::run("cmd.exe", &copy_args(tmp, dest)?)
+}
+
+#[cfg(windows)]
+fn copy_args(tmp: &Path, dest: &Path) -> Result<String, String> {
+    use self::elevate::quote_cmd;
+    Ok(format!(
         "/d /c copy /y {} {} >nul && ipconfig /flushdns >nul",
-        quote_win(&tmp.to_string_lossy()),
-        quote_win(&dest.to_string_lossy())
-    );
-    run("cmd.exe", &args)
+        quote_cmd(&tmp.to_string_lossy())?,
+        quote_cmd(&dest.to_string_lossy())?
+    ))
 }
 
 #[cfg(target_os = "macos")]
@@ -313,7 +317,19 @@ pub mod elevate {
         if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
             return arg.to_string();
         }
-        format!("\"{}\"", arg.replace('"', "\\\""))
+        // A backslash before the closing quote would escape it.
+        let tail = arg.len() - arg.trim_end_matches('\\').len();
+        format!("\"{}{}\"", arg.replace('"', "\\\""), "\\".repeat(tail))
+    }
+
+    /// Quote one path for a cmd.exe command, where & and ( matter unless
+    /// quoted and %NAME% is filled in even when it is.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn quote_cmd(path: &str) -> Result<String, String> {
+        if path.contains(['"', '\r', '\n']) || path.matches('%').count() > 1 {
+            return Err(format!("Windows can't safely use this path as administrator: {path}"));
+        }
+        Ok(format!("\"{path}\""))
     }
 
     /// Quote one argument for /bin/sh.
@@ -348,6 +364,9 @@ pub mod elevate {
         fn quoting() {
             assert_eq!(quote_win("C:\\a.txt"), "C:\\a.txt");
             assert_eq!(quote_win("C:\\a b.txt"), "\"C:\\a b.txt\"");
+            assert_eq!(quote_win("C:\\a b\\"), "\"C:\\a b\\\\\"");
+            assert_eq!(quote_cmd("C:\\R&D\\a.txt").unwrap(), "\"C:\\R&D\\a.txt\"");
+            assert!(quote_cmd("C:\\%PATH%\\a.txt").is_err());
             assert_eq!(quote_sh("it's"), "'it'\\''s'");
         }
     }
@@ -438,5 +457,20 @@ mod tests {
             let text = std::fs::read_to_string(path()).unwrap();
             assert_eq!(f.lines.len(), text.strip_prefix('\u{feff}').unwrap_or(&text).lines().count());
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_admin_copy_handles_odd_folder_names() {
+        use std::os::windows::process::CommandExt;
+        let dir = std::env::temp_dir().join(format!("aru hosts R&D (50%) {}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (from, to) = (dir.join("new.txt"), dir.join("hosts"));
+        std::fs::write(&from, "127.0.0.1 a").unwrap();
+        std::fs::write(&to, "old").unwrap();
+        let ok = std::process::Command::new("cmd.exe").raw_arg(copy_args(&from, &to).unwrap()).status().unwrap();
+        assert!(ok.success());
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "127.0.0.1 a");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

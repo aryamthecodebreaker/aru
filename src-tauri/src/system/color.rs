@@ -38,7 +38,7 @@ mod imp {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
+    use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC, CLR_INVALID};
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE, VK_RETURN, VK_SPACE};
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetCursorPos, PeekMessageW, SetWindowsHookExW, TranslateMessage,
@@ -63,12 +63,13 @@ mod imp {
         CallNextHookEx(None, code, w, l)
     }
 
-    fn pixel(x: i32, y: i32) -> Picked {
+    /// None where the screen can't be read, such as over a permission prompt.
+    fn pixel(x: i32, y: i32) -> Option<Picked> {
         unsafe {
             let dc = GetDC(None);
             let c = GetPixel(dc, x, y);
             ReleaseDC(None, dc);
-            from_colorref(c.0, x, y)
+            (c.0 != CLR_INVALID).then(|| from_colorref(c.0, x, y))
         }
     }
 
@@ -100,7 +101,7 @@ mod imp {
                     let mut pt = POINT::default();
                     let _ = GetCursorPos(&mut pt);
                     if let Some((x, y)) = CLICK.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                        break Some(pixel(x, y));
+                        break pixel(x, y);
                     }
                     let keys = [down(VK_ESCAPE.0), down(VK_RETURN.0), down(VK_SPACE.0)];
                     if !armed {
@@ -108,14 +109,16 @@ mod imp {
                     } else if keys[0] {
                         break None;
                     } else if keys[1] || keys[2] {
-                        break Some(pixel(pt.x, pt.y));
+                        break pixel(pt.x, pt.y);
                     }
                     if started.elapsed() > Duration::from_secs(60) {
                         break None;
                     }
                     if last_hover.elapsed() >= Duration::from_millis(50) {
                         last_hover = Instant::now();
-                        on(Event::Hover(pixel(pt.x, pt.y)));
+                        if let Some(p) = pixel(pt.x, pt.y) {
+                            on(Event::Hover(p));
+                        }
                     }
                     std::thread::sleep(Duration::from_millis(12));
                 };
@@ -129,7 +132,10 @@ mod imp {
                 });
             })
             .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(|e| {
+                ACTIVE.store(false, Ordering::SeqCst);
+                e.to_string()
+            })
     }
 }
 

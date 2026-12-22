@@ -12,8 +12,12 @@ export function CollectControl({ what, modeKey, pauseKey, bare }: { what: string
   const value = st.kind;
   const choose = async (v: "on" | "paused" | "off") => {
     if (v === "paused") {
-      await set(modeKey, "on");
+      // In this order nothing is collected in between, or if the second save fails.
       await set(pauseKey, String(Date.now() + PAUSE_MS));
+      await set(modeKey, "on");
+    } else if (v === "off") {
+      await set(modeKey, "off");
+      await set(pauseKey, "");
     } else {
       await set(pauseKey, "");
       await set(modeKey, v);

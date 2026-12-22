@@ -44,6 +44,12 @@ pub fn unknown(tool: &str, action: &str) -> String {
     format!("{tool} has no action \"{action}\" yet")
 }
 
+/// A path in the temp folder that nothing else can be using or predict:
+/// some of these files are read back by an administrator step.
+pub fn temp_path(kind: &str, ext: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("aru-{kind}-{:032x}.{ext}", rand::random::<u128>()))
+}
+
 /// Run one tool action. Runs off the main thread, so it may block.
 pub fn call(app: &AppHandle, tool: &str, action: &str, args: Value) -> Result<Value, String> {
     match tool {

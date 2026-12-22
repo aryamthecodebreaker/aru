@@ -19,7 +19,7 @@ use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use rand::Rng;
@@ -33,8 +33,14 @@ use super::wk;
 
 pub const PORT: u16 = 47811;
 pub const FIND_PORT: u16 = 47812;
-const MAGIC: &[u8; 4] = b"ARU1";
+/// Link version. 2 stretches the code and makes the caller prove it first.
+const MAGIC: &[u8; 4] = b"ARU2";
 const MAX_FRAME: usize = 2 * 1024 * 1024;
+/// Until the other side has proved it knows the code: enough for a Hello.
+const MAX_HELLO: usize = 4 * 1024;
+/// Computers in the "found" list, and connections being checked at once.
+const MAX_FOUND: usize = 32;
+const MAX_CHECKING: usize = 4;
 
 // ------------------------------------------------------------- the link
 
@@ -86,12 +92,29 @@ fn half(material: &[u8], label: &[u8]) -> Half {
     Half { key, n: 0 }
 }
 
+/// The code made slow to guess: about a fifth of a second a try. Kept for the
+/// code in use, so connecting again costs nothing.
+fn stretched(code: &str) -> [u8; 32] {
+    static LAST: Mutex<Option<(String, [u8; 32])>> = Mutex::new(None);
+    let code = normal_code(code);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, k)) = last.as_ref().filter(|(c, _)| *c == code) {
+        return *k;
+    }
+    let mut k = [0u8; 32];
+    // Fewer in tests, where unoptimised code would run into the link's timeouts.
+    let rounds = std::num::NonZeroU32::new(if cfg!(test) { 1_000 } else { 600_000 }).expect("not zero");
+    ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA256, rounds, b"aru share-mouse v2", code.as_bytes(), &mut k);
+    *last = Some((code, k));
+    k
+}
+
 /// (sending half, receiving half) for one side of a link. Both sides mix
 /// the code with both random hellos, so every connection gets new keys.
 pub fn derive(code: &str, dialer_nonce: &[u8; 16], listener_nonce: &[u8; 16], i_dialed: bool) -> (Half, Half) {
     let material: Vec<u8> = Sha256::new()
-        .chain_update(b"aru share-mouse v1")
-        .chain_update(normal_code(code).as_bytes())
+        .chain_update(b"aru share-mouse v2")
+        .chain_update(stretched(code))
         .chain_update(dialer_nonce)
         .chain_update(listener_nonce)
         .finalize()
@@ -129,11 +152,11 @@ fn write_frame(s: &mut TcpStream, data: &[u8]) -> std::io::Result<()> {
     s.write_all(&out)
 }
 
-fn read_frame(s: &mut TcpStream) -> std::io::Result<Vec<u8>> {
+fn read_frame(s: &mut TcpStream, max: usize) -> std::io::Result<Vec<u8>> {
     let mut len = [0u8; 4];
     s.read_exact(&mut len)?;
     let n = u32::from_be_bytes(len) as usize;
-    if n > MAX_FRAME {
+    if n > max {
         return Err(std::io::Error::other("frame too big"));
     }
     let mut buf = vec![0u8; n];
@@ -161,6 +184,9 @@ pub fn handshake(mut stream: TcpStream, code: &str, i_dialed: bool, me: Msg) -> 
     stream.write_all(&hello).map_err(|e| e.to_string())?;
     let mut theirs = [0u8; 20];
     stream.read_exact(&mut theirs).map_err(|_| "The other computer didn't answer like Aru".to_string())?;
+    if &theirs[..4] != MAGIC && theirs.starts_with(b"ARU") {
+        return Err("The other computer has a different version of Aru. Update Aru on both.".into());
+    }
     if &theirs[..4] != MAGIC {
         return Err("That isn't Aru on the other end".into());
     }
@@ -168,13 +194,22 @@ pub fn handshake(mut stream: TcpStream, code: &str, i_dialed: bool, me: Msg) -> 
     their_nonce.copy_from_slice(&theirs[4..]);
     let (dn, ln) = if i_dialed { (&mine, &their_nonce) } else { (&their_nonce, &mine) };
     let (mut send, mut recv) = derive(code, dn, ln, i_dialed);
+    const WRONG: &str = "The pairing codes don't match. Type the same code on both computers.";
     let out = send.seal(&serde_json::to_vec(&me).map_err(|e| e.to_string())?);
-    write_frame(&mut stream, &out).map_err(|e| e.to_string())?;
-    let frame = read_frame(&mut stream).map_err(|e| e.to_string())?;
-    let plain = recv.open(&frame).ok_or("The pairing codes don't match. Type the same code on both computers.")?;
+    // The caller goes first. A listener that answered before checking would hand
+    // anyone on the network something to try codes against.
+    if i_dialed {
+        write_frame(&mut stream, &out).map_err(|e| e.to_string())?;
+    }
+    // A listener that can't read our hello hangs up.
+    let frame = read_frame(&mut stream, MAX_HELLO).map_err(|e| if i_dialed { WRONG.to_string() } else { e.to_string() })?;
+    let plain = recv.open(&frame).ok_or(WRONG)?;
     let peer: Msg = serde_json::from_slice(&plain).map_err(|_| "Garbled hello")?;
     if !matches!(peer, Msg::Hello { .. }) {
         return Err("Garbled hello".into());
+    }
+    if !i_dialed {
+        write_frame(&mut stream, &out).map_err(|e| e.to_string())?;
     }
     stream.set_read_timeout(Some(Duration::from_secs(4))).map_err(|e| e.to_string())?;
     Ok(Linked { stream, send, recv, peer })
@@ -407,12 +442,17 @@ fn spawn_listener(app: AppHandle, gen: u64) {
             }
         };
         let _ = l.set_nonblocking(true);
+        let checking = Arc::new(());
         while alive(gen) {
             match l.accept() {
                 Ok((stream, _)) => {
+                    // More at once than anyone pairing needs: hang up.
+                    if with(|s| s.tx.is_some()) || Arc::strong_count(&checking) > MAX_CHECKING {
+                        continue;
+                    }
                     let _ = stream.set_nonblocking(false);
-                    let app = app.clone();
-                    std::thread::spawn(move || run_session(app, gen, stream, false));
+                    let (app, slot) = (app.clone(), checking.clone());
+                    std::thread::spawn(move || run_session(app, gen, stream, false, Some(slot)));
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(200)),
             }
@@ -451,7 +491,7 @@ fn spawn_dialer(app: AppHandle, gen: u64) {
                 let resolved = std::net::ToSocketAddrs::to_socket_addrs(&target).ok().and_then(|mut a| a.next());
                 if let Some(sa) = resolved {
                     if let Ok(stream) = TcpStream::connect_timeout(&sa, Duration::from_secs(2)) {
-                        run_session(app.clone(), gen, stream, true);
+                        run_session(app.clone(), gen, stream, true, None);
                     }
                 }
             }
@@ -495,7 +535,10 @@ fn spawn_finder(app: AppHandle, gen: u64) {
                 let addr = from.ip().to_string();
                 let changed = with(|s| {
                     let fresh = !s.found.iter().any(|p| p.addr == addr && p.seen.is_some_and(|t| t.elapsed() < Duration::from_secs(8)));
-                    s.found.retain(|p| p.addr != addr);
+                    s.found.retain(|p| p.addr != addr && p.seen.is_some_and(|t| t.elapsed() < Duration::from_secs(8)));
+                    if s.found.len() >= MAX_FOUND {
+                        return false;
+                    }
                     s.found.push(Peer { name: name.chars().take(60).collect(), addr, seen: Some(Instant::now()) });
                     fresh
                 });
@@ -507,7 +550,8 @@ fn spawn_finder(app: AppHandle, gen: u64) {
     });
 }
 
-fn run_session(app: AppHandle, gen: u64, stream: TcpStream, dialed: bool) {
+/// `checking` counts the connections that haven't proved the code yet.
+fn run_session(app: AppHandle, gen: u64, stream: TcpStream, dialed: bool, checking: Option<Arc<()>>) {
     if with(|s| s.tx.is_some()) {
         return;
     }
@@ -520,8 +564,10 @@ fn run_session(app: AppHandle, gen: u64, stream: TcpStream, dialed: bool) {
             return;
         }
     };
+    drop(checking);
     let Linked { stream, mut send, mut recv, peer } = linked;
     let Msg::Hello { name, side, .. } = peer else { return };
+    let Ok(mut writer) = stream.try_clone() else { return };
     let (tx, rx) = channel::<Msg>();
     static SESSIONS: AtomicU64 = AtomicU64::new(0);
     let session = SESSIONS.fetch_add(1, Ordering::SeqCst) + 1;
@@ -540,7 +586,6 @@ fn run_session(app: AppHandle, gen: u64, stream: TcpStream, dialed: bool) {
         return;
     }
     emit_status(&app);
-    let Ok(mut writer) = stream.try_clone() else { return };
     // Writer: everything for the other PC goes through here, plus a ping
     // every second so both sides notice a dead link quickly.
     let wgen = gen;
@@ -565,7 +610,7 @@ fn run_session(app: AppHandle, gen: u64, stream: TcpStream, dialed: bool) {
         if !alive(gen) {
             break;
         }
-        let Ok(frame) = read_frame(&mut reader) else { break };
+        let Ok(frame) = read_frame(&mut reader, MAX_FRAME) else { break };
         let Some(plain) = recv.open(&frame) else { break };
         let Ok(m) = serde_json::from_slice::<Msg>(&plain) else { continue };
         imp::handle(&app, m);
@@ -652,10 +697,9 @@ pub fn start(app: &AppHandle) {
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use std::collections::HashSet;
-    use std::sync::atomic::AtomicU32;
+    use crate::tools::wk::pump::Pump;
+    use std::collections::BTreeMap;
     use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
-    use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
         MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
@@ -663,21 +707,22 @@ mod imp {
         MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetCursorPos, GetMessageW, GetSystemMetrics, PostThreadMessageW, SetCursorPos, SetWindowsHookExW, UnhookWindowsHookEx,
-        KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+        CallNextHookEx, GetCursorPos, GetSystemMetrics, SetCursorPos, SetWindowsHookExW, UnhookWindowsHookEx,
+        KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, LLMHF_INJECTED, MSLLHOOKSTRUCT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
         SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
-        WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+        WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
         WM_XBUTTONDOWN, WM_XBUTTONUP,
     };
 
     /// Marks Aru's own injected input so the hooks pass it through.
     const MARK: usize = 0x4152_534D; // "ARSM"
 
-    static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+    static HOOKS: Pump = Pump::new("aru-share-hooks");
     static PARK: Mutex<(i32, i32)> = Mutex::new((0, 0));
     static LAST_SEEN: Mutex<Option<Instant>> = Mutex::new(None);
-    /// Keys and buttons pressed on this PC by the other one.
-    static PRESSED: Mutex<Option<HashSet<(bool, u16)>>> = Mutex::new(None);
+    /// Keys and buttons pressed on this PC by the other one: (is a button,
+    /// code) to the key's (scan code, extended), needed to let it go again.
+    static PRESSED: Mutex<BTreeMap<(bool, u16), (u16, bool)>> = Mutex::new(BTreeMap::new());
 
     fn desk() -> Desk {
         unsafe {
@@ -761,32 +806,16 @@ mod imp {
     }
 
     fn hooks_on() {
-        if HOOK_THREAD.load(Ordering::SeqCst) != 0 {
-            return;
-        }
-        let _ = std::thread::Builder::new().name("aru-share-hooks".into()).spawn(|| unsafe {
-            let m = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0);
-            let k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0);
-            HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
-            if let Ok(m) = m {
-                let _ = UnhookWindowsHookEx(m);
-            }
-            if let Ok(k) = k {
-                let _ = UnhookWindowsHookEx(k);
-            }
-            HOOK_THREAD.store(0, Ordering::SeqCst);
-        });
-    }
-
-    fn hooks_off() {
-        let t = HOOK_THREAD.load(Ordering::SeqCst);
-        if t != 0 {
-            unsafe {
-                let _ = PostThreadMessageW(t, WM_QUIT, WPARAM(0), LPARAM(0));
-            }
-        }
+        HOOKS.start(
+            // SAFETY: the hooks are set and removed on the pump's thread, with static callbacks.
+            || unsafe { Some((SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0), SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0))) },
+            |_| false,
+            |(m, k)| {
+                for hook in [m, k].into_iter().flatten() {
+                    let _ = unsafe { UnhookWindowsHookEx(hook) };
+                }
+            },
+        );
     }
 
     fn start_sending(at: f64, park: (i32, i32)) {
@@ -802,7 +831,7 @@ mod imp {
     /// own mouse and keyboard back.
     pub fn back_to_local() {
         let was = MODE.swap(LOCAL, Ordering::SeqCst);
-        hooks_off();
+        HOOKS.stop();
         if was == RECEIVING {
             release_all();
         }
@@ -882,13 +911,12 @@ mod imp {
         inject(mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, nx, ny, 0));
     }
 
-    fn pressed(on: bool, key: (bool, u16)) {
+    fn pressed(on: bool, key: (bool, u16), how: (u16, bool)) {
         let mut g = PRESSED.lock().unwrap_or_else(|e| e.into_inner());
-        let set = g.get_or_insert_with(HashSet::new);
         if on {
-            set.insert(key);
+            g.insert(key, how);
         } else {
-            set.remove(&key);
+            g.remove(&key);
         }
     }
 
@@ -904,7 +932,7 @@ mod imp {
             (4 | 5, false) => (MOUSEEVENTF_XUP, if b == 4 { 1 } else { 2 }),
             _ => return,
         };
-        pressed(down, (true, b as u16));
+        pressed(down, (true, b as u16), (0, false));
         inject(mouse(flags, 0, 0, data));
     }
 
@@ -913,7 +941,7 @@ mod imp {
         if ext {
             flags |= KEYEVENTF_EXTENDEDKEY;
         }
-        pressed(down, (false, vk));
+        pressed(down, (false, vk), (scan, ext));
         inject(INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: MARK } },
@@ -922,12 +950,12 @@ mod imp {
 
     /// Let go of anything the other PC was holding down here.
     fn release_all() {
-        let held: Vec<(bool, u16)> = PRESSED.lock().unwrap_or_else(|e| e.into_inner()).take().map(|s| s.into_iter().collect()).unwrap_or_default();
-        for (is_button, code) in held {
+        let held = std::mem::take(&mut *PRESSED.lock().unwrap_or_else(|e| e.into_inner()));
+        for ((is_button, code), (scan, ext)) in held {
             if is_button {
                 button(code as u8, false);
             } else {
-                key(code, 0, false, false);
+                key(code, scan, ext, false);
             }
         }
     }
@@ -959,7 +987,7 @@ mod imp {
             }
             Msg::Move { dx, dy } if MODE.load(Ordering::SeqCst) == RECEIVING => {
                 let (x, y) = cursor();
-                let (nx, ny) = (x + dx, y + dy);
+                let (nx, ny) = (x.saturating_add(dx), y.saturating_add(dy));
                 let d = desk();
                 if let Some(at) = crosses_back(&side(), nx, ny, &d) {
                     if !held(0x01) {
@@ -1083,7 +1111,7 @@ mod tests {
         // Messages flow both ways after the handshake.
         let m = serde_json::to_vec(&Msg::Move { dx: 5, dy: -2 }).unwrap();
         write_frame(&mut a.stream, &a.send.seal(&m)).unwrap();
-        let got = b.recv.open(&read_frame(&mut b.stream).unwrap()).unwrap();
+        let got = b.recv.open(&read_frame(&mut b.stream, MAX_FRAME).unwrap()).unwrap();
         assert_eq!(serde_json::from_slice::<Msg>(&got).unwrap(), Msg::Move { dx: 5, dy: -2 });
     }
 
@@ -1098,6 +1126,24 @@ mod tests {
         let c = TcpStream::connect(addr).unwrap();
         let err = handshake(c, "BBBB-BBBB", true, Msg::Hello { name: "A".into(), side: "right".into(), id: "a".into() }).err();
         assert!(err.unwrap().contains("don't match"));
+        assert!(server.join().unwrap().is_some());
+    }
+
+    #[test]
+    fn a_listener_says_nothing_until_the_caller_proves_the_code() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (s, _) = l.accept().unwrap();
+            handshake(s, "AAAA-AAAA", false, Msg::Hello { name: "B".into(), side: "left".into(), id: "b".into() }).err()
+        });
+        let mut c = TcpStream::connect(addr).unwrap();
+        c.write_all(&[&MAGIC[..], &[7; 16]].concat()).unwrap();
+        write_frame(&mut c, &[0; 64]).unwrap();
+        let mut got = Vec::new();
+        let _ = c.read_to_end(&mut got);
+        // Only its version and random number, nothing sealed with the code.
+        assert_eq!(got.len(), 20);
         assert!(server.join().unwrap().is_some());
     }
 }

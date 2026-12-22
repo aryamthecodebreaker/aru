@@ -236,19 +236,20 @@ export function MoneyView({ goSettings }: { goSettings: () => void }) {
 }
 
 function TxnRow({ t, onSave }: { t: Txn; onSave: (change: Partial<Pick<Txn, "category" | "direction" | "hidden">>) => void }) {
+  const who = t.counterparty || "Unknown";
   const cats = CATEGORIES.includes(t.category) ? CATEGORIES : [t.category, ...CATEGORIES];
   return (
     <tr className={t.hidden ? "hidden-row" : ""}>
       <td className="t-dir">{t.direction === "in" ? <ArrowDownLeft aria-label="In" /> : <ArrowUpRight className="faint" aria-label="Out" />}</td>
       <td className="t-who">
-        <div className="truncate">{t.counterparty || "Unknown"}</div>
+        <div className="truncate">{who}</div>
         <div className="faint truncate" title={t.subject}>
           {time(t.date * 1000)} · {t.source}
           {t.subject && t.subject !== t.counterparty && ` · ${t.subject}`}
         </div>
       </td>
       <td className="t-cat">
-        <select className="field" value={t.category} onChange={(e) => onSave({ category: e.target.value })} aria-label={`Category for ${t.counterparty}`}>
+        <select className="field" value={t.category} onChange={(e) => onSave({ category: e.target.value })} aria-label={`Category for ${who}`}>
           {cats.map((c) => (
             <option key={c}>{c}</option>
           ))}
@@ -256,10 +257,10 @@ function TxnRow({ t, onSave }: { t: Txn; onSave: (change: Partial<Pick<Txn, "cat
       </td>
       <td className={`t-amt num ${t.direction === "in" ? "" : "muted"}`}>{money(t.direction === "in" ? t.amount_minor : -t.amount_minor, t.currency, { sign: true })}</td>
       <td className="t-act">
-        <button className="icon-btn" title={t.direction === "in" ? "Mark as money out" : "Mark as money in"} aria-label="Flip direction" onClick={() => onSave({ direction: t.direction === "in" ? "out" : "in" })}>
+        <button className="icon-btn" title={t.direction === "in" ? "Mark as money out" : "Mark as money in"} aria-label={`Mark ${who} as money ${t.direction === "in" ? "out" : "in"}`} onClick={() => onSave({ direction: t.direction === "in" ? "out" : "in" })}>
           {t.direction === "in" ? <ArrowUpRight /> : <ArrowDownLeft />}
         </button>
-        <button className="icon-btn" title={t.hidden ? "Count it again" : "Don't count this"} aria-label={t.hidden ? "Unhide" : "Hide"} onClick={() => onSave({ hidden: !t.hidden })}>
+        <button className="icon-btn" title={t.hidden ? "Count it again" : "Don't count this"} aria-label={t.hidden ? `Count ${who} again` : `Don't count ${who}`} onClick={() => onSave({ hidden: !t.hidden })}>
           {t.hidden ? <Eye /> : <EyeOff />}
         </button>
       </td>

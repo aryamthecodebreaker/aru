@@ -51,7 +51,8 @@ jobs:
 
   mac:
     name: Tools on macOS
-    runs-on: macos-latest
+    # Not macos-latest: GitHub often has none of those free for hours.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
