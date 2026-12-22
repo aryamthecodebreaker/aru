@@ -26,7 +26,7 @@ Claude and Codex five-hour and weekly limits at a glance
 Now playing, per-app volume mixer and quick controls
 Clipboard history, text snippets, timers and a scratchpad
 Obsidian vaults: browse, search, read and edit your notes
-24 panels in one notch, each one optional
+Every panel in one notch, each one optional
 No account, no server, no telemetry: everything stays on your PC
 Free and open source (MIT)
 

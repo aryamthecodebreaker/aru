@@ -16,8 +16,10 @@ param(
 $ErrorActionPreference = "Stop"
 
 $conf = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
-# MSIX wants four parts, and the last one must stay 0 for the Store.
-$version = "$($conf.version).0"
+# MSIX wants four numbers, and the last one must stay 0 for the Store. A test
+# version such as 0.4.0-beta.1 keeps only its numbers.
+$version = "$($conf.version -replace '[-+].*$').0"
+if ($version -notmatch '^\d+\.\d+\.\d+\.0$') { throw "can't make an MSIX version from $($conf.version)" }
 
 $stage = Join-Path $Out "stage"
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue

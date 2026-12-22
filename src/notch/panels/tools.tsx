@@ -18,7 +18,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText, type Clip, type Converted, type FontInfo } from "../../lib/api";
 import { fontCss, fontDetail, fontStyle } from "../../lib/font";
 import { isUrl, relative, textMeta } from "../../lib/format";
@@ -158,20 +158,44 @@ export function ShelfPanel() {
   const [err, setErr] = useState<string | null>(null);
   const { copied, copy, error: copyError } = useCopyFeedback();
   const { undo, offerUndo, clearUndo } = useUndo();
+  // Files can land on the shelf while a dialog is open or an undo is on offer.
+  const latest = useRef(items);
+  latest.current = items;
   const put = (next: ShelfItem[]) => {
     setErr(null);
     return setItems(next).catch((e) => setErr(errText(e)));
   };
   const addFiles = async () => {
-    const picked = await openDialog({ multiple: true });
-    const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
-    if (paths.length) add(paths.map((p) => ({ kind: "file", value: p, at: Date.now() })));
+    try {
+      const picked = await openDialog({ multiple: true });
+      const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
+      if (paths.length) add(paths.map((p) => ({ kind: "file", value: p, at: Date.now() })));
+    } catch (e) {
+      setErr(errText(e));
+    }
+  };
+  const paste = async () => {
+    try {
+      const last = (await api.clipHistory())[0];
+      if (last) add([{ kind: "text", value: last.text, at: Date.now() }]);
+      else setErr("Your clipboard history is empty.");
+    } catch (e) {
+      setErr(errText(e));
+    }
   };
   const add = (next: ShelfItem[]) => {
-    const seen = new Set(items.map((i) => i.value));
+    const seen = new Set(latest.current.map((i) => i.value));
     const fresh = next.filter((i) => !seen.has(i.value) && seen.add(i.value));
     if (!fresh.length) return setErr("Already on the shelf.");
-    void put([...fresh, ...items]);
+    void put([...fresh, ...latest.current]);
+  };
+  const clear = () => {
+    const cleared = items;
+    void put([]);
+    offerUndo("Shelf cleared.", () => {
+      const now = new Set(latest.current.map((i) => i.value));
+      void put([...latest.current, ...cleared.filter((i) => !now.has(i.value))]);
+    });
   };
   return (
     <div className="shelf">
@@ -181,17 +205,13 @@ export function ShelfPanel() {
         </button>
         <button
           className="btn sm"
-          onClick={async () => {
-            const last = (await api.clipHistory())[0];
-            if (last) add([{ kind: "text", value: last.text, at: Date.now() }]);
-            else setErr("Your clipboard history is empty.");
-          }}
+          onClick={() => void paste()}
         >
           <ClipboardPaste /> Paste
         </button>
         <span className="grow" />
         {items.length > 0 && (
-          <button className="btn ghost sm" onClick={() => { void put([]); offerUndo("Shelf cleared.", () => void put(items)); }}>
+          <button className="btn ghost sm" onClick={clear}>
             Clear shelf
           </button>
         )}

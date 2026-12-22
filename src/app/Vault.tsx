@@ -5,6 +5,7 @@ import { renderNote } from "../lib/note";
 import { ChevronRight, Eye, FileText, Folder, FolderMinus, FolderOpen, FolderPlus, PenLine, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errText, type VaultNode } from "../lib/api";
+import { textMeta } from "../lib/format";
 import { useAsync, useCached, useDebounced, useSettings } from "../lib/hooks";
 import { IS_MAC } from "../lib/platform";
 import { Notice, Spinner } from "../ui/controls";
@@ -331,7 +332,7 @@ function Editor({ root, rel, start, onUnsaved }: { root: string; rel: string; st
   }, []);
 
   const html = useMemo(() => (mode === "read" ? renderNote(text) : ""), [text, mode]);
-  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+  const words = useMemo(() => textMeta(text).words, [text]);
 
   return (
     <section className="editor" aria-label={rel}>

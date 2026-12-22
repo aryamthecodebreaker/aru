@@ -19,6 +19,8 @@ Notable changes are summarized here. See the linked release notes for details.
 - On Mac, Aru leaves key mappings you made with `hidutil` alone unless you add a rule in Key remapper.
 - Now playing picks up a cover that arrives late, and on Mac a line break in a song's name no longer mixes up the details. On Linux, an app with several sounds gets one volume slider.
 - End task checks every process first, so a refusal never comes after some have already ended. Switching a startup app off on Linux leaves its menu entries as they were.
+- Files dropped on the notch while Shelf's file picker is open stay on the shelf, and undoing Clear shelf keeps what you added since. Notes counts words in Chinese, Japanese and Thai.
+- The privacy page lists what Share mouse sends on your own network.
 
 ## [0.3.18](docs/releases/v0.3.18.md)
 
