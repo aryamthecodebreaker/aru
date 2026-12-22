@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.16](docs/releases/v0.3.16.md)
+
 - **Tools look right again.** A broken stylesheet rule had stripped the layout from Window layouts, App sets, Key remapper, Share mouse, Command helper, Monitor controls, Window hopper, Hosts file, Registry viewer and Environment variables.
 - **Command helper never wipes a PowerShell or zsh profile it can't read.** UTF-16 profiles keep their text and format; other encodings are left alone with a message.
 - AI usage reads long Claude Code logs one line at a time instead of loading them whole, and keeps counting after a log is shortened. Aru Judge catches `rm -vr` and similar.
