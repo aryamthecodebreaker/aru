@@ -72,10 +72,16 @@ jobs:
         run: |
           winget uninstall --manifest $env:DIR --silent --accept-source-agreements --disable-interactivity
           if ($LASTEXITCODE) { throw "uninstall failed: $LASTEXITCODE" }
-          # The uninstaller carries on in a copy of itself after winget returns.
+          # Aru doesn't register a quiet uninstall command, so winget opens the
+          # normal uninstall window. Check that it did, close it, and let the
+          # same uninstaller finish by itself.
+          $window = $null
+          foreach ($i in 1..30) { $window = Get-Process | Where-Object MainWindowTitle -eq 'Aru Uninstall'; if ($window) { break }; Start-Sleep 1 }
+          if (-not $window) { throw "winget didn't open Aru's uninstaller" }
+          $window | Select-Object -First 1 | Stop-Process -Force
+          Start-Process "$env:LOCALAPPDATA\Aru\uninstall.exe" '/S' -Wait
           function Installed { Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Aru' }
-          foreach ($i in 1..30) { if (-not (Installed)) { "Removed after $i s"; exit 0 }; Start-Sleep 1 }
-          Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match '^(Un_|Au_|uninstall|aru)' } | Format-Table Name, Id, MainWindowTitle, Path
+          foreach ($i in 1..30) { if (-not (Installed)) { "Removed"; exit 0 }; Start-Sleep 1 }
           throw "Aru is still installed"
       - name: winget's own log
         if: failure()
