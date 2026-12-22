@@ -1664,7 +1664,7 @@ button.dropzone:hover {
 }
 .agents-row {
   display: grid;
-  grid-template-columns: 118px minmax(0, 1.1fr) minmax(0, 2fr) 64px;
+  grid-template-columns: 118px minmax(0, 1.1fr) minmax(0, 2fr) 56px 112px;
   align-items: center;
   gap: 12px;
   padding: 8px 10px;
@@ -1716,7 +1716,78 @@ button.dropzone:hover {
 }
 .ask-btns {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+.agents-row > .btn {
+  justify-self: end;
+  margin: -4px 0;
+}
+/* A plan is prose: keep words whole, and give it more room. */
+.ask-plan {
+  max-height: 190px;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.ask-q {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ask-q legend {
+  padding: 0 0 7px;
+  font-weight: 600;
+}
+.ask-q legend .faint {
+  font-weight: 400;
+}
+.ask-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 7px;
+}
+.ask-option {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 7px 10px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-1);
+  background: var(--panel-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.ask-option span {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.ask-option:hover:not(:disabled) {
+  background: var(--panel-3);
+}
+.ask-option[aria-pressed="true"] {
+  border-color: var(--ink-hi);
+  background: var(--panel-3);
+  color: var(--ink-hi);
+}
+.ask-option[aria-pressed="true"] span {
+  color: var(--ink-2);
+}
+.ask-q:disabled .ask-option {
+  cursor: default;
+}
+.codex-hint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px;
 }
 .agents-row .led {
   height: 16px;

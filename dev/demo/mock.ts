@@ -184,12 +184,19 @@ const TIMERS: any[] = [
 let judge = { mode: "manual", session: null, cwd: null, history: [] };
 const AGENTS: any[] = [
   { id: "a1", tool: "claude", project: "website", cwd: "C:/code/website", state: "waiting", prompt: "Make the hero load faster", note: "Allow Bash?", started: S - 900, since: S - 8, updated: S - 8,
-    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", full: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, until: S + 600, can_answer: true } },
-  { id: "a2", tool: "claude", project: "aru", cwd: "C:/code/aru", state: "working", prompt: "Write tests for the money parser", note: null, started: S - 2400, since: S - 252, updated: S - 3, ask: null },
-  { id: "a3", tool: "codex", project: "api", cwd: "C:/code/api", state: "working", prompt: null, note: null, started: S - 600, since: S - 95, updated: S - 5, ask: null },
-  { id: "a4", tool: "claude", project: "notes", cwd: "C:/code/notes", state: "done", prompt: "Summarise this week's meetings", note: null, started: S - 4000, since: S - 1260, updated: S - 1260, ask: null },
+    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", full: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, until: S + 600, can_answer: true, kind: "tool", questions: [] }, place: "terminal" },
+  { id: "a2", tool: "claude", project: "aru", cwd: "C:/code/aru", state: "working", prompt: "Write tests for the money parser", note: null, started: S - 2400, since: S - 252, updated: S - 3, ask: null, place: "terminal" },
+  { id: "a3", tool: "codex", project: "api", cwd: "C:/code/api", state: "working", prompt: null, note: null, started: S - 600, since: S - 95, updated: S - 5, ask: null, place: "window" },
+  { id: "a4", tool: "claude", project: "notes", cwd: "C:/code/notes", state: "done", prompt: "Summarise this week's meetings", note: null, started: S - 4000, since: S - 1260, updated: S - 1260, ask: null, place: "app" },
   { id: "agy:a5", tool: "antigravity", project: "shop", cwd: "c:/code/shop", state: "working", prompt: "Add a dark mode toggle", note: null, started: S - 300, since: S - 300, updated: S - 40, ask: null },
 ];
+function demoAnswered(id: number, state: string): boolean {
+  const ag = AGENTS.find((x) => x.ask?.id === id);
+  if (!ag) return false;
+  Object.assign(ag, { ask: null, note: null, state, since: Math.floor(Date.now() / 1000) });
+  agentsChanged();
+  return true;
+}
 const agentsChanged = () => void emit("agents:changed", AGENTS.map((a) => ({ ...a })));
 
 const mediaArt = svgArt("#ff8a3d", "#6a2cff");
@@ -245,6 +252,11 @@ const responses: Record<string, (a: any) => unknown> = {
     agentsChanged();
     return true;
   },
+  agents_answer: (a) => { w.__aruAnswered = a; return demoAnswered(a.id, "working"); },
+  agents_answer_plan: (a) => { w.__aruAnswered = a; return demoAnswered(a.id, "working"); },
+  agents_show: (a) => { w.__aruShown = a.id; return null; },
+  codex_connect: () => { SETTINGS["agents.codex"] = "1"; void emit("settings:changed", ["agents.codex", "1"]); return null; },
+  codex_disconnect: () => { SETTINGS["agents.codex"] = "0"; void emit("settings:changed", ["agents.codex", "0"]); return null; },
   agents_hand_off: (a) => {
     const ag = AGENTS.find((x) => x.ask?.id === a.id);
     if (ag) ag.ask = { ...ag.ask, can_answer: false };
@@ -254,6 +266,7 @@ const responses: Record<string, (a: any) => unknown> = {
   command_status: () => ({ hotkey: "auto", active: "Alt+Space" }),
   command_open: () => { void emit("notch:command", true); return null; },
   command_close: () => { void emit("notch:command", false); void emit("notch:hover", false); return null; },
+  notch_take_keys: () => null,
   notch_open: () => { void emit("notch:hover", true); return null; },
   font_pick: () => null,
   launcher_apps: () => [
@@ -666,7 +679,18 @@ if (fixture === "undelivered") {
     return false;
   };
   const b = AGENTS.find((x) => x.id === "a2");
-  Object.assign(b, { state: "waiting", note: "Allow Read?", ask: { id: 2, tool: "Read", detail: "C:/code/aru/notes.md", full: "C:/code/aru/notes.md", at: S, until: S + 600, can_answer: true } });
+  Object.assign(b, { state: "waiting", note: "Allow Read?", ask: { id: 2, tool: "Read", detail: "C:/code/aru/notes.md", full: "C:/code/aru/notes.md", at: S, until: S + 600, can_answer: true, kind: "tool", questions: [] } });
+}
+if (fixture === "questions") {
+  // P03: Claude asks two questions, has a plan ready in another session, and
+  // Codex wants to run a command.
+  const base = { at: S, until: S + 600, can_answer: true, questions: [] };
+  Object.assign(AGENTS.find((x) => x.id === "a1"), { note: "Where should sessions be stored?", ask: { ...base, id: 11, tool: "AskUserQuestion", detail: "Where should sessions be stored?", full: "", kind: "question", questions: [
+    { question: "Where should sessions be stored?", header: "Storage", multi: false, options: [{ label: "SQLite", description: "One file, nothing to run." }, { label: "Postgres", description: "Better for many users at once." }, { label: "In memory", description: "Gone after a restart." }] },
+    { question: "What should sign-in support?", header: "Sign-in", multi: true, options: [{ label: "Email link", description: "No passwords to keep." }, { label: "Passkeys", description: "Face or fingerprint." }] },
+  ] } });
+  Object.assign(AGENTS.find((x) => x.id === "a2"), { state: "waiting", note: "Read its plan", ask: { ...base, id: 12, tool: "ExitPlanMode", detail: "Test the money parser", kind: "plan", full: "# Test the money parser\n\n1. Collect one sample receipt per shop.\n2. Write a test for each amount, date and currency.\n3. Fix what the tests turn up, one shop at a time.\n4. Run the whole suite before finishing." } });
+  Object.assign(AGENTS.find((x) => x.id === "a3"), { state: "waiting", note: "Allow Bash?", ask: { ...base, id: 13, tool: "Bash", detail: "npm publish --dry-run", full: "npm publish --dry-run", kind: "tool" } });
 }
 if (fixture === "collision") {
   // The review's case: agent A asks, a new song starts, agent B asks, then
@@ -685,7 +709,7 @@ if (fixture === "collision") {
   steps.push(() => {
     const b = AGENTS.find((x) => x.id === "a2");
     const now = Math.floor(Date.now() / 1000);
-    Object.assign(b, { state: "waiting", note: "Allow Bash?", since: now, ask: { id: 2, tool: "Bash", detail: "npm test", full: "npm test", at: now, until: now + 600, can_answer: true } });
+    Object.assign(b, { state: "waiting", note: "Allow Bash?", since: now, ask: { id: 2, tool: "Bash", detail: "npm test", full: "npm test", at: now, until: now + 600, can_answer: true, kind: "tool", questions: [] } });
     agentsChanged();
     alertAsk(b.project, "npm test");
   });

@@ -4,6 +4,11 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Answer Claude's questions from the notch.** When Claude Code asks you to choose something, pick an answer or type your own right there. When it has a plan ready, read it, start it, or send it back with what to change. The terminal asks at the same time, and whichever you answer first counts.
+- **Allow or Deny Codex too.** Turn on **Approve Codex from the notch** in Settings (or **Connect Codex** in Agents), then trust Aru's hooks when Codex asks you to review them.
+- **Show terminal.** Every Claude Code session, and Codex once connected, has a button that brings its window to the front: the right tab in Windows Terminal, Terminal and iTerm2, or the editor or app it runs in. On Linux this needs X11.
+- On Linux, text fields in the notch take the keyboard when you click them.
+- On a Mac, macOS now asks whether Aru may control Music, Spotify or your terminal, instead of being able to refuse without asking.
 - **Safer file tools.** Bulk rename can no longer replace a file that isn't part of the rename, New from template leaves out shortcuts that point outside the folder, and saving a linked note updates the real note instead of swapping the link for a copy.
 - Renaming an environment variable saves the new one before removing the old, and a value with a line break can't add other registry entries. Saving the hosts file works when the temp folder's name contains `&`.
 - Copying from an app that leaves its text unfinished can't crash Aru, and very large GIFs no longer stall Quick look. On Linux, commands with long output don't time out, and cover art is only read from picture files.

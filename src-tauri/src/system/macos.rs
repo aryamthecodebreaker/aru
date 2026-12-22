@@ -117,6 +117,19 @@ pub fn frontmost_pid() -> i32 {
     autoreleasepool(|_| NSWorkspace::sharedWorkspace().frontmostApplication().map(|a| a.processIdentifier()).unwrap_or(0))
 }
 
+/// The bundle id of the app with windows that this process is, if it is one
+/// (not a command-line program or a background helper).
+pub fn app_bundle(pid: i32) -> Option<String> {
+    use objc2_app_kit::NSApplicationActivationPolicy;
+    autoreleasepool(|_| {
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+        if app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+            return None;
+        }
+        Some(app.bundleIdentifier().map(|b| b.to_string()).unwrap_or_default())
+    })
+}
+
 /// Bring the app with this process id back to the front.
 pub fn activate_pid(pid: i32) {
     if pid <= 0 || pid as u32 == std::process::id() {
