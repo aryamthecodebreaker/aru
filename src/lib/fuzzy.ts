@@ -2,7 +2,8 @@
 //
 // Order of preference: the whole text, then a prefix of the text, then a
 // prefix of one of its words ("code" in "Visual Studio Code"), then the
-// initials ("vsc"), then the letters in order anywhere ("vscd").
+// initials ("vsc"), then letters of its words in order ("vscd"), then one
+// typo ("calender").
 
 const norm = (s: string) =>
   s
@@ -22,28 +23,58 @@ export function fuzzy(query: string, text: string): number | null {
   if (t.includes(q)) return 500 - t.indexOf(q);
   const initials = words.map((w) => w[0]).join("");
   if (q.length >= 2 && initials.startsWith(q)) return 450;
-  // Letters in order, scored by how tightly they sit together.
-  let i = 0;
-  let gaps = 0;
-  let last = -1;
-  for (let k = 0; k < t.length && i < q.length; k++) {
-    if (t[k] === q[i]) {
-      if (last >= 0) gaps += k - last - 1;
-      last = k;
-      i++;
-    }
-  }
-  if (i < q.length || q.length < 2) return null;
-  return Math.max(1, SCATTERED - gaps * 5);
+  if (q.length < 2) return null;
+  const skipped = lettersOf(q, words);
+  if (skipped != null) return Math.max(TYPO + 1, GUESS - skipped * 5);
+  return words.some((w) => oneTypo(q, w)) ? TYPO : null;
 }
 
-/** The most a match of scattered letters can score ("cal" in "Pick a colour"). */
-const SCATTERED = 300;
+/** The most a guess can score: letters picked out of words, or a typo. */
+const GUESS = 300;
+const TYPO = 100;
 
-/** Scattered-letter matches are only a guess, so they go when anything in the
- *  list really matches. Items with no `match` (answers, the web) always stay. */
+/** Letters skipped when `q` is spelled from the words in order, each letter
+ *  starting a word or following on in the same one: "vscd" in "visual studio
+ *  code", but not "wifi" in "what's using this file". Null if it can't be. */
+function lettersOf(q: string, words: string[]): number | null {
+  let best: number | null = null;
+  const go = (qi: number, wi: number, skipped: number) => {
+    if (qi === q.length) {
+      if (best == null || skipped < best) best = skipped;
+      return;
+    }
+    for (let w = wi; w < words.length; w++) {
+      if (words[w][0] !== q[qi]) continue;
+      // Take one letter of this word, then two, and so on.
+      let from = 0;
+      let lost = 0;
+      for (let n = 0; qi + n < q.length; n++) {
+        const at = words[w].indexOf(q[qi + n], from);
+        if (at < 0) break;
+        lost += at - from;
+        from = at + 1;
+        go(qi + n + 1, w + 1, skipped + lost + (w - wi));
+      }
+    }
+  };
+  go(0, 0, 0);
+  return best;
+}
+
+/** One wrong, missing, extra or swapped letter in a word of five or more. The
+ *  first letter has to be right, so "house" doesn't find "mouse". */
+function oneTypo(q: string, word: string): boolean {
+  if (q.length < 5 || word.length < 5 || q[0] !== word[0] || Math.abs(q.length - word.length) > 1) return false;
+  let i = 0;
+  while (i < q.length && q[i] === word[i]) i++;
+  const [a, b] = [q.slice(i), word.slice(i)];
+  return a.slice(1) === b.slice(1) || a.slice(1) === b || a === b.slice(1) || (a[0] === b[1] && a[1] === b[0] && a.slice(2) === b.slice(2));
+}
+
+/** Guesses go when anything in the list really matches. Items with no `match`
+ *  (answers, the web) always stay. */
 export function dropGuesses<T extends { match?: number }>(items: T[]): T[] {
-  const real = (it: T) => it.match != null && it.match > SCATTERED;
+  const real = (it: T) => it.match != null && it.match > GUESS;
   return items.some(real) ? items.filter((it) => it.match == null || real(it)) : items;
 }
 
@@ -55,6 +86,29 @@ export function fuzzyAny(query: string, texts: string[]): number | null {
     if (s != null && (best == null || s > best)) best = s;
   }
   return best;
+}
+
+/** Like fuzzyAny, and several typed words may come in any order from any of
+ *  the texts ("files rename"), below a phrase match and above a guess. */
+export function fuzzyWords(query: string, texts: string[]): number | null {
+  const direct = fuzzyAny(query, texts);
+  if (direct != null && direct >= 450) return direct;
+  const tokens = norm(query).split(/\s+/).filter(Boolean);
+  if (tokens.length > 1 && tokens.length <= 8 && tokens.every((t) => t.length >= 2)) {
+    const words = norm(texts.join(" ")).split(/[^a-z0-9]+/);
+    if (tokens.every((t) => words.some((w) => w.startsWith(t)))) return 420;
+  }
+  return direct;
+}
+
+/** What "open my mail" or "calendar panel" is after: "mail", "calendar".
+ *  The text itself when nothing else would be left. */
+export function askedFor(text: string): string {
+  const name = text
+    .trim()
+    .replace(/^(?:open|show(?: me)?|launch|start|run|go to|switch to|turn on)\s+(?:(?:the|my)\s+)?/i, "")
+    .replace(/\s+(?:panel|page|app|window)$/i, "");
+  return name || text.trim();
 }
 
 /** "25m", "1h 30m", "90s", "10 min", "1.5h" -> seconds. Null for anything

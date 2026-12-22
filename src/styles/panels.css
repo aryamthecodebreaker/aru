@@ -1324,7 +1324,7 @@ button.dropzone:hover {
   border: 0;
   border-radius: var(--r-1);
   background: transparent;
-  font-family: "Segoe UI Emoji", var(--font);
+  font-family: var(--font-emoji);
 }
 .emo-groups button {
   width: 30px;

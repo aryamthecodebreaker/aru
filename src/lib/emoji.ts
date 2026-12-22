@@ -25,6 +25,7 @@ export function canDraw(emoji: string): boolean {
     canvas = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d", { willReadFrequently: true });
     if (canvas) {
       canvas.canvas.width = canvas.canvas.height = SIZE * 2;
+      // The same fonts as --font-emoji, which the emoji are shown in.
       canvas.font = `${SIZE}px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif`;
       canvas.fillStyle = "#0f0";
       single = canvas.measureText("😀").width;

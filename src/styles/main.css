@@ -563,8 +563,9 @@
 }
 .week-head {
   border-bottom: 1px solid var(--rule);
-  overflow-y: hidden;
-  scrollbar-gutter: stable;
+  /* An empty scrollbar like the one below, so the days line up with their
+     columns: WebKit on Linux ignores scrollbar-gutter here. */
+  overflow-y: scroll;
 }
 .wday {
   display: grid;
@@ -625,6 +626,7 @@
   background-color: rgba(255, 255, 255, 0.015);
 }
 .ev {
+  container-type: inline-size;
   position: absolute;
   display: flex;
   flex-direction: column;
@@ -666,6 +668,19 @@
 .ev-time {
   color: var(--ink-2);
   font-size: 11px;
+}
+/* Three or more at once: the name gets the room, the title has the time. */
+@container (max-width: 64px) {
+  .ev:not(.one-line) > .ev-t {
+    margin-inline: -5px;
+    font-size: 11px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+  }
+  .ev > .ev-time {
+    display: none;
+  }
 }
 .now-line {
   position: absolute;

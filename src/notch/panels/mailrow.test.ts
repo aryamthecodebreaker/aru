@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rowAction } from "./google";
+import { rowAction, whyNoMail } from "./google";
 
 const g = { kind: "google" as const, needs_auth: false };
 const imap = { kind: "imap" as const, needs_auth: false };
@@ -17,5 +17,17 @@ describe("rowAction", () => {
   });
   it("sends an app-password account to Settings", () => {
     expect(rowAction(imap, "LOGIN Invalid credentials")).toBe("settings");
+  });
+});
+
+describe("whyNoMail", () => {
+  const two = [{ email: "a@example.com", needs_auth: false }, { email: "b@example.com", needs_auth: false }];
+  it("gives the reason when every account has the same one", () => {
+    expect(whyNoMail(two, two.map((a) => ({ account: a.email, error: "offline: no route" })))).toContain("Can't reach the internet");
+    expect(whyNoMail([{ email: "a@example.com", needs_auth: true }], [])).toContain("Sign in again");
+  });
+  it("points to the accounts when the reasons differ or are unknown", () => {
+    expect(whyNoMail(two, [{ account: "a@example.com", error: "offline: x" }, { account: "b@example.com", error: "SIGN_IN_AGAIN" }])).toContain("Click an account");
+    expect(whyNoMail(two, [])).toContain("Click an account");
   });
 });

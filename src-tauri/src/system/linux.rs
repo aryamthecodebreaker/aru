@@ -182,10 +182,16 @@ pub fn frontmost() -> Option<String> {
     None
 }
 
+/// Linux adds " (deleted)" to a running program's path once an update has
+/// replaced its file. It's still the same app.
+pub fn not_deleted(exe: &str) -> &str {
+    exe.strip_suffix(" (deleted)").unwrap_or(exe)
+}
+
 /// The program's short name, from its executable (not the 15-char comm).
 pub fn process_name(pid: u32) -> Option<String> {
     let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok();
-    let from_exe = exe.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
+    let from_exe = exe.as_ref().and_then(|p| p.file_name()).map(|n| not_deleted(&n.to_string_lossy()).to_string());
     let name = from_exe.or_else(|| std::fs::read_to_string(format!("/proc/{pid}/comm")).ok().map(|s| s.trim().to_string()))?;
     (!name.is_empty()).then_some(name)
 }
@@ -425,6 +431,12 @@ pub fn downloads_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_updated_app_keeps_its_name() {
+        assert_eq!(not_deleted("/usr/bin/aru (deleted)"), "/usr/bin/aru");
+        assert_eq!(not_deleted("/usr/bin/aru"), "/usr/bin/aru");
+    }
 
     #[test]
     fn reads_desktop_entries() {
