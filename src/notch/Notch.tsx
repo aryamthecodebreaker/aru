@@ -25,7 +25,7 @@ import {
   Type as TypeIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api, errText, type Alert, type CommandStatus, type FontInfo, type Picked, type Timer, type UpdateStatus } from "../lib/api";
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, chimeOf, onRinging, ring, ringSecondsOf, stopRing, volumeOf } from "../lib/chime";
 import { dayShort } from "../lib/format";
@@ -97,6 +97,22 @@ const RELEASES = "https://github.com/aryamthecodebreaker/aru/releases";
 /** Set to the new version for this run after an auto-update. */
 const justUpdated = createStore<string | null>(null);
 
+/**
+ * A slow idle movement, one small step at a time. A CSS animation, even one
+ * with steps(), makes the browser draw the notch 60 times a second for as long
+ * as it runs; the pill is on screen all day, so that adds up.
+ */
+function useSteps<T extends HTMLElement>(ref: RefObject<T | null>, on: boolean, ms: number, step: (el: T, n: number) => void) {
+  const fn = useRef(step);
+  fn.current = step;
+  useEffect(() => {
+    if (!on || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let n = 0;
+    const id = window.setInterval(() => ref.current && fn.current(ref.current, ++n), ms);
+    return () => window.clearInterval(id);
+  }, [ref, on, ms]);
+}
+
 export function NotchApp() {
   return (
     <NotchDataProvider>
@@ -167,6 +183,11 @@ function Notch() {
     };
   }, [wave, mode]);
   const waveLive = (mode !== "pill" && !stillWave) || nudging;
+  const waveRef = useRef<HTMLDivElement>(null);
+  useSteps(waveRef, wave && !waveLive && !away, 500, (el, n) => {
+    el.style.setProperty("--turn", `${(n * 3) % 360}deg`);
+    el.style.setProperty("--turn-back", `${-((n * 4) % 360)}deg`);
+  });
   // While the housing grows or folds, its rim moves through the board; the
   // rivers fade out for the resize, and opening brightens them once the board
   // is fully there.
@@ -463,7 +484,7 @@ function Notch() {
         title={mode === "pill" ? `${s[CLICK_OPEN_KEY] === "1" ? "Click to open · " : ""}Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
       >
         {/* First child, so the board's faces all paint over it. */}
-        {wave && <div className={`wave ${waveLive ? "live" : ""} ${burst ? "burst" : ""} ${resizing ? "resizing" : ""}`} aria-hidden />}
+        {wave && <div ref={waveRef} className={`wave ${waveLive ? "live" : ""} ${burst ? "burst" : ""} ${resizing ? "resizing" : ""}`} aria-hidden />}
         {mode === "open" && beside && (
           <div className="board-strip">
             <Pill />
@@ -541,9 +562,14 @@ function Pill() {
 
   const message = s["message.on"] === "1" && s["message.text"] ? s["message.text"] : null;
   const playing = d.media?.playing;
+  // An agent is waiting on you: the lamp breathes until you look.
+  const lamp = useRef<HTMLSpanElement>(null);
+  useSteps(lamp, waiting, 160, (el, n) => {
+    el.style.opacity = waiting ? String(0.65 + 0.35 * Math.cos((n % 10) * (Math.PI / 5))) : "";
+  });
   return (
     <div className="pill-face">
-      <span className={`pill-lamp ${waiting ? "ask" : playing ? "on" : ""}`} aria-hidden />
+      <span ref={lamp} className={`pill-lamp ${waiting ? "asking" : playing ? "on" : ""}`} aria-hidden />
       {message ? (
         <Led
           text={message}

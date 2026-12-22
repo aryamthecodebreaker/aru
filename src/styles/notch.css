@@ -145,22 +145,10 @@ html.notch #root {
   background: var(--amber);
   box-shadow: 0 0 6px var(--amber);
 }
-/* An agent is waiting on you: the lamp breathes until you look. */
-.pill-lamp.ask {
+/* An agent is waiting on you: Notch.tsx makes the lamp breathe. */
+.pill-lamp.asking {
   background: var(--amber);
   box-shadow: 0 0 6px var(--amber);
-  animation: lamp-ask 1.6s ease-in-out infinite;
-}
-@keyframes lamp-ask {
-  50% {
-    opacity: 0.3;
-    box-shadow: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .pill-lamp.ask {
-    animation: none;
-  }
 }
 .pill-led {
   height: 17px;
@@ -879,9 +867,10 @@ button.ver:not(.ready):hover:not(:disabled) {
   aspect-ratio: 1;
   translate: -50% -50%;
   will-change: transform;
-  /* At rest the rivers still drift, slowly and in small steps (2 frames a
-     second), so the pill looks alive without keeping the GPU busy all day. */
-  animation: wave-turn 60s steps(120) infinite;
+  /* At rest the rivers still drift, slowly and in small steps (2 a second,
+     set by Notch.tsx), so the pill looks alive without keeping the GPU busy
+     all day. */
+  rotate: var(--turn, 0deg);
 }
 /* Lobes of colour with dark gaps between them, so the rivers come and go. */
 .wave::before {
@@ -891,18 +880,18 @@ button.ver:not(.ready):hover:not(:disabled) {
   background: conic-gradient(from 60deg, transparent, #ff3d9a 14%, transparent 30%, #2de2e6 48%, transparent 64%, #ffd27a 80%, transparent);
   mix-blend-mode: screen;
   opacity: 0.8;
-  animation-duration: 45s;
-  animation-direction: reverse;
+  rotate: var(--turn-back, 0deg);
 }
-.wave.live::before,
-.wave.live::after {
-  animation-duration: 16s;
-  animation-timing-function: linear;
+.wave.live::before {
+  animation: wave-turn 16s linear infinite;
 }
 .wave.live::after {
-  animation-duration: 11s;
+  animation: wave-turn 11s linear infinite reverse;
 }
 @keyframes wave-turn {
+  from {
+    rotate: 0deg;
+  }
   to {
     rotate: 360deg;
   }

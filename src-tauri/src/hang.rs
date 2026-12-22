@@ -111,12 +111,14 @@ pub fn start(app: AppHandle) {
                 Act::Dump => {
                     // Before the dump, which can take half a minute.
                     let waiting = main_state(main_id);
+                    let began = std::time::Instant::now();
                     let saved = dump();
                     crate::life::log(&format!(
                         "main thread not responding for {} s{}{}",
                         DUMP_AFTER as u64 * TICK.as_secs(),
                         waiting.map(|w| format!("; {w}")).unwrap_or_default(),
-                        saved.map(|p| format!("; saved {p}")).unwrap_or_default()
+                        // Slow here means the whole PC was struggling, not just Aru.
+                        saved.map(|p| format!("; saved {p} in {:.1} s", began.elapsed().as_secs_f32())).unwrap_or_default()
                     ));
                 }
                 Act::Exit => {
