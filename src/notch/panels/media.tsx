@@ -9,9 +9,9 @@ import {
   Music,
   Pause,
   Play,
-  RefreshCw,
   SkipBack,
   SkipForward,
+  Square,
   Trees,
   Volume2,
   VolumeX,
@@ -19,7 +19,7 @@ import {
   Wind,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errText, type Mixer } from "../../lib/api";
 import { clock } from "../../lib/format";
 import { useNow, useSettings } from "../../lib/hooks";
@@ -32,19 +32,31 @@ import { IS_LINUX, IS_MAC } from "../../lib/platform";
 // ------------------------------------------------------------------ now playing
 
 export function MediaPanel() {
-  const { media } = useNotch();
+  const { media, controlMedia } = useNotch();
   const { s, set } = useSettings();
   const now = useNow(1000);
   const [controlError, setControlError] = useState<string | null>(null);
   const control = (action: "prev" | "toggle" | "next") => {
     setControlError(null);
-    void api.mediaControl(action).catch((e) => setControlError(errText(e)));
+    void controlMedia(action).catch((e) => setControlError(errText(e)));
   };
   // Windows reports the position only now and then; count forward locally.
   const [anchor, setAnchor] = useState<{ pos: number; at: number } | null>(null);
+  const reported = media?.position_s ?? null;
+  const title = media?.title;
+  const playing = !!media?.playing;
+  const was = useRef({ reported, title, playing });
   useEffect(() => {
-    setAnchor(media?.position_s != null ? { pos: media.position_s, at: Date.now() } : null);
-  }, [media?.position_s, media?.title]);
+    const before = was.current;
+    was.current = { reported, title, playing };
+    const at = Date.now();
+    setAnchor((a) => {
+      if (reported == null) return null;
+      // Paused or resumed with no new position: stop (or go on) from here.
+      if (a && before.reported === reported && before.title === title) return { pos: a.pos + (before.playing ? (at - a.at) / 1000 : 0), at };
+      return { pos: reported, at };
+    });
+  }, [reported, title, playing]);
   const pos = anchor ? Math.min(media?.duration_s ?? Infinity, anchor.pos + (media?.playing ? Math.max(0, now - anchor.at) / 1000 : 0)) : null;
   const alerts = s["alert.media"] !== "0";
 
@@ -103,27 +115,41 @@ export function MediaPanel() {
 
 // ------------------------------------------------------------------- volume
 
+/** Leave the sliders alone this long after the last change. */
+const HOLD_MS = 1500;
+
 export function VolumePanel() {
   const [m, setM] = useState<Mixer | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const load = () =>
+  const touched = useRef(0);
+  const load = (stillWanted = () => true) =>
     api
       .mixer()
       .then((x) => {
+        if (!stillWanted()) return;
         setM(x);
         setErr(null);
       })
       .catch((e) => setErr(errText(e)));
+  // Keep up with volume keys and new apps, but never pull a slider that's
+  // being dragged back to a reading from before the drag.
+  const poll = () => {
+    const asked = Date.now();
+    if (asked - touched.current >= HOLD_MS) void load(() => touched.current < asked);
+  };
   useEffect(() => {
     void load();
-    const id = window.setInterval(load, 4000);
+    const id = window.setInterval(poll, 2000);
     return () => window.clearInterval(id);
   }, []);
-  const act = (p: Promise<void>) => p.catch(async (e) => {
-    // The slider and mute controls update optimistically. Restore the device state on failure.
-    await load();
-    setErr(errText(e));
-  });
+  const act = (p: Promise<void>) => {
+    touched.current = Date.now();
+    return p.catch(async (e) => {
+      // The slider and mute controls update optimistically. Restore the device state on failure.
+      await load();
+      setErr(errText(e));
+    });
+  };
 
   if (!m) return err ? <div className="empty"><p>{err}</p></div> : <div className="empty"><Spinner /></div>;
   return (
@@ -166,16 +192,14 @@ export function VolumePanel() {
         <p className="muted">macOS sets one volume for every app, so there is no per-app list here.</p>
       ) : (
       <div className="vol-apps">
-        <div className="row">
-          <h2 className="bay-h grow">Apps</h2>
-          <button className="btn ghost sm" onClick={() => void load()}>
-            <RefreshCw /> Refresh
-          </button>
-        </div>
+        <h2 className="bay-h">
+          Apps
+          {m.apps.some((a) => a.active) && <span className="faint"> · {m.apps.filter((a) => a.active).length} playing</span>}
+        </h2>
         {m.apps.length === 0 && <p className="muted">No app is using sound right now.</p>}
         <ul className="list">
           {m.apps.map((a) => (
-            <li key={a.pid} className="vol-app">
+            <li key={a.pid} className={`vol-app ${a.muted ? "muted-app" : ""}`}>
               <span className={`dot ${a.active ? "live" : ""}`} aria-label={a.active ? "Playing" : "Idle"} />
               <span className="truncate vol-name">{a.name}</span>
               <button className={`icon-btn ${a.muted ? "on" : ""}`} aria-label={`${a.muted ? "Unmute" : "Mute"} ${a.name}`} onClick={() => {
@@ -192,7 +216,7 @@ export function VolumePanel() {
                   void act(api.setAppVolume(a.pid, v / 100));
                 }}
               />
-              <span className="num faint vol-pct">{Math.round(a.volume * 100)}</span>
+              <span className="num faint vol-pct">{a.muted ? "Muted" : `${Math.round(a.volume * 100)}%`}</span>
             </li>
           ))}
         </ul>
@@ -234,9 +258,13 @@ export function SoundsPanel() {
         })}
       </div>
       <div className="row sound-bar">
+        <button className="btn sm" disabled={!st.on.length} onClick={() => [...st.on].forEach(toggleSound)}>
+          <Square /> Stop all
+        </button>
         <Volume2 className="faint" width={16} />
         <Range label="Sounds volume" value={Math.round(st.volume * 100)} onChange={(v) => setVolume(v / 100)} />
         <span className="num muted">{Math.round(st.volume * 100)}%</span>
+        <span className="grow" />
         <span className="muted">Fade out</span>
         <Seg
           label="Fade out after"

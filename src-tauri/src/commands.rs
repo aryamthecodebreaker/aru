@@ -283,17 +283,25 @@ pub struct MailPage {
 
 /// One page across one or more accounts, merged newest first. `pages` holds
 /// each account's next-page token from the previous call ("load more").
+/// Messages per account on one page of the Inbox.
+const MAIL_PAGE: usize = 25;
+/// A mail list slower than this goes in the log, so a report of slow mail can be traced.
+const SLOW_MAIL: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// `limit`: messages per account when a few are enough (the notch shows six).
 #[tauri::command]
-pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: String, pages: HashMap<String, String>) -> R<MailPage> {
+pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: String, pages: HashMap<String, String>, limit: Option<usize>) -> R<MailPage> {
     use futures_util::future::join_all;
     let st: &AppState = &state;
+    let max = limit.unwrap_or(MAIL_PAGE).clamp(1, MAIL_PAGE);
+    let started = std::time::Instant::now();
     let results = join_all(accounts.iter().map(|a| {
         let page = pages.get(a).cloned();
         let q = q.clone();
         async move {
             let r = match mail::imap_config_for(st, a) {
-                Some(cfg) => mail::imap::list(&cfg, a, &q, page.as_deref()).await,
-                None => gmail::list(st, a, &q, page.as_deref()).await,
+                Some(cfg) => mail::imap::list(&cfg, a, &q, page.as_deref(), max).await,
+                None => gmail::list(st, a, &q, page.as_deref(), max).await,
             };
             (a.clone(), r)
         }
@@ -314,6 +322,11 @@ pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: Str
         }
     }
     out.messages.sort_by_key(|m| std::cmp::Reverse(m.date));
+    // Counts and seconds only: never an address or a subject.
+    let took = started.elapsed();
+    if took >= SLOW_MAIL {
+        crate::life::log(&format!("mail list was slow: {:.1} s for {} messages from {} accounts, {} failed", took.as_secs_f32(), out.messages.len(), accounts.len(), out.errors.len()));
+    }
     Ok(out)
 }
 
@@ -343,14 +356,14 @@ pub async fn mail_modify(state: State<'_, AppState>, account: String, id: String
 
 pub async fn unread_all(state: &AppState) -> Vec<gmail::Unread> {
     let accounts = list_accounts(state).unwrap_or_default();
-    let mut out = vec![];
-    for a in accounts {
-        out.push(match mail::imap_config_for(state, &a.email) {
+    // Together, so one slow mail server doesn't hold up the other accounts.
+    futures_util::future::join_all(accounts.iter().map(|a| async move {
+        match mail::imap_config_for(state, &a.email) {
             Some(cfg) => mail::imap::unread(&cfg, &a.email).await,
             None => gmail::unread(state, &a.email).await,
-        });
-    }
-    out
+        }
+    }))
+    .await
 }
 
 #[tauri::command]
@@ -964,6 +977,11 @@ pub fn notch_set_hit(state: State<NotchState>, rect: Rect) {
 #[tauri::command]
 pub fn notch_hover_ack(app: AppHandle) {
     crate::notch::hover_ack(&app);
+}
+
+#[tauri::command]
+pub fn notch_panel(app: AppHandle, id: String) {
+    crate::notch::set_panel(&app, id);
 }
 
 /// Async on purpose. Making a window inside a synchronous command jams

@@ -6,6 +6,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 - **Every tool in Tools is nicer to look at and quicker to use.** Tools sit in groups, tiles show what's switched on, arrow keys, Enter and Esc work, more tools fit without scrolling, and many keep what you typed when the notch closes.
 - Bulk rename shows its Rename button and highlights each change, the screen ruler copies the size of a box you drag, monitor brightness follows the slider while you drag it, and Paste as shows the result next to your text.
+- **Mail in the notch opens at once.** The newest unread mail loads quietly in the background, so the list is there when you open it. It also downloads faster (six messages an account instead of 25, all over one connection), and Home shows who wrote last.
+- **Every notch panel is a little better.** Highlights: Pause answers the click straight away, volume sliders no longer jump while you drag, deleted notes, snippets and cleared text can be undone, agents that need you come first, timers show how much is left, all panels fit on the Apps page without scrolling, and Links remembers your search engine.
+- **A short stall no longer empties the notch.** When Aru's main thread pauses, a healthy notch page isn't reloaded any more, so it keeps the mail it had loaded. The log says which panel was open.
 - **The main window feels quicker.** Inbox, Calendar and AI usage show what they last loaded straight away and refresh behind it. Switch sections with Ctrl+1 to Ctrl+6 (⌘ on Mac).
 - Inbox groups mail by day, sizes each message to its content and puts a message back if a change is refused. Calendar shows event times and lengths more clearly and keeps your draft when you click outside it.
 - Money groups purchases by day and shows monthly subscriptions per currency. Notes reopens the last note you had open.

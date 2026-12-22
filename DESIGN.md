@@ -254,7 +254,7 @@ Small, consistent corners: 6px on controls, rows and dock buttons; 10px on bays,
 - **Error:** shown as a Notice (Danger Wash ground, pale red text), not a red field.
 
 ### Navigation
-- **Dock (notch):** a centered row of 32px icon buttons, Ink 3 at rest, Panel 2 on hover; the current panel's icon is Ink with a 12x2px Ink bar under it. An apps button opens a six-column tile grid; the chosen tile gets an Ink 3 border and Ink icon.
+- **Dock (notch):** a centered row of 32px icon buttons, Ink 3 at rest, Panel 2 on hover; the current panel's icon is Ink with a 12x2px Ink bar under it. A 5px amber lamp sits on an icon whose panel has something live (an agent waiting, a timer running, a sound playing). An apps button opens a seven-column tile grid; the chosen tile gets an Ink 3 border and Ink icon.
 - **Rail (main window):** 34px rows with 17px icons, Ink 2; hover on Panel, current on Panel 2 with Ink text and icon and a 2px Ink bar at its left; unread counts in amber 12px/700 (live).
 
 ### Colour wave (opt-in exception)

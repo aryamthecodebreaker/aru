@@ -15,6 +15,14 @@ const WORD: Record<Agent["state"], string> = {
   failed: "STOPPED",
 };
 
+const RANK: Record<Agent["state"], number> = { waiting: 0, working: 1, failed: 2, ready: 3, done: 4 };
+
+/** Who needs you first, then who's working, then the rest; the longest in
+ *  each state on top, so rows hold still while agents work. */
+export function byUrgency(agents: Agent[]): Agent[] {
+  return [...agents].sort((a, b) => RANK[a.state] - RANK[b.state] || a.since - b.since || a.id.localeCompare(b.id));
+}
+
 /** Live sessions of Claude Code, Codex, Antigravity, T3 Code and ZCode,
  *  styled as a departure board. A Claude Code permission request can be
  *  answered right here. */
@@ -49,7 +57,6 @@ export function AgentsPanel() {
       {asks.map((a) => (
         <AskCard key={a.ask!.id} a={a} />
       ))}
-      {judge}
       <ul className="list agents-board" aria-label="Coding agents">
         <li className="agents-row head" aria-hidden>
           <span>Status</span>
@@ -57,7 +64,7 @@ export function AgentsPanel() {
           <span>Doing</span>
           <span className="num">Time</span>
         </li>
-        {agents.map((a) => (
+        {byUrgency(agents).map((a) => (
           <li key={a.tool + a.id} className={`agents-row ${a.state}`}>
             <Led text={WORD[a.state]} dot={2.2} color={a.state === "waiting" || a.state === "working" ? undefined : a.state === "failed" ? "var(--danger)" : "var(--ink-3)"} />
             <span className="truncate agents-proj" title={a.cwd}>
@@ -71,6 +78,7 @@ export function AgentsPanel() {
           </li>
         ))}
       </ul>
+      {judge}
     </div>
   );
 }

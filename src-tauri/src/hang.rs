@@ -22,7 +22,7 @@
 //! Time is counted in ticks of `thread::sleep`, which doesn't run while the
 //! PC sleeps, so a long sleep never looks like a hang.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -35,6 +35,14 @@ pub const DUMP_AFTER: u32 = 4;
 pub const EXIT_AFTER: u32 = 12;
 /// Exit code for "ended itself after a hang" (the watchdog restarts it).
 pub const EXIT_HUNG: i32 = 3;
+
+/// The main thread left the last ping unanswered for a whole tick.
+static STALLED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the main thread is stalled right now, as of the last tick.
+pub fn stalled() -> bool {
+    STALLED.load(Ordering::Relaxed)
+}
 
 /// What to do after one tick.
 #[derive(Debug, PartialEq)]
@@ -91,6 +99,7 @@ pub fn start(app: AppHandle) {
             if ok && silent >= DUMP_AFTER {
                 crate::life::log(&format!("main thread answers again after about {} s", silent as u64 * TICK.as_secs()));
             }
+            STALLED.store(!ok, Ordering::Relaxed);
             match tick(&mut silent, ok) {
                 Act::Ping => {
                     sent += 1;

@@ -165,9 +165,9 @@ pub async fn get_raw(state: &AppState, email: &str, id: &str, format: &str) -> R
     get_json(state, email, &url).await
 }
 
-/// One page of messages matching a Gmail search (e.g. "in:inbox category:primary").
-pub async fn list(state: &AppState, email: &str, q: &str, page: Option<&str>) -> Result<ListPage, String> {
-    let (ids, next) = list_ids(state, email, q, page, 25).await?;
+/// One page of up to `max` messages matching a Gmail search (e.g. "in:inbox category:primary").
+pub async fn list(state: &AppState, email: &str, q: &str, page: Option<&str>, max: usize) -> Result<ListPage, String> {
+    let (ids, next) = list_ids(state, email, q, page, max as u32).await?;
     let mut out: Vec<MessageSummary> = stream::iter(ids)
         .map(|id| async move { get_raw(state, email, &id, "metadata").await.map(|m| summarize(email, &m)) })
         .buffer_unordered(8)
@@ -280,6 +280,7 @@ pub struct Unread {
 }
 
 pub async fn unread(state: &AppState, email: &str) -> Unread {
+    // One after the other: the first may refresh the access token both use.
     let primary = get_json::<Label>(state, email, &format!("{BASE}/labels/CATEGORY_PERSONAL")).await;
     let inbox = get_json::<Label>(state, email, &format!("{BASE}/labels/INBOX")).await;
     let error = primary.as_ref().err().or(inbox.as_ref().err()).cloned();

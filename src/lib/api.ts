@@ -308,7 +308,8 @@ export const api = {
   clipboardAppPassword: () => call<string | null>("clipboard_app_password"),
   clipboardCalendarLink: () => call<string | null>("clipboard_calendar_link"),
 
-  mailList: (accounts: string[], q: string, pages: Record<string, string>) => call<MailPage>("mail_list", { accounts, q, pages }),
+  /** `limit`: messages per account when a full page (25) isn't needed. */
+  mailList: (accounts: string[], q: string, pages: Record<string, string>, limit?: number) => call<MailPage>("mail_list", { accounts, q, pages, limit: limit ?? null }),
   mailGet: (account: string, id: string) => call<FullMessage>("mail_get", { account, id }),
   mailModify: (account: string, id: string, add: string[], remove: string[]) => call<void>("mail_modify", { account, id, add, remove }),
   mailUnread: () => call<Unread[]>("mail_unread"),
@@ -382,6 +383,8 @@ export const api = {
 
   notchSetHit: (rect: HitRect) => call<void>("notch_set_hit", { rect }),
   notchHoverAck: () => call<void>("notch_hover_ack"),
+  /** Which panel the board shows, so the log can say what was open if the page gets stuck. */
+  notchPanel: (id: string) => call<void>("notch_panel", { id }),
   openMain: (view?: string) => call<void>("open_main", { view: view ?? null }),
   notchTestAlert: () => call<void>("notch_test_alert"),
   notchDragStart: () => call<void>("notch_drag_start"),
