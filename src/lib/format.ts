@@ -86,6 +86,12 @@ export function clock(ms: number): string {
   return `${h > 0 ? `${h}:` : ""}${mm}:${String(s).padStart(2, "0")}`;
 }
 
+/** Minutes -> "45m", "2h", "1h 30m". */
+export function hoursMinutes(mins: number): string {
+  if (mins < 60) return `${mins}m`;
+  return mins % 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins / 60}h`;
+}
+
 /** "in 12m", "in 3h", "now", "5m ago", "yesterday", "3 Dec" */
 export function relative(whenMs: number, nowMs = Date.now()): string {
   const d = whenMs - nowMs;
@@ -94,7 +100,7 @@ export function relative(whenMs: number, nowMs = Date.now()): string {
   if (a < min) return "now";
   // Under a day: hours and minutes, so 90 minutes reads "1h 30m", not "2h".
   const mins = Math.round(a / min);
-  const unit = mins < 60 ? `${mins}m` : a < 24 * 60 * min ? (mins % 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins / 60}h`) : null;
+  const unit = a < 24 * 60 * min ? hoursMinutes(mins) : null;
   if (unit) return d > 0 ? `in ${unit}` : `${unit} ago`;
   const day = startOfDay(whenMs);
   const today = startOfDay(nowMs);

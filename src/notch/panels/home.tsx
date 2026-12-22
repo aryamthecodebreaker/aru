@@ -29,6 +29,7 @@ export function HomePanel({ go }: PanelProps) {
   const ongoing = next && !next.all_day && next.start * 1000 <= now;
   const calls = joinableCalls(d.events, now);
   const mail = mailCopy(d.mail, time);
+  const newest = d.latestMail.messages?.[0];
   // The whole local day from the database, refreshed when money changes,
   // when the date rolls over and when the notch comes back into focus.
   const { s: settings, set: setSetting } = useSettings();
@@ -91,12 +92,17 @@ export function HomePanel({ go }: PanelProps) {
         onClick={() => go("mail")}
         // One coherent name ("Mail: 4 unread across 2 accounts"), not the
         // LED's label followed by a line that repeats "unread".
-        aria-label={`Mail: ${mail.label}${mail.line.startsWith("unread across") ? mail.line.slice("unread".length) : ""}`}
+        aria-label={`Mail: ${mail.label}${mail.line.startsWith("unread across") ? mail.line.slice("unread".length) : ""}${newest ? `. Newest from ${newest.from_name || newest.from}: ${newest.subject || "no subject"}` : ""}`}
       >
         <h2 className="bay-h">Mail</h2>
         {/* A zero only says "read" once the checks behind it succeeded. */}
         {mail.led != null && <Led text={mail.led} dot={3} label={mail.label} />}
         <p className="muted">{mail.line}</p>
+        {newest && (
+          <p className="home-newest faint">
+            <b>{newest.from_name || newest.from}</b> {newest.subject || "(no subject)"}
+          </p>
+        )}
       </button>
 
       <button className="bay" onClick={() => go("money")}>

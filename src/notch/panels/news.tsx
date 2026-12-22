@@ -3,6 +3,7 @@ import { Newspaper, Plus, RefreshCw, Trash2, Zap, Sparkles, MapPin } from "lucid
 import { useState } from "react";
 import { api, errText } from "../../lib/api";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";
+import { createStore } from "../../lib/store";
 import { ago, newsView, storyTime, type NewsState, type NewsStory } from "../../lib/news";
 import { Notice, Spinner, Switch } from "../../ui/controls";
 
@@ -100,15 +101,26 @@ export function NewsPanel() {
   );
 }
 
+/** Stories opened since Aru started, shown dimmed. */
+const opened = createStore<ReadonlySet<string>>(new Set());
+
 function Stories({ list, now, name }: { list: NewsStory[]; now: number; name: (url: string) => string }) {
   const [failed, setFailed] = useState<string | null>(null);
+  const seen = opened.use();
+  const open = (s: NewsStory) => {
+    if (!s.link) return;
+    setFailed(null);
+    void openUrl(s.link)
+      .then(() => opened.set((o) => new Set(o).add(s.id)))
+      .catch(() => setFailed(s.link!));
+  };
   return (
     <ul className="list news-list">
       {list.map((s) => {
         const Icon = s.kind === "breaking" ? Zap : s.kind === "cool" ? Sparkles : null;
         return (
           <li key={s.id}>
-            <button className="news-story" disabled={!s.link} title={s.link} onClick={() => { setFailed(null); if (s.link) void openUrl(s.link).catch(() => setFailed(s.link!)); }}>
+            <button className={`news-story ${seen.has(s.id) ? "seen" : ""}`} disabled={!s.link} title={s.link} onClick={() => open(s)}>
               <span className="news-title">
                 {Icon && <Icon width={12} height={12} className="amber" aria-label={s.kind === "breaking" ? "Breaking" : "Cool"} />} {s.title}
               </span>

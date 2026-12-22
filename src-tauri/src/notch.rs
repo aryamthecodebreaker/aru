@@ -72,6 +72,8 @@ pub struct NotchState {
     /// The page answered an open/close since the hover loop last looked:
     /// it's healthy, so reloads go back to the short gap.
     pub answered: AtomicBool,
+    /// The panel on the board, for the log line when the page gets stuck.
+    pub panel: Mutex<String>,
     /// The shortcut sheet holds the board open while the Windows key is down.
     pub held: AtomicBool,
     /// Tells the hover loop to forget whether the pointer was inside.
@@ -96,6 +98,7 @@ impl Default for NotchState {
             held: AtomicBool::new(false),
             ack_wait: Mutex::new(None),
             answered: AtomicBool::new(false),
+            panel: Mutex::default(),
             reset: AtomicBool::new(false),
             prev_focus: Mutex::new(0),
             placed_on: Mutex::new(None),
@@ -758,6 +761,15 @@ pub fn hover_ack(app: &AppHandle) {
     st.answered.store(true, Ordering::SeqCst);
 }
 
+/// The page shows this panel now.
+pub fn set_panel(app: &AppHandle, id: String) {
+    *app.state::<NotchState>().panel.lock().unwrap_or_else(|e| e.into_inner()) = id;
+}
+
+fn panel_name(st: &NotchState) -> String {
+    st.panel.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// Log why the board opened (first 200 times a run), so "it opens by
 /// itself" can be read from aru.log. Only screen coordinates, nothing else.
 fn log_open(why: &str) {
@@ -1048,6 +1060,8 @@ pub fn start_hover_loop(app: AppHandle) {
         // Reloads of a page that stopped answering, spaced out (see RELOAD_GAP).
         let mut last_reload: Option<Instant> = None;
         let mut reload_gap = RELOAD_GAP;
+        // Already logged that a stalled main thread is holding up the page's answer.
+        let mut spared = false;
         #[cfg(target_os = "linux")]
         let mut last_pass: Option<Rect> = None;
         // The board may open without the pointer ever entering (open_now from a
@@ -1139,7 +1153,16 @@ pub fn start_hover_loop(app: AppHandle) {
                 // board could be frozen on screen, it can't be dragged).
                 // Reload it; it comes back as the plain pill.
                 let waited = st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed());
-                let stuck = waited.is_some_and(|w| should_reload(w, last_reload.map(|t| t.elapsed()), reload_gap));
+                let overdue = waited.is_some_and(|w| should_reload(w, last_reload.map(|t| t.elapsed()), reload_gap));
+                // The page's answer comes in through the main thread. While
+                // that is stalled a healthy page looks stuck too, and a
+                // reload would only throw away what it has loaded.
+                let stalled = overdue && crate::hang::stalled();
+                if stalled && !spared {
+                    crate::life::log(&format!("notch: no answer from the page for {} s, but the main thread is stalled: not reloading it (panel: {})", waited.unwrap_or_default().as_secs(), panel_name(&st)));
+                }
+                spared = stalled;
+                let stuck = overdue && !stalled;
                 if st.answered.swap(false, Ordering::SeqCst) {
                     // The page answers again: back to the short gap.
                     last_reload = None;
@@ -1150,7 +1173,7 @@ pub fn start_hover_loop(app: AppHandle) {
                         reload_gap = (reload_gap * 2).min(RELOAD_GAP_MAX);
                     }
                     last_reload = Some(Instant::now());
-                    crate::life::log(&format!("notch: page didn't answer for {} s, reloading it (next reload no sooner than {} s)", waited.unwrap_or_default().as_secs(), reload_gap.as_secs()));
+                    crate::life::log(&format!("notch: page didn't answer for {} s, reloading it (panel: {}; next reload no sooner than {} s)", waited.unwrap_or_default().as_secs(), panel_name(&st), reload_gap.as_secs()));
                     *st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     *st.hit.lock().unwrap_or_else(|e| e.into_inner()) = PILL_HIT;
                     st.open.store(false, Ordering::SeqCst);

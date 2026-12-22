@@ -17,6 +17,16 @@ function left(t: Timer, now: number) {
   return t.ends_at != null ? t.ends_at - now : (t.paused_left ?? t.duration_ms);
 }
 
+/** How much of the time is still left, draining as it counts down. */
+function LeftBar({ t, now }: { t: Timer; now: number }) {
+  const part = t.duration_ms > 0 ? Math.min(1, Math.max(0, left(t, now) / t.duration_ms)) : 0;
+  return (
+    <div className={`tp-left ${t.ends_at == null ? "paused" : ""}`} aria-hidden>
+      <i style={{ width: `${part * 100}%` }} />
+    </div>
+  );
+}
+
 export function TimersPanel() {
   const { timers } = useNotch();
   const now = useNow(250);
@@ -35,7 +45,8 @@ export function TimersPanel() {
         <h2 className="bay-h">Pomodoro</h2>
         {pomo ? (
           <>
-            <Led text={clock(left(pomo, now))} dot={5} />
+            <Led text={clock(left(pomo, now))} dot={5} color={pomo.ends_at == null ? "var(--ink-3)" : undefined} />
+            <LeftBar t={pomo} now={now} />
             <p className="faint">
               {pomo.kind === "focus" ? "Focus" : "Break"} · {pomo.cycles} {pomo.cycles === 1 ? "cycle" : "cycles"} done
             </p>
@@ -56,8 +67,9 @@ export function TimersPanel() {
         <h2 className="bay-h">Countdown</h2>
         {countdowns.map((t) => (
           <div key={t.id} className="tp-count">
-            <Led text={clock(left(t, now))} dot={4} />
-            <span className="faint">{t.label}</span>
+            <Led text={clock(left(t, now))} dot={4} color={t.ends_at == null ? "var(--ink-3)" : undefined} />
+            <LeftBar t={t} now={now} />
+            <span className="faint truncate">{t.ends_at == null ? `${t.label} · paused` : t.label}</span>
             <TimerButtons t={t} run={run} />
           </div>
         ))}

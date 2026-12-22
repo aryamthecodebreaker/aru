@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { api, type Account, type Agent, type CalEvent, type CalStatus, type NowPlaying, type Stats, type Timer, type Unread, type UsageSnapshot, type Weather } from "../lib/api";
 import { useEvent } from "../lib/hooks";
 import { summarizeUnread, type MailSummary } from "../lib/mailsummary";
+import { useLatestMail, type LatestMail } from "./latestmail";
 import { PACE_OPEN } from "./pace";
 
 export type NotchData = {
@@ -14,8 +15,8 @@ export type NotchData = {
   unread: Unread[];
   /** What can honestly be said about unread mail: use this for counts. */
   mail: MailSummary;
-  /** Goes up after each mail check, so lists can refresh even when the total doesn't move. */
-  mailGen: number;
+  /** The newest unread mail itself, loaded ahead of time. */
+  latestMail: LatestMail;
   events: CalEvent[];
   /** Which calendars answered the last refresh (null until the first). */
   calStatus: CalStatus | null;
@@ -26,6 +27,8 @@ export type NotchData = {
   agents: Agent[];
   refreshUsage: () => void;
   refreshWeather: (force?: boolean) => void;
+  /** Play, pause or skip. The buttons answer at once; rejects if the player refused. */
+  controlMedia: (action: "prev" | "toggle" | "next") => Promise<void>;
   /** How often to read machine stats, in ms (see pace.ts). */
   setStatsPace: (ms: number) => void;
 };
@@ -48,7 +51,6 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
   const [media, setMedia] = useState<NowPlaying | null>(null);
   // null until the first check answers: no answer is not "all read".
   const [unread, setUnreadRaw] = useState<Unread[] | null>(null);
-  const [mailGen, setMailGen] = useState(0);
   const [lastGood, setLastGood] = useState<Record<string, number>>({});
   const [accountsLoaded, setAccountsLoaded] = useState(false);
   // Requests and pushed events can arrive out of order: an older answer must
@@ -59,7 +61,6 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
     if (n < mailApplied.current) return;
     mailApplied.current = n;
     setUnreadRaw(u);
-    setMailGen((g) => g + 1);
     const at = Date.now();
     setLastGood((prev) => {
       const next = { ...prev };
@@ -82,6 +83,22 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
 
   const refreshUsage = () => void api.usage().then(setUsage).catch(() => {});
   const refreshWeather = (force = false) => void api.weather(force).then(setWeather).catch(() => {});
+  // Show Play/Pause flipped straight away instead of waiting for the player to
+  // report it, then read back what it really did (some ignore the request).
+  const settle = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(settle.current), []);
+  const controlMedia = async (action: "prev" | "toggle" | "next") => {
+    const readBack = () => void api.mediaNow().then(setMedia).catch(() => {});
+    window.clearTimeout(settle.current);
+    if (action === "toggle") setMedia((m) => m && { ...m, playing: !m.playing });
+    try {
+      await api.mediaControl(action);
+      settle.current = window.setTimeout(readBack, 1500);
+    } catch (e) {
+      readBack();
+      throw e;
+    }
+  };
   const loadAccounts = () =>
     void api
       .accounts()
@@ -154,9 +171,10 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
   });
 
   const mail = accountsLoaded ? summarizeUnread(accounts, unread, lastGood) : CHECKING;
+  const latestMail = useLatestMail(accounts, mail, unread ?? []);
 
   return (
-    <Ctx.Provider value={{ stats, net, usage, media, unread: unread ?? [], mail, mailGen, events, calStatus, weather, timers, accounts, agents, refreshUsage, refreshWeather, setStatsPace }}>
+    <Ctx.Provider value={{ stats, net, usage, media, unread: unread ?? [], mail, latestMail, events, calStatus, weather, timers, accounts, agents, refreshUsage, refreshWeather, controlMedia, setStatsPace }}>
       {children}
     </Ctx.Provider>
   );

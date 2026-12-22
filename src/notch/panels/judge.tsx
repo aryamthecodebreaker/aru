@@ -50,7 +50,7 @@ export function JudgeControls({ agents, connected }: { agents: Agent[]; connecte
   return (
     <section className="judge" aria-label="Aru Judge">
       <div className="judge-row">
-        <strong>Aru Judge <small className="judge-preview">Experimental</small></strong>
+        <strong>Aru Judge <small className="judge-preview muted">Experimental</small></strong>
         {enabled ? (
           <Seg value={state.mode} options={modes} onChange={choose} label="Judge mode" />
         ) : (

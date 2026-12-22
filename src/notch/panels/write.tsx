@@ -1,5 +1,5 @@
-import { Copy, Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { api, errText, type Note } from "../../lib/api";
 import { relative, textMeta } from "../../lib/format";
 import { saveSetting, useAsync, useJsonSetting, useNow, useSettings } from "../../lib/hooks";
@@ -7,6 +7,7 @@ import { createTextSave } from "../../lib/textSave";
 import { Notice, Range, Seg, Switch } from "../../ui/controls";
 import { Led, type LedEffect } from "../../ui/Led";
 import { IS_MAC } from "../../lib/platform";
+import { CopyMark, UndoBar, useCopyFeedback, useUndo } from "../feedback";
 
 const SAVE_KEYS = IS_MAC ? "⌘↩" : "Ctrl+Enter";
 
@@ -57,7 +58,7 @@ export function MessagePanel() {
         <Led text={text || "YOUR MESSAGE"} dot={4} effect={effect} color={color || undefined} speed={speed} align="center" />
       </div>
       <div className="msgp-form">
-        <input className="field" maxLength={80} placeholder="Back at 3 · Deep work · Do not disturb" value={text} onChange={(e) => message.edit(e.target.value)} aria-label="Message" />
+        <input className="field" maxLength={80} placeholder="Back at 3 · Deep work · Do not disturb. Enter shows it." value={text} onChange={(e) => message.edit(e.target.value)} aria-label="Message" onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && text.trim()) void set("message.on", "1"); }} />
         {draft?.status === "failed" && <SaveFailed retry={message.flush} />}
         <label className="row">
           <Switch on={on} onChange={(v) => void set("message.on", v ? "1" : "0")} label="Show the message on the notch" />
@@ -99,9 +100,11 @@ export function ScratchpadPanel() {
   useEffect(() => scratchpad.leave, []);
   const text = draft?.text ?? s.scratchpad ?? "";
   const m = textMeta(text);
+  const { copied, copy, error } = useCopyFeedback();
+  const { undo, offerUndo, clearUndo } = useUndo();
   return (
     <div className="scratch">
-      <textarea className="field" value={text} onChange={(e) => scratchpad.edit(e.target.value)} placeholder="Anything. It saves as you type." aria-label="Scratchpad" />
+      <textarea className="field" value={text} onChange={(e) => (clearUndo(), scratchpad.edit(e.target.value))} placeholder="Anything. It saves as you type." aria-label="Scratchpad" />
       <div className="row">
         {draft?.status === "oversize" ? (
           <span className="grow" role="alert">Unsaved. Shorten to 20,000 bytes or less.</span>
@@ -112,13 +115,22 @@ export function ScratchpadPanel() {
             {m.words} words · {m.chars} chars · {text ? text.split("\n").length : 0} lines{draft ? " · saving" : ""}
           </span>
         )}
-        <button className="btn sm" disabled={!text} onClick={() => void api.clipCopy(text)}>
-          <Copy /> Copy
+        {error && <span className="err">{error}</span>}
+        <button className="btn sm" disabled={!text} onClick={() => void copy(text)}>
+          <CopyMark done={copied != null} /> {copied != null ? "Copied" : "Copy"}
         </button>
-        <button className="btn ghost sm" disabled={!text} onClick={() => scratchpad.edit("")}>
+        <button
+          className="btn ghost sm"
+          disabled={!text}
+          onClick={() => {
+            scratchpad.edit("");
+            offerUndo("Scratchpad cleared.", () => scratchpad.edit(text));
+          }}
+        >
           Clear
         </button>
       </div>
+      <UndoBar undo={undo} onDone={clearUndo} />
     </div>
   );
 }
@@ -133,14 +145,17 @@ export function NotesPanel() {
   const [saving, setSaving] = useState(false);
   const now = useNow(60_000);
   const run = (p: Promise<unknown>) => p.then(notes.reload).catch((e) => setErr(errText(e)));
-  const remove = async (id: number) => {
+  const { copied, copy, error: copyError } = useCopyFeedback();
+  const { undo, offerUndo, clearUndo } = useUndo();
+  const remove = async (n: Note) => {
     try {
-      await api.noteDelete(id);
-      if (editing?.id === id) {
+      await api.noteDelete(n.id);
+      if (editing?.id === n.id) {
         setEditing(null);
         setDraft("");
         setErr(null);
       }
+      offerUndo("Note deleted.", () => void run(api.noteSave(null, n.body, n.pinned)));
       void notes.reload();
     } catch (e) {
       setErr(errText(e));
@@ -172,7 +187,7 @@ export function NotesPanel() {
       >
         <textarea
           className="field"
-          rows={3}
+          rows={7}
           readOnly={saving}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -194,7 +209,8 @@ export function NotesPanel() {
             {saving ? "Saving…" : editing ? "Save" : (<><Plus /> Add note</>)}
           </button>
         </div>
-        {err && <Notice>{err}</Notice>}
+        {(err || copyError) && <Notice>{err ?? copyError}</Notice>}
+        <UndoBar undo={undo} onDone={clearUndo} />
       </form>
       <ul className="notesp-list">
         {notes.data && list.length === 0 && <li className="muted">No notes yet.</li>}
@@ -208,10 +224,10 @@ export function NotesPanel() {
               <button className="icon-btn" disabled={saving} aria-label={n.pinned ? "Unpin note" : "Pin note"} onClick={() => void run(api.noteSave(n.id, n.body, !n.pinned))}>
                 {n.pinned ? <PinOff /> : <Pin />}
               </button>
-              <button className="icon-btn" aria-label="Copy note" onClick={() => void api.clipCopy(n.body)}>
-                <Copy />
+              <button className="icon-btn" aria-label="Copy note" onClick={() => void copy(n.body)}>
+                <CopyMark done={copied === n.body} />
               </button>
-              <button className="icon-btn" disabled={saving} aria-label="Delete note" onClick={() => void remove(n.id)}>
+              <button className="icon-btn" disabled={saving} aria-label="Delete note" onClick={() => void remove(n)}>
                 <Trash2 />
               </button>
             </div>
@@ -235,6 +251,8 @@ export function SnippetsPanel() {
   const [trigger, setTrigger] = useState("");
   const [text, setText] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
+  const { copied, copy, error: copyError } = useCopyFeedback();
+  const { undo, offerUndo, clearUndo } = useUndo();
   const on = s["snippets.on"] !== "0";
   const t = trigger.trim();
   const problem = !t
@@ -248,17 +266,29 @@ export function SnippetsPanel() {
           : null;
   const reset = () => (setTrigger(""), setText(""), setEditing(null), setError(null));
   const save = async (items: Snippet[], clear: boolean) => {
-    if (saving) return;
+    if (saving) return false;
     setSaving(true);
     setError(null);
     try {
       await saveSetting("snippets.items", JSON.stringify(items));
       if (clear) reset();
+      return true;
     } catch {
       setError("Couldn’t save snippets. Check their total size and try again.");
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  const listRef = useRef(list);
+  listRef.current = list;
+  const remove = async (x: Snippet) => {
+    if (!(await save(list.filter((y) => y.trigger !== x.trigger), editing === x.trigger))) return;
+    offerUndo(`${x.trigger} deleted.`, () => {
+      // Its shortcut may have been given to a new snippet since.
+      if (!listRef.current.some((y) => y.trigger === x.trigger)) void save([x, ...listRef.current], false);
+    });
   };
 
   return (
@@ -285,7 +315,8 @@ export function SnippetsPanel() {
           placeholder={`The text it turns into. ${SAVE_KEYS} saves.`}
           aria-label="Snippet text"
         />
-        {error && <Notice>{error}</Notice>}
+        {(error || copyError) && <Notice>{error ?? copyError}</Notice>}
+        <UndoBar undo={undo} onDone={clearUndo} />
         {problem && <p className="err">{problem}</p>}
         <div className="row">
           <Switch on={on} onChange={(v) => void set("snippets.on", v ? "1" : "0")} label="Expand snippets while typing" />
@@ -314,10 +345,10 @@ export function SnippetsPanel() {
               <button className="icon-btn" aria-label={`Edit ${x.trigger}`} onClick={() => (setEditing(x.trigger), setTrigger(x.trigger), setText(x.text))}>
                 <Pencil />
               </button>
-              <button className="icon-btn" aria-label={`Copy the text of ${x.trigger}`} onClick={() => void api.clipCopy(x.text)}>
-                <Copy />
+              <button className="icon-btn" aria-label={`Copy the text of ${x.trigger}`} onClick={() => void copy(x.text)}>
+                <CopyMark done={copied === x.text} />
               </button>
-              <button className="icon-btn" aria-label={`Delete ${x.trigger}`} onClick={() => void save(list.filter((y) => y.trigger !== x.trigger), editing === x.trigger)}>
+              <button className="icon-btn" aria-label={`Delete ${x.trigger}`} onClick={() => void remove(x)}>
                 <Trash2 />
               </button>
             </div>

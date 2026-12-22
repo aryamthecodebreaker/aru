@@ -246,6 +246,10 @@ fn init_state(app: &tauri::App) -> Result<AppState, String> {
     }
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(25))
+        // A shared HTTP/2 connection can die quietly (sleep, a new Wi-Fi):
+        // ping it while a request waits, so that fails in seconds, not 25.
+        .http2_keep_alive_interval(std::time::Duration::from_secs(5))
+        .http2_keep_alive_timeout(std::time::Duration::from_secs(5))
         .user_agent("Aru/0.2 (desktop)")
         .build()
         .map_err(|e| e.to_string())?;
@@ -407,6 +411,7 @@ pub fn run() {
             commands::water_add,
             commands::notch_set_hit,
             commands::notch_hover_ack,
+            commands::notch_panel,
             commands::open_main,
             commands::notch_test_alert,
             commands::notch_drag_start,

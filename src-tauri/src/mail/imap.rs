@@ -24,7 +24,6 @@ use crate::google::gmail::{sanitize, split_from, FullMessage, ListPage, MessageS
 
 type Session = async_imap::Session<TlsStream<TcpStream>>;
 
-const PAGE: usize = 25;
 const TIMEOUT: Duration = Duration::from_secs(40);
 /// Money sync downloads whole messages, so it gets longer than TIMEOUT and
 /// a smaller batch than the Gmail API path: a run that times out saves
@@ -513,11 +512,11 @@ fn search_keys(cfg: &Config, q: &str) -> String {
 }
 
 /// Newest first, and the page after `below` (a uid) when given.
-fn page_of(mut uids: Vec<u32>, below: Option<u32>) -> (Vec<u32>, Option<String>) {
+fn page_of(mut uids: Vec<u32>, below: Option<u32>, max: usize) -> (Vec<u32>, Option<String>) {
     uids.retain(|u| below.is_none_or(|b| *u < b));
     uids.sort_unstable_by(|a, b| b.cmp(a));
-    let more = uids.len() > PAGE;
-    uids.truncate(PAGE);
+    let more = uids.len() > max;
+    uids.truncate(max);
     let next = if more { uids.last().map(|u| u.to_string()) } else { None };
     (uids, next)
 }
@@ -596,8 +595,8 @@ fn summary(account: &str, f: &Fetch) -> Option<MessageSummary> {
     })
 }
 
-/// One page of the folder view. `q` uses the Inbox's Gmail-style syntax.
-pub async fn list(cfg: &Config, account: &str, q: &str, page: Option<&str>) -> Result<ListPage, String> {
+/// One page of up to `max` messages of the folder view. `q` uses the Inbox's Gmail-style syntax.
+pub async fn list(cfg: &Config, account: &str, q: &str, page: Option<&str>, max: usize) -> Result<ListPage, String> {
     let below = page.and_then(|p| p.parse::<u32>().ok());
     let keys = search_keys(cfg, q);
     let cfg2 = cfg.clone();
@@ -606,7 +605,7 @@ pub async fn list(cfg: &Config, account: &str, q: &str, page: Option<&str>) -> R
         Box::pin(async move {
             home_folder(&cfg2, s).await?;
             let found = s.uid_search(&keys).await.map_err(|e| format!("Search failed: {e}"))?;
-            let (uids, next) = page_of(found.into_iter().collect(), below);
+            let (uids, next) = page_of(found.into_iter().collect(), below, max);
             if uids.is_empty() {
                 return Ok(ListPage { messages: vec![], next_page_token: None });
             }
@@ -991,11 +990,11 @@ mod tests {
     #[test]
     fn paging_newest_first() {
         let uids: Vec<u32> = (1..=60).collect();
-        let (p1, next) = page_of(uids.clone(), None);
+        let (p1, next) = page_of(uids.clone(), None, 25);
         assert_eq!(p1.first(), Some(&60));
         assert_eq!(p1.len(), 25);
         assert_eq!(next.as_deref(), Some("36"));
-        let (p3, next3) = page_of(uids, Some(11));
+        let (p3, next3) = page_of(uids, Some(11), 25);
         assert_eq!(p3, (1..=10).rev().collect::<Vec<_>>());
         assert_eq!(next3, None);
     }
