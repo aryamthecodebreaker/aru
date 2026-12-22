@@ -7,6 +7,9 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Safer file tools.** Bulk rename can no longer replace a file that isn't part of the rename, New from template leaves out shortcuts that point outside the folder, and saving a linked note updates the real note instead of swapping the link for a copy.
 - Renaming an environment variable saves the new one before removing the old, and a value with a line break can't add other registry entries. Saving the hosts file works when the temp folder's name contains `&`.
 - Copying from an app that leaves its text unfinished can't crash Aru, and very large GIFs no longer stall Quick look. On Linux, commands with long output don't time out, and cover art is only read from picture files.
+- **Google Calendar shows every event.** Calendars with more than 250 events in view no longer lose the rest, and starring mail or adding an event works right after Google drops an old sign-in.
+- Mail works for providers whose names merely end like Microsoft's (such as olive.com), and searching with `From:` works in capitals. Money only trusts a sender's real address, not the name it shows.
+- News keeps headlines that contain `<`, finds feeds on more pages, and no longer brings back stories from a source you just removed.
 
 ## [0.3.18](docs/releases/v0.3.18.md)
 
