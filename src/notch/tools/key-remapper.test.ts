@@ -24,11 +24,11 @@ vi.mock("../../lib/hooks", async () => {
 
 it("keeps the edited rule selected when an earlier rule is deleted", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const flash = vi.fn();
+  const fail = vi.fn();
   const host = document.createElement("div");
   const root = createRoot(host);
   try {
-    await act(async () => root.render(createElement(tool.Comp!, { go: vi.fn(), pickColor: vi.fn(), pickFont: vi.fn(), flash })));
+    await act(async () => root.render(createElement(tool.Comp!, { go: vi.fn(), pickColor: vi.fn(), pickFont: vi.fn(), fail, flash: vi.fn() })));
     const click = (selector: string, index = 0) => act(async () => {
       host.querySelectorAll<HTMLButtonElement>(selector)[index].click();
     });
@@ -43,7 +43,7 @@ it("keeps the edited rule selected when an earlier rule is deleted", async () =>
     persist.mockRejectedValueOnce(new Error("Save failed"));
     await click(".kr-rule-body");
     await click(".kr-rule .icon-btn");
-    expect(flash).toHaveBeenCalledWith("Error: Save failed");
+    expect(fail).toHaveBeenCalledWith(new Error("Save failed"));
     expect(host.querySelector("button.primary")?.textContent).toContain("Add");
   } finally {
     await act(async () => root.unmount());

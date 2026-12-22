@@ -265,34 +265,56 @@ html.overlay #root {
   background: rgba(255, 255, 255, 0.08);
 }
 .ovl-bar button.on {
-  background: #ffb23f;
+  background: #ececee;
   color: #141416;
 }
 .ovl-bar-note {
   padding: 0 8px;
-  color: #85858e;
+  color: #a8a8b0;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-/* zoom */
-.ovl-zoom-chip {
-  position: fixed;
-  top: 16px;
-  right: 16px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 11px;
-  border-radius: 999px;
-  background: rgba(14, 14, 16, 0.85);
-  color: #ececee;
-  font-size: 12.5px;
-  pointer-events: none;
+/* zoom: the bar's tools, colours and divider */
+.ovl-bar button:disabled {
+  opacity: 0.35;
 }
-.ovl-zoom-chip .dot {
-  width: 10px;
-  height: 10px;
+.ovl-bar svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+.ovl-bar button:has(svg) {
+  padding: 7px 8px;
+}
+.ovl-bar kbd {
+  margin-left: 3px;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.55;
+}
+.ovl-bar i {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.ovl-bar .ovl-dot {
+  padding: 5px;
   border-radius: 50%;
+}
+.ovl-dot span {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 50%;
+}
+.ovl-bar .ovl-dot.on {
+  background: none;
+  box-shadow: inset 0 0 0 2px #ececee;
 }
 
 /* cursor jump */

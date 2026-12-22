@@ -1,8 +1,10 @@
 import { FolderOpen, Plus, RotateCcw, Save, Search, Server, ShieldBan, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { IS_MAC } from "../../lib/platform";
+import { createSession } from "../../lib/store";
 import { Notice, Spinner, Switch } from "../../ui/controls";
+import { changeCount } from "./files/names";
 import { errText, ft } from "./files/shared";
 import type { ToolCtx, ToolDef } from "./types";
 
@@ -16,9 +18,13 @@ const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 const looksIp = (s: string) => IPV4.test(s) || (s.includes(":") && /^[0-9a-fA-F:.]+$/.test(s));
 const HOST = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
 
+// Unsaved edits stay when the board closes, with the file they started from.
+const useFile = createSession<HostsFile | null>(null);
+const useDraft = createSession<Line[]>([]);
+
 function HostsEditor({ flash }: ToolCtx) {
-  const [file, setFile] = useState<HostsFile | null>(null);
-  const [draft, setLines] = useState<Line[]>([]);
+  const [file, setFile] = useFile();
+  const [draft, setLines] = useDraft();
   // Keep unfinished separators in the input, but never validate or save empty aliases.
   const lines = useMemo(() => draft.map((line) =>
     line.kind === "entry" ? { ...line, names: line.names.filter(Boolean) } : line
@@ -37,17 +43,35 @@ function HostsEditor({ flash }: ToolCtx) {
     } catch (e) {
       setErr(errText(e));
     }
-  }, []);
-  useEffect(() => void load(), [load]);
+  }, [setFile, setLines]);
 
-  const dirty = useMemo(() => file != null && JSON.stringify(file.lines) !== JSON.stringify(lines), [file, lines]);
+  const changes = useMemo(() => {
+    const text = (ls: Line[]) => ls.map((l) => JSON.stringify(l));
+    return file ? changeCount(text(file.lines), text(lines)) : 0;
+  }, [file, lines]);
+  const dirty = changes > 0;
+  // Read the file fresh, unless there are edits to keep.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void (dirty || load()), []);
   const entries = lines.map((l, i) => [l, i] as const).filter((x): x is readonly [Entry, number] => x[0].kind === "entry");
   const text = q.trim().toLowerCase();
   const shown = entries.filter(([e]) => !text || e.address.includes(text) || e.names.some((n) => n.toLowerCase().includes(text)) || e.comment.toLowerCase().includes(text));
   const bad = entries.find(([e]) => !looksIp(e.address.trim()) || !e.names.length || e.names.some((n) => !HOST.test(n)));
 
   const edit = (i: number, patch: Partial<Entry>) => setLines((ls) => ls.map((l, j) => (j === i && l.kind === "entry" ? { ...l, ...patch } : l)));
-  const add = (e: Partial<Entry> = {}) => setLines((ls) => [...ls, { kind: "entry", enabled: true, address: "127.0.0.1", names: [], comment: "", ...e }]);
+  // A new entry goes to the end: show it, and put the cursor in its names.
+  const rows = useRef<HTMLUListElement>(null);
+  const [added, setAdded] = useState(0);
+  const add = (e: Partial<Entry> = {}) => {
+    setQ("");
+    setLines((ls) => [...ls, { kind: "entry", enabled: true, address: "127.0.0.1", names: [], comment: "", ...e }]);
+    setAdded((n) => n + 1);
+  };
+  useEffect(() => {
+    const row = added ? rows.current?.lastElementChild : null;
+    row?.scrollIntoView({ block: "nearest" });
+    row?.querySelector<HTMLInputElement>('input[aria-label="Host names"]')?.focus();
+  }, [added]);
 
   const save = async () => {
     if (!file) return;
@@ -95,7 +119,7 @@ function HostsEditor({ flash }: ToolCtx) {
       </form>
       {err && <Notice>{err}</Notice>}
       {bad && <Notice>Check the entry for “{bad[0].names.join(" ") || bad[0].address}”: it needs an IP address (like 127.0.0.1) and host names.</Notice>}
-      <ul className="list ft-scroll hosts-list">
+      <ul className="list ft-scroll hosts-list" ref={rows}>
         {shown.map(([e, i]) => (
           <li key={i} className={`hosts-row ${e.enabled ? "" : "off"}`}>
             <Switch on={e.enabled} onChange={(v) => edit(i, { enabled: v })} label={e.enabled ? "On" : "Off"} />
@@ -122,7 +146,7 @@ function HostsEditor({ flash }: ToolCtx) {
       </ul>
       <div className="row">
         <span className="faint grow truncate" title={file?.path}>
-          {entries.length} entries · {IS_MAC ? "saving asks for your password" : "saving asks Windows for permission"} · a backup is kept
+          {dirty ? <b className="hosts-dirty">{changes} unsaved {changes === 1 ? "change" : "changes"}</b> : `${entries.length} ${entries.length === 1 ? "entry" : "entries"}`} · {IS_MAC ? "saving asks for your password" : "saving asks Windows for permission"} · a backup is kept
         </span>
         <button className="icon-btn" title="Backups" aria-label="Open backups folder" onClick={() => ft<string>("hosts-file", "backups").then((d) => api.fileOpen(d)).catch((e) => setErr(errText(e)))}>
           <FolderOpen />
@@ -143,6 +167,7 @@ export const tool: ToolDef = {
   name: "Hosts file",
   blurb: "Edit the hosts file safely.",
   icon: Server,
+  group: "Developer",
   platforms: ["windows", "mac"],
   status: "ready",
   words: ["edit local hosts", "hosts editor", "dns", "block site", "etc hosts", "local domain"],

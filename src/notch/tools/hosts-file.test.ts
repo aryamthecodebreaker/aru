@@ -14,7 +14,7 @@ it("keeps a space while typing a second host and saves only complete names", asy
   const host = document.createElement("div");
   const root = createRoot(host);
   try {
-    await act(async () => root.render(createElement(tool.Comp!, { go: vi.fn(), pickColor: vi.fn(), pickFont: vi.fn(), flash: vi.fn() })));
+    await act(async () => root.render(createElement(tool.Comp!, { go: vi.fn(), pickColor: vi.fn(), pickFont: vi.fn(), fail: vi.fn(), flash: vi.fn() })));
     const input = host.querySelector<HTMLInputElement>('[aria-label="Host names"]')!;
     const append = (suffix: string) => act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, input.value + suffix);

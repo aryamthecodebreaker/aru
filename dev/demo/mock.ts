@@ -3,6 +3,7 @@
 //
 //   npm run demo   then open http://localhost:1420/dev/demo/ (main window)
 //                  or http://localhost:1420/dev/demo/?w=notch (the notch)
+//                  or ?w=overlay&mode=ruler|zoom|jump|crop (the screen tools)
 //                  add ?fresh (or &fresh) for a brand-new install with the tour
 //                  add ?nocal for mail accounts whose calendars aren't linked yet
 //                  add ?strict to make a command with no fake answer throw
@@ -16,6 +17,7 @@
 // In the console, window.__aruEmit("notch:hover", true) opens the board.
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
+import { dialogOpen, toolAnswers } from "./tools";
 
 // ?fresh: a brand-new install (no settings, accounts or history, tour not done).
 const FRESH = new URLSearchParams(location.search).has("fresh");
@@ -446,32 +448,15 @@ const responses: Record<string, (a: any) => unknown> = {
     { name: "notch-hero.png", path: "C:/Users/alex/Downloads/notch-hero.png", size: 3.1e6, modified: NOW - 7200000, is_dir: false },
     { name: "Aru_0.3.0_x64-setup.exe", path: "C:/Users/alex/Downloads/Aru_0.3.0_x64-setup.exe", size: 6.2e6, modified: NOW - 86400000, is_dir: false },
   ],
-  // Tools panel: one command, tool + action (src-tauri/src/tools).
+  // Tools panel: one command, tool + action (answers in ./tools.ts).
   tool_call: (a: any) => {
-    const key = `${a?.tool}:${a?.action}`;
-    const T: Record<string, () => unknown> = {
-      "auto-dark:status": () => ({ dark: true, wanted: true, on: SETTINGS["tool.auto-dark.on"] === "1" }),
-      "pin-on-top:windows": () => DEMO_WINDOWS,
-      "pin-on-top:toggle": () => {
-        const w = DEMO_WINDOWS.find((x) => x.handle === a.args?.handle)!;
-        w.pinned = !w.pinned;
-        return w;
-      },
-      "pin-on-top:toggle_front": () => ({ ...DEMO_WINDOWS[0], pinned: true }),
-      "text-grab:grab": () => ({ text: "Q1 roadmap: final draft\nLock scope before Thursday's review.\nOpen questions on page 4." }),
-    };
-    const f = T[key];
+    const f = TOOL_ANSWERS[`${a?.tool}:${a?.action}`];
     if (!f) throw `${a?.tool} has no action "${a?.action}" yet`;
-    return f();
+    return f(a.args ?? {});
   },
+  "plugin:dialog|open": dialogOpen,
 };
-
-const DEMO_WINDOWS = [
-  { handle: 101, title: "Q1 roadmap.pdf - Reader", app: "reader", pinned: true },
-  { handle: 102, title: "Inbox - alex@example.com", app: "browser", pinned: false },
-  { handle: 103, title: "Calculator", app: "calculator", pinned: false },
-  { handle: 104, title: "notch-hero.png - Photos", app: "photos", pinned: false },
-];
+const TOOL_ANSWERS = toolAnswers(SETTINGS);
 
 // Answers for actions and the System panel's task manager. Each changes the
 // in-memory state the real command would, so clicking through panels shows
@@ -768,7 +753,8 @@ mockIPC(
   { shouldMockEvents: true },
 );
 const w = window as any;
-const label = new URLSearchParams(location.search).get("w") === "notch" ? "notch" : "main";
+const which = new URLSearchParams(location.search).get("w");
+const label = which === "notch" ? "notch" : which === "overlay" ? "tool-ovl-0" : "main";
 w.__TAURI_INTERNALS__.metadata = { currentWindow: { label }, currentWebview: { windowLabel: label, label } };
 w.__aruEmit = (event: string, payload: unknown) => emit(event, payload);
 w.__aruAgents = AGENTS;

@@ -46,6 +46,7 @@ export function Range({
   label,
   min = 0,
   max = 100,
+  step = 1,
 }: {
   value: number;
   onChange: (v: number) => void;
@@ -53,6 +54,8 @@ export function Range({
   label: string;
   min?: number;
   max?: number;
+  /** How far one arrow key press goes. */
+  step?: number;
 }) {
   const fill = `${((value - min) / (max - min)) * 100}%`;
   return (
@@ -61,6 +64,7 @@ export function Range({
       aria-label={label}
       min={min}
       max={max}
+      step={step}
       value={value}
       style={{ ["--fill" as string]: fill }}
       onChange={(e) => onChange(Number(e.target.value))}

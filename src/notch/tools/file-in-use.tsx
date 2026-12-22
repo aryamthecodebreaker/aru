@@ -1,10 +1,11 @@
-import { FileLock, FolderOpen, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
+import { FileLock, FolderOpen, RefreshCw, ShieldCheck, X, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { useAsync } from "../../lib/hooks";
 import { FILE_MANAGER, IS_LINUX, IS_MAC } from "../../lib/platform";
 import { Notice, Spinner } from "../../ui/controls";
-import { baseName, errText, ft, PathPicker } from "./files/shared";
+import { createSession } from "../../lib/store";
+import { baseName, errText, ft, PathPicker, PickArea } from "./files/shared";
 import type { ToolCtx, ToolDef } from "./types";
 
 // Owner: thread "Build file tools". Native side: src-tauri/src/tools/file_in_use.rs.
@@ -12,8 +13,10 @@ import type { ToolCtx, ToolDef } from "./types";
 type Holder = { pid: number; name: string; exe: string | null; files: string[]; can_end: boolean };
 type Report = { holders: Holder[]; checked: number; truncated: boolean };
 
+const usePaths = createSession<string[]>([]);
+
 function FileInUse({ flash }: ToolCtx) {
-  const [paths, setPaths] = useState<string[]>([]);
+  const [paths, setPaths] = usePaths();
   const [err, setErr] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<number | null>(null);
   const mounted = useRef(true);
@@ -59,12 +62,14 @@ function FileInUse({ flash }: ToolCtx) {
       {paths.length > 0 && (
         <div className="row ft-chips">
           {paths.slice(0, 6).map((p) => (
-            <span key={p} className="chip" title={p}>
-              {baseName(p)}
-            </span>
+            <button key={p} className="chip ft-chip" title={`Leave out ${p}`} onClick={() => setPaths(paths.filter((x) => x !== p))}>
+              <span className="truncate">{baseName(p)}</span> <X aria-hidden />
+            </button>
           ))}
           {paths.length > 6 && <span className="faint">+{paths.length - 6}</span>}
-          <span className="grow" />
+          <span className="faint grow ft-count" role="status">
+            {busy ? "Checking…" : rep && rep.holders.length > 0 ? `${rep.holders.length} ${rep.holders.length === 1 ? "app has" : "apps have"} ${paths.length === 1 ? "it" : "these"} open` : ""}
+          </span>
           <button className="icon-btn" aria-label="Check again" title="Check again" onClick={() => {
             setErr(null);
             void check.reload();
@@ -75,11 +80,13 @@ function FileInUse({ flash }: ToolCtx) {
       )}
       {shownErr && <Notice>{shownErr}</Notice>}
       {paths.length === 0 ? (
-        <div className="dropzone">
-          <FileLock width={26} height={26} />
-          <p>Can't delete, move or rename something because it's "open in another program"?</p>
-          <p className="faint">Pick the file or folder and Aru shows which apps are holding it, so you can close them.</p>
-        </div>
+        <PickArea
+          icon={FileLock}
+          paths={paths}
+          onChange={setPaths}
+          title="Something “open in another program”? Click to pick it, or drop it on the notch."
+          hint="Aru shows which apps are holding it, so you can close them."
+        />
       ) : rep && rep.holders.length === 0 && !busy ? (
         <div className="dropzone">
           <ShieldCheck width={26} height={26} />
@@ -113,8 +120,8 @@ function FileInUse({ flash }: ToolCtx) {
               {h.can_end ? (
                 confirm === h.pid ? (
                   <>
-                    <button className="btn sm danger" onClick={() => void end(h)}>
-                      End it
+                    <button className="btn sm danger" autoFocus onClick={() => void end(h)}>
+                      Lose unsaved work and end it
                     </button>
                     <button className="btn sm ghost" onClick={() => setConfirm(null)}>
                       Keep
@@ -142,10 +149,12 @@ function FileInUse({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "file-in-use",
   name: "What's using this file",
-  blurb: "See which apps hold a file open, and close them.",
+  blurb: "Find what holds a file open.",
   icon: FileLock,
+  group: "Files",
   platforms: ["windows", "mac", "linux"],
   status: "ready",
+  takesFiles: true,
   words: ["who locked my file", "file locksmith", "locked file", "in use", "can't delete", "open in another program"],
   Comp: FileInUse,
 };

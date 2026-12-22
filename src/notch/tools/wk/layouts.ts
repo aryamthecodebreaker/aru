@@ -41,8 +41,19 @@ export const DEFAULT_LAYOUT = PRESETS[0];
 
 /** The preset whose zones these are, if any. */
 export function presetOf(zones: Zone[]): Layout | undefined {
-  const same = (a: Zone, b: Zone) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.w - b.w) + Math.abs(a.h - b.h) < 0.002;
-  return PRESETS.find((p) => p.zones.length === zones.length && p.zones.every((z, i) => same(z, zones[i])));
+  return PRESETS.find((p) => sameZones(p.zones, zones));
+}
+
+const sameZones = (a: Zone[], b: Zone[]) =>
+  a.length === b.length && a.every((z, i) => Math.abs(z.x - b[i].x) + Math.abs(z.y - b[i].y) + Math.abs(z.w - b[i].w) + Math.abs(z.h - b[i].h) < 0.002);
+
+/** The most columns and rows "your own grid" goes to. */
+export const MAX_GRID = [4, 3] as const;
+
+/** [columns, rows] when the zones are an even grid. */
+export function gridOf(zones: Zone[]): [number, number] | null {
+  for (let c = 1; c <= MAX_GRID[0]; c++) for (let r = 1; r <= MAX_GRID[1]; r++) if (sameZones(grid(c, r), zones)) return [c, r];
+  return null;
 }
 
 /** Zones as CSS percentages for drawing. */
@@ -52,3 +63,14 @@ export const zoneStyle = (z: Zone, gapPx = 3) => ({
   width: `calc(${z.w * 100}% - ${gapPx * 2}px)`,
   height: `calc(${z.h * 100}% - ${gapPx * 2}px)`,
 });
+
+/** Windows on one or more screens, scaled to fit a small picture (fractions
+ *  of the space they cover together). */
+export function miniMap(rects: Zone[]): Zone[] {
+  if (!rects.length) return [];
+  const x0 = Math.min(...rects.map((r) => r.x));
+  const y0 = Math.min(...rects.map((r) => r.y));
+  const w = Math.max(1, Math.max(...rects.map((r) => r.x + r.w)) - x0);
+  const h = Math.max(1, Math.max(...rects.map((r) => r.y + r.h)) - y0);
+  return rects.map((r) => ({ x: (r.x - x0) / w, y: (r.y - y0) / h, w: r.w / w, h: r.h / h }));
+}

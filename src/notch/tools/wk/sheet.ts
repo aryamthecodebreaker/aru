@@ -162,3 +162,7 @@ export function filterGroups(groups: Group[], q: string): Group[] {
   if (!t) return groups;
   return groups.map((g) => ({ ...g, items: g.items.filter(([k, d]) => k.toLowerCase().includes(t) || d.toLowerCase().includes(t)) })).filter((g) => g.items.length > 0);
 }
+
+/** "Ctrl + C / X / V" -> [["Ctrl"], ["C", "X", "V"]]: the keys pressed
+ *  together, each with its alternatives. */
+export const keycaps = (keys: string): string[][] => keys.split(" + ").map((k) => (k === "/" ? [k] : k.split(" / ")));

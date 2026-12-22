@@ -1,12 +1,12 @@
 import { BookKey, Search } from "lucide-react";
-import { useEffect, useState } from "react";
-import { api, errText, on } from "../../lib/api";
+import { Fragment, useEffect, useState } from "react";
+import { api, on } from "../../lib/api";
 import { useJsonSetting, useSettings } from "../../lib/hooks";
 import { IS_MAC } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
 import { openTool, type ToolCtx, type ToolDef } from "./types";
 import { comboName, type Rule } from "./wk/keys";
-import { appSheet, filterGroups, MAC, WINDOWS, type Group } from "./wk/sheet";
+import { appSheet, filterGroups, keycaps, MAC, WINDOWS, type Group } from "./wk/sheet";
 
 // "Hold Win" (Windows): the notch opens on this sheet; letting go closes it.
 if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
@@ -15,7 +15,21 @@ if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
   });
 }
 
-function ShortcutSheet({ flash }: ToolCtx) {
+/** "Ctrl + C / X" as keycaps: one per key, a slash between alternatives. */
+function Caps({ keys }: { keys: string }) {
+  return keycaps(keys).map((alts, i) => (
+    <span key={i} className="ss-cap">
+      {alts.map((k, j) => (
+        <Fragment key={k}>
+          {j > 0 && <span className="faint">/</span>}
+          <kbd>{k}</kbd>
+        </Fragment>
+      ))}
+    </span>
+  ));
+}
+
+function ShortcutSheet({ fail }: ToolCtx) {
   const { s, set } = useSettings();
   const [rules] = useJsonSetting<Rule[]>("tool.key-remapper.rules", []);
   const [q, setQ] = useState("");
@@ -29,11 +43,11 @@ function ShortcutSheet({ flash }: ToolCtx) {
       .catch(() => {});
   }, []);
 
-  const mod = IS_MAC ? "Ctrl+Option+Cmd" : "Ctrl+Alt+Win";
+  const mod = IS_MAC ? "⌃ + ⌥ + ⌘" : "Ctrl + Alt + Win";
   const aru: Group = {
     title: "Aru",
     items: [
-      [IS_MAC ? "⌥ + Space" : "Win + Alt + Space", "Command bar (change it in Settings)"],
+      [IS_MAC ? "⌥ + Space" : "Win + Alt + Space", "Command bar"],
       [`${mod} + 1…9`, "Put the window in a layout zone"],
       [`${mod} + ← / →`, "Move the window along the zones"],
       ...(IS_MAC ? [] : ([["Alt + `", "Next window of this app"], ["Shift + drag a window", "Drop it in a zone"]] as [string, string][])),
@@ -41,14 +55,14 @@ function ShortcutSheet({ flash }: ToolCtx) {
     ],
   };
   const here = appSheet(app, IS_MAC);
-  const groups = filterGroups([...(here ? [{ title: `${here.name} (${app})`, items: here.items }] : []), ...(IS_MAC ? MAC : WINDOWS), aru], q);
+  const groups = filterGroups([...(here ? [{ title: `You're in: ${here.name}`, items: here.items }] : []), ...(IS_MAC ? MAC : WINDOWS), aru], q);
 
   return (
     <div className="ss">
       <div className="row">
         <div className="search grow">
           <Search width={15} />
-          <input className="field" placeholder="Find a shortcut" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a shortcut" />
+          <input className="field" placeholder="Find a shortcut" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a shortcut" autoFocus />
         </div>
         {!IS_MAC && (
           <label className="row">
@@ -57,7 +71,7 @@ function ShortcutSheet({ flash }: ToolCtx) {
               onChange={(v) =>
                 void set("tool.shortcut-sheet.hold", v ? "1" : "0")
                   .then(() => api.tool("shortcut-sheet", "apply"))
-                  .catch((e) => flash(errText(e)))
+                  .catch(fail)
               }
               label="Hold the Windows key to show this sheet"
             />
@@ -69,13 +83,13 @@ function ShortcutSheet({ flash }: ToolCtx) {
       </div>
       <div className="ss-groups">
         {groups.map((g) => (
-          <section key={g.title} className="ss-group">
+          <section key={g.title} className={`ss-group ${here && g === groups[0] && !q ? "here" : ""}`}>
             <h2 className="bay-h">{g.title}</h2>
             <dl>
               {g.items.map(([k, d]) => (
                 <div key={k + d} className="ss-item">
                   <dt>
-                    <kbd>{k}</kbd>
+                    <Caps keys={k} />
                   </dt>
                   <dd>{d}</dd>
                 </div>
@@ -93,8 +107,9 @@ function ShortcutSheet({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "shortcut-sheet",
   name: "Shortcut cheat sheet",
-  blurb: "See the keyboard shortcuts for Windows and your apps.",
+  blurb: "Shortcuts for the app you're in.",
   icon: BookKey,
+  group: "Keys",
   platforms: ["windows", "mac"],
   status: "ready",
   words: ["show hotkeys", "shortcut guide", "keyboard shortcuts", "hotkeys", "cheat sheet"],

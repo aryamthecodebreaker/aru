@@ -1,7 +1,8 @@
 import { Monitor, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText } from "../../lib/api";
-import { Range, Spinner } from "../../ui/controls";
+import { throttle } from "../../lib/throttle";
+import { Range, Seg, Spinner } from "../../ui/controls";
 import type { ToolCtx, ToolDef } from "./types";
 
 type Level = { value: number; max: number };
@@ -14,19 +15,19 @@ export function inputName(v: number): string {
   return m[v & 0xff] ?? `Input ${(v & 0xff).toString(16).toUpperCase().padStart(2, "0")}`;
 }
 
-function Slider({ screen, kind, flash }: { screen: Screen; kind: "brightness" | "contrast" | "volume"; flash: ToolCtx["flash"] }) {
+function Slider({ screen, kind, fail }: { screen: Screen; kind: "brightness" | "contrast" | "volume"; fail: ToolCtx["fail"] }) {
   const lvl = screen[kind];
   const [v, setV] = useState(lvl?.value ?? 0);
-  const timer = useRef(0);
+  const latestFail = useRef(fail);
+  latestFail.current = fail;
+  // The screen follows the slider, but DDC is slow: at most every 150 ms.
+  const send = useMemo(
+    () => throttle(150, (value: number) => void api.tool("monitor-controls", "set", { id: screen.id, code: CODES[kind], value }).catch((e) => latestFail.current(e))),
+    [screen.id, kind],
+  );
+  // "Look again" may find the monitor's own buttons moved it.
+  useEffect(() => setV(lvl?.value ?? 0), [lvl?.value]);
   if (!lvl) return null;
-  const send = (value: number) => {
-    window.clearTimeout(timer.current);
-    // DDC is slow: send at most every 150 ms while dragging.
-    timer.current = window.setTimeout(
-      () => void api.tool("monitor-controls", "set", { id: screen.id, code: CODES[kind], value: Math.round((value / 100) * lvl.max) }).catch((e) => flash(errText(e))),
-      150,
-    );
-  };
   const pct = Math.round((v / lvl.max) * 100);
   return (
     <div className="mc-row">
@@ -35,8 +36,9 @@ function Slider({ screen, kind, flash }: { screen: Screen; kind: "brightness" | 
         label={`${screen.name} ${kind}`}
         value={pct}
         onChange={(p) => {
-          setV(Math.round((p / 100) * lvl.max));
-          send(p);
+          const value = Math.round((p / 100) * lvl.max);
+          setV(value);
+          send(value);
         }}
       />
       <span className="num muted">{pct}%</span>
@@ -44,25 +46,37 @@ function Slider({ screen, kind, flash }: { screen: Screen; kind: "brightness" | 
   );
 }
 
-function MonitorControls({ flash }: ToolCtx) {
+function MonitorControls({ fail }: ToolCtx) {
   const [screens, setScreens] = useState<Screen[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // An input waiting for a second click: it can leave this screen dark.
+  const [ask, setAsk] = useState<{ id: string; input: number } | null>(null);
   const load = () => {
-    setScreens(null);
+    setBusy(true);
     setErr(null);
     void api
       .tool<Screen[]>("monitor-controls", "list")
       .then(setScreens)
-      .catch((e) => (setErr(errText(e)), setScreens([])));
+      .catch((e) => (setErr(errText(e)), setScreens((all) => all ?? [])))
+      .finally(() => setBusy(false));
   };
   useEffect(load, []);
+
+  const switchTo = (sc: Screen, input: number) => {
+    setAsk(null);
+    void api
+      .tool("monitor-controls", "set", { id: sc.id, code: CODES.input, value: input })
+      .then(() => setScreens((all) => all?.map((x) => (x.id === sc.id ? { ...x, input } : x)) ?? null))
+      .catch(fail);
+  };
 
   return (
     <div className="mc">
       <div className="row">
         <p className="muted grow">Change your monitors' own settings from here, the ones their buttons change.</p>
-        <button className="btn ghost sm" onClick={load}>
-          <RefreshCw /> Look again
+        <button className="btn ghost sm" onClick={load} disabled={busy}>
+          {busy ? <Spinner size={14} /> : <RefreshCw />} Look again
         </button>
       </div>
       {screens === null && (
@@ -75,28 +89,26 @@ function MonitorControls({ flash }: ToolCtx) {
         {screens?.map((sc) => (
           <section key={sc.id} className="mc-screen">
             <h2 className="bay-h">{sc.name}</h2>
-            <Slider screen={sc} kind="brightness" flash={flash} />
-            <Slider screen={sc} kind="contrast" flash={flash} />
-            <Slider screen={sc} kind="volume" flash={flash} />
+            <Slider screen={sc} kind="brightness" fail={fail} />
+            <Slider screen={sc} kind="contrast" fail={fail} />
+            <Slider screen={sc} kind="volume" fail={fail} />
             {sc.inputs.length > 1 && (
               <div className="mc-row">
                 <span className="muted">Input</span>
-                <div className="row">
-                  {sc.inputs.map((i) => (
-                    <button
-                      key={i}
-                      className={`btn sm ${sc.input === i ? "primary" : "ghost"}`}
-                      onClick={() =>
-                        void api
-                          .tool("monitor-controls", "set", { id: sc.id, code: CODES.input, value: i })
-                          .then(() => setScreens((all) => all?.map((x) => (x.id === sc.id ? { ...x, input: i } : x)) ?? null))
-                          .catch((e) => flash(errText(e)))
-                      }
-                    >
-                      {inputName(i)}
+                {ask?.id === sc.id ? (
+                  <div className="row">
+                    <button className="btn sm danger" autoFocus onClick={() => switchTo(sc, ask.input)}>
+                      Show {inputName(ask.input)} on this monitor
                     </button>
-                  ))}
-                </div>
+                    <button className="btn sm ghost" onClick={() => setAsk(null)}>
+                      Stay
+                    </button>
+                  </div>
+                ) : (
+                  <div className="row">
+                    <Seg label={`${sc.name} input`} value={sc.input ?? 0} onChange={(input) => input !== sc.input && setAsk({ id: sc.id, input })} options={sc.inputs.map((i) => ({ value: i, label: inputName(i) }))} />
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -111,8 +123,9 @@ function MonitorControls({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "monitor-controls",
   name: "Monitor controls",
-  blurb: "Change external monitor brightness, contrast and input.",
+  blurb: "Brightness, contrast and input.",
   icon: Monitor,
+  group: "Screen",
   platforms: ["windows"],
   status: "ready",
   words: ["change monitor input", "power display", "brightness", "ddc", "contrast", "input source", "monitor"],

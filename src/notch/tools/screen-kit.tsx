@@ -1,10 +1,11 @@
 // Shared bits for the screen and mouse tools' screens (ruler, mouse
 // helpers, window crop, zoom and draw, drag windows, accent picker).
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, errText } from "../../lib/api";
+import { api } from "../../lib/api";
 import { useAsync, useEvent, useSettings } from "../../lib/hooks";
 import { IS_MAC } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
+import type { ToolCtx } from "./types";
 
 export type KeyStatus = { key: string; default: string; active: boolean; setting: string };
 
@@ -27,10 +28,10 @@ export function prettyKey(k: string): string {
   if (!k || k === "off") return "Off";
   const parts = k.split("+").map((p) => p.trim().toLowerCase());
   if (IS_MAC) {
-    const sym: Record<string, string> = { ctrl: "⌃", control: "⌃", alt: "⌥", option: "⌥", shift: "⇧", win: "⌘", cmd: "⌘", super: "⌘" };
+    const sym: Record<string, string> = { ctrl: "⌃", control: "⌃", alt: "⌥", option: "⌥", shift: "⇧", win: "⌘", cmd: "⌘", super: "⌘", space: " Space" };
     return parts.map((p) => sym[p] ?? p.toUpperCase()).join("");
   }
-  const name: Record<string, string> = { ctrl: "Ctrl", control: "Ctrl", alt: "Alt", shift: "Shift", win: "Win", super: "Win" };
+  const name: Record<string, string> = { ctrl: "Ctrl", control: "Ctrl", alt: "Alt", shift: "Shift", win: "Win", super: "Win", space: "Space" };
   return parts.map((p) => name[p] ?? p.toUpperCase()).join(" + ");
 }
 
@@ -43,6 +44,36 @@ export function shortcutFromEvent(e: { key: string; code: string; ctrlKey: boole
   return [...mods, (m[1] ?? m[2]).toLowerCase()].join("+");
 }
 
+/** What a screen tool opens with: what it does, the button that starts it, its shortcut. */
+export function StartCard({ children, button, status }: { children: ReactNode; button: ReactNode; status: KeyStatus | undefined }) {
+  return (
+    <div className="sk-card sk-start">
+      <p>{children}</p>
+      <div className="row">
+        {button}
+        <span className="grow" />
+        <ShortcutRow label="or press" status={status} />
+      </div>
+    </div>
+  );
+}
+
+/** A key or two and what they do, for the lists under a screen tool. */
+export function Keys({ rows }: { rows: [keys: string[], does: string][] }) {
+  return (
+    <ul className="sk-keys">
+      {rows.map(([keys, does]) => (
+        <li key={does}>
+          {keys.map((k) => (
+            <kbd key={k}>{k}</kbd>
+          ))}
+          <span>{does}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** One global shortcut: shows it, records a new one, turns it off. */
 export function ShortcutRow({ label, status }: { label: string; status: KeyStatus | undefined }) {
   const { set } = useSettings();
@@ -50,14 +81,15 @@ export function ShortcutRow({ label, status }: { label: string; status: KeyStatu
   if (!status) return null;
   const off = status.key === "off";
   return (
-    <div className="row sk-row">
-      <span className="grow">{label}</span>
+    <div className="row sk-row sk-shortcut">
+      <span>{label}</span>
       {recording ? (
         <button
           className="btn sm sk-rec"
           autoFocus
           onKeyDown={(e) => {
             e.preventDefault();
+            e.stopPropagation();
             if (e.key === "Escape") return setRecording(false);
             const k = shortcutFromEvent(e);
             if (k) {
@@ -70,7 +102,7 @@ export function ShortcutRow({ label, status }: { label: string; status: KeyStatu
           Press the new keys…
         </button>
       ) : (
-        <button className="btn ghost sm sk-key" onClick={() => setRecording(true)} title="Change shortcut">
+        <button className="btn ghost sm sk-key" onClick={() => setRecording(true)} title="Click to change the shortcut">
           <kbd>{prettyKey(status.key)}</kbd>
         </button>
       )}
@@ -105,11 +137,11 @@ export function ToggleRow({ setting, label, children, fallback = false }: { sett
 }
 
 /** Run an action and show its error, if any, in the tool screen. */
-export async function act(tool: string, action: string, flash: (t: string, b?: string) => void, args?: unknown) {
+export async function act(tool: string, action: string, fail: ToolCtx["fail"], args?: unknown) {
   try {
     return await api.tool(tool, action, args);
   } catch (e) {
-    flash("Couldn't do that", errText(e));
+    fail(e);
     return null;
   }
 }

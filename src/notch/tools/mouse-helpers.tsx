@@ -1,6 +1,8 @@
-import { Crosshair, Locate, MousePointer2, MousePointerClick, Navigation } from "lucide-react";
+import { Crosshair, Expand, EyeOff, Locate, Lock, MousePointer2, MousePointerClick, Navigation, type LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { useSettings } from "../../lib/hooks";
 import { IS_MAC } from "../../lib/platform";
-import { act, ShortcutRow, ToggleRow, useStatus, type KeyStatus } from "./screen-kit";
+import { act, ShortcutRow, useStatus, type KeyStatus } from "./screen-kit";
 import type { ToolCtx, ToolDef } from "./types";
 import { Switch } from "../../ui/controls";
 
@@ -12,73 +14,70 @@ type Status = {
   keys: { jump: KeyStatus; rings: KeyStatus; cross: KeyStatus };
 };
 
-function MouseScreen({ flash }: ToolCtx) {
+/** One helper: what it is, its switch or button, and its shortcut if it has one. */
+function Helper({ icon: Icon, name, children, on, onChange, action, status }: { icon: LucideIcon; name: string; children: ReactNode; on?: boolean; onChange?: (v: boolean) => void; action?: ReactNode; status?: KeyStatus }) {
+  return (
+    <div className={`sk-card ${on ? "on" : ""}`}>
+      <div className="row sk-row">
+        <Icon aria-hidden />
+        <span className="grow">
+          <b>{name}</b>
+          <span className="muted sk-sub">{children}</span>
+        </span>
+        {action}
+        {onChange && <Switch on={!!on} onChange={onChange} label={name} />}
+      </div>
+      <ShortcutRow label="Shortcut" status={status} />
+    </div>
+  );
+}
+
+function MouseScreen({ fail }: ToolCtx) {
   const st = useStatus<Status>("mouse-helpers");
+  const { s, set } = useSettings();
   const d = st.data;
   const run = async (action: string, args?: unknown) => {
-    await act("mouse-helpers", action, flash, args);
+    await act("mouse-helpers", action, fail, args);
     void st.reload();
   };
+  const saved = (id: string) => ({
+    on: s[`tool.mouse-helpers.${id}`] === "1",
+    onChange: (v: boolean) => void set(`tool.mouse-helpers.${id}`, v ? "1" : "0").catch(fail),
+  });
+  const tryIt = (action: string) => (
+    <button className="btn ghost sm" onClick={() => void run(action)}>
+      Try it
+    </button>
+  );
   return (
     <div className="sk">
-      <h3 className="sk-h">Find and show the pointer</h3>
-      <ToggleRow setting="tool.mouse-helpers.find" label="Find my pointer">
-        Tap {IS_MAC ? "Control" : "Ctrl"} twice to dim the screen around the pointer.
-      </ToggleRow>
-      <div className="row sk-row">
-        <MousePointerClick aria-hidden />
-        <span className="grow">
-          <b>Click rings</b>
-          <span className="muted sk-sub">A ring on every click, for screen recordings and calls.</span>
-        </span>
-        <Switch on={!!d?.rings} onChange={() => void run("rings")} label="Click rings" />
+      <div className="sk-cols">
+        <Helper icon={Locate} name="Find my pointer" {...saved("find")} action={tryIt("spotlight")}>
+          Tap {IS_MAC ? "Control" : "Ctrl"} twice to dim the screen around it.
+        </Helper>
+        <Helper icon={Expand} name="Wrap around the edges" {...saved("wrap")}>
+          Push past the left edge to come back on the right.
+        </Helper>
+        <Helper icon={MousePointerClick} name="Click rings" on={d?.rings} onChange={() => void run("rings")} status={d?.keys.rings}>
+          A ring on every click, for recordings and calls.
+        </Helper>
+        <Helper icon={Crosshair} name="Crosshairs" on={d?.cross} onChange={() => void run("cross")} status={d?.keys.cross}>
+          Lines across the screen through the pointer.
+        </Helper>
+        <Helper icon={Navigation} name="Pointer jump" action={tryIt("jump")} status={d?.keys.jump}>
+          A small map of your screens: click to go there.
+        </Helper>
+        {d?.windows && (
+          <>
+            <Helper icon={Lock} name="Click lock" on={d.clickLock} onChange={(v) => void run("click-lock", { on: v })}>
+              Hold the button a moment and it stays down for dragging. Click again to let go.
+            </Helper>
+            <Helper icon={EyeOff} name="Hide while typing" {...saved("hide")}>
+              The pointer comes back as soon as you move it.
+            </Helper>
+          </>
+        )}
       </div>
-      <ShortcutRow label="Click rings shortcut" status={d?.keys.rings} />
-      <div className="row sk-row">
-        <Crosshair aria-hidden />
-        <span className="grow">
-          <b>Crosshairs</b>
-          <span className="muted sk-sub">Lines across the screen through the pointer.</span>
-        </span>
-        <Switch on={!!d?.cross} onChange={() => void run("cross")} label="Crosshairs" />
-      </div>
-      <ShortcutRow label="Crosshairs shortcut" status={d?.keys.cross} />
-
-      <h3 className="sk-h">Move it further, faster</h3>
-      <div className="row sk-row">
-        <Navigation aria-hidden />
-        <span className="grow">
-          <b>Pointer jump</b>
-          <span className="muted sk-sub">A small map of all your screens: click to send the pointer there.</span>
-        </span>
-        <button className="btn sm" onClick={() => void run("jump")}>
-          Try it
-        </button>
-      </div>
-      <ShortcutRow label="Pointer jump shortcut" status={d?.keys.jump} />
-      <ToggleRow setting="tool.mouse-helpers.wrap" label="Wrap around the edges">
-        Push past the left edge to come back on the right, and top to bottom.
-      </ToggleRow>
-
-      {d?.windows && (
-        <>
-          <h3 className="sk-h">Windows only</h3>
-          <ToggleRow setting="tool.mouse-helpers.hide" label="Hide the pointer while typing">
-            It comes back as soon as you move the mouse.
-          </ToggleRow>
-          <div className="row sk-row">
-            <MousePointer2 aria-hidden />
-            <span className="grow">
-              <b>Click lock</b>
-              <span className="muted sk-sub">Hold the button for a moment and it stays down, so you can drag without holding. Click again to let go.</span>
-            </span>
-            <Switch on={!!d?.clickLock} onChange={(v) => void run("click-lock", { on: v })} label="Click lock" />
-          </div>
-        </>
-      )}
-      <p className="faint">
-        <Locate aria-hidden width={13} /> Click rings and crosshairs stay on until you turn them off here or with their shortcut.
-      </p>
     </div>
   );
 }
@@ -87,8 +86,9 @@ function MouseScreen({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "mouse-helpers",
   name: "Mouse helpers",
-  blurb: "Find your pointer, highlight clicks, crosshairs, hide the cursor and more.",
+  blurb: "Find the pointer, show clicks.",
   icon: MousePointer2,
+  group: "Keys",
   platforms: ["windows", "mac"],
   status: "ready",
   words: ["locate pointer", "find my mouse", "crosshairs", "highlighter", "cursor", "click rings", "jump", "wrap", "click lock", "hide cursor"],

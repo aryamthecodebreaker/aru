@@ -1,6 +1,6 @@
-import { Search, ShieldCheck, SquareTerminal } from "lucide-react";
+import { Copy, Search, ShieldCheck, SquareTerminal } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, errText } from "../../lib/api";
+import { api } from "../../lib/api";
 import { useAsync, useDebounced } from "../../lib/hooks";
 import { IS_MAC } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
@@ -8,7 +8,9 @@ import type { ToolCtx, ToolDef } from "./types";
 
 type Status = { shells: { name: string; path: string; on: boolean }[]; blocked: string | null };
 
-function CommandHelper({ flash }: ToolCtx) {
+const EXAMPLES = ["git", "node", "python", "ffmpeg", "jq", "rg"];
+
+function CommandHelper({ flash, fail }: ToolCtx) {
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim(), 200);
   const status = useAsync(() => api.tool<Status>("command-helper", "status"), []);
@@ -16,11 +18,11 @@ function CommandHelper({ flash }: ToolCtx) {
     if (!dq) return undefined;
     return (await api.tool<{ tip: string | null }>("command-helper", "lookup", { command: dq })).tip;
   }, [dq]);
-  // `flash` is rebuilt by ToolPanel on every render; depending on it would
+  // `fail` is rebuilt by ToolPanel on every render; depending on it would
   // re-run this effect after its own message update causes that render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (status.error) flash(status.error);
+    if (status.error) fail(status.error);
   }, [status.error]);
 
   const st = status.data;
@@ -30,16 +32,18 @@ function CommandHelper({ flash }: ToolCtx) {
     void api
       .tool<Status>("command-helper", "set", { on: v })
       .then((s) => (status.set(s), flash(v ? "Command helper is on" : "Command helper is off", "Open a new terminal window to see it")))
-      .catch((e) => flash(errText(e)));
+      .catch(fail);
   const allow = () =>
     void api
       .tool<Status>("command-helper", "allow_scripts")
       .then(status.set)
-      .catch((e) => flash(errText(e)));
+      .catch(fail);
+
+  const copy = (t: string) => void api.clipCopy(t).then(() => flash("Copied", "Paste it into a terminal to install"), fail);
 
   return (
     <div className="ch">
-      <div className="row">
+      <div className="row sk-card ch-switch">
         <Switch on={on} onChange={toggle} label="Command helper" />
         <span className="grow">
           When you type a command that isn't installed, the terminal says how to get it ({IS_MAC ? "brew" : "winget"}), instead of a bare error.
@@ -59,15 +63,25 @@ function CommandHelper({ flash }: ToolCtx) {
       </pre>
       <div className="search">
         <Search width={15} />
-        <input className="field mono" placeholder="Which package gives… (e.g. jq)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Look up a command" spellCheck={false} />
+        <input className="field mono" placeholder="Which package gives… (e.g. jq)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Look up a command" spellCheck={false} onKeyDown={(e) => e.key === "Enter" && tip && copy(tip)} />
       </div>
+      {!dq && (
+        <div className="row">
+          <span className="faint">Try</span>
+          {EXAMPLES.map((c) => (
+            <button key={c} className="btn ghost sm mono" onClick={() => setQ(c)}>
+              {c}
+            </button>
+          ))}
+        </div>
+      )}
       {tip !== undefined && (
-        <p>
+        <p className="row">
           {tip ? (
             <>
-              <code className="mono">{tip}</code>{" "}
-              <button className="btn ghost sm" onClick={() => void api.clipCopy(tip).then(() => flash("Copied"))}>
-                Copy
+              <code className="mono grow ch-tip">{tip}</code>
+              <button className="btn sm" onClick={() => copy(tip)} title="Copy (Enter)">
+                <Copy /> Copy
               </button>
             </>
           ) : (
@@ -87,8 +101,9 @@ function CommandHelper({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "command-helper",
   name: "Command helper",
-  blurb: "Suggests how to install a command that isn't found.",
+  blurb: "Says how to install a missing command.",
   icon: SquareTerminal,
+  group: "Developer",
   platforms: ["windows", "mac"],
   status: "ready",
   words: ["missing command", "command not found", "winget", "powershell", "brew", "terminal"],

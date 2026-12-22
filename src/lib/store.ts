@@ -21,3 +21,10 @@ export function createStore<T>(initial: T) {
     },
   };
 }
+
+/** Like useState, but the value outlives the screen: work in progress is
+ *  still there after the board closes (it does when the mouse leaves). */
+export function createSession<T>(initial: T) {
+  const store = createStore(initial);
+  return () => [store.use(), store.set] as const;
+}

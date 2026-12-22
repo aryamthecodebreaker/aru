@@ -1,61 +1,50 @@
-import { Pin, PinOff, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
-import { api, errText } from "../../lib/api";
+import { Pin } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../../lib/api";
+import { Spinner } from "../../ui/controls";
 import type { ToolCtx, ToolDef } from "./types";
+import { appName } from "./wk/apps";
 
 export type PinWin = { handle: number; title: string; app: string; pinned: boolean };
 
 /** For the command bar: pin or unpin whatever window is in front. */
 export const pinFront = () => api.tool<PinWin>("pin-on-top", "toggle_front");
 
-function PinOnTop({ flash }: ToolCtx) {
+/** Pinned ones first, then by app and title, so rows don't move about as you
+ *  switch windows. */
+const inOrder = (wins: PinWin[]) =>
+  [...wins].sort((a, b) => Number(b.pinned) - Number(a.pinned) || appName(a.app).localeCompare(appName(b.app)) || a.title.localeCompare(b.title));
+
+function PinOnTop({ fail }: ToolCtx) {
   const [wins, setWins] = useState<PinWin[] | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const load = () =>
-    void api
-      .tool<PinWin[]>("pin-on-top", "windows")
-      .then(setWins)
-      .catch((e) => setErr(errText(e)));
+  const onFail = useRef(fail);
+  onFail.current = fail;
+  const load = () => api.tool<PinWin[]>("pin-on-top", "windows").then(setWins);
   useEffect(() => {
-    load();
-    const t = window.setInterval(load, 3000);
+    load().catch((e) => (setWins([]), onFail.current(e)));
+    const t = window.setInterval(() => void load().catch(() => {}), 3000);
     return () => window.clearInterval(t);
   }, []);
   const toggle = (w: PinWin) =>
     void api
       .tool<PinWin>("pin-on-top", "toggle", { handle: w.handle })
-      .then((r) => {
-        flash(r.pinned ? "Pinned on top" : "Unpinned", r.title);
-        load();
-      })
-      .catch((e) => setErr(errText(e)));
+      .then(load)
+      .catch(fail);
 
   return (
     <div className="pin-tool">
-      <div className="row">
-        <p className="faint grow">Pick a window to keep above all the others. Or open the command bar over any window and type “pin”.</p>
-        <button className="icon-btn" aria-label="Refresh" title="Refresh" onClick={load}>
-          <RefreshCw />
-        </button>
-      </div>
-      {err && <p className="pasteas-err">{err}</p>}
+      <p className="faint">Click a window to keep it above all the others. Or open the command bar over any window and type “pin”.</p>
+      {!wins && <Spinner />}
       <ul className="list pin-list">
-        {(wins ?? []).map((w) => (
-          <li key={w.handle} className={`pin-row ${w.pinned ? "on" : ""}`}>
-            <div className="grow pin-text">
-              <span className="truncate">{w.title}</span>
-              <span className="faint truncate">{w.app}</span>
-            </div>
-            <button className={`btn sm ${w.pinned ? "primary" : ""}`} onClick={() => toggle(w)}>
-              {w.pinned ? (
-                <>
-                  <PinOff /> Unpin
-                </>
-              ) : (
-                <>
-                  <Pin /> Pin on top
-                </>
-              )}
+        {inOrder(wins ?? []).map((w) => (
+          <li key={w.handle}>
+            <button className={`pin-row ${w.pinned ? "on" : ""}`} aria-pressed={w.pinned} onClick={() => toggle(w)}>
+              <Pin aria-hidden />
+              <span className="grow pin-text">
+                <span className="truncate">{w.title}</span>
+                <span className="faint truncate">{appName(w.app)}</span>
+              </span>
+              <span className="faint pin-does">{w.pinned ? "Unpin" : "Pin on top"}</span>
             </button>
           </li>
         ))}
@@ -70,6 +59,7 @@ export const tool: ToolDef = {
   name: "Pin on top",
   blurb: "Keep any window above all the others.",
   icon: Pin,
+  group: "Windows",
   platforms: ["windows"],
   status: "ready",
   words: ["keep window visible", "always on top", "float window", "pin window", "keep on top"],

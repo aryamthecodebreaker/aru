@@ -1,4 +1,4 @@
-import type { FC } from "react";
+import type { FC, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { OS, type Os } from "../../lib/platform";
 import { createStore } from "../../lib/store";
@@ -7,7 +7,18 @@ import type { PanelProps } from "../panels";
 export type ToolPlatform = Os;
 
 /** What a tool gets: panel navigation plus a short message on the notch. */
-export type ToolCtx = PanelProps & { flash: (title: string, body?: string) => void };
+export type ToolCtx = PanelProps & {
+  flash: (title: string, body?: string) => void;
+  /** Something went wrong: same place as `flash`, shown as an error. */
+  fail: (e: unknown) => void;
+};
+
+/** The groups the grid is split into, in order. */
+export const GROUPS = ["Everyday", "Text", "Screen", "Windows", "Keys", "Files", "Developer"] as const;
+export type ToolGroup = (typeof GROUPS)[number];
+
+/** What a tile can look at for its marks. */
+export type ToolState = { s: Record<string, string>; awake: boolean; barKey: string | null };
 
 export type ToolDef = {
   /** Kebab-case. The file is ./<id>.tsx; native code is src-tauri/src/tools/<id with _>.rs. */
@@ -17,12 +28,21 @@ export type ToolDef = {
   /** One line under the name. */
   blurb: string;
   icon: LucideIcon;
+  group: ToolGroup;
   /** Where it works. Tiles say "Windows only" / "Mac only" when it's one. */
   platforms: ToolPlatform[];
   /** "soon" tiles are greyed out and stay out of the command bar. */
   status: "ready" | "soon";
   /** Extra words that find it in the command bar and the panel's search. */
   words?: string[];
+  /** Whether it's working in the background right now (the tile says "On"). */
+  isOn?: (state: ToolState) => boolean;
+  /** A small mark beside the name, like the last colour picked. */
+  mark?: (state: ToolState) => ReactNode;
+  /** The keys that open it from anywhere, shown on the tile. */
+  shortcut?: (state: ToolState) => string | null;
+  /** Files dropped on the notch while it's open go to it, not to the Shelf. */
+  takesFiles?: boolean;
   /** Pick one way to open it:
    *  Comp: its own screen inside the Tools panel (with a Back button), */
   Comp?: FC<ToolCtx>;
@@ -45,3 +65,7 @@ export const listedHere = (t: ToolDef) => OS !== "linux" || runsHere(t);
 
 /** The tool the Tools panel shows (null = the grid). The command bar sets it. */
 export const openTool = createStore<string | null>(null);
+
+/** Files dropped on the notch for the file tool that's open, until its
+ *  PathPicker (files/shared.tsx) takes them. */
+export const toolFiles = createStore<string[]>([]);

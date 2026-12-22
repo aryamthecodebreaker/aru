@@ -1,8 +1,10 @@
-import { ArrowRight, Replace, Undo2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowRight, Replace, Undo2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Notice, Seg, Spinner, Switch } from "../../ui/controls";
 import { useJsonSetting } from "../../lib/hooks";
-import { errText, ft, PathPicker } from "./files/shared";
+import { createSession } from "../../lib/store";
+import { changedPart } from "./files/names";
+import { errText, ft, PathPicker, PickArea } from "./files/shared";
 import type { ToolCtx, ToolDef } from "./types";
 
 // Owner: thread "Build file tools". Native side: src-tauri/src/tools/bulk_rename.rs.
@@ -25,6 +27,23 @@ type Outcome = { renamed: Done[]; failed: [string, string][] };
 
 const DEFAULTS: Opts = { find: "", replace: "", regex: false, match_case: false, all: true, scope: "name", case: "", number: false, number_start: 1, number_pad: 2 };
 
+const usePaths = createSession<string[]>([]);
+/** What's typed now; null until something changes, so the last used options show. */
+const useOpts = createSession<Opts | null>(null);
+const useLast = createSession<Outcome | null>(null);
+
+/** The new name with the part that differs from the old one lit. */
+function NewName({ from, to }: { from: string; to: string }) {
+  const [a, b] = changedPart(from, to);
+  return (
+    <span className="truncate" title={to}>
+      {to.slice(0, a)}
+      <mark>{to.slice(a, b)}</mark>
+      {to.slice(b)}
+    </span>
+  );
+}
+
 function Toggle({ on, set, label }: { on: boolean; set: (v: boolean) => void; label: string }) {
   return (
     <label className="row ft-toggle">
@@ -35,15 +54,24 @@ function Toggle({ on, set, label }: { on: boolean; set: (v: boolean) => void; la
 }
 
 function BulkRename({ flash }: ToolCtx) {
-  const [paths, setPaths] = useState<string[]>([]);
+  const [paths, setPaths] = usePaths();
   const [saved, setSaved] = useJsonSetting<Opts>("tool.bulk-rename.opts", DEFAULTS);
-  const [o, setO] = useState<Opts>({ ...DEFAULTS, ...saved });
+  const [typed, setTyped] = useOpts();
+  // Same object until something changes: the preview below depends on it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const o = useMemo<Opts>(() => ({ ...DEFAULTS, ...saved, ...typed }), [JSON.stringify(saved), typed]);
   const [inside, setInside] = useState(false);
   const [plan, setPlan] = useState<PlanItem[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [last, setLast] = useState<Outcome | null>(null);
-  const set = <K extends keyof Opts>(k: K, v: Opts[K]) => setO((x) => ({ ...x, [k]: v }));
+  const [last, setLast] = useLast();
+  const find = useRef<HTMLInputElement>(null);
+  const set = <K extends keyof Opts>(k: K, v: Opts[K]) => setTyped({ ...o, [k]: v });
+  // Files in: the next thing is what to find.
+  const some = paths.length > 0;
+  useEffect(() => {
+    if (some) find.current?.focus();
+  }, [some]);
 
   // Live preview, a moment after typing stops.
   useEffect(() => {
@@ -108,9 +136,18 @@ function BulkRename({ flash }: ToolCtx) {
 
   return (
     <div className="ft ft-rename">
-      <PathPicker paths={paths} onChange={setPaths} />
+      <PathPicker paths={paths} onChange={setPaths}>
+        {last && last.renamed.length > 0 && (
+          <button className="btn sm ghost" onClick={undo} disabled={busy} title={`Put back ${last.renamed.length} old names`}>
+            <Undo2 /> Undo
+          </button>
+        )}
+        <button className="btn sm primary" onClick={apply} disabled={busy || changing === 0}>
+          {busy ? <Spinner size={14} /> : <Replace />} Rename {changing || ""}
+        </button>
+      </PathPicker>
       <div className="ft-grid2">
-        <input className="field" placeholder={o.regex ? "Find (regular expression)" : "Find"} value={o.find} onChange={(e) => set("find", e.target.value)} aria-label="Find" spellCheck={false} />
+        <input ref={find} className="field" placeholder={o.regex ? "Find (regular expression)" : "Find"} value={o.find} onChange={(e) => set("find", e.target.value)} aria-label="Find" spellCheck={false} />
         <input className="field" placeholder="Replace with ({n} = number)" value={o.replace} onChange={(e) => set("replace", e.target.value)} aria-label="Replace with" spellCheck={false} />
       </div>
       <div className="row wrap ft-opts">
@@ -118,6 +155,12 @@ function BulkRename({ flash }: ToolCtx) {
         <Toggle on={o.match_case} set={(v) => set("match_case", v)} label="Match case" />
         <Toggle on={o.all} set={(v) => set("all", v)} label="Every match" />
         <Toggle on={inside} set={setInside} label="Files inside folders" />
+        <span className="grow" />
+        {plan.length > 0 && (
+          <span className={blocked ? "err" : "faint"} role="status">
+            {changing} of {plan.length} will change{blocked ? `, ${blocked} can't` : ""}
+          </span>
+        )}
       </div>
       <div className="row wrap ft-opts">
         <Seg label="Apply to" value={o.scope} onChange={(v) => set("scope", v)} options={[{ value: "name", label: "Name" }, { value: "ext", label: "Extension" }, { value: "both", label: "Both" }]} />
@@ -143,36 +186,24 @@ function BulkRename({ flash }: ToolCtx) {
         </Notice>
       )}
       {paths.length === 0 ? (
-        <div className="dropzone">
-          <Replace width={26} height={26} />
-          <p>Add files or a folder, then type what to find and what to put instead.</p>
-          <p className="faint">You see every new name before anything changes, and you can undo it.</p>
-        </div>
+        <PickArea icon={Replace} paths={paths} onChange={setPaths} title="Click to pick files, or drop them on the notch." hint="You see every new name before anything changes, and you can undo it." />
       ) : (
         <ul className="list ft-scroll ft-rename-list">
           {shown.map((p) => (
             <li key={p.from} className={`ft-rename-row ${p.problem ? "bad" : p.changed ? "on" : ""}`} title={p.problem ?? p.from}>
               <span className="truncate">{p.name_from}</span>
               <ArrowRight width={13} className="faint" />
-              <span className="truncate">{p.problem ? p.problem : p.name_to}</span>
+              {p.problem ? <span className="truncate">{p.problem}</span> : <NewName from={p.name_from} to={p.name_to} />}
+              {!inside && (
+                <button className="icon-btn" aria-label={`Leave out ${p.name_from}`} title="Leave this one out" onClick={() => setPaths(paths.filter((x) => x !== p.from))}>
+                  <X />
+                </button>
+              )}
             </li>
           ))}
           {plan.length > shown.length && <li className="faint">…and {plan.length - shown.length} more</li>}
         </ul>
       )}
-      <div className="row">
-        <span className="faint grow">
-          {plan.length ? `${changing} of ${plan.length} will change${blocked ? `, ${blocked} can't` : ""}` : ""}
-        </span>
-        {last && last.renamed.length > 0 && (
-          <button className="btn sm ghost" onClick={undo} disabled={busy}>
-            <Undo2 /> Undo
-          </button>
-        )}
-        <button className="btn sm primary" onClick={apply} disabled={busy || changing === 0}>
-          {busy ? <Spinner size={14} /> : <Replace />} Rename {changing || ""}
-        </button>
-      </div>
     </div>
   );
 }
@@ -180,10 +211,12 @@ function BulkRename({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "bulk-rename",
   name: "Bulk rename",
-  blurb: "Rename many files at once with find and replace.",
+  blurb: "Rename many files in one go.",
   icon: Replace,
+  group: "Files",
   platforms: ["windows", "mac", "linux"],
   status: "ready",
+  takesFiles: true,
   words: ["rename multiple files", "power rename", "rename files", "regex", "batch rename", "number files"],
   Comp: BulkRename,
 };

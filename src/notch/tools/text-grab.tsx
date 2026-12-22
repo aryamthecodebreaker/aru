@@ -1,6 +1,7 @@
-import { Copy, ScanText } from "lucide-react";
+import { ScanText, Trash2, WrapText } from "lucide-react";
 import { useState } from "react";
 import { api, errText } from "../../lib/api";
+import { relative } from "../../lib/format";
 import { useJsonSetting } from "../../lib/hooks";
 import { IS_MAC } from "../../lib/platform";
 import type { ToolCtx, ToolDef } from "./types";
@@ -25,30 +26,40 @@ export async function grabText(flash: ToolCtx["flash"]): Promise<string | null> 
   }
 }
 
-function TextGrab({ flash }: ToolCtx) {
+function TextGrab({ flash, fail }: ToolCtx) {
   const [recent, setRecent] = useJsonSetting<Recent[]>("tool.text-grab.recent", []);
   const [busy, setBusy] = useState(false);
   const go = async () => {
     setBusy(true);
     const t = await grabText(flash);
     setBusy(false);
-    if (t) void setRecent([{ text: t, at: Date.now() }, ...recent.filter((r) => r.text !== t)].slice(0, 10));
+    if (t) void setRecent([{ text: t, at: Date.now() }, ...recent.filter((r) => r.text !== t)].slice(0, 10)).catch(fail);
   };
+  const copy = (text: string, how: string) => void api.clipCopy(text).then(() => flash("Copied", how), fail);
   return (
     <div className="grab-tool">
-      <div className="row">
+      <div className="sk-card grab-go">
         <button className="btn primary" onClick={() => void go()} disabled={busy}>
           <ScanText /> {busy ? "Drag a box around the text…" : "Grab text from the screen"}
         </button>
-        <span className="faint grow">Esc cancels. The text lands on your clipboard. Or type “grab text” in the command bar.</span>
+        <span className="faint grow">Works on pictures, videos and PDFs. Esc cancels. Or type “grab text” in the command bar.</span>
       </div>
       {IS_MAC && <p className="faint">The first time, macOS asks to let Aru record the screen. Allow it, then try again.</p>}
+      {recent.length === 0 && <p className="muted">The text goes straight to your clipboard, and your last ten grabs stay here to copy again.</p>}
       <ul className="list grab-list">
         {recent.map((r) => (
-          <li key={r.at} className="pin-row">
-            <pre className="grow grab-text">{r.text}</pre>
-            <button className="icon-btn" aria-label="Copy again" title="Copy again" onClick={() => void api.clipCopy(r.text).then(() => flash("Copied"))}>
-              <Copy />
+          <li key={r.at} className="grab-row">
+            <button className="grow" onClick={() => copy(r.text, "Ready to paste")} title="Click to copy">
+              <span className="grab-text">{r.text}</span>
+              <span className="faint">{relative(r.at)}</span>
+            </button>
+            {/\n/.test(r.text) && (
+              <button className="icon-btn" aria-label="Copy as one line" title="Copy as one line" onClick={() => copy(r.text.replace(/\s+/g, " ").trim(), "As one line, ready to paste")}>
+                <WrapText />
+              </button>
+            )}
+            <button className="icon-btn" aria-label="Remove" title="Remove" onClick={() => void setRecent(recent.filter((x) => x !== r)).catch(fail)}>
+              <Trash2 />
             </button>
           </li>
         ))}
@@ -60,8 +71,9 @@ function TextGrab({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "text-grab",
   name: "Text grab",
-  blurb: "Drag a box over anything on screen and copy its text.",
+  blurb: "Copy words from anything on screen.",
   icon: ScanText,
+  group: "Text",
   platforms: ["windows", "mac"],
   status: "ready",
   words: ["copy text from image", "ocr", "grab text", "copy text from screen", "text extractor", "screenshot text", "read text"],
