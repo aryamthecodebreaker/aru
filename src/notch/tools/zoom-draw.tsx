@@ -1,6 +1,11 @@
 import { ZoomIn } from "lucide-react";
 import { act, ShortcutRow, useStatus, type KeyStatus } from "./screen-kit";
+import { IS_MAC } from "../../lib/platform";
 import type { ToolCtx, ToolDef } from "./types";
+
+// Undo and copy use Cmd on a Mac (the handler accepts Cmd or Ctrl there). Box and arrow
+// drawing check ctrlKey only, so they stay Ctrl on every platform.
+const CMD = IS_MAC ? "Cmd" : "Ctrl";
 
 function ZoomScreen({ flash }: ToolCtx) {
   const st = useStatus<{ shortcut: KeyStatus }>("zoom-draw");
@@ -22,7 +27,7 @@ function ZoomScreen({ flash }: ToolCtx) {
           Colours <kbd>R</kbd> <kbd>G</kbd> <kbd>B</kbd> <kbd>Y</kbd> <kbd>O</kbd> <kbd>P</kbd> <kbd>W</kbd> <kbd>K</kbd> · <kbd>[</kbd> <kbd>]</kbd> pen size
         </li>
         <li>
-          <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>E</kbd> clear · <kbd>Ctrl</kbd>+<kbd>C</kbd> copy picture · <kbd>Esc</kbd> or right-click to finish
+          <kbd>{CMD}</kbd>+<kbd>Z</kbd> undo · <kbd>E</kbd> clear · <kbd>{CMD}</kbd>+<kbd>C</kbd> copy picture · <kbd>Esc</kbd> or right-click to finish
         </li>
       </ul>
     </div>

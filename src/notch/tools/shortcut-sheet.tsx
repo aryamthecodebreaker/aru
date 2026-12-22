@@ -93,7 +93,7 @@ function ShortcutSheet({ flash }: ToolCtx) {
 export const tool: ToolDef = {
   id: "shortcut-sheet",
   name: "Shortcut cheat sheet",
-  blurb: "See the keyboard shortcuts for Windows and your apps.",
+  blurb: IS_MAC ? "See the keyboard shortcuts for macOS and your apps." : "See the keyboard shortcuts for Windows and your apps.",
   icon: BookKey,
   platforms: ["windows", "mac"],
   status: "ready",

@@ -126,7 +126,7 @@ function FileInUse({ flash }: ToolCtx) {
                   </button>
                 )
               ) : (
-                <span className="faint" title="Windows services and system processes can't be ended from here">
+                <span className="faint" title={`${IS_MAC || IS_LINUX ? "System services and processes" : "Windows services and system processes"} can't be ended from here`}>
                   System
                 </span>
               )}

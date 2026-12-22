@@ -4,6 +4,7 @@
 // interactive for the ruler, zoom and draw, cursor jump and window crop.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errText, on } from "../lib/api";
+import { IS_MAC } from "../lib/platform";
 import { clamp, findEdges, rectOf, screenToImage, toGlobal, toLocal, viewOrigin, type Mon } from "./geometry";
 
 type Mode = { kind: "none" } | { kind: "ruler" } | { kind: "zoom" } | { kind: "jump" } | { kind: "crop"; x: number; y: number; w: number; h: number; title: string };
@@ -449,8 +450,8 @@ function Zoom({ mon }: { mon: Mon }) {
       {flash && <Hint>{flash}</Hint>}
       {hint && !flash && (
         <Hint>
-          Scroll or ↑↓ to zoom · drag to draw (Shift line, Ctrl box, Ctrl+Shift arrow) · T text · R G B Y O P W K colour · [ ] size · Ctrl+Z undo · E clear ·
-          Ctrl+C copy · Esc done
+          Scroll or ↑↓ to zoom · drag to draw (Shift line, Ctrl box, Ctrl+Shift arrow) · T text · R G B Y O P W K colour · [ ] size · {IS_MAC ? "Cmd" : "Ctrl"}+Z undo · E clear ·
+          {IS_MAC ? "Cmd" : "Ctrl"}+C copy · Esc done
         </Hint>
       )}
       <div className="ovl-zoom-chip">
