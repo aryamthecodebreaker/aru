@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Subscription } from "./api";
-import { subLine } from "./subs";
+import { monthlyLine, monthlyTotals, subLine } from "./subs";
 
 const now = Date.UTC(2026, 0, 1, 12);
 const fixture: Subscription = {
@@ -28,5 +28,22 @@ describe("subLine", () => {
 
   it("reports possible repeats without asserting a period or forecasting a charge", () => {
     expect(subLine({ ...fixture, basis: "possible" }, now)).toBe("Possible repeat purchase · 2 charges");
+  });
+});
+
+describe("monthlyTotals", () => {
+  const plan = (amount_minor: number, currency: string, more: Partial<Subscription> = {}): Subscription => ({ ...fixture, amount_minor, currency, ...more });
+
+  it("adds each currency on its own, with yearly plans spread over 12 months", () => {
+    const list = [plan(2000, "USD"), plan(189900, "INR"), plan(120000, "INR", { period: "year" })];
+    expect(monthlyTotals(list)).toEqual([
+      { currency: "USD", amount_minor: 2000 },
+      { currency: "INR", amount_minor: 199900 },
+    ]);
+    expect(monthlyLine(list)).toBe("about $20 + ₹1,999 a month");
+  });
+
+  it("leaves out possible repeats", () => {
+    expect(monthlyLine([plan(2000, "USD", { basis: "possible" })])).toBe("");
   });
 });

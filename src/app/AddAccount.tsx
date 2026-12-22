@@ -95,10 +95,12 @@ export function AddAccount({
   // other way, one click away.
   const [way, setWay] = useState<"google" | "password">("google");
   const google = gmail && way === "google";
+  // One thing at a time: the password steps depend on whose address it is.
+  const ask = emailOk && !google;
   // Pick the app password up from the clipboard as soon as it's copied.
   // Keep watching after a picked-up password was refused, so copying the
   // right one next replaces it and connects.
-  const watching = !google && !busy && (!password || (picked && !!err));
+  const watching = ask && !busy && (!password || (picked && !!err));
   useEffect(() => {
     if (!watching) return;
     const t = window.setInterval(() => {
@@ -191,7 +193,7 @@ export function AddAccount({
         </>
       )}
 
-      {!unsupported && !google && (
+      {!unsupported && ask && (
         <>
           {gmail && (
             <button type="button" className="link-btn faint" onClick={() => setWay("google")}>
@@ -263,11 +265,11 @@ export function AddAccount({
       )}
 
       {err && !google && <Notice>{err}</Notice>}
-      {!google && (
+      {!google && (ask || onCancel) && (
         <div className="row">
-          <button className="btn primary" disabled={!emailOk || !password.trim() || busy || !!unsupported}>
+          {ask && <button className="btn primary" disabled={!emailOk || !password.trim() || busy || !!unsupported}>
             {busy ? <Spinner /> : null} {busy ? "Checking…" : "Connect"}
-          </button>
+          </button>}
           {onCancel && (
             <button type="button" className="btn ghost" onClick={onCancel}>
               Cancel

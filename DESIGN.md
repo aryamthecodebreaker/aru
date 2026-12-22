@@ -207,7 +207,7 @@ A near-black neutral ladder with one amber voice for live readings and one quiet
 
 The notch is a fixed-size housing centered (or offset beside Numa) at the top edge; its size animates between states over 320ms on the expo-out ease, never via scale. The open board is a three-row grid (44px head, scrolling body padded 14px 16px, 44px dock) separated by hairlines. Board content sits in bays on grids with 8-10px gaps (Home: four columns, two rows).
 
-The main window is a two-column grid (196px rail, fluid view) under a 36px title bar. Views open with a 60px head padded 0 24px, then hairline-separated regions; Inbox is three panes (220px accounts, 320-400px list, fluid reader). Spacing steps are 2, 6, 8, 10, 14, 16 and 24px; 2px is the gap between list rows and rail items. Long text caps at 44ch in empty states.
+The main window is a two-column grid (196px rail, fluid view) under a 36px title bar. Views open with a 60px head padded 0 24px, then hairline-separated regions; Inbox is three panes (200px accounts, 326-380px list, fluid reader). Settings is a 176px list of its groups beside one 760px column. Under 1120px the rail keeps only its icons (56px). Lists sorted by date (mail, transactions) sit under Ink 3 day headings; mail's stay in view while their rows scroll by. Spacing steps are 2, 6, 8, 10, 14, 16 and 24px; 2px is the gap between list rows and rail items. Long text caps at 44ch in empty states.
 
 ## Elevation & Depth
 
@@ -255,7 +255,7 @@ Small, consistent corners: 6px on controls, rows and dock buttons; 10px on bays,
 
 ### Navigation
 - **Dock (notch):** a centered row of 32px icon buttons, Ink 3 at rest, Panel 2 on hover; the current panel's icon is Ink with a 12x2px Ink bar under it. A 5px amber lamp sits on an icon whose panel has something live (an agent waiting, a timer running, a sound playing). An apps button opens a seven-column tile grid; the chosen tile gets an Ink 3 border and Ink icon.
-- **Rail (main window):** 34px rows with 17px icons, Ink 2; hover on Panel, current on Panel 2 with Ink text and icon; unread counts in amber 12px/700 (live).
+- **Rail (main window):** 34px rows with 17px icons, Ink 2; hover on Panel, current on Panel 2 with Ink text and icon and a 2px Ink bar at its left; unread counts in amber 12px/700 (live).
 
 ### Colour wave (opt-in exception)
 The one place colour beyond amber and red is allowed, because people asked for it and switch it on themselves (`notch.wave`, off by default). Rivers of amber, coral, pink, violet, blue and cyan flow round the inside of the housing's rim, like water along a bank. The layer sits under every face, so readings, bays and controls always paint over it and keep every rule above; it shows only in the dark margins. Two conic layers turn against each other on the compositor: smoothly while the notch is in use, in slow steps (2 frames a second) at rest; reduced motion holds them still, and they fade out while the housing grows or folds.

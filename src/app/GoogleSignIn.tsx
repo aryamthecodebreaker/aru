@@ -160,6 +160,9 @@ export function GoogleKeyGuide({ email, onSaved }: { email: string; onSaved: () 
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const step = STEPS[n];
+  // Until the step's page has been opened, opening it is the thing to do;
+  // after that, moving on is.
+  const [visited, setVisited] = useState(-1);
   const last = n === STEPS.length - 1;
 
   useEffect(() => localStorage.setItem(STEP_KEY, String(n)), [n]);
@@ -222,12 +225,17 @@ export function GoogleKeyGuide({ email, onSaved }: { email: string; onSaved: () 
       <p className="faint srow-h">{step.body(email.trim())}</p>
       <div className="row">
         {step.url && (
-          <button type="button" className="btn primary sm" onClick={() => void openUrl(consoleFor(step.url!, email)).catch(() => undefined)}>
+          <button type="button" className={`btn sm ${visited === n ? "" : "primary"}`}
+            onClick={() => {
+              setVisited(n);
+              void openUrl(consoleFor(step.url!, email)).catch(() => undefined);
+            }}
+          >
             Open this page <ExternalLink />
           </button>
         )}
         {!last && (
-          <button type="button" className="btn sm" onClick={() => setN(n + 1)}>
+          <button type="button" className={`btn sm ${visited === n ? "primary" : ""}`} onClick={() => setN(n + 1)}>
             Done, next step
           </button>
         )}

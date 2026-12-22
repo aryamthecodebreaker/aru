@@ -25,7 +25,8 @@ const NAV: { id: string; label: string; icon: LucideIcon }[] = [
 ];
 
 /** Routes are plain strings so the notch can deep-link: "inbox:all",
- *  "inbox:you@gmail.com", "calendar", "money", "settings". */
+ *  "inbox:you@gmail.com", "inbox:you@gmail.com#<message id>", "calendar",
+ *  "money", "settings". */
 export function App() {
   // The window is made on demand, so the notch's deep link arrives as
   // `?view=` when it opens and as a "navigate" event once it exists.
@@ -39,9 +40,11 @@ export function App() {
     if (new URLSearchParams(location.search).get("view") === "setup") setupOpen.set(true);
   }, []);
   const [section, arg = ""] = splitRoute(route);
+  const [account, message = null] = arg.split("#");
   const unread = usePoll(() => api.mailUnread(), 120_000);
   useEvent<Unread[]>("mail:unread", (u) => unread.set(u));
   const total = unreadTotal(unread.data ?? []);
+  const count = (acct: string, by: number) => unread.set((unread.data ?? []).map((u) => (u.account === acct ? { ...u, primary: Math.max(0, u.primary + by) } : u)));
 
   // First run: the tour opens once, until it's finished or skipped. Read
   // straight from Rust so it never flashes open before settings load.
@@ -54,6 +57,18 @@ export function App() {
       .catch(() => {});
   }, []);
   const setup = setupOpen.use();
+
+  // Ctrl+1 to Ctrl+6 (Command on a Mac) switch sections, in the rail's order.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const n = NAV[Number(e.key) - 1];
+      if (!n || !(IS_MAC ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || document.querySelector("[role=dialog]")) return;
+      e.preventDefault();
+      setRoute(routeFor(n.id));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   // After the tour, the email setup guide only if the user chose "Connect
   // email" (and has no account yet). Skip, Esc and Done just close it.
   const closeTour = (wantSetup?: boolean) => {
@@ -70,12 +85,14 @@ export function App() {
     <div className="app">
       <TitleBar />
       <nav className="rail" aria-label="Sections" inert={tour || setup}>
-        {NAV.map((n) => (
+        {NAV.map((n, i) => (
           <button
             key={n.id}
             className={`rail-btn ${section === n.id ? "on" : ""}`}
             aria-current={section === n.id ? "page" : undefined}
-            onClick={() => setRoute(n.id === "inbox" ? "inbox:all" : n.id)}
+            aria-label={n.id === "inbox" && total > 0 ? `${n.label}, ${total} unread` : n.label}
+            title={`${n.label} (${IS_MAC ? "⌘" : "Ctrl+"}${i + 1})`}
+            onClick={() => setRoute(routeFor(n.id))}
           >
             <n.icon aria-hidden />
             <span className="grow">{n.label}</span>
@@ -84,7 +101,7 @@ export function App() {
         ))}
       </nav>
       <main className="view" inert={tour || setup} aria-label={NAV.find((item) => item.id === section)?.label}>
-        {section === "inbox" && <InboxView account={arg || "all"} unread={unread.data ?? []} onAccount={(a) => setRoute(`inbox:${a}`)} goSettings={() => setRoute("settings")} />}
+        {section === "inbox" && <InboxView account={account || "all"} message={message} unread={unread.data ?? []} onCount={count} onAccount={(a) => setRoute(`inbox:${a}`)} goSettings={() => setRoute("settings")} />}
         {section === "calendar" && <CalendarView goSettings={() => setRoute("settings")} />}
         {section === "money" && <MoneyView goSettings={() => setRoute("settings")} />}
         {section === "usage" && <UsageView />}

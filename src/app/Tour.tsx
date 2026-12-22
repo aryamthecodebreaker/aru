@@ -25,6 +25,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { useEvent } from "../lib/hooks";
 import { createStore } from "../lib/store";
+import { prettyHotkey } from "../notch/command";
 import { Led } from "../ui/Led";
 
 /** Open from anywhere (Settings has "Show the tour again"). */
@@ -95,7 +96,7 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
   useEffect(() => {
     api
       .commandStatus()
-      .then((c) => setHotkey(c.active ? pretty(c.active) : null))
+      .then((c) => setHotkey(c.active ? prettyHotkey(c.active) : null))
       .catch(() => {});
   }, []);
 
@@ -277,16 +278,16 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
             {i + 1} / {steps.length}
           </span>
         </header>
-        <div className="tour-body">
+        <div className="tour-body" key={step.id}>
           <h2 id="tour-title">{step.title}</h2>
           {step.body}
         </div>
         <footer className="tour-foot">
-          <div className="tour-dots" aria-hidden>
+          <nav className="tour-dots" aria-label="Tour steps">
             {steps.map((s, n) => (
-              <i key={s.id} className={n === i ? "on" : n < i ? "past" : ""} />
+              <button key={s.id} className={n === i ? "on" : n < i ? "past" : ""} aria-label={`Step ${n + 1}: ${s.title}`} aria-current={n === i ? "step" : undefined} title={s.title} onClick={() => setI(n)} />
             ))}
-          </div>
+          </nav>
           <span className="grow" />
           {!last && (
             <button className="btn ghost" onClick={() => onClose(false)}>
@@ -317,13 +318,6 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
     </div>
   );
 }
-
-/** "win+alt+space" -> "Win+Alt+Space". */
-const pretty = (h: string) =>
-  h
-    .split("+")
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join("+");
 
 function List({ rows }: { rows: [LucideIcon, string, string][] }) {
   return (
