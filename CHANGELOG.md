@@ -17,6 +17,8 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Share mouse is harder to break into.** Guessing a pairing code is now far slower, and a computer no longer answers a caller that hasn't proved it knows the code. **Update Aru on both computers**: this version can't pair with older ones. Keys like the arrows and right Ctrl no longer stay stuck when the link drops.
 - Switching Snippets, Key remapper, Window hopper or Share mouse on and off quickly can't leave a second copy running. Window layouts recovers if a window closes while you drag it, and the colour picker no longer reports white where the screen can't be read.
 - On Mac, Aru leaves key mappings you made with `hidutil` alone unless you add a rule in Key remapper.
+- Now playing picks up a cover that arrives late, and on Mac a line break in a song's name no longer mixes up the details. On Linux, an app with several sounds gets one volume slider.
+- End task checks every process first, so a refusal never comes after some have already ended. Switching a startup app off on Linux leaves its menu entries as they were.
 
 ## [0.3.18](docs/releases/v0.3.18.md)
 

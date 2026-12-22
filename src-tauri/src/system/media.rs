@@ -49,11 +49,23 @@ pub struct Tracker {
     last: Option<NowPlaying>,
     last_at: Option<std::time::Instant>,
     last_key: String,
-    art: std::collections::VecDeque<(String, Option<String>)>,
+    art: std::collections::VecDeque<Art>,
     alerted: std::collections::VecDeque<(String, std::time::Instant)>,
 }
 
+/// A track's cover, as far as it's known.
+struct Art {
+    key: String,
+    data: Option<String>,
+    tries: u32,
+    at: std::time::Instant,
+}
+
 const ART_KEEP: usize = 4;
+/// Some players name the track before its cover is ready, so a missing one is
+/// asked for a few more times, then left alone.
+const ART_TRIES: u32 = 3;
+const ART_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 const SEEK_SECS: f64 = 3.0;
 const ALERT_AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -69,18 +81,24 @@ impl Tracker {
         let mut out = Step::default();
         let np = probe.map(|mut n| {
             let key = n.track_key();
-            let art = match self.art.iter().find(|(k, _)| *k == key) {
-                Some((_, a)) => a.clone(),
+            n.art = match self.art.iter_mut().find(|a| a.key == key) {
+                Some(a) => {
+                    if a.data.is_none() && a.tries < ART_TRIES && now.duration_since(a.at) >= ART_RETRY {
+                        a.data = read_art();
+                        a.tries += 1;
+                        a.at = now;
+                    }
+                    a.data.clone()
+                }
                 None => {
-                    let a = read_art();
+                    let data = read_art();
                     if self.art.len() >= ART_KEEP {
                         self.art.pop_front();
                     }
-                    self.art.push_back((key, a.clone()));
-                    a
+                    self.art.push_back(Art { key, data: data.clone(), tries: 1, at: now });
+                    data
                 }
             };
-            n.art = art;
             n
         });
         let key = np.as_ref().map(NowPlaying::track_key).unwrap_or_default();
@@ -242,13 +260,13 @@ mod imp {
     }
 }
 
-/// One field per line, as the AppleScripts below print them:
+/// Fields as the AppleScripts below print them, with a separator no title has:
 /// title, artist, album, state, position (s), duration (s), artwork URL.
 /// Numbers may use a decimal comma, depending on the Mac's region.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_mac_track(app: &str, out: &str) -> Option<NowPlaying> {
-    let f: Vec<&str> = out.lines().map(str::trim).collect();
-    let title = f.first().copied().unwrap_or("").to_string();
+    let f: Vec<String> = out.split('\u{1f}').map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    let title = f.first().cloned().unwrap_or_default();
     if title.is_empty() || title == "missing value" {
         return None;
     }
@@ -259,7 +277,7 @@ pub fn parse_mac_track(app: &str, out: &str) -> Option<NowPlaying> {
         artist: text(1),
         album: text(2),
         app: app.to_string(),
-        playing: f.get(3).is_some_and(|s| *s == "playing"),
+        playing: f.get(3).is_some_and(|s| s == "playing"),
         art: Some(text(6)).filter(|u| u.starts_with("https://")),
         position_s: num(4),
         duration_s: num(5).filter(|d| *d > 0.0),
@@ -291,7 +309,8 @@ mod imp {
             "tell application \"{app}\"\n\
              if player state is stopped then return \"\"\n\
              set t to current track\n\
-             return (name of t) & linefeed & (artist of t) & linefeed & (album of t) & linefeed & (player state as string) & linefeed & (player position as string) & linefeed & ({dur} as string) & linefeed & ({art})\n\
+             set s to character id 31\n\
+             return (name of t) & s & (artist of t) & s & (album of t) & s & (player state as string) & s & (player position as string) & s & ({dur} as string) & s & ({art})\n\
              end tell"
         )
     }
@@ -505,12 +524,12 @@ mod tests {
 
     #[test]
     fn mac_tracks() {
-        let out = "Song\nSinger\nRecord\nplaying\n12,5\n200.0\nhttps://i.scdn.co/image/x\n";
+        let out = "Song\u{1f}Singer\u{1f}Record\nTwo\u{1f}playing\u{1f}12,5\u{1f}200.0\u{1f}https://i.scdn.co/image/x\n";
         let np = parse_mac_track("Spotify", out).unwrap();
         assert_eq!((np.title.as_str(), np.artist.as_str(), np.playing), ("Song", "Singer", true));
-        assert_eq!((np.position_s, np.duration_s), (Some(12.5), Some(200.0)));
+        assert_eq!((np.album.as_str(), np.position_s, np.duration_s), ("Record Two", Some(12.5), Some(200.0)));
         assert_eq!(np.art.as_deref(), Some("https://i.scdn.co/image/x"));
-        let music = parse_mac_track("Apple Music", "Song\nmissing value\nAlbum\npaused\n3\n180\n").unwrap();
+        let music = parse_mac_track("Apple Music", "Song\u{1f}missing value\u{1f}Album\u{1f}paused\u{1f}3\u{1f}180\u{1f}\n").unwrap();
         assert_eq!((music.artist.as_str(), music.playing, music.art), ("", false, None));
         assert!(parse_mac_track("Spotify", "").is_none());
     }
@@ -571,6 +590,18 @@ mod tests {
     }
 
     #[test]
+    fn tracker_picks_up_a_late_cover() {
+        let mut t = Tracker::default();
+        let t0 = std::time::Instant::now();
+        t.step(Some(track("One", 10.0)), || None, t0);
+        let art = || Some("data:image/png;base64,AAAA".to_string());
+        assert_eq!(t.step(Some(track("One", 11.0)), art, t0 + ART_RETRY / 5), Step::default());
+        let s = t.step(Some(track("One", 15.0)), art, t0 + ART_RETRY);
+        assert!(s.emit.unwrap().unwrap().art.is_some());
+        assert!(s.alert.is_none());
+    }
+
+    #[test]
     fn tracker_flipping_sessions_reads_art_once_and_alerts_once() {
         use std::time::{Duration, Instant};
         let mut t = Tracker::default();
@@ -586,7 +617,7 @@ mod tests {
             let s = t.step(Some(track(name, 5.0)), art, t0 + Duration::from_secs(i));
             alerts += s.alert.is_some() as u32;
         }
-        assert_eq!(reads.get(), 2, "one picture read per track");
+        assert_eq!(reads.get(), 2 * ART_TRIES, "a missing picture is asked for a few times, not every second");
         assert_eq!(alerts, 2, "each track pops the pill once a minute at most");
         // Nothing playing any more: sent once.
         assert!(t.step(None, art, t0 + Duration::from_secs(60)).emit == Some(None));

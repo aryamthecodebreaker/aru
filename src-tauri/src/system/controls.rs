@@ -20,7 +20,7 @@ pub fn keep_awake(minutes: i64) {
     let v = match minutes {
         0 => 0,
         m if m < 0 => -1,
-        m => now() + m * 60,
+        m => now().saturating_add(m.saturating_mul(60)),
     };
     AWAKE_UNTIL.store(v, Ordering::SeqCst);
 }
@@ -75,7 +75,7 @@ pub fn downloads_dir() -> Option<PathBuf> {
 /// Files in `dir` changed in the last `days`, newest first. Partial browser
 /// downloads are skipped.
 pub fn recent_files(dir: &Path, days: u64) -> Vec<Download> {
-    let cutoff = SystemTime::now() - Duration::from_secs(days * 86_400);
+    let cutoff = SystemTime::now().checked_sub(Duration::from_secs(days.saturating_mul(86_400))).unwrap_or(UNIX_EPOCH);
     let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
     let mut out: Vec<Download> = rd
         .filter_map(Result::ok)

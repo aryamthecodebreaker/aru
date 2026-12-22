@@ -141,7 +141,8 @@ jobs:
         id: unsigned-setup
         uses: actions/upload-artifact@v7
         with:
-          name: aru-setup-unsigned
+          # Not "aru-*": publish downloads those, and this has the signed one's file name.
+          name: unsigned-aru-setup
           path: ${{ steps.setup.outputs.path }}
           if-no-files-found: error
 
@@ -463,7 +464,7 @@ jobs:
             echo
             echo "Already have Aru? It updates itself."
           } > notes.md
-          if [[ "$tag" == *-* ]] || grep -qx '### Downloads' "docs/releases/$tag.md" 2>/dev/null; then
+          if [ -f "docs/releases/$tag.md" ] && { [[ "$tag" == *-* ]] || grep -qx '### Downloads' "docs/releases/$tag.md"; }; then
             # Previews and releases with their own download instructions.
             cp "docs/releases/$tag.md" notes.md
           fi

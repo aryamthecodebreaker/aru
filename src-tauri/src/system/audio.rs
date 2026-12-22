@@ -219,7 +219,7 @@ mod imp {
         let muted = parse_yes(&pactl(&["get-sink-mute", "@DEFAULT_SINK@"])?);
         let mic_muted = pactl(&["get-source-mute", "@DEFAULT_SOURCE@"]).ok().map(|o| parse_yes(&o));
         let apps = pactl(&["-f", "json", "list", "sink-inputs"]).ok().map(|j| parse_sink_inputs(&j)).unwrap_or_default();
-        Ok(Mixer { volume, muted, mic_muted, apps: apps.into_iter().map(|(_, a)| a).collect() })
+        Ok(Mixer { volume, muted, mic_muted, apps: one_per_app(apps.into_iter().map(|(_, a)| a)) })
     }
     pub fn set_master(v: f32) -> Result<(), String> {
         let pct = (v.clamp(0.0, 1.0) * 100.0).round() as u32;
@@ -290,6 +290,24 @@ fn parse_wpctl(s: &str) -> Option<(f32, bool)> {
     Some((v, s.contains("[MUTED]")))
 }
 
+/// One row per app. A browser has a stream for each tab, but its slider sets
+/// them all, so show the loudest, playing if any is and muted if all are.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn one_per_app(streams: impl Iterator<Item = AppVolume>) -> Vec<AppVolume> {
+    let mut out: Vec<AppVolume> = vec![];
+    for a in streams {
+        match out.iter_mut().find(|o| o.pid == a.pid) {
+            Some(o) => {
+                o.volume = o.volume.max(a.volume);
+                o.active |= a.active;
+                o.muted &= a.muted;
+            }
+            None => out.push(a),
+        }
+    }
+    out
+}
+
 /// `pactl -f json list sink-inputs` -> (sink input index, app).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn parse_sink_inputs(json: &str) -> Vec<(u32, AppVolume)> {
@@ -354,6 +372,14 @@ mod tests {
         assert_eq!(a[0].1.pid, 1234);
         assert_eq!(a[0].1.name, "Firefox");
         assert!((a[0].1.volume - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn one_row_for_an_app_with_several_streams() {
+        let s = |pid, volume, muted, active| AppVolume { pid, name: "App".into(), volume, muted, active };
+        let rows = one_per_app([s(1, 0.2, true, false), s(2, 1.0, false, true), s(1, 0.6, false, true)].into_iter());
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].pid, rows[0].volume, rows[0].muted, rows[0].active), (1, 0.6, false, true));
     }
 
     #[test]
