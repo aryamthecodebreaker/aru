@@ -1,0 +1,41 @@
+# Opens the main window from the notch in the real Windows app and checks that
+# both pages keep answering. See scripts/open_main_smoke.mjs.
+name: Open main window smoke test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/open-main-smoke.yml
+      - scripts/open_main_smoke.mjs
+      - src-tauri/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: open-main-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Open the main window from the notch
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save playwright-core@1
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build aru.exe (debug, bundled interface)
+        run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - name: Open the main window from the notch
+        run: node scripts/open_main_smoke.mjs src-tauri/target/debug/aru.exe
