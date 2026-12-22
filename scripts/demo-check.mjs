@@ -588,6 +588,33 @@ await scenario("F01-fresh-skip-tour", "fresh", async (page) => {
   if (await page.getByText(/app password|add (an )?email|sign in to/i).count()) return "an email sign-in prompt appeared after skipping the tour";
   return "";
 });
+// F02: a button on the notch opens what it names, without an account, and
+// the tour gets out of its way.
+await scenario("F02-new-event-over-tour", "fresh", async (page) => {
+  await page.getByRole("button", { name: /Skip tour/ }).waitFor({ timeout: 3000 });
+  await page.evaluate(() => window.__aruEmit("navigate", "calendar:new"));
+  await page.getByRole("dialog", { name: "New event" }).waitFor({ timeout: 3000 });
+  return (await page.locator(".tour").count()) ? "the tour still covers the new event" : "";
+});
+
+// U01: Aru's own tooltips. Shown after a short rest, on screen, never in the
+// way of a click, and the title is back once the pointer leaves.
+await scenario("U01-tooltips", "", async (page) => {
+  const inbox = page.locator("nav.rail .rail-btn").first();
+  const title = await inbox.getAttribute("title");
+  await inbox.hover();
+  await page.clock.runFor(1000);
+  const tip = page.locator(".tip");
+  if (!(await tip.isVisible())) return "no tooltip after resting on a section";
+  if ((await tip.innerText()) !== title) return `tooltip says "${await tip.innerText()}", not "${title}"`;
+  const next = await page.locator("nav.rail .rail-btn").nth(1).boundingBox();
+  const at = await tip.boundingBox();
+  if (at.x < next.x + next.width && at.y + at.height > next.y) return "the tooltip covers the next section";
+  await page.mouse.move(700, 500);
+  if (await tip.isVisible()) return "the tooltip stays after the pointer leaves";
+  return (await inbox.getAttribute("title")) === title ? "" : "the title was lost";
+});
+
 await scenario("F01-fresh-timer", "w=notch&fresh", async (page) => {
   await openBoard(page, "Timers");
   await page.getByLabel("Custom minutes").fill("5");

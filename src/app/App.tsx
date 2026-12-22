@@ -36,6 +36,9 @@ export function App() {
   // `?view=` when it opens and as a "navigate" event once it exists.
   const [route, setRoute] = useState(() => routeFor(new URLSearchParams(location.search).get("view")));
   useEvent<string>("navigate", (v) => {
+    // They pressed something on the notch: they've found their way around,
+    // and the tour would sit on top of what they asked for.
+    if (tourOpen.get()) closeTour();
     // "setup" isn't a page: it opens the email setup guide over the current one.
     if (v === "setup") return setupOpen.set(true);
     setRoute(routeFor(v));
