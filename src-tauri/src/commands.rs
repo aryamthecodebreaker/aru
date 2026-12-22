@@ -980,6 +980,11 @@ pub fn notch_hover_ack(app: AppHandle) {
 }
 
 #[tauri::command]
+pub fn notch_panel(app: AppHandle, id: String) {
+    crate::notch::set_panel(&app, id);
+}
+
+#[tauri::command]
 pub fn open_main(app: AppHandle, view: Option<String>) -> R<()> {
     crate::show_main_at(&app, view.as_deref());
     Ok(())

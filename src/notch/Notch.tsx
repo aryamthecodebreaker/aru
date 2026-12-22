@@ -126,6 +126,7 @@ function Notch() {
   const features = useFeatures();
   const asked = panelById(cmdPanel ?? override ?? s["notch.panel"]);
   const panel = asked && features.panelOn(asked.id) ? asked : PANELS[0];
+  useEffect(() => void api.notchPanel(panel.id).catch(() => {}), [panel.id]);
 
   const mode: Mode = picking || fontPick ? "peek" : command || hover || pinned ? "open" : peek ? "peek" : "pill";
   const hang = useHang(mode);

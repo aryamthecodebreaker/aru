@@ -383,6 +383,8 @@ export const api = {
 
   notchSetHit: (rect: HitRect) => call<void>("notch_set_hit", { rect }),
   notchHoverAck: () => call<void>("notch_hover_ack"),
+  /** Which panel the board shows, so the log can say what was open if the page gets stuck. */
+  notchPanel: (id: string) => call<void>("notch_panel", { id }),
   openMain: (view?: string) => call<void>("open_main", { view: view ?? null }),
   notchTestAlert: () => call<void>("notch_test_alert"),
   notchDragStart: () => call<void>("notch_drag_start"),

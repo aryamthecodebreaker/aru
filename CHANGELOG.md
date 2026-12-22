@@ -6,6 +6,7 @@ Notable changes are summarized here. See the linked release notes for details.
 
 - **Mail in the notch opens at once.** The newest unread mail loads quietly in the background, so the list is there when you open it. It also downloads faster (six messages an account instead of 25, all over one connection), and Home shows who wrote last.
 - **Every notch panel is a little better.** Highlights: Pause answers the click straight away, volume sliders no longer jump while you drag, deleted notes, snippets and cleared text can be undone, agents that need you come first, timers show how much is left, all panels fit on the Apps page without scrolling, and Links remembers your search engine.
+- **A short stall no longer empties the notch.** When Aru's main thread pauses, a healthy notch page isn't reloaded any more, so it keeps the mail it had loaded. The log says which panel was open.
 
 ## [0.3.16](docs/releases/v0.3.16.md)
 

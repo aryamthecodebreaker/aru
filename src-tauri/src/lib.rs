@@ -411,6 +411,7 @@ pub fn run() {
             commands::water_add,
             commands::notch_set_hit,
             commands::notch_hover_ack,
+            commands::notch_panel,
             commands::open_main,
             commands::notch_test_alert,
             commands::notch_drag_start,
