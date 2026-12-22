@@ -43,7 +43,7 @@ function WindowRow({ name, w, now }: { name: string; w: UsageWindow | null | und
   return (
     <div className="lim-row">
       <span className="lim-name">{name}</span>
-      <Meter value={w.used_percent} label={`${name} used`} segments={24} />
+      <Meter value={w.reset_passed ? 0 : w.used_percent} label={`${name} used`} segments={24} />
       <Led className="lim-pct" text={w.reset_passed ? "--" : `${Math.round(w.used_percent)}%`} dot={2} color={w.reset_passed ? "var(--ink-3)" : undefined} />
       <span className="faint lim-reset">{w.reset_passed ? "Reset passed · waiting for a reading" : left != null && left > 0 ? `resets in ${duration(left / 1000)}` : ""}</span>
     </div>

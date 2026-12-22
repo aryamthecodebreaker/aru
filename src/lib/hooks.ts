@@ -100,8 +100,10 @@ let loaded = false;
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
 
-function applySetting(key: string, value: string) {
-  settings = { ...settings, [key]: value };
+function applySetting(key: string, value: string | undefined) {
+  settings = { ...settings };
+  if (value === undefined) delete settings[key];
+  else settings[key] = value;
   notify();
 }
 
@@ -158,8 +160,15 @@ export function useSettings() {
     () => settings,
   );
   const set = useCallback(async (key: string, value: string) => {
+    const before = settings[key];
     applySetting(key, value);
-    await api.settingsSet(key, value);
+    try {
+      await api.settingsSet(key, value);
+    } catch (e) {
+      // Not saved: show what's really stored, unless it was changed again since.
+      if (settings[key] === value) applySetting(key, before);
+      throw e;
+    }
   }, []);
   return { s: snap, set };
 }

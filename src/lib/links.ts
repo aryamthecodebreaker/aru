@@ -24,6 +24,9 @@ export function splitLinks(text: string): Part[] {
   return out;
 }
 
+/** Links in a calendar someone else runs can hold anything; only web pages are opened. */
+export const isWebUrl = (u: string | undefined): u is string => /^https?:\/\//i.test(u ?? "");
+
 const MEETING = [
   /^https:\/\/meet\.google\.com\/[a-z]/i,
   /^https:\/\/([\w-]+\.)?zoom\.us\/(j|my|w)\//i,
@@ -60,7 +63,7 @@ export function eventDescriptionText(html: string): string {
 /** The event's own call link, else the first meeting link in its title,
  *  location or description. */
 export function meetingUrl(e: { meet?: string; title?: string; location?: string; description?: string }): string {
-  if (e.meet) return e.meet;
+  if (isWebUrl(e.meet)) return e.meet;
   for (const t of [e.location, e.title, e.description]) {
     for (const p of splitLinks(t ?? "")) if (p.url && isMeetingUrl(p.url)) return p.url;
   }

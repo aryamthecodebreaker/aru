@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { api } from "./api";
 import { useSettings } from "./hooks";
 
-vi.mock("./api", () => ({ api: { settingsAll: vi.fn() }, errText: String, on: vi.fn(() => () => {}) }));
+vi.mock("./api", () => ({ api: { settingsAll: vi.fn(), settingsSet: vi.fn() }, errText: String, on: vi.fn(() => () => {}) }));
 
 it("retries a failed settings load on its own, backing off, then shows the saved values", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -32,6 +32,30 @@ it("retries a failed settings load on its own, backing off, then shows the saved
   } finally {
     await act(async () => root.unmount());
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("goes back to the stored value when a change can't be saved", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(api.settingsAll).mockResolvedValue({});
+  vi.mocked(api.settingsSet).mockRejectedValueOnce("database busy").mockResolvedValue(undefined);
+  let change = async (_: string) => {};
+  const Size = () => {
+    const { s, set } = useSettings();
+    change = (v) => set("size", v);
+    return s.size ?? "default";
+  };
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(Size)));
+    await act(async () => void (await expect(change("big")).rejects.toBe("database busy")));
+    expect(host.textContent).toBe("default");
+    await act(() => change("small"));
+    expect(host.textContent).toBe("small");
+  } finally {
+    await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
 });

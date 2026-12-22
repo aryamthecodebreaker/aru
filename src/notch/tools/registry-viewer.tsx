@@ -31,6 +31,12 @@ function RegistryViewer({ flash }: ToolCtx) {
   const [file, setFile] = useFile();
   const [text, setText] = useText();
   const [parsed, setParsed] = useState<Parsed | null>(null);
+  // The text the preview shows. Import waits for it, so you only ever import what you've seen.
+  const [shown, setShown] = useState<string | null>(null);
+  const preview = (of: string, p: Parsed) => {
+    setParsed(p);
+    setShown(of);
+  };
   const [view, setView] = useState<"preview" | "text">("preview");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,18 +46,28 @@ function RegistryViewer({ flash }: ToolCtx) {
   // Re-read the text a moment after editing stops.
   useEffect(() => {
     if (!text.trim()) return setParsed(null);
-    const t = window.setTimeout(() => void ft<Parsed>("registry-viewer", "parse", { text }).then(setParsed).catch((e) => setErr(errText(e))), 250);
-    return () => window.clearTimeout(t);
+    let live = true;
+    const t = window.setTimeout(
+      () =>
+        void ft<Parsed>("registry-viewer", "parse", { text })
+          .then((p) => live && preview(text, p))
+          .catch((e) => live && setErr(errText(e))),
+      250,
+    );
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
   }, [text]);
 
   const open = async () => {
-    const [p] = await pickFiles({ multiple: false, filters: [{ name: "Registry files", extensions: ["reg"] }] });
-    if (!p) return;
     try {
+      const [p] = await pickFiles({ multiple: false, filters: [{ name: "Registry files", extensions: ["reg"] }] });
+      if (!p) return;
       const o = await ft<Opened>("registry-viewer", "open", { path: p });
       setFile(o.path);
       setText(o.text);
-      setParsed(o.parsed);
+      preview(o.text, o.parsed);
       setErr(null);
       setView("preview");
     } catch (e) {
@@ -65,7 +81,7 @@ function RegistryViewer({ flash }: ToolCtx) {
     try {
       await ft("registry-viewer", "import", { text });
       flash("Added to the registry", parsed ? `${parsed.keys.length} keys` : undefined);
-      setParsed(await ft<Parsed>("registry-viewer", "parse", { text }));
+      preview(text, await ft<Parsed>("registry-viewer", "parse", { text }));
     } catch (e) {
       setErr(errText(e));
     } finally {
@@ -167,7 +183,7 @@ function RegistryViewer({ flash }: ToolCtx) {
         {confirm ? (
           <>
             <span className="err">Make {changes} {changes === 1 ? "change" : "changes"} to the registry?</span>
-            <button className="btn sm danger" autoFocus onClick={() => void importNow()}>
+            <button className="btn sm danger" autoFocus disabled={shown !== text} onClick={() => void importNow()}>
               Yes, import
             </button>
             <button className="btn sm ghost" onClick={() => setConfirm(false)}>
@@ -175,7 +191,7 @@ function RegistryViewer({ flash }: ToolCtx) {
             </button>
           </>
         ) : (
-          <button className="btn sm primary" onClick={() => setConfirm(true)} disabled={busy || !parsed || parsed.problems.length > 0 || parsed.keys.length === 0}>
+          <button className="btn sm primary" onClick={() => setConfirm(true)} disabled={busy || shown !== text || !parsed || parsed.problems.length > 0 || parsed.keys.length === 0}>
             {busy ? <Spinner size={14} /> : <Import />} Import
           </button>
         )}

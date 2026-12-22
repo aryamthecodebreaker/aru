@@ -73,6 +73,8 @@ export function AddAccount({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const typed = useDebounced(email.trim(), 300);
+  // The address the lookup has finished for.
+  const [lookedUp, setLookedUp] = useState("");
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed);
 
   useEffect(() => {
@@ -81,7 +83,8 @@ export function AddAccount({
     void api
       .mailGuess(typed)
       .then((g) => live && setGuess(g))
-      .catch(() => live && setGuess(null));
+      .catch(() => live && setGuess(null))
+      .finally(() => live && setLookedUp(typed));
     return () => {
       live = false;
     };
@@ -103,18 +106,23 @@ export function AddAccount({
   const watching = ask && !busy && (!password || (picked && !!err));
   useEffect(() => {
     if (!watching) return;
+    // An answer that arrives after you typed or moved on is dropped.
+    let live = true;
     const t = window.setInterval(() => {
       void api
         .clipboardAppPassword()
         .then((pw) => {
-          if (pw && pw !== password) {
+          if (live && pw && pw !== password) {
             setPassword(pw);
             setPicked(true);
           }
         })
         .catch(() => undefined);
     }, 1000);
-    return () => window.clearInterval(t);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
   }, [watching, password]);
 
   const [opened, setOpened] = useState<string | null>(null);
@@ -147,11 +155,12 @@ export function AddAccount({
   const autoTried = useRef("");
   useEffect(() => {
     if (!picked || !password || !emailOk || unsupported || busy || google || autoTried.current === password) return;
-    if (email.trim() !== typed) return;
+    // Not before the lookup: the provider may not take app passwords at all.
+    if (email.trim() !== typed || lookedUp !== typed) return;
     autoTried.current = password;
     void submit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picked, password, emailOk, unsupported, typed, email]);
+  }, [picked, password, emailOk, unsupported, typed, email, lookedUp, busy, google]);
 
   if (added) return <CalendarStep email={added} gmail={gmail} provider={guess?.provider ?? null} onDone={() => onAdded(added)} />;
 
@@ -379,12 +388,13 @@ export function CalendarStep({
   }, []);
   useEffect(() => {
     if (url) return;
+    let live = true;
     const t = window.setInterval(() => {
       if (!primed.current) return;
       void api
         .clipboardCalendarLink()
         .then((link) => {
-          if (link && tried.current !== link) {
+          if (live && link && tried.current !== link) {
             tried.current = link;
             setUrl(link);
             setPicked(true);
@@ -393,7 +403,10 @@ export function CalendarStep({
         })
         .catch(() => undefined);
     }, 1000);
-    return () => window.clearInterval(t);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
 

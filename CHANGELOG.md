@@ -10,6 +10,10 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Google Calendar shows every event.** Calendars with more than 250 events in view no longer lose the rest, and starring mail or adding an event works right after Google drops an old sign-in.
 - Mail works for providers whose names merely end like Microsoft's (such as olive.com), and searching with `From:` works in capitals. Money only trusts a sender's real address, not the name it shows.
 - News keeps headlines that contain `<`, finds feeds on more pages, and no longer brings back stories from a source you just removed.
+- **Environment profiles always give your own values back.** Switching from one profile to another, or a change Windows refuses halfway, could lose what was there before.
+- A note that can't be saved when you leave it is kept, and Aru tells you so you can try again. A setting that can't be saved goes back to what's stored instead of only looking changed.
+- Pausing clipboard history or screen time while it's off never switches it on for a moment. Adding an account checks the provider before trying a password you copied, and the registry viewer only imports what its preview shows.
+- Editing an all-day event across a clock change keeps its last day.
 
 ## [0.3.18](docs/releases/v0.3.18.md)
 

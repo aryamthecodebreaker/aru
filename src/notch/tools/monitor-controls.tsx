@@ -27,7 +27,8 @@ function Slider({ screen, kind, fail }: { screen: Screen; kind: "brightness" | "
   );
   // "Look again" may find the monitor's own buttons moved it.
   useEffect(() => setV(lvl?.value ?? 0), [lvl?.value]);
-  if (!lvl) return null;
+  // Some monitors report a control with no range: there's nothing to slide.
+  if (!lvl || lvl.max <= 0) return null;
   const pct = Math.round((v / lvl.max) * 100);
   return (
     <div className="mc-row">
