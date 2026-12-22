@@ -3104,7 +3104,7 @@ button.wl-mini:hover {
 }
 .wl-zone.big:hover {
   background: var(--amber);
-  color: var(--amber-ink);
+  color: var(--housing);
 }
 .wl-settings {
   display: flex;
