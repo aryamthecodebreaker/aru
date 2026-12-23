@@ -283,10 +283,18 @@ await scenario("update-retry", "w=notch&fixture=update-retry", async (page) => {
   return "";
 });
 
-await scenario("update-notes", "w=notch&updated", async (page) => {
+await scenario("update-notes", "w=notch", async (page) => {
   await openBoard(page);
   const version = page.locator("button.ver");
-  await version.filter({ hasText: "what's new" }).click({ timeout: 2500 });
+  const notes = page.locator("button.ver-notes");
+  const opacity = () => notes.evaluate((el) => getComputedStyle(el).opacity);
+  if ((await opacity()) !== "0") return "What's new shows before the version is pointed at";
+  await version.hover();
+  await page.waitForTimeout(300);
+  if ((await opacity()) !== "1") return "What's new doesn't appear beside the version";
+  await page.screenshot({ path: `${OUT}/update-notes.png` });
+  await notes.click({ timeout: 2500 });
+  // Reading the notes never gets in the way of checking for updates.
   await version.filter({ hasText: /^v\d+\.\d+\.\d+$/ }).click({ timeout: 2500 });
   await version.filter({ hasText: "Up to date" }).waitFor({ timeout: 2500 });
   return "";

@@ -40,7 +40,6 @@ import { Led, type LedEffect } from "../ui/Led";
 import { BackToSearch, CommandBar, prettyHotkey } from "./command";
 import { NotchDataProvider, useNotch } from "./data";
 import { useHang } from "./hang";
-import { createStore } from "../lib/store";
 import { PANELS, panelById } from "./panels";
 import { COMPACT, DOCK_KEY, dockIds, togglePin } from "./dock";
 import { droppedFiles } from "./panels/tools";
@@ -93,8 +92,6 @@ const ALERT_ICON: Record<string, LucideIcon> = {
   device: Bluetooth,
 };
 
-/** The version Aru last ran, to notice an auto-update. */
-const VERSION_SEEN = "version.seen";
 /** How long the colour wave keeps moving with nobody pointing at the notch. */
 const WAVE_IDLE_MS = 60_000;
 /** The housing's open/fold transition (320 ms in notch.css), plus a frame. */
@@ -102,8 +99,6 @@ const RESIZE_MS = 340;
 /** How long a new volume or brightness stays on the pill. */
 const LEVEL_MS = 1600;
 const RELEASES = "https://github.com/aryamthecodebreaker/aru/releases";
-/** Set to the new version for this run after an auto-update. */
-const justUpdated = createStore<string | null>(null);
 
 /**
  * A slow idle movement, one small step at a time. A CSS animation, even one
@@ -311,31 +306,6 @@ function Notch() {
       setOverride(null);
     }
   });
-
-  // After an auto-update, say so once: updates install quietly, so people
-  // otherwise never learn what changed. First installs say nothing.
-  useEffect(() => {
-    let disposed = false;
-    let reveal = 0;
-    void Promise.all([api.updateStatus(), api.settingsAll()])
-      .then(([st, all]) => {
-        const seen = all[VERSION_SEEN];
-        if (seen === st.current) return;
-        void api.settingsSet(VERSION_SEEN, st.current);
-        if (!seen || disposed) return;
-        justUpdated.set(st.current);
-        reveal = window.setTimeout(() => {
-          setPeek({ kind: "update", title: `UPDATED TO V${st.current}`, body: "Hover me and click the version to see what's new", art: null });
-          window.clearTimeout(peekTimer.current);
-          peekTimer.current = window.setTimeout(() => setPeek(null), 8000);
-        }, 3000);
-      })
-      .catch(() => {});
-    return () => {
-      disposed = true;
-      window.clearTimeout(reveal);
-    };
-  }, []);
 
   // Alerts: show for a few seconds, newest wins.
   const peekTimer = useRef<number>(0);
@@ -811,10 +781,10 @@ function Board(props: {
 
 /** The running version, quietly. When a newer one is downloaded it turns
  *  amber and installs on click (it also installs by itself when the PC has
- *  been idle for a while). */
+ *  been idle for a while). Otherwise a click looks for a newer one. "What's
+ *  new" stays out of sight until the pointer or keyboard is on the version. */
 function Version() {
   const [st, setSt] = useState<UpdateStatus | null>(null);
-  const fresh = justUpdated.use();
   const [busy, setBusy] = useState<"Checking…" | "Updating…" | "Opening…" | null>(null);
   const [failure, setFailure] = useState<{ label: string; detail: string } | null>(null);
   const [upToDate, setUpToDate] = useState(false);
@@ -844,15 +814,15 @@ function Version() {
   }, [upToDate]);
 
   if (!st && !failure && !busy) return null;
-  const notes = st && !st.ready && !st.manual && fresh === st.current ? st.current : null;
-  const url = st?.manual?.url ?? (notes ? `${RELEASES}/tag/v${notes}` : null);
+  const url = st?.manual?.url;
+  // The release notes worth reading: the update on offer, else this version.
+  const notes = st && (st.ready ?? st.manual?.version ?? st.current);
   const label = st?.ready ? `Update to v${st.ready}`
     : st?.manual ? `v${st.manual.version} available`
-    : notes ? `v${notes} · what's new`
     : upToDate ? "Up to date" : st ? `v${st.current}` : "Retry status";
   const hint = st?.ready ? "Restart Aru to install the downloaded update"
     : st?.manual ? "Open the release page to download this update"
-    : notes ? "See what’s new" : "Check for updates";
+    : "Check for updates";
 
   const act = async () => {
     if (busy) return;
@@ -870,7 +840,6 @@ function Version() {
       } else if (url) {
         setBusy("Opening…");
         await openUrl(url);
-        if (notes) justUpdated.set(null);
       } else {
         setBusy("Checking…");
         const next = await api.updateCheck();
@@ -883,7 +852,6 @@ function Version() {
       if (st?.ready) {
         // A failed installer may have consumed the download. Even if the
         // status read fails, never keep offering the old installer.
-        justUpdated.set(null);
         const refresh = revision.current;
         const next = await api.updateStatus().catch(() => null);
         if (revision.current !== refresh) return;
@@ -897,15 +865,25 @@ function Version() {
     }
   };
 
+  const openNotes = () =>
+    openUrl(`${RELEASES}/tag/v${notes}`).catch((e) => setFailure({ label: "Couldn’t open notes", detail: errText(e) }));
+
   return (
-    <button
-      className={`ver${st?.ready || url || failure ? " ready" : ""}`}
-      disabled={!!busy}
-      title={failure ? `${failure.detail} · ${st ? hint : "Retry status"}` : st ? `Aru v${st.current}. ${hint}` : "Read update status"}
-      onClick={() => void act()}
-    >
-      <span aria-live="polite">{busy ?? failure?.label ?? label}</span>
-    </button>
+    <span className="ver-group">
+      {notes && (
+        <button className="ver-notes" aria-label={`What’s new in v${notes}`} onClick={() => void openNotes()}>
+          What’s new
+        </button>
+      )}
+      <button
+        className={`ver${st?.ready || url || failure ? " ready" : ""}`}
+        disabled={!!busy}
+        title={failure ? `${failure.detail} · ${st ? hint : "Retry status"}` : st ? `Aru v${st.current}. ${hint}` : "Read update status"}
+        onClick={() => void act()}
+      >
+        <span aria-live="polite">{busy ?? failure?.label ?? label}</span>
+      </button>
+    </span>
   );
 }
 
