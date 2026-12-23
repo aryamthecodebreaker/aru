@@ -10,7 +10,7 @@ import { setupOpen } from "./EmailSetup";
 import { useAsync, useEvent, useJsonSetting, usePoll, useSettings } from "../lib/hooks";
 import { prettyHotkey } from "../notch/command";
 import { ConnectClaude } from "../notch/panels/ai";
-import { CODEX_TRUST, useAgentApprove, useCodexApprove } from "../notch/panels/agents";
+import { CODEX_TRUST, linkNote, useAgentApprove, useCodexApprove, useLinkApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
 import { CLICK_OPEN_KEY, WAVE_KEY } from "../notch/look";
@@ -32,7 +32,7 @@ import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, CHIMES, c
 const ALERTS: { kind: string; label: string; hint: string }[] = [
   { kind: "media", label: "New track", hint: "The pill grows for a few seconds when the song changes" },
   { kind: "meeting", label: "Meetings", hint: "Five minutes before it starts" },
-  { kind: "agent", label: "Claude Code and Codex", hint: "When an agent finishes its turn" },
+  { kind: "agent", label: "Coding agents", hint: "When an agent finishes its turn" },
   { kind: "agent-ask", label: "Agent needs you", hint: "When Claude Code asks for permission or waits on your answer" },
   { kind: "money", label: "Money", hint: "When money comes in" },
   { kind: "timer", label: "Timers", hint: "When a countdown or focus block ends" },
@@ -45,7 +45,7 @@ const ALERTS: { kind: string; label: string; hint: string }[] = [
 ];
 
 /** The groups, in page order: the list down the side jumps to each. */
-const ALL_SECTIONS = ["Email accounts", "Notch", "Command bar", "Features", "Alerts", "Notifications", "Claude Code", "Codex", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
+const ALL_SECTIONS = ["Email accounts", "Notch", "Command bar", "Features", "Alerts", "Notifications", "Claude Code", "Codex", "Copilot, OpenCode", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
 type Section = (typeof ALL_SECTIONS)[number];
 /** Only Windows lets Aru read other apps' notifications. */
 const SECTIONS = ALL_SECTIONS.filter((x) => x !== "Notifications" || !(IS_MAC || IS_LINUX));
@@ -77,6 +77,8 @@ export function SettingsView() {
   const usage = useAsync(() => api.usage(), []);
   const approve = useAgentApprove();
   const codex = useCodexApprove();
+  const copilot = useLinkApprove("copilot");
+  const opencode = useLinkApprove("opencode");
   const [city, setCity] = useState(false);
   const [tested, setTested] = useState(false);
   const [startErr, setStartErr] = useState<string | null>(null);
@@ -216,6 +218,15 @@ export function SettingsView() {
         <Group title="Codex" note={`Sessions show up by themselves, read from Codex's own files. Approving from the notch adds a few small hooks to Codex, which talk only to Aru on ${THIS_COMPUTER}.`}>
           <Row label="Approve Codex from the notch" hint={codex.err ?? (codex.on ? (codex.heard ? "Working. Codex asks in its own window if you don't answer in time." : CODEX_TRUST) : "Allow or Deny Codex's permission requests on the notch.")}>
             <Switch on={codex.on} onChange={codex.set} label="Approve Codex from the notch" />
+          </Row>
+        </Group>
+
+        <Group title="Copilot, OpenCode" note={`Sessions show up by themselves, read from each app's own files. Approving from the notch adds one small file to that app's folder, which talks only to Aru on ${THIS_COMPUTER}. Switching it off removes the file.`}>
+          <Row label="Approve Copilot from the notch" hint={copilot.err ?? (copilot.on ? `${linkNote("copilot")} Copilot asks in its own window if you don't answer in time.` : "Allow or Deny Copilot CLI's permission requests on the notch.")}>
+            <Switch on={copilot.on} onChange={copilot.set} label="Approve Copilot from the notch" />
+          </Row>
+          <Row label="Approve OpenCode from the notch" hint={opencode.err ?? (opencode.on ? `${linkNote("opencode")} You can still answer in OpenCode instead.` : "Allow or Deny OpenCode's permission requests on the notch, and see when it has a question.")}>
+            <Switch on={opencode.on} onChange={opencode.set} label="Approve OpenCode from the notch" />
           </Row>
         </Group>
 

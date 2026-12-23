@@ -9,6 +9,7 @@ mod bg;
 pub mod antigravity;
 mod claude_stats;
 mod commands;
+pub mod copilot;
 mod db;
 pub mod features;
 pub mod diagnose;
@@ -24,6 +25,7 @@ mod mycal;
 mod news;
 mod notch;
 mod notifs;
+pub mod opencode;
 mod screens;
 mod secrets;
 mod share;
@@ -297,6 +299,7 @@ fn after_start(app: tauri::AppHandle) {
         life::guarded(life::start_watchdog);
         life::guarded(|| commands::refresh_claude_hooks(&app));
         life::guarded(|| commands::refresh_codex_hooks(&app));
+        life::guarded(|| commands::refresh_agent_links(&app));
     });
 }
 
@@ -424,6 +427,8 @@ pub fn run() {
             commands::agents_show,
             commands::codex_connect,
             commands::codex_disconnect,
+            commands::agent_connect,
+            commands::agent_disconnect,
             commands::agents_set_approve,
             commands::claude_disconnect,
             commands::clip_history,

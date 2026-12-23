@@ -1,8 +1,8 @@
 name: Agents smoke
 
-# Real Codex calling Aru's hook, and "Show terminal" with real terminals.
-# Run it by hand after changing agents.rs or terminal.rs, and when Codex or
-# Windows Terminal change how they start things.
+# Real Codex and Copilot CLI calling Aru's hook, and "Show terminal" with real
+# terminals. Run it by hand after changing agents.rs or terminal.rs, and when
+# Codex, Copilot or Windows Terminal change how they start things.
 on:
   workflow_dispatch:
   pull_request:
@@ -10,6 +10,7 @@ on:
       - .github/workflows/agents-smoke.yml
       - scripts/agents-smoke/**
       - src-tauri/src/terminal.rs
+      - src-tauri/src/copilot.rs
 
 permissions:
   contents: read
@@ -34,8 +35,8 @@ jobs:
         run: |
           cargo build --locked --manifest-path src-tauri/Cargo.toml
           cargo test --locked --lib --no-run --manifest-path src-tauri/Cargo.toml
-      - run: npm install -g @openai/codex
-      - name: Codex asks, Aru answers
+      - run: npm install -g @openai/codex @github/copilot
+      - name: Codex and Copilot ask, Aru answers
         shell: pwsh
         run: |
           # Once where Aru normally lives, once under a name with a space and a quote.
@@ -44,12 +45,19 @@ jobs:
             New-Item -ItemType Directory -Force $dir | Out-Null
             Copy-Item src-tauri\target\debug\aru.exe "$dir\aru.exe"
             Copy-Item src-tauri\target\debug\*.dll $dir -ErrorAction SilentlyContinue
-            $env:ARU_SMOKE_EXE = "$dir\aru.exe"; $env:ARU_SMOKE_OUT = "C:\lab\hooks.json"
-            cargo test --locked --lib --manifest-path src-tauri/Cargo.toml prints_codex_hooks -- --ignored | Out-Null
-            Get-Content C:\lab\hooks.json
-            foreach ($answer in "allow", "deny") {
-              node scripts/agents-smoke/codex.mjs C:\lab\hooks.json C:\lab\codex $answer
-              if ($LASTEXITCODE) { $fail = 1 }
+            # A windowed program, like the released Aru: PowerShell doesn't
+            # always wait for those.
+            $b = [IO.File]::ReadAllBytes("$dir\aru.exe"); $b[[BitConverter]::ToInt32($b, 0x3C) + 0x5C] = 2; [IO.File]::WriteAllBytes("$dir\aru.exe", $b)
+            $env:ARU_SMOKE_EXE = "$dir\aru.exe"
+            foreach ($tool in "codex", "copilot") {
+              $env:ARU_SMOKE_OUT = "C:\lab\$tool.json"
+              cargo test --locked --lib --manifest-path src-tauri/Cargo.toml "prints_${tool}_hook" -- --ignored | Out-Null
+              Get-Content "C:\lab\$tool.json"
+              foreach ($answer in "allow", "deny") {
+                "== $tool, $answer, $dir"
+                node "scripts/agents-smoke/$tool.mjs" "C:\lab\$tool.json" "C:\lab\$tool" $answer
+                if ($LASTEXITCODE) { $fail = 1 }
+              }
             }
           }
           exit $fail
@@ -123,9 +131,9 @@ jobs:
       - name: Codex asks, Aru answers
         run: |
           cargo build --locked --manifest-path src-tauri/Cargo.toml
-          export ARU_SMOKE_EXE="$PWD/src-tauri/target/debug/aru" ARU_SMOKE_OUT=/tmp/hooks.json
-          cargo test --locked --lib --manifest-path src-tauri/Cargo.toml prints_codex_hooks -- --ignored
-          for a in allow deny; do node scripts/agents-smoke/codex.mjs /tmp/hooks.json /tmp/codex-lab $a; done
+          export ARU_SMOKE_EXE="$PWD/src-tauri/target/debug/aru"
+          ARU_SMOKE_OUT=/tmp/codex.json cargo test --locked --lib --manifest-path src-tauri/Cargo.toml prints_codex_hook -- --ignored
+          for a in allow deny; do node scripts/agents-smoke/codex.mjs /tmp/codex.json /tmp/codex-lab $a; done
       - name: Show the right Terminal window
         if: always()
         run: |
@@ -150,3 +158,28 @@ jobs:
             if [ "$app" = com.apple.Terminal ] && [ "$tab" = "$(cat $n.tty)" ]; then echo "PASS $n"; else echo "FAIL $n: $app $tab, wanted $(cat $n.tty)"; fail=1; fi
           done
           exit $fail
+
+  # On its own on an Apple chip: Copilot CLI's program for Intel Macs doesn't
+  # start there ("unsupported thread-local, larger than 4GB", Dec 2026).
+  mac-copilot:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm install -g @github/copilot
+      - name: Copilot asks, Aru answers
+        run: |
+          export ARU_SMOKE_EXE="$PWD/src-tauri/target/debug/aru" ARU_SMOKE_OUT=/tmp/copilot.json
+          cargo test --locked --lib --manifest-path src-tauri/Cargo.toml prints_copilot_hook -- --ignored
+          for a in allow deny; do node scripts/agents-smoke/copilot.mjs /tmp/copilot.json /tmp/copilot-lab $a; done

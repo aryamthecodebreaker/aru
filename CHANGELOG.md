@@ -12,6 +12,8 @@ Notable changes are summarized here. See the linked release notes for details.
 - Lyrics never come from another artist whose name merely contains the right one.
 - A section of the main window can no longer stay empty when it loads at the very moment it opens. Typing "alerts" or "toasts" in the command bar finds Notifications.
 - Links in event text keep brackets that belong to them, as in Wikipedia addresses, and addresses that start with `www.` are links too. Thanks to jay23606.
+- **GitHub Copilot CLI and OpenCode in Agents.** Their sessions show up by themselves: working, done or needs you, with an alert when one finishes or has a question. Switch on **Approve Copilot from the notch** or **Approve OpenCode from the notch** in Settings to Allow or Deny what they ask without leaving what you're doing. Works with OpenCode 1 and 2.
+- Two agent sessions sharing one process no longer vanish from the board while they run.
 
 ## [0.3.23](docs/releases/v0.3.23.md)
 

@@ -597,6 +597,23 @@ await scenario("P04-no-always-allow", "w=notch&fixture=undelivered", async (page
   return "";
 });
 
+// P05: Copilot's request is answered from the notch, OpenCode's question is
+// only shown, and each is offered its own connection until it has one.
+await scenario("P05-copilot-and-opencode", "w=notch&fixture=more-agents", async (page) => {
+  await openBoard(page, "Agents");
+  const board = page.getByRole("list", { name: "Coding agents" });
+  for (const words of [/shop · Copilot/, /site · OpenCode/, /Which links should it have\?/]) if (!(await board.getByText(words).count())) return `not on the board: ${words}`;
+  if ((await page.getByRole("region").filter({ hasText: "Which links" }).count()) !== 0) return "a question that can't be answered here has a card";
+  const ask = page.getByRole("region", { name: /shop asks for permission/ });
+  if (!/\+ {2}if \(!user\) return null/.test(await ask.innerText())) return "doesn't show the whole change";
+  await ask.getByRole("button", { name: "Allow once" }).click();
+  await ask.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Connect Copilot" }).click();
+  await page.getByText("Works in Copilot sessions you start from now on.").waitFor();
+  if (!(await page.getByRole("button", { name: "Connect OpenCode" }).count())) return "OpenCode isn't offered";
+  return "";
+});
+
 // T00: start, pause, resume and stop a timer.
 await scenario("T00-timer-controls", "w=notch", async (page) => {
   await openBoard(page, "Timers");

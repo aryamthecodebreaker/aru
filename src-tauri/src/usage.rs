@@ -785,11 +785,17 @@ pub fn codex_live(at: i64) -> Vec<crate::agents::Agent> {
 
 /// The first line of a session log (Codex puts `session_meta` there).
 fn head_line(path: &Path) -> Option<Value> {
+    serde_json::from_str(&first_line_of(path)).ok()
+}
+
+/// The first line of a file; empty when it can't be read.
+pub(crate) fn first_line_of(path: &Path) -> String {
     use std::io::BufRead;
-    let f = fs::File::open(path).ok()?;
     let mut line = String::new();
-    std::io::BufReader::new(f).take(64 * 1024).read_line(&mut line).ok()?;
-    serde_json::from_str(&line).ok()
+    if let Ok(f) = fs::File::open(path) {
+        let _ = std::io::BufReader::new(f).take(64 * 1024).read_line(&mut line);
+    }
+    line
 }
 
 pub fn snapshot(data_dir: &Path) -> UsageSnapshot {
