@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **GitHub Copilot CLI and OpenCode in Agents.** Their sessions show up by themselves: working, done or needs you, with an alert when one finishes or has a question. Switch on **Approve Copilot from the notch** or **Approve OpenCode from the notch** in Settings to Allow or Deny what they ask without leaving what you're doing. Works with OpenCode 1 and 2.
+- Two agent sessions sharing one process no longer vanish from the board while they run.
+
 ## [0.3.23](docs/releases/v0.3.23.md)
 
 - **Windows notifications on the notch.** Turn them on in the new Notifications panel or in Settings, and pick which apps may show. Aru stays quiet while Do not disturb is on or an app is full screen, and never saves what a notification says. Needs an up-to-date Windows 11.

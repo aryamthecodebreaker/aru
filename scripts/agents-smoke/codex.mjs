@@ -7,8 +7,8 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
+import { standInAru } from "./aru.mjs";
 
 const [hooksFile, lab, answer] = process.argv.slice(2);
 const home = path.join(lab, "codex-home");
@@ -22,23 +22,8 @@ fs.writeFileSync(
   `model = "gpt-6-sol"\nmodel_provider = "stand-in"\napproval_policy = "on-request"\nsandbox_mode = "read-only"\n[model_providers.stand-in]\nname = "stand-in"\nbase_url = "http://127.0.0.1:8098/v1"\nwire_api = "responses"\nenv_key = "STAND_IN_KEY"\n[projects.'${proj}']\ntrust_level = "trusted"\n`,
 );
 
-const data = process.platform === "win32" ? process.env.APPDATA : process.platform === "darwin" ? path.join(os.homedir(), "Library/Application Support") : (process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local/share"));
-const dir = path.join(data, "dev.aru.app");
-fs.mkdirSync(dir, { recursive: true });
-fs.writeFileSync(path.join(dir, "agents.token"), "a".repeat(40));
-
-const seen = [];
-const aru = http.createServer((q, s) => {
-  let b = "";
-  q.on("data", (d) => (b += d));
-  q.on("end", () => {
-    const ev = JSON.parse(b);
-    seen.push({ path: q.url, event: ev.hook_event_name, token: q.headers["x-aru-token"] === "a".repeat(40), pid: Number(q.headers["x-aru-pid"]), command: ev.tool_input?.command });
-    const decision = answer === "allow" ? { behavior: "allow" } : { behavior: "deny", message: "Denied from the Aru notch." };
-    s.end(ev.hook_event_name === "PermissionRequest" ? JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } }) : "");
-  });
-});
-aru.listen(47615, "127.0.0.1");
+const decision = answer === "allow" ? { behavior: "allow" } : { behavior: "deny", message: "Denied from the Aru notch." };
+const seen = standInAru({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
 
 const run = process.platform === "win32" ? `New-Item -ItemType File -Force '${made}'` : `touch '${made}'`;
 let asked = false;

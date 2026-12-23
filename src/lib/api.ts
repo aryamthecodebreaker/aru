@@ -271,9 +271,9 @@ export type AgentQuestion = {
   options: { label: string; description: string; preview?: string | null }[];
 };
 export type PlanChoice = "ask" | "edits" | "keep";
-export type AgentTool = "claude" | "codex" | "antigravity" | "t3code" | "zcode";
+export type AgentTool = "claude" | "codex" | "copilot" | "opencode" | "antigravity" | "t3code" | "zcode";
 /** Each coding agent app's name as the notch shows it. */
-export const AGENT_APP: Record<AgentTool, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity", t3code: "T3 Code", zcode: "ZCode" };
+export const AGENT_APP: Record<AgentTool, string> = { claude: "Claude", codex: "Codex", copilot: "Copilot", opencode: "OpenCode", antigravity: "Antigravity", t3code: "T3 Code", zcode: "ZCode" };
 export type Agent = {
   id: string;
   tool: AgentTool;
@@ -389,6 +389,8 @@ export const api = {
   agentsShow: (id: string) => call<void>("agents_show", { id }),
   codexConnect: () => call<void>("codex_connect"),
   codexDisconnect: () => call<void>("codex_disconnect"),
+  agentConnect: (tool: "copilot" | "opencode") => call<void>("agent_connect", { tool }),
+  agentDisconnect: (tool: "copilot" | "opencode") => call<void>("agent_disconnect", { tool }),
   agentsSetApprove: (on: boolean, hold?: number) => call<void>("agents_set_approve", { on, hold: hold ?? null }),
 
   clipHistory: () => call<Clip[]>("clip_history"),

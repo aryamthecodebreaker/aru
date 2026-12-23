@@ -1,6 +1,6 @@
 //! "Show terminal": bring forward the window an agent is running in.
 //!
-//! Aru's hook knows which program started it (Claude Code or Codex). From
+//! Aru's hook knows which program started it, and Copilot writes it down. From
 //! there Aru walks up to the terminal or editor that owns it, brings that
 //! window forward and, where the terminal has tabs, picks the right one:
 //!
@@ -41,13 +41,30 @@ fn processes() -> System {
     sys
 }
 
+/// A process that runs now, by its id.
+pub fn running(pid: u32) -> Option<Host> {
+    let mut sys = System::new();
+    let pid = Pid::from_u32(pid);
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
+    sys.process(pid).map(|p| Host { pid: pid.as_u32(), started: p.start_time() })
+}
+
+/// When the longest-running program with `name` in its own name started.
+/// None when there is none.
+pub fn running_since(name: &str) -> Option<i64> {
+    processes().processes().values().filter(|p| p.name().to_string_lossy().to_ascii_lowercase().contains(name)).map(|p| p.start_time() as i64).min()
+}
+
 /// The ones whose process is gone, or whose id now belongs to a newer one.
 pub fn ended<T>(mut hosts: Vec<(T, Host)>) -> Vec<(T, Host)> {
     if hosts.is_empty() {
         return hosts;
     }
     let mut sys = System::new();
-    let pids: Vec<Pid> = hosts.iter().map(|(_, h)| Pid::from_u32(h.pid)).collect();
+    // Each only once: sysinfo takes a process it's asked about twice for dead.
+    let mut pids: Vec<Pid> = hosts.iter().map(|(_, h)| Pid::from_u32(h.pid)).collect();
+    pids.sort_unstable();
+    pids.dedup();
     sys.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, ProcessRefreshKind::nothing());
     // Start times can move a little when the clock is set.
     hosts.retain(|(_, h)| sys.process(Pid::from_u32(h.pid)).is_none_or(|p| p.start_time().abs_diff(h.started) > 60));
@@ -409,6 +426,13 @@ mod os {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_sessions_of_one_process_both_live() {
+        let me = running(std::process::id()).unwrap();
+        assert!(ended(vec![("one", me), ("two", me)]).is_empty());
+        assert_eq!(ended(vec![("one", Host { started: 1, ..me }), ("two", me)]).len(), 1, "its id was used again");
+    }
 
     #[test]
     fn shells_are_not_agents() {

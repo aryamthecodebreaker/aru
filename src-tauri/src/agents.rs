@@ -21,6 +21,9 @@
 //! - Codex sessions are read from `~/.codex/sessions` (no hooks needed). With
 //!   "Approve Codex from the notch" on, Codex's own hooks bring its permission
 //!   requests here too. Codex shows its prompt only after the hook is done.
+//! - Copilot CLI (`copilot`) and OpenCode (`opencode`) are read from their own
+//!   files. With "Approve from the notch" on for them, a hook of Copilot's and
+//!   a small OpenCode plugin bring their permission requests here too.
 //! - Antigravity, T3 Code and ZCode are read from their own databases
 //!   (`agent_apps`). The notch shows them but can't answer their requests.
 //!
@@ -147,7 +150,8 @@ pub struct Transcript {
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Agent {
     pub id: String,
-    /// "claude", "codex", "antigravity", "t3code" or "zcode".
+    /// "claude", "codex", "copilot", "opencode", "antigravity", "t3code" or
+    /// "zcode".
     pub tool: String,
     pub project: String,
     pub cwd: String,
@@ -224,6 +228,7 @@ impl Agent {
 
 /// A permission request the notch can still answer.
 struct Waiting {
+    who: Who,
     tx: mpsc::Sender<Reply>,
     kind: Kind,
     /// The tool's input as it came, to hand back with the answers in it.
@@ -239,7 +244,10 @@ struct Hub {
     /// Codex sessions as its hooks report them; `codex` is what its logs say.
     codex_hooked: Mutex<HashMap<String, Agent>>,
     codex: Mutex<Vec<Agent>>,
-    /// Antigravity, T3 Code and ZCode.
+    /// The same for Copilot and OpenCode; `apps` is what their files say.
+    copilot_hooked: Mutex<HashMap<String, Agent>>,
+    opencode_hooked: Mutex<HashMap<String, Agent>>,
+    /// Copilot, OpenCode, Antigravity, T3 Code and ZCode.
     apps: Mutex<Vec<Agent>>,
     waiting: Mutex<HashMap<u64, Waiting>>,
     next: AtomicU64,
@@ -346,6 +354,8 @@ pub fn review(tool: &str, input: &Value) -> Option<String> {
             format!("{}{part}", s("file_path")?)
         }
         "Write" => format!("{}\n\n{}", s("file_path")?, s("content").unwrap_or("")),
+        // Copilot sends its edits as a patch.
+        "Edit" if s("diff").is_some() => format!("{}\n\n{}", s("file_path")?, hunks(s("diff")?)?),
         "Edit" => format!("{}\n\n{}{}", s("file_path")?, everywhere(input), diff(s("old_string").unwrap_or(""), s("new_string").unwrap_or(""))),
         "MultiEdit" => {
             let edits = input.get("edits")?.as_array()?;
@@ -392,6 +402,12 @@ fn everywhere(edit: &Value) -> &'static str {
     } else {
         ""
     }
+}
+
+/// The changes in a patch, without its header lines.
+fn hunks(patch: &str) -> Option<&str> {
+    let from = if patch.starts_with("@@") { 0 } else { patch.find("\n@@")? + 1 };
+    Some(patch[from..].trim_end_matches('\n'))
 }
 
 /// An edit as "- old" / "+ new" lines.
@@ -474,7 +490,7 @@ fn apply_for(map: &mut HashMap<String, Agent>, tool: &str, ev: &Value, at: i64) 
                     let fresh = a.state != "waiting";
                     a.set("waiting", msg.clone(), at);
                     if fresh {
-                        return Some((format!("Claude needs you · {}", a.project), msg.unwrap_or_else(|| "Waiting for your answer".into())));
+                        return Some((format!("{} needs you · {}", crate::agent_apps::name(tool), a.project), msg.unwrap_or_else(|| "Waiting for your answer".into())));
                     }
                 }
                 // Waiting for the next prompt. Mostly it's "done" already;
@@ -583,29 +599,37 @@ pub fn list() -> Vec<Agent> {
     };
     out.sort_by_key(|a| std::cmp::Reverse(a.updated));
     let logs = lock(&h.codex).clone();
-    let hooked = {
-        let mut m = lock(&h.codex_hooked);
+    let hooked = |who: Who| {
+        let mut m = lock(who.map());
         m.retain(|_, a| at - a.updated < FORGET_AFTER);
         m.clone()
     };
-    out.extend(merge_codex(logs, hooked, at));
-    let apps = lock(&h.apps).clone();
+    out.extend(merge_hooked(logs, hooked(Who::Codex), at));
+    let mut apps = lock(&h.apps).clone();
+    for who in [Who::Copilot, Who::OpenCode] {
+        let (own, rest) = apps.into_iter().partition(|a| a.tool == who.id());
+        apps = rest;
+        out.extend(merge_hooked(own, hooked(who), at));
+    }
     out.extend(without_hooked(apps, &out));
     out
 }
 
-/// Codex's logs say when a turn ends; its hooks say what was asked, what
-/// needs an answer and where it runs. One row per session, from both.
-fn merge_codex(logs: Vec<Agent>, mut hooked: HashMap<String, Agent>, at: i64) -> Vec<Agent> {
+/// An agent's own files say when a turn ends; its hooks say what was asked,
+/// what needs an answer and where it runs. One row per session, from both.
+fn merge_hooked(logs: Vec<Agent>, mut hooked: HashMap<String, Agent>, at: i64) -> Vec<Agent> {
     let mut out: Vec<Agent> = logs
         .into_iter()
         .map(|mut a| {
             let Some(h) = hooked.remove(&a.id) else { return a };
-            a.prompt = h.prompt;
-            a.place = h.place;
-            a.host = h.host;
-            // A turn that ended after the request answered it in Codex.
-            if h.ask.as_ref().is_some_and(|k| !(a.state != "working" && a.since >= k.at)) {
+            a.prompt = h.prompt.or(a.prompt);
+            if h.host.is_some() {
+                a.place = h.place;
+                a.host = h.host;
+            }
+            // A turn that ended after the request answered it there.
+            let asked = h.ask.as_ref().map(|k| k.at).or((h.state == "waiting").then_some(h.since));
+            if asked.is_some_and(|t| a.state == "working" || a.since < t) {
                 a.state = h.state;
                 a.note = h.note;
                 a.since = h.since;
@@ -629,6 +653,33 @@ fn without_hooked(apps: Vec<Agent>, have: &[Agent]) -> Vec<Agent> {
         .collect()
 }
 
+/// Alerts for the agents read from their own files: what each one that just
+/// finished, stopped or started waiting has to say, as (kind, title, body).
+/// `hooked` holds Copilot's requests: one that was on the notch until a
+/// moment ago isn't news when Copilot goes on to ask in its own window.
+fn news(before: &[Agent], after: &[Agent], hooked: &HashMap<String, Agent>, at: i64) -> Vec<(&'static str, String, String)> {
+    after
+        .iter()
+        // Not what happened before Aru started, or while it slept.
+        .filter(|a| at - a.since < NEWS && !before.iter().any(|b| b.id == a.id && b.state == a.state && b.since == a.since))
+        .filter_map(|a| {
+            let who = crate::agent_apps::name(&a.tool);
+            match a.state.as_str() {
+                "waiting" if hooked.get(&a.id).is_none_or(|h| at - h.updated >= NEWS) => {
+                    Some(("agent-ask", format!("{who} needs you · {}", a.project), a.note.clone().unwrap_or_else(|| "Waiting for your answer".into())))
+                }
+                // With a note, the user stopped it.
+                "done" if a.note.is_none() => Some(("agent", format!("{who} finished · {}", a.project), a.prompt.clone().unwrap_or_else(|| format!("Your {who} task is done")))),
+                "failed" => Some(("agent", format!("{who} stopped · {}", a.project), a.note.clone().unwrap_or_else(|| "It hit an error".into()))),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Seconds in which a change is still worth an alert.
+const NEWS: i64 = 15;
+
 pub fn changed(app: &AppHandle) {
     let _ = app.emit("agents:changed", visible(app));
 }
@@ -642,19 +693,45 @@ type Reply = (String, mpsc::Sender<bool>);
 enum Who {
     Claude,
     Codex,
+    Copilot,
+    OpenCode,
 }
 
 impl Who {
-    fn name(self) -> &'static str {
+    const ALL: [Who; 4] = [Who::Claude, Who::Codex, Who::Copilot, Who::OpenCode];
+
+    /// `Agent::tool`, and the path its hook posts to.
+    fn id(self) -> &'static str {
         match self {
-            Who::Claude => "Claude",
-            Who::Codex => "Codex",
+            Who::Claude => "claude",
+            Who::Codex => "codex",
+            Who::Copilot => crate::copilot::ID,
+            Who::OpenCode => crate::opencode::ID,
+        }
+    }
+    fn name(self) -> &'static str {
+        crate::agent_apps::name(self.id())
+    }
+    /// Whether it shows its own prompt while the notch holds the request, so
+    /// a hook that hangs up means the request was answered there. The others
+    /// ask only once the hook is done.
+    fn asks_too(self) -> bool {
+        matches!(self, Who::Claude | Who::OpenCode)
+    }
+    /// Allow or Deny, in the words its hook reads.
+    fn decision(self, allow: bool) -> String {
+        match self {
+            Who::Claude | Who::Codex => decision_json(allow),
+            Who::Copilot => crate::copilot::answer(allow),
+            Who::OpenCode => crate::opencode::answer(allow),
         }
     }
     fn map(self) -> &'static Mutex<HashMap<String, Agent>> {
         match self {
             Who::Claude => &hub().claude,
             Who::Codex => &hub().codex_hooked,
+            Who::Copilot => &hub().copilot_hooked,
+            Who::OpenCode => &hub().opencode_hooked,
         }
     }
     // What the notch says when an answer can't reach the agent.
@@ -671,7 +748,7 @@ impl Who {
 
 /// Change the card of one request, whichever agent it came from.
 fn with_ask(id: u64, f: impl Fn(Who, &mut Ask)) {
-    for who in [Who::Claude, Who::Codex] {
+    for who in Who::ALL {
         for a in lock(who.map()).values_mut() {
             if let Some(ask) = a.ask.iter_mut().chain(&mut a.queued).find(|k| k.id == id) {
                 f(who, ask);
@@ -708,7 +785,9 @@ fn take(id: u64, kinds: &[Kind]) -> Option<Waiting> {
 
 /// The user clicked Allow or Deny.
 pub fn decide(app: &AppHandle, id: u64, allow: bool) -> bool {
-    deliver(app, id, take(id, &[Kind::Tool]), decision_json(allow))
+    let w = take(id, &[Kind::Tool]);
+    let answer = w.as_ref().map(|w| w.who.decision(allow)).unwrap_or_default();
+    deliver(app, id, w, answer)
 }
 
 /// The user read what "Always allow" covers and clicked it: allow this
@@ -786,9 +865,18 @@ pub fn approve_on(app: &AppHandle) -> bool {
     setting(app, "agents.approve").as_deref() == Some("1")
 }
 
-/// The same for Codex.
+/// The setting for another agent's "approve from the notch".
+pub fn approve_key(tool: &str) -> String {
+    format!("agents.{tool}")
+}
+
+/// Whether that one is on: "codex", "copilot" or "opencode".
+pub fn approve_on_for(app: &AppHandle, tool: &str) -> bool {
+    setting(app, &approve_key(tool)).as_deref() == Some("1")
+}
+
 pub fn codex_approve_on(app: &AppHandle) -> bool {
-    setting(app, "agents.codex").as_deref() == Some("1")
+    approve_on_for(app, "codex")
 }
 
 /// Whether Codex has run Aru's hooks since they were added. Until the user
@@ -921,7 +1009,7 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
     let Some(sid) = ev.get("session_id").and_then(Value::as_str).map(str::to_string) else { return pass(stream) };
     let on = match who {
         Who::Claude => approve_on(app),
-        Who::Codex => codex_approve_on(app),
+        _ => approve_on_for(app, who.id()),
     };
     if !on {
         return pass(stream);
@@ -963,16 +1051,16 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
     }
     let hold = if kind == Kind::Tool { hold_secs(app) } else { hold_secs(app).max(READING_HOLD) };
     let (tx, rx) = mpsc::channel();
-    // Codex has no such rules, and what the Judge would block isn't offered.
+    // Only Claude Code sends such rules, and what the Judge would block isn't offered.
     let suggested = ev.get("permission_suggestions").filter(|_| {
         who == Who::Claude && kind == Kind::Tool && advice.is_none_or(|d| d.verdict != judge::Verdict::Block)
     });
     let always = always::read(suggested);
     let rule = always.as_ref().and(suggested).cloned();
-    lock(&hub().waiting).insert(id, Waiting { tx, kind, input: input.clone(), rule });
+    lock(&hub().waiting).insert(id, Waiting { who, tx, kind, input: input.clone(), rule });
     let project = {
         let mut m = lock(who.map());
-        apply_for(&mut m, &who.name().to_lowercase(), &serde_json::json!({ "session_id": sid, "hook_event_name": "PreToolUse", "cwd": ev.get("cwd") }), at);
+        apply_for(&mut m, who.id(), &serde_json::json!({ "session_id": sid, "hook_event_name": "PreToolUse", "cwd": ev.get("cwd") }), at);
         let a = m.get_mut(&sid).expect("just inserted");
         settle_place(a, who, entry, from);
         let ask = Ask {
@@ -1023,8 +1111,8 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
 
     // Claude Code stops the hook when its own prompt is dismissed (and a
     // question or plan when it's answered there), so "gone" means it's
-    // settled, not that it went wrong. Codex asks only after the hook.
-    let answered_there = matches!(end, End::Gone) && who == Who::Claude;
+    // settled, not that it went wrong. OpenCode's plugin does the same.
+    let answered_there = matches!(end, End::Gone) && who.asks_too();
     let (delivered, why) = match end {
         End::Answer(answer, done) => {
             respond(stream, "200 OK", &answer);
@@ -1055,6 +1143,11 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
                     a.set(if delivered || kind == Kind::Tool { "working" } else { "ready" }, None, at);
                     a.since = at;
                 }
+            } else if who == Who::Copilot {
+                // It asks in its own window now, and its log says so.
+                a.drop_asks(|k| k.id == id, at);
+                a.set("working", None, at);
+                a.updated = at;
             } else if let Some(k) = a.ask.iter_mut().chain(&mut a.queued).find(|k| k.id == id) {
                 k.can_answer = false;
                 k.why = why;
@@ -1129,6 +1222,9 @@ fn plan_json(input: &Value, choice: PlanChoice, note: &str) -> String {
     }
 }
 
+/// `X-Aru-Entry` of a program that serves sessions shown somewhere else.
+const SERVICE: &str = "service";
+
 /// Remember where an agent runs, from the hook that just reported.
 fn settle_place(a: &mut Agent, who: Who, entry: &str, from: Option<Host>) {
     if from.is_some() {
@@ -1136,16 +1232,20 @@ fn settle_place(a: &mut Agent, who: Who, entry: &str, from: Option<Host>) {
         a.place = Some(match (who, entry) {
             (Who::Claude, "cli" | "") => "terminal",
             (Who::Claude, _) => "app",
-            // Codex doesn't say whether it's the terminal or the app.
-            (Who::Codex, _) => "window",
+            // They don't say whether it's the terminal or the app.
+            _ => "window",
         });
+        // OpenCode's background service has no window of its own.
+        if entry == SERVICE {
+            a.place = None;
+        }
     }
 }
 
 /// Events worth looking up the process for: a session starting (or first
 /// seen), moving to another terminal, or asking something.
 fn wants_place(name: &str) -> bool {
-    matches!(name, "SessionStart" | "UserPromptSubmit" | "PermissionRequest")
+    matches!(name, "SessionStart" | "UserPromptSubmit" | "PermissionRequest" | "Notification")
 }
 
 // ------------------------------------------------------------------ server
@@ -1218,13 +1318,9 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) {
 fn handle(app: &AppHandle, mut stream: TcpStream, token: &str, unproved: Unproved) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let Some((path, headers, body)) = read_request(&mut stream) else { return };
-    let who = match path.as_str() {
-        "/claude" => Who::Claude,
-        "/codex" => Who::Codex,
-        _ => {
-            respond(&mut stream, "404 Not Found", "");
-            return;
-        }
+    let Some(who) = Who::ALL.into_iter().find(|w| path.strip_prefix('/') == Some(w.id())) else {
+        respond(&mut stream, "404 Not Found", "");
+        return;
     };
     if headers.get("x-aru-token").map(String::as_str) != Some(token) {
         respond(&mut stream, "403 Forbidden", "");
@@ -1237,11 +1333,7 @@ fn handle(app: &AppHandle, mut stream: TcpStream, token: &str, unproved: Unprove
     };
     // Switched off in Settings: answer at once (a permission request then
     // asks in the agent as usual) and keep nothing.
-    let tracker = match who {
-        Who::Claude => crate::features::CLAUDE,
-        Who::Codex => crate::features::CODEX,
-    };
-    if !crate::features::on(app, tracker) {
+    if !crate::features::on(app, &crate::features::agent(who.id())) {
         respond(&mut stream, "200 OK", "");
         lock(who.map()).clear();
         changed(app);
@@ -1250,28 +1342,43 @@ fn handle(app: &AppHandle, mut stream: TcpStream, token: &str, unproved: Unprove
     if who == Who::Codex {
         heard_codex(app);
     }
+    // A plugin stays loaded in the sessions that were open when it was
+    // switched off.
+    if who == Who::OpenCode && !approve_on_for(app, who.id()) {
+        respond(&mut stream, "200 OK", "");
+        return;
+    }
+    let ev = match who {
+        Who::Copilot => crate::copilot::request(&ev),
+        Who::OpenCode if ev["hook_event_name"] == "PermissionRequest" => crate::opencode::request(&ev),
+        _ => ev,
+    };
     let name = ev.get("hook_event_name").and_then(Value::as_str).unwrap_or("");
     let entry = headers.get("x-aru-entry").map(String::as_str).unwrap_or("");
     // Looked up while the hook is still running and waiting for the answer.
-    let from = wants_place(name)
-        .then(|| headers.get("x-aru-pid").and_then(|p| p.parse().ok()))
-        .flatten()
-        .and_then(terminal::host_of);
+    let from = wants_place(name).then(|| headers.get("x-aru-pid").and_then(|p| p.parse().ok())).flatten().and_then(|pid| match who {
+        // A plugin runs inside the agent itself.
+        Who::OpenCode => terminal::running(pid),
+        _ => terminal::host_of(pid),
+    });
     if name == "PermissionRequest" {
         permission(app, who, &ev, entry, from, &mut stream);
         return;
     }
     // Answer first: the agent shouldn't wait on the notch.
     respond(&mut stream, "200 OK", "");
-    if who == Who::Codex {
-        let mut m = lock(&hub().codex_hooked);
-        // Its finished turns are announced from its logs (bg.rs).
-        apply_for(&mut m, "codex", &ev, now());
+    if who != Who::Claude {
+        let mut m = lock(who.map());
+        // Its finished turns are announced from its own files.
+        let news = apply_for(&mut m, who.id(), &ev, now());
         if let Some(a) = ev.get("session_id").and_then(Value::as_str).and_then(|id| m.get_mut(id)) {
             settle_place(a, who, entry, from);
         }
         drop(m);
         changed(app);
+        if let Some((title, body)) = news {
+            alert(app, "agent-ask", title, body, None);
+        }
         return;
     }
     let note = {
@@ -1346,7 +1453,7 @@ fn only_mine(path: &Path) {
 }
 
 pub fn start(app: &AppHandle) {
-    // Codex, Antigravity, T3 Code and ZCode: poll their logs and databases.
+    // Every agent but Claude Code: poll their logs and databases.
     // For Claude Code, only what its hooks don't tell.
     // Started first and on its own, so they still show up when the hook
     // port below can't be opened.
@@ -1357,15 +1464,22 @@ pub fn start(app: &AppHandle) {
             .name("aru-agents-poll".into())
             .spawn(move || loop {
                 crate::life::guarded(|| {
-                    let caught = catch_up(&hub().claude, &mut read, now());
+                    // Claude Code and the OpenCode sessions that asked
+                    // something: gone when their process is.
+                    let caught = catch_up(&hub().claude, &mut read, now()) | catch_up(&hub().opencode_hooked, &mut HashMap::new(), now());
                     // Switched off in Settings: don't read its logs at all.
                     let fresh = if crate::features::on(&app, crate::features::CODEX) { crate::usage::codex_live(now()) } else { Vec::new() };
                     let apps = crate::agent_apps::live(now(), |tool| crate::features::on(&app, &crate::features::agent(tool)));
-                    let differs = caught || *lock(&hub().codex) != fresh || *lock(&hub().apps) != apps;
+                    let before = lock(&hub().apps).clone();
+                    let differs = caught || *lock(&hub().codex) != fresh || before != apps;
                     if differs {
                         *lock(&hub().codex) = fresh;
-                        *lock(&hub().apps) = apps;
+                        *lock(&hub().apps) = apps.clone();
                         changed(&app);
+                    }
+                    let claude: Vec<Agent> = lock(&hub().claude).values().cloned().collect();
+                    for (kind, title, body) in news(&before, &without_hooked(apps, &claude), &lock(&hub().copilot_hooked).clone(), now()) {
+                        alert(&app, kind, title, body, None);
                     }
                 });
                 std::thread::sleep(Duration::from_secs(4));
@@ -1422,6 +1536,11 @@ pub fn run_hook() {
 /// `aru --aru-codex-hook`: the same for Codex.
 pub fn run_codex_hook() {
     forward_hook("/codex");
+}
+
+/// `aru --aru-copilot-hook`: the same for Copilot CLI.
+pub fn run_copilot_hook() {
+    forward_hook("/copilot");
 }
 
 fn forward_hook(path: &str) {
@@ -2033,7 +2152,7 @@ mod tests {
         let mut log = hooked["c1"].clone();
         log.prompt = None;
         log.updated = 90;
-        let row = |log: &Agent, hooked: &HashMap<String, Agent>| merge_codex(vec![log.clone()], hooked.clone(), 130);
+        let row = |log: &Agent, hooked: &HashMap<String, Agent>| merge_hooked(vec![log.clone()], hooked.clone(), 130);
         let r = row(&log, &hooked);
         assert_eq!((r.len(), r[0].tool.as_str(), r[0].prompt.as_deref(), r[0].state.as_str()), (1, "codex", Some("add a test"), "working"));
         // A request shows as "needs you" until Codex's turn ends after it.
@@ -2048,9 +2167,52 @@ mod tests {
         let r = row(&log, &hooked);
         assert_eq!((r[0].state.as_str(), r[0].ask.is_none()), ("done", true));
         // No log yet: the hook's word is enough, for a while.
-        assert_eq!(merge_codex(vec![], hooked.clone(), 9_000).len(), 1, "it still asks");
+        assert_eq!(merge_hooked(vec![], hooked.clone(), 9_000).len(), 1, "it still asks");
         hooked.get_mut("c1").unwrap().ask = None;
-        assert_eq!(merge_codex(vec![], hooked.clone(), 130).len(), 1);
-        assert!(merge_codex(vec![], hooked, 9_000).is_empty());
+        assert_eq!(merge_hooked(vec![], hooked.clone(), 130).len(), 1);
+        assert!(merge_hooked(vec![], hooked, 9_000).is_empty());
+    }
+
+    #[test]
+    fn a_question_from_a_hook_shows_until_the_turn_moves_on() {
+        let mut hooked = HashMap::new();
+        let ask = json!({ "session_id": "s", "cwd": "/code/shop", "hook_event_name": "Notification", "notification_type": "elicitation_dialog", "message": "Which one?" });
+        let alert = apply_for(&mut hooked, "opencode", &ask, 100);
+        assert_eq!(alert, Some(("OpenCode needs you · shop".into(), "Which one?".into())));
+        let log = |state: &str, since: i64| Agent { id: "s".into(), tool: "opencode".into(), state: state.into(), prompt: Some("fix it".into()), since, ..Agent::default() };
+        let row = |log: Agent, hooked: &HashMap<String, Agent>| merge_hooked(vec![log], hooked.clone(), 130).remove(0);
+        let r = row(log("working", 90), &hooked);
+        assert_eq!((r.state.as_str(), r.note.as_deref(), r.prompt.as_deref()), ("waiting", Some("Which one?"), Some("fix it")));
+        assert_eq!(row(log("done", 120), &hooked).state, "done", "stopped in OpenCode");
+        apply_for(&mut hooked, "opencode", &json!({ "session_id": "s", "cwd": "/code/shop", "hook_event_name": "PostToolUse" }), 110);
+        assert_eq!(row(log("working", 90), &hooked).state, "working");
+    }
+
+    #[test]
+    fn alerts_once_for_what_just_happened() {
+        let a = |state: &str, since: i64, note: Option<&str>| Agent { id: "s".into(), tool: "copilot".into(), project: "shop".into(), state: state.into(), since, note: note.map(str::to_string), prompt: Some("fix it".into()), ..Agent::default() };
+        let none = HashMap::new();
+        let titles = |b: &[Agent], n: Agent, hooked: &HashMap<String, Agent>| news(b, &[n], hooked, 100).into_iter().map(|x| (x.0, x.1, x.2)).collect::<Vec<_>>();
+        assert_eq!(titles(&[a("working", 50, None)], a("done", 98, None), &none), [("agent", "Copilot finished · shop".to_string(), "fix it".to_string())]);
+        assert!(titles(&[a("done", 98, None)], a("done", 98, None), &none).is_empty(), "only once");
+        assert!(titles(&[], a("done", 40, None), &none).is_empty(), "old news");
+        assert!(titles(&[], a("done", 98, Some("Stopped")), &none).is_empty(), "the user stopped it");
+        assert!(titles(&[], a("working", 98, None), &none).is_empty());
+        let asks = a("waiting", 98, Some("Wants to run a command"));
+        assert_eq!(titles(&[], asks.clone(), &none)[0].0, "agent-ask");
+        let was_on_the_notch = HashMap::from([("s".to_string(), Agent { updated: 97, ..a("working", 97, None) })]);
+        assert!(titles(&[], asks, &was_on_the_notch).is_empty());
+    }
+
+    #[test]
+    fn each_agent_gets_its_own_words() {
+        assert!(Who::Claude.decision(true).contains("hookSpecificOutput"));
+        assert_eq!(Who::Copilot.decision(true), r#"{"behavior":"allow"}"#);
+        assert!(Who::Copilot.decision(false).contains(r#""behavior":"deny""#));
+        assert_eq!((Who::OpenCode.decision(true), Who::OpenCode.decision(false)), (r#"{"reply":"once"}"#.into(), r#"{"reply":"reject"}"#.into()));
+        for w in Who::ALL {
+            assert_ne!(w.name(), "Agent");
+            assert_eq!(crate::features::agent(w.id()), format!("track.agents.{}", w.id()));
+        }
     }
 }

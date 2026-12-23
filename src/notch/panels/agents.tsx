@@ -23,9 +23,9 @@ export function byUrgency(agents: Agent[]): Agent[] {
   return [...agents].sort((a, b) => RANK[a.state] - RANK[b.state] || a.since - b.since || a.id.localeCompare(b.id));
 }
 
-/** Live sessions of Claude Code, Codex, Antigravity, T3 Code and ZCode,
- *  styled as a departure board. Permission requests from Claude Code and
- *  Codex, and Claude's questions and plans, can be answered right here. */
+/** Live sessions of every coding agent Aru knows, styled as a departure
+ *  board. Permission requests from Claude Code, Codex, Copilot and OpenCode,
+ *  and Claude's questions and plans, can be answered right here. */
 export function AgentsPanel() {
   const { agents, usage, refreshUsage } = useNotch();
   const now = useNow(1000);
@@ -41,10 +41,10 @@ export function AgentsPanel() {
         <div className="agents-empty">
           <Led text="NO AGENTS RUNNING" dot={3} color="var(--ink-3)" fit />
           {usage?.claude_connected ? (
-            <p className="muted">Start Claude Code, Codex, Antigravity, T3 Code or ZCode and each session shows up here: what it's doing, when it needs you, and when it's done.</p>
+            <p className="muted">Start Claude Code, Codex, Copilot CLI, OpenCode, Antigravity, T3 Code or ZCode and each session shows up here: what it's doing, when it needs you, and when it's done.</p>
           ) : (
             <>
-              <p className="muted">Codex, Antigravity, T3 Code and ZCode sessions show up by themselves. For Claude Code, connect it once: Aru adds a few small hooks to Claude Code's settings and keeps a backup.</p>
+              <p className="muted">Codex, Copilot CLI, OpenCode, Antigravity, T3 Code and ZCode sessions show up by themselves. For Claude Code, connect it once: Aru adds a few small hooks to Claude Code's settings and keeps a backup.</p>
               <ConnectClaude onDone={refreshUsage} />
             </>
           )}
@@ -87,6 +87,8 @@ export function AgentsPanel() {
         </p>
       )}
       <CodexHint agents={agents} />
+      <LinkHint tool="copilot" agents={agents} />
+      <LinkHint tool="opencode" agents={agents} />
       {judge}
     </div>
   );
@@ -408,6 +410,56 @@ export function useCodexApprove() {
   };
   /** Codex has run Aru's hooks, so the user trusted them there. */
   return { on: s["agents.codex"] === "1", heard: s["agents.codex_heard"] === "1", err, busy, set };
+}
+
+/** Agents whose requests come here once Aru has put one file of its own into
+ *  their folder. */
+export type LinkedTool = "copilot" | "opencode";
+
+/** Copilot and OpenCode load that file when a session starts. */
+export const linkNote = (tool: LinkedTool) => `Works in ${AGENT_APP[tool]} sessions you start from now on.`;
+
+/** The same offer for Copilot and OpenCode, until it's taken. */
+function LinkHint({ tool, agents }: { tool: LinkedTool; agents: Agent[] }) {
+  const link = useLinkApprove(tool);
+  // Say once that open sessions need a restart, then leave the board alone.
+  const [fresh, setFresh] = useState(false);
+  if (!agents.some((a) => a.tool === tool) || (link.on && !fresh)) return null;
+  return (
+    <div className="codex-hint">
+      <p className={link.err ? "err grow" : "faint grow"} role={link.err ? "alert" : undefined}>
+        {link.err ?? (link.on ? linkNote(tool) : `Allow or Deny ${AGENT_APP[tool]}'s requests here too.`)}
+      </p>
+      {!link.on && (
+        <button
+          className="btn sm"
+          disabled={link.busy}
+          onClick={() => {
+            setFresh(true);
+            link.set(true);
+          }}
+        >
+          Connect {AGENT_APP[tool]}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** "Approve ... from the notch" for Copilot or OpenCode, for Settings and
+ *  the board. */
+export function useLinkApprove(tool: LinkedTool) {
+  const { s } = useSettings();
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (on: boolean) => {
+    setBusy(true);
+    void (on ? api.agentConnect(tool) : api.agentDisconnect(tool))
+      .then(() => setErr(null))
+      .catch((e) => setErr(errText(e)))
+      .finally(() => setBusy(false));
+  };
+  return { on: s[`agents.${tool}`] === "1", err, busy, set };
 }
 
 /** "Approve from the notch" for the Settings view. */
