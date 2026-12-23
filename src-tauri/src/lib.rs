@@ -111,15 +111,62 @@ static MAIN_GEN: AtomicU64 = AtomicU64::new(0);
 /// straight away stays instant.
 const MAIN_KEEP: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// One of the windows in tauri.conf.json (and tauri.macos.conf.json). Both are
+/// marked `"create": false` there, so each is made when Aru says.
+fn window_config(app: &tauri::AppHandle, label: &str) -> Option<tauri::utils::config::WindowConfig> {
+    app.config().app.windows.iter().find(|w| w.label == label).cloned()
+}
+
+/// Both windows' pages live in one WebView2; handing over the one the other
+/// window has saves finding it and connecting to it again.
+#[cfg(windows)]
+fn beside<'a>(app: &tauri::AppHandle, other: &str, b: WindowBuilder<'a>) -> WindowBuilder<'a> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment as Environment;
+    // Not a type that may change threads: on the main thread the closure runs
+    // at once and leaves it here. Called elsewhere, this stays empty and the
+    // window finds WebView2 by itself.
+    thread_local!(static SHARED: std::cell::RefCell<Option<Environment>> = const { std::cell::RefCell::new(None) });
+    if let Some(w) = app.get_webview_window(other) {
+        let _ = w.with_webview(|v| SHARED.set(Some(v.environment())));
+    }
+    match SHARED.take() {
+        Some(env) => b.with_environment(env),
+        None => b,
+    }
+}
+
+#[cfg(not(windows))]
+fn beside<'a>(_app: &tauri::AppHandle, _other: &str, b: WindowBuilder<'a>) -> WindowBuilder<'a> {
+    b
+}
+
+type WindowBuilder<'a> = tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>;
+
+fn build_notch(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let cfg = window_config(app, notch::LABEL).ok_or(tauri::Error::WindowNotFound)?;
+    beside(app, MAIN, WindowBuilder::from_config(app, &cfg)?).build()?;
+    Ok(())
+}
+
 fn build_main(app: &tauri::AppHandle, view: Option<&str>) -> Option<tauri::WebviewWindow> {
-    // Same window as tauri.conf.json (and tauri.macos.conf.json) describe;
-    // it is marked `"create": false` there so it isn't made at start.
-    let mut cfg = app.config().app.windows.iter().find(|w| w.label == MAIN)?.clone();
+    let mut cfg = window_config(app, MAIN)?;
     if let Some(v) = view {
         cfg.url = tauri::WebviewUrl::App(format!("index.html?view={}", url_encode(v)).into());
     }
-    let built = tauri::WebviewWindowBuilder::from_config(app, &cfg)
+    // On Windows the page takes a while to get going (a second or more after
+    // the PC was off), so the empty window is shown first, in its own dark:
+    // the click is answered at once. It has to fit from the start, then.
+    if cfg!(windows) {
+        cfg.visible = true;
+        if let Ok(Some(m)) = app.primary_monitor() {
+            let room = m.work_area().size.to_logical::<f64>(m.scale_factor());
+            cfg.width = cfg.width.min((room.width * FILL).floor());
+            cfg.height = cfg.height.min((room.height * FILL).floor());
+        }
+    }
+    let built = WindowBuilder::from_config(app, &cfg)
         .map(|b| b.background_color(tauri::window::Color(11, 11, 12, 255)))
+        .map(|b| beside(app, notch::LABEL, b))
         .and_then(|b| b.build());
     match built {
         Ok(w) => {
@@ -142,6 +189,9 @@ fn url_encode(s: &str) -> String {
         .collect()
 }
 
+/// How much of a screen the main window takes when it has to shrink.
+const FILL: f64 = 0.94;
+
 /// Shrink and centre the main window when it doesn't fit the screen it is
 /// on (a 13" laptop, or a screen that went away), so its title bar and
 /// buttons are never off the edge.
@@ -154,7 +204,7 @@ fn fit_on_screen(w: &tauri::WebviewWindow) {
     if x >= ax && y >= ay && x + sw <= ax + aw && y + sh <= ay + ah {
         return;
     }
-    let (nw, nh) = (sw.min(aw * 94 / 100), sh.min(ah * 94 / 100));
+    let (nw, nh) = (sw.min((aw as f64 * FILL) as i32), sh.min((ah as f64 * FILL) as i32));
     if (nw, nh) != (sw, sh) {
         // outer_size includes the title bar; set_size takes the inner size.
         let inner = w.inner_size().map(|i| (i.width as i32, i.height as i32)).unwrap_or((sw, sh));
@@ -292,10 +342,19 @@ fn repair_startup(app: &tauri::AppHandle) {
     });
 }
 
-/// Start-up chores nothing on screen waits for: starting a process and
-/// reading other apps' settings files can each take a while on a busy PC.
+/// The rest of Aru, which nothing on screen waits for. Off the main thread:
+/// loading what these need, starting a process and reading other apps'
+/// settings files took over a second on a PC that had just been switched on,
+/// and the notch's page can't draw while the main thread is busy.
 fn after_start(app: tauri::AppHandle) {
     std::thread::spawn(move || {
+        life::guarded(|| tools::start(&app));
+        life::guarded(|| agents::start(&app));
+        life::guarded(|| system::levels::start(&app));
+        life::guarded(|| system::devices::start(&app));
+        life::guarded(|| news::start(&app));
+        life::guarded(|| notifs::start(&app));
+        life::guarded(|| updater::start(&app));
         life::guarded(life::start_watchdog);
         life::guarded(|| commands::refresh_claude_hooks(&app));
         life::guarded(|| commands::refresh_codex_hooks(&app));
@@ -307,7 +366,7 @@ fn after_start(app: tauri::AppHandle) {
 pub fn run() {
     start::begin();
     life::install_panic_log();
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // A second launch shows the window, unless it's a background start
         // (login, or the watchdog) finding Aru already running.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -327,7 +386,6 @@ pub fn run() {
         .manage(notch::NotchState::default())
         .manage(updater::Pending::default())
         .setup(|app| {
-            start::mark("notch window");
             // Logged here, not before the builder: a second copy (from the
             // sign-in or unlock task) exits in the single-instance plugin.
             life::log(&format!("Aru {} starting {:?}", env!("CARGO_PKG_VERSION"), std::env::args().skip(1).collect::<Vec<_>>()));
@@ -337,34 +395,34 @@ pub fn run() {
                 system::macos::keep_running_on_quit(app.handle());
             }
             let state = init_state(app)?;
+            start::mark("settings");
             let after_update = updater::take_quiet_relaunch(&state.data_dir);
             commands::apply_snippets(&state);
             app.manage(state);
             repair_startup(app.handle());
-            // The notch first: its page waits for the main thread to be free.
+            // Opened by hand, the window is what's being waited for, so it goes
+            // first; at sign-in there is only the notch.
+            let background = std::env::args().any(|a| a == "--background" || a == "--command-bar") || startup::launched_at_startup() || after_update;
+            if !background {
+                show_main(app.handle());
+                start::mark("main window");
+            }
+            build_notch(app.handle())?;
+            start::mark("notch window");
             if let Err(e) = notch::place(app.handle()) {
                 eprintln!("notch: {e}");
             }
+            start::mark("place notch");
             if let Err(e) = build_tray(app) {
                 eprintln!("tray unavailable: {e}");
             }
+            start::mark("tray");
             notch::start_hover_loop(app.handle().clone());
             launcher::start_hotkey(app.handle());
             bg::start(app.handle());
             hang::start(app.handle().clone());
-            system::levels::start(app.handle());
-            system::devices::start(app.handle());
-            news::start(app.handle());
-            notifs::start(app.handle());
-            tools::start(app.handle());
-            agents::start(app.handle());
+            start::mark("background work");
             after_start(app.handle().clone());
-            updater::start(app.handle());
-            let background = std::env::args().any(|a| a == "--background" || a == "--command-bar") || startup::launched_at_startup() || after_update;
-            if !background {
-                show_main(app.handle());
-            }
-            start::mark("setup");
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -519,14 +577,15 @@ pub fn run() {
             notifs::notifs_dismiss,
         ])
         .build(tauri::generate_context!())
-        .expect("error while running Aru")
-        .run(|_app, _event| {
-            // Opening Aru again from Finder, Launchpad, Spotlight or the Dock
-            // while it runs doesn't start a second copy on a Mac; AppKit sends
-            // the running one a reopen instead. Show the window for it.
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = _event {
-                show_main(_app);
-            }
-        });
+        .expect("error while running Aru");
+    start::mark("plugins");
+    app.run(|_app, _event| {
+        // Opening Aru again from Finder, Launchpad, Spotlight or the Dock
+        // while it runs doesn't start a second copy on a Mac; AppKit sends
+        // the running one a reopen instead. Show the window for it.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = _event {
+            show_main(_app);
+        }
+    });
 }

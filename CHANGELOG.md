@@ -14,6 +14,8 @@ Notable changes are summarized here. See the linked release notes for details.
 - Links in event text keep brackets that belong to them, as in Wikipedia addresses, and addresses that start with `www.` are links too. Thanks to jay23606.
 - **GitHub Copilot CLI and OpenCode in Agents.** Their sessions show up by themselves: working, done or needs you, with an alert when one finishes or has a question. Switch on **Approve Copilot from the notch** or **Approve OpenCode from the notch** in Settings to Allow or Deny what they ask without leaving what you're doing. Works with OpenCode 1 and 2.
 - Two agent sessions sharing one process no longer vanish from the board while they run.
+- **Opening Aru answers your click at once.** On Windows its window is on the screen straight away and fills in first, before the notch, instead of appearing only once everything else was ready.
+- The notch comes up sooner after the PC was switched on: tools, agents, volume, Bluetooth and the rest now start beside it instead of ahead of it.
 
 ## [0.3.23](docs/releases/v0.3.23.md)
 

@@ -26,6 +26,7 @@
       },
       {
         "label": "notch",
+        "create": false,
         "title": "Aru notch",
         "url": "index.html?w=notch",
         "width": 1480,
