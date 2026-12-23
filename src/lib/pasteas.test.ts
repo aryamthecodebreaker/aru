@@ -20,6 +20,14 @@ describe("paste as", () => {
     expect(pasteAs("snake", "helloBigWorld 2")).toBe("hello_big_world_2");
     expect(pasteAs("kebab", "Hello, big World!")).toBe("hello-big-world");
   });
+  it("keeps acronyms together when splitting words", () => {
+    expect(pasteAs("camel", "XMLHttpRequest")).toBe("xmlHttpRequest");
+    expect(pasteAs("snake", "XMLHttpRequest")).toBe("xml_http_request");
+    expect(pasteAs("camel", "parseHTMLString")).toBe("parseHtmlString");
+    expect(pasteAs("snake", "parseHTMLString")).toBe("parse_html_string");
+    expect(pasteAs("camel", "IDCard")).toBe("idCard");
+    expect(pasteAs("kebab", "IDCard")).toBe("id-card");
+  });
   it("works on lines", () => {
     expect(pasteAs("sort", "b\na10\na2")).toBe("a2\na10\nb");
     expect(pasteAs("sort", "b\n\na\n")).toBe("a\nb\n\n");
