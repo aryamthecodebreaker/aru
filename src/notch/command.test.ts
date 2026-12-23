@@ -13,7 +13,7 @@ vi.mock("../lib/hooks", () => ({
 }));
 vi.mock("../lib/features", () => ({ useFeatures: () => ({ panelOn: () => false, toolOn: () => false }) }));
 vi.mock("../lib/api", () => ({
-  api: { launcherApps: async () => [], chromeProfiles: async () => [], clipHistory: async () => [], notes: async () => [], awakeGet: async () => 0, clipCopy: vi.fn(async () => {}) },
+  api: { launcherApps: async () => [], chromeProfiles: async () => [], clipHistory: async () => [], notes: async () => [], awakeGet: async () => 0, screensInfo: async () => null, clipCopy: vi.fn(async () => {}) },
 }));
 
 it("runs the new top result after editing a query with a deliberate pick", async () => {

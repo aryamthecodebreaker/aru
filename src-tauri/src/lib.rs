@@ -22,7 +22,9 @@ mod money;
 mod mycal;
 mod news;
 mod notch;
+mod screens;
 mod secrets;
+mod share;
 pub mod soak;
 mod snippets;
 mod startup;
@@ -115,7 +117,10 @@ fn build_main(app: &tauri::AppHandle, view: Option<&str>) -> Option<tauri::Webvi
         .map(|b| b.background_color(tauri::window::Color(11, 11, 12, 255)))
         .and_then(|b| b.build());
     match built {
-        Ok(w) => Some(w),
+        Ok(w) => {
+            share::apply_to(app, &w);
+            Some(w)
+        }
         Err(e) => {
             life::log(&format!("main window: {e}"));
             None
@@ -304,7 +309,6 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-                system::macos::measure_notch();
                 system::macos::keep_running_on_quit(app.handle());
             }
             let state = init_state(app)?;
@@ -347,6 +351,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::settings_all,
             commands::settings_set,
+            commands::screens_info,
             commands::autostart_set,
             commands::autostart_get,
             commands::update_status,

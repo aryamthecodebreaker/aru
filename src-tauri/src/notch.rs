@@ -1,5 +1,5 @@
-//! The notch window: a transparent, always-on-top strip at the top of the
-//! main monitor. The pill's centre sits at `notch.x` (a fraction of the
+//! The notch window: a transparent, always-on-top strip at the top of one
+//! screen: the main one, unless another was picked (see `screens`). The pill's centre sits at `notch.x` (a fraction of the
 //! screen width, set by dragging the pill) or else at the spot named by
 //! `notch.position`. It lets clicks through everywhere except over the part
 //! the UI says is visible (the pill, or the open panel).
@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
+
+use crate::screens::{self, Area, Screen};
 
 pub const LABEL: &str = "notch";
 
@@ -36,8 +38,9 @@ impl Rect {
     }
 }
 
-/// A drag in progress, in physical pixels.
-#[derive(Clone, Copy, Debug)]
+/// A drag in progress, in units (see `screens`), on the screen the pointer
+/// is over.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Drag {
     /// Cursor x minus window x when the drag began.
     grab: i32,
@@ -82,10 +85,20 @@ pub struct NotchState {
     pub prev_focus: Mutex<isize>,
     /// A text box in the board was clicked since it opened.
     pub typing: AtomicBool,
-    /// The screen the notch was last placed on, with its scale (x1000), to
-    /// notice a monitor being plugged in or out, a resolution or scale
-    /// change, or the laptop waking up docked differently.
-    pub placed_on: Mutex<Option<(Screen, i32)>>,
+    /// The screen the notch was last placed on and where its window went, to
+    /// notice a screen being plugged in or out, a resolution or scale change,
+    /// the laptop waking up docked differently, or the system moving it.
+    pub placed: Mutex<Option<Placed>>,
+    /// The screens as they were when the drag began.
+    pub drag_screens: Mutex<Vec<Screen>>,
+}
+
+/// Where `place` put the notch.
+#[derive(Clone, Debug)]
+pub struct Placed {
+    screen: Screen,
+    /// The window's left, top and width, in units.
+    spot: (i32, i32, i32),
 }
 
 impl Default for NotchState {
@@ -104,7 +117,8 @@ impl Default for NotchState {
             reset: AtomicBool::new(false),
             prev_focus: Mutex::new(0),
             typing: AtomicBool::new(false),
-            placed_on: Mutex::new(None),
+            placed: Mutex::new(None),
+            drag_screens: Mutex::new(Vec::new()),
         }
     }
 }
@@ -444,12 +458,9 @@ fn pass_through(app: &AppHandle, w: &WebviewWindow) {
     let _ = app;
 }
 
-/// A screen as (x, y, width, height) in physical pixels.
-pub type Screen = (i32, i32, i32, i32);
-
 /// Does a window rect (left, top, right, bottom) cover the whole screen?
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn covers(r: (i32, i32, i32, i32), s: Screen) -> bool {
+pub fn covers(r: (i32, i32, i32, i32), s: Area) -> bool {
     let (x, y, w, h) = s;
     w > 0 && h > 0 && r.0 <= x && r.1 <= y && r.2 >= x + w && r.3 >= y + h
 }
@@ -459,7 +470,7 @@ pub fn covers(r: (i32, i32, i32, i32), s: Screen) -> bool {
 /// Aru, and not an ordinary maximised window (which only covers the whole
 /// screen when the taskbar auto-hides).
 #[cfg(windows)]
-fn fullscreen_app(s: Screen) -> bool {
+fn fullscreen_app(s: Area) -> bool {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsZoomed,
@@ -508,16 +519,8 @@ fn fullscreen_app(s: Screen) -> bool {
 // On a Mac the notch already floats over full-screen apps on purpose (it
 // lives in the menu bar), and the menu bar hides with them.
 #[cfg(not(windows))]
-fn fullscreen_app(_s: Screen) -> bool {
+fn fullscreen_app(_s: Area) -> bool {
     false
-}
-
-/// The MacBook camera notch as (left, right) fractions of the screen width.
-fn camera_notch() -> Option<(f64, f64)> {
-    #[cfg(target_os = "macos")]
-    return crate::system::macos::notch().map(|n| (n.left, n.right));
-    #[cfg(not(target_os = "macos"))]
-    None
 }
 
 /// Keep the pill (centre `frac`, half-width `half`, both as fractions of the
@@ -610,43 +613,96 @@ fn settings_of(app: &AppHandle) -> (Option<String>, Option<String>) {
     (crate::db::get_setting(&db, "notch.x"), crate::db::get_setting(&db, "notch.position"))
 }
 
-/// Put the notch at the top of the primary monitor and show it.
+fn saved(app: &AppHandle, key: &str) -> String {
+    let st = app.state::<crate::AppState>();
+    let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
+    crate::db::get_setting(&db, key).unwrap_or_default()
+}
+
+/// The pointer in units, or None when the system won't say.
+fn pointer(app: &AppHandle) -> Option<(i32, i32)> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        Some(crate::system::macos::cursor())
+    }
+    #[cfg(not(target_os = "macos"))]
+    app.cursor_position().ok().map(|c| (c.x as i32, c.y as i32))
+}
+
+/// The screen the notch belongs on now, out of `list`.
+fn home_screen(app: &AppHandle, list: &[Screen]) -> Option<Screen> {
+    let want = saved(app, screens::KEY);
+    let at = if want == screens::MOUSE { pointer(app) } else { None };
+    let last = placed(app).map(|p| p.screen.id);
+    screens::choose(list, &want, at, last.as_deref()).cloned()
+}
+
+/// The id of the screen the notch is on.
+pub fn current_screen(app: &AppHandle) -> Option<String> {
+    placed(app).map(|p| p.screen.id)
+}
+
+fn placed(app: &AppHandle) -> Option<Placed> {
+    app.state::<NotchState>().placed.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Move the notch window's corner, in units.
+fn move_to(w: &WebviewWindow, x: i32, y: i32) -> tauri::Result<()> {
+    if cfg!(target_os = "macos") {
+        w.set_position(tauri::LogicalPosition::new(x as f64, y as f64))
+    } else {
+        w.set_position(PhysicalPosition::new(x, y))
+    }
+}
+
+/// Windows shrinks a new window to fit the screen; the notch needs its full
+/// width (wider than many screens) so the board can open either way. The page
+/// is zoomed to the notch size, so it still lays out in WIN_W x WIN_H CSS px
+/// and only the window grows or shrinks. In units.
+fn resize(w: &WebviewWindow, width: i32, height: i32) {
+    let _ = if cfg!(target_os = "macos") {
+        w.set_size(tauri::LogicalSize::new(width as f64, height as f64))
+    } else {
+        w.set_size(tauri::PhysicalSize::new(width as u32, height as u32))
+    };
+}
+
+/// The notch window's width and height on a screen, in units.
+fn window_size(s: &Screen, zoom: f64) -> (i32, i32) {
+    let k = s.unit() * zoom;
+    ((WIN_W * k).round() as i32, (WIN_H * k).round() as i32)
+}
+
+/// Put the notch at the top of its screen and show it.
 pub fn place(app: &AppHandle) -> Result<(), String> {
     let (x_setting, position) = settings_of(app);
-    let frac = anchor(x_setting.as_deref(), default_position(position).as_deref());
-    let zoom = {
-        let st = app.state::<crate::AppState>();
-        let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
-        zoom_from(crate::db::get_setting(&db, "notch.scale").as_deref())
-    };
+    let zoom = zoom_from(Some(&saved(app, "notch.scale")));
     *app.state::<NotchState>().zoom.lock().unwrap_or_else(|e| e.into_inner()) = zoom;
     let w = app.get_webview_window(LABEL).ok_or("notch window missing")?;
-    let mon = w
-        .primary_monitor()
-        .map_err(|e| e.to_string())?
-        .or(w.current_monitor().map_err(|e| e.to_string())?)
-        .ok_or("no monitor")?;
-    // Windows shrinks a new window to fit the screen; the notch needs its
-    // full width (wider than many screens) so the board can open either way.
-    // The page is zoomed to the notch size, so it still lays out in
-    // WIN_W x WIN_H CSS px and only the window grows or shrinks.
-    let _ = w.set_size(tauri::LogicalSize::new(WIN_W * zoom, WIN_H * zoom));
+    let scr = home_screen(app, &screens::list(&w)).ok_or("no screen")?;
+    let (sx, sy, sw, _) = scr.area;
+    let pill = (PILL_W * zoom * scr.unit()) as i32;
+    let frac = anchor(x_setting.as_deref(), default_position(position.clone()).as_deref());
+    let frac = avoid_notch(frac, pill as f64 / 2.0 / sw.max(1) as f64, scr.camera, NOTCH_GAP);
+    let (win, high) = window_size(&scr, zoom);
+    let x = window_x(sx, sw, win, pill, frac);
+    // Onto its screen first: Windows and the page resize a window that
+    // crosses to a screen with another scale, which would undo a size set
+    // before. Then again, as that resize can also shift it.
+    move_to(&w, x, sy).map_err(|e| e.to_string())?;
+    resize(&w, win, high);
     let _ = w.set_zoom(zoom);
-    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
-    let mut size = w.outer_size().map_err(|e| e.to_string())?;
-    // GTK reports the old size until the resize above lands (and nothing
-    // before the window is first shown): use the size just asked for.
-    #[cfg(target_os = "linux")]
-    {
-        size.width = (WIN_W * zoom * w.scale_factor().unwrap_or(1.0)).round() as u32;
+    move_to(&w, x, sy).map_err(|e| e.to_string())?;
+    // A dragged spot can need the board to open the other way on a screen
+    // of another width.
+    if x_setting.as_deref().is_some_and(|v| !v.is_empty()) {
+        let side = side_for(x + win / 2, sx, sw, (BOARD_W * zoom * scr.unit()) as i32, pill);
+        if position.as_deref() != Some(side) {
+            save(app, "notch.position", side);
+        }
     }
-    let pos = mon.position();
-    let pill = (PILL_W * zoom * w.scale_factor().unwrap_or(1.0)) as i32;
-    let mon_w = mon.size().width as i32;
-    *app.state::<NotchState>().placed_on.lock().unwrap_or_else(|e| e.into_inner()) = Some(screen_key(&mon));
-    let frac = avoid_notch(frac, pill as f64 / 2.0 / mon_w.max(1) as f64, camera_notch(), NOTCH_GAP);
-    let x = window_x(pos.x, mon_w, size.width as i32, pill, frac);
-    w.set_position(PhysicalPosition::new(x, pos.y)).map_err(|e| e.to_string())?;
+    *app.state::<NotchState>().placed.lock().unwrap_or_else(|e| e.into_inner()) = Some(Placed { screen: scr, spot: (x, sy, win) });
     // On a Mac the window level is set in keep_out_of_alt_tab (above the
     // menu bar); "always on top" would put it back to the floating level.
     if !cfg!(target_os = "macos") {
@@ -654,6 +710,7 @@ pub fn place(app: &AppHandle) -> Result<(), String> {
     }
     pass_through(app, &w);
     keep_out_of_alt_tab(&w);
+    crate::share::apply_to(app, &w);
     w.show().map_err(|e| e.to_string())?;
     keep_out_of_alt_tab(&w);
     // Linux shapes the clickable area once the window is on screen.
@@ -662,37 +719,31 @@ pub fn place(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-fn screen_of(m: &tauri::Monitor) -> Screen {
-    let (p, s) = (m.position(), m.size());
-    (p.x, p.y, s.width as i32, s.height as i32)
-}
-
-fn screen_key(m: &tauri::Monitor) -> (Screen, i32) {
-    (screen_of(m), (m.scale_factor() * 1000.0).round() as i32)
+/// Save a setting and tell every page.
+fn save(app: &AppHandle, key: &str, value: &str) {
+    {
+        let st = app.state::<crate::AppState>();
+        let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = crate::db::set_setting(&db, key, value);
+    }
+    let _ = app.emit("settings:changed", (key, value));
 }
 
 /// Start dragging the notch: the hover loop moves the window with the cursor
 /// until the button is let go. An open board folds back into the pill.
 pub fn drag_start(app: &AppHandle) -> Result<(), String> {
     let w = app.get_webview_window(LABEL).ok_or("notch window missing")?;
-    let mon = w.primary_monitor().map_err(|e| e.to_string())?.ok_or("no monitor")?;
-    let cur = app.cursor_position().map_err(|e| e.to_string())?;
-    let pos = w.outer_position().map_err(|e| e.to_string())?;
-    let win = w.outer_size().map_err(|e| e.to_string())?.width as i32;
-    let pill = (PILL_W * zoom_of(app) * w.scale_factor().unwrap_or(1.0)) as i32;
-    let half = win / 2;
+    let (cur, pos, _) = whereabouts(app, &w).ok_or("no pointer")?;
+    let list = screens::list(&w);
+    let on = placed(app).map(|p| p.screen.id);
+    let scr = screens::choose(&list, on.as_deref().unwrap_or(""), None, None).ok_or("no screen")?;
+    let d = drag_on(scr, zoom_of(app));
     // Grabbed on the pill: keep the grip. Grabbed on the board's header: the
     // pill comes to the cursor as the board folds away.
     let off = cur.x as i32 - pos.x;
-    let d = Drag {
-        grab: if (off - half).abs() <= pill / 2 { off } else { half },
-        half,
-        mon_x: mon.position().x,
-        mon_w: mon.size().width as i32,
-        mon_y: mon.position().y,
-        pill,
-    };
+    let d = Drag { grab: if (off - d.half).abs() <= d.pill / 2 { off } else { d.half }, ..d };
     let st = app.state::<NotchState>();
+    *st.drag_screens.lock().unwrap_or_else(|e| e.into_inner()) = list;
     *st.drag.lock().unwrap_or_else(|e| e.into_inner()) = Some(d);
     if st.open.swap(false, Ordering::SeqCst) {
         emit_hover(app, false);
@@ -700,30 +751,53 @@ pub fn drag_start(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Save where the pill was dropped and which way the board opens there. The
-/// window is already in place, so nothing jumps.
+/// A drag on this screen, held by the middle of the pill.
+fn drag_on(s: &Screen, zoom: f64) -> Drag {
+    let half = window_size(s, zoom).0 / 2;
+    Drag { grab: half, half, mon_x: s.area.0, mon_w: s.area.2, mon_y: s.area.1, pill: (PILL_W * zoom * s.unit()) as i32 }
+}
+
+/// The pointer carried the pill onto another screen: the drag goes on there,
+/// held at the same spot on the pill. None while it's still on `d`'s screen.
+fn drag_across(d: &Drag, x: i32, y: i32, list: &[Screen], zoom: f64) -> Option<(Drag, (i32, i32))> {
+    let s = list.iter().find(|s| s.contains(x, y))?;
+    let next = drag_on(s, zoom);
+    if (next.mon_x, next.mon_y) == (d.mon_x, d.mon_y) {
+        return None;
+    }
+    let grip = (d.grab - d.half) as f64 / d.pill.max(1) as f64;
+    Some((Drag { grab: next.half + (grip * next.pill as f64).round() as i32, ..next }, window_size(s, zoom)))
+}
+
+/// Save the screen and the spot the pill was dropped on, and which way the
+/// board opens there. The window is already in place, so nothing jumps.
 fn drag_end(app: &AppHandle, d: Drag, cursor_x: i32) {
+    let st = app.state::<NotchState>();
+    let list = std::mem::take(&mut *st.drag_screens.lock().unwrap_or_else(|e| e.into_inner()));
+    let scr = list.iter().find(|s| (s.area.0, s.area.1) == (d.mon_x, d.mon_y)).cloned();
     let c = drag_centre(cursor_x, &d);
     let raw = (c - d.mon_x) as f64 / d.mon_w.max(1) as f64;
     // Dropped on the camera notch: slide to the nearer side of it.
-    let frac = avoid_notch(raw, d.pill as f64 / 2.0 / d.mon_w.max(1) as f64, camera_notch(), NOTCH_GAP);
+    let frac = avoid_notch(raw, d.pill as f64 / 2.0 / d.mon_w.max(1) as f64, scr.as_ref().and_then(|s| s.camera), NOTCH_GAP);
     let c = d.mon_x + (frac * d.mon_w as f64) as i32;
     if frac != raw {
         if let Some(w) = app.get_webview_window(LABEL) {
-            let _ = w.set_position(PhysicalPosition::new(c - d.half, d.mon_y));
+            let _ = move_to(&w, c - d.half, d.mon_y);
         }
     }
-    let scale = app.get_webview_window(LABEL).and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
-    let side = side_for(c, d.mon_x, d.mon_w, (BOARD_W * zoom_of(app) * scale) as i32, d.pill);
-    let x = format!("{frac:.4}");
-    {
-        let st = app.state::<crate::AppState>();
-        let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = crate::db::set_setting(&db, "notch.x", &x);
-        let _ = crate::db::set_setting(&db, "notch.position", side);
+    let side = side_for(c, d.mon_x, d.mon_w, (d.pill as f64 * BOARD_W / PILL_W) as i32, d.pill);
+    save(app, "notch.x", &format!("{frac:.4}"));
+    save(app, "notch.position", side);
+    if let Some(scr) = scr {
+        // Following the mouse, it goes on following it. Otherwise this is
+        // now its screen, and "the main screen" stays that if it's the one.
+        if saved(app, screens::KEY) != screens::MOUSE {
+            let name = screens::choices(&list).into_iter().find(|c| c.id == scr.id).map(|c| c.name).unwrap_or_default();
+            save(app, screens::NAME_KEY, if scr.main { "" } else { &name });
+            save(app, screens::KEY, if scr.main { "" } else { &scr.id });
+        }
+        *st.placed.lock().unwrap_or_else(|e| e.into_inner()) = Some(Placed { screen: scr, spot: (c - d.half, d.mon_y, d.half * 2) });
     }
-    let _ = app.emit("settings:changed", ("notch.x", &x));
-    let _ = app.emit("settings:changed", ("notch.position", side));
     let _ = app.emit_to(LABEL, "notch:land", side);
 }
 
@@ -949,7 +1023,9 @@ pub fn command_open(app: &AppHandle) {
     }
     st.command.store(true, Ordering::SeqCst);
     st.open.store(true, Ordering::SeqCst);
-    if !w.is_visible().unwrap_or(false) {
+    // Following the mouse, the bar opens where you are, not a second later.
+    let elsewhere = saved(app, screens::KEY) == screens::MOUSE && home_screen(app, &screens::list(&w)).map(|s| s.id) != placed(app).map(|p| p.screen.id);
+    if elsewhere || !w.is_visible().unwrap_or(false) {
         let _ = place(app);
     }
     let _ = w.set_ignore_cursor_events(false);
@@ -1109,7 +1185,8 @@ fn on_show(w: &WebviewWindow) -> bool {
     w.is_visible().unwrap_or(false)
 }
 
-/// The pointer, the notch window's corner (both in physical px) and its scale.
+/// The pointer, the notch window's corner (both in units, see `screens`) and
+/// how many units a CSS px is there.
 fn whereabouts(app: &AppHandle, w: &WebviewWindow) -> Option<(PhysicalPosition<f64>, PhysicalPosition<i32>, f64)> {
     #[cfg(windows)]
     if let Some(h) = notch_handle() {
@@ -1125,6 +1202,14 @@ fn whereabouts(app: &AppHandle, w: &WebviewWindow) -> Option<(PhysicalPosition<f
         };
         return (dpi != 0).then(|| (PhysicalPosition::new(p.x as f64, p.y as f64), PhysicalPosition::new(r.left, r.top), dpi as f64 / 96.0));
     }
+    #[cfg(target_os = "macos")]
+    {
+        // tao gives the window's corner in the pixels of the screen it's on.
+        let (x, y) = pointer(app)?;
+        let at = w.outer_position().ok()?.to_logical::<f64>(w.scale_factor().ok()?);
+        Some((PhysicalPosition::new(x as f64, y as f64), PhysicalPosition::new(at.x.round() as i32, at.y.round() as i32), 1.0))
+    }
+    #[cfg(not(target_os = "macos"))]
     Some((app.cursor_position().ok()?, w.outer_position().ok()?, w.scale_factor().ok()?))
 }
 
@@ -1154,6 +1239,7 @@ pub fn start_hover_loop(app: AppHandle) {
         // Screen checks (monitor changes, full-screen apps) run about once a second.
         let mut last_check = Instant::now();
         let mut fullscreen = false;
+        let mut strays = 0;
         let mut resting = false;
         let mut last_rest = Instant::now();
         // The page's memory is trimmed while nobody is near the notch.
@@ -1198,7 +1284,7 @@ pub fn start_hover_loop(app: AppHandle) {
                 was_open = open;
                 if drag.is_none() && last_check.elapsed() >= Duration::from_millis(1000) {
                     last_check = Instant::now();
-                    check_screen(&app, &w, inside, &mut fullscreen);
+                    check_screen(&app, &w, inside, &mut fullscreen, &mut strays);
                 }
                 // Linux may have to start a program to ask, so not every second there.
                 let gap = if resting && !cfg!(target_os = "linux") { 1 } else { 5 };
@@ -1229,9 +1315,19 @@ pub fn start_hover_loop(app: AppHandle) {
                 };
                 if let Some(d) = drag {
                     if primary_button_down() {
+                        let over = {
+                            let list = st.drag_screens.lock().unwrap_or_else(|e| e.into_inner());
+                            drag_across(&d, cur.x as i32, cur.y as i32, &list, zoom_of(&app))
+                        };
+                        if let Some((next, (win, high))) = over {
+                            *st.drag.lock().unwrap_or_else(|e| e.into_inner()) = Some(next);
+                            let _ = move_to(&w, drag_centre(cur.x as i32, &next) - next.half, next.mon_y);
+                            resize(&w, win, high);
+                            return;
+                        }
                         let x = drag_centre(cur.x as i32, &d) - d.half;
-                        if x != pos.x {
-                            let _ = w.set_position(PhysicalPosition::new(x, d.mon_y));
+                        if (x, d.mon_y) != (pos.x, pos.y) {
+                            let _ = move_to(&w, x, d.mon_y);
                             // The UI swings the sign by how fast this changes.
                             let _ = app.emit_to(LABEL, "notch:drag", x as f64 / scale);
                         }
@@ -1403,26 +1499,48 @@ pub fn start_hover_loop(app: AppHandle) {
     });
 }
 
-/// Once a second: put the notch back at the top of the main screen if the
-/// screens changed under it, and tuck it away while a full-screen app is in
-/// front there.
-fn check_screen(app: &AppHandle, w: &WebviewWindow, inside: bool, fullscreen: &mut bool) {
+/// How often in a row the notch is put back when something else keeps moving
+/// it, before leaving it there.
+const PUT_BACK: u32 = 3;
+
+/// Once a second: move the notch if it belongs somewhere else now (screens
+/// changed, or it follows the mouse to another one), put it back if the
+/// system moved it, and tuck it away while a full-screen app is in front on
+/// its screen.
+fn check_screen(app: &AppHandle, w: &WebviewWindow, inside: bool, fullscreen: &mut bool, strays: &mut u32) {
     let st = app.state::<NotchState>();
-    let Ok(Some(mon)) = w.primary_monitor() else { return };
+    let Some(scr) = home_screen(app, &screens::list(w)) else { return };
+    let Some(was) = placed(app) else { return };
     let busy = inside || st.command.load(Ordering::SeqCst) || st.open.load(Ordering::SeqCst);
-    let key = screen_key(&mon);
-    let placed = *st.placed_on.lock().unwrap_or_else(|e| e.into_inner());
-    if !busy && placed.is_some_and(|p| p != key) {
-        crate::life::log(&format!("notch: screen changed {placed:?} -> {key:?}, placing again"));
-        if let Err(e) = place(app) {
-            crate::life::log(&format!("notch: place failed: {e}"));
+    let changed = scr != was.screen;
+    if !busy {
+        // Unplugging a screen makes Windows and macOS push its windows onto
+        // another one, and a scale change can land after the notch was placed.
+        let moved = !changed && whereabouts(app, w).is_some_and(|(_, pos, unit)| strayed(&was, (pos.x, pos.y), unit));
+        *strays = if moved { *strays + 1 } else { 0 };
+        if changed || (moved && *strays <= PUT_BACK) {
+            // The mouse going back and forth isn't worth a line each time.
+            if moved || saved(app, screens::KEY) != screens::MOUSE {
+                crate::life::log(&format!("notch: {} {:?} x{} -> {:?} x{}, placing again", if moved { "moved from" } else { "screen changed" }, was.screen.area, was.screen.scale, scr.area, scr.scale));
+            }
+            if let Err(e) = place(app) {
+                crate::life::log(&format!("notch: place failed: {e}"));
+            }
         }
     }
-    let now = !st.command.load(Ordering::SeqCst) && fullscreen_app(screen_of(&mon));
+    let on = placed(app).map_or(scr.area, |p| p.screen.area);
+    let now = !st.command.load(Ordering::SeqCst) && fullscreen_app(on);
     if now != *fullscreen {
         *fullscreen = now;
         let _ = app.emit_to(LABEL, "notch:fullscreen", now);
     }
+}
+
+/// Whether the window isn't where it was placed, or still has another
+/// screen's scale. Not on Linux: window managers there may shift a window
+/// for good reasons and report it differently.
+fn strayed(p: &Placed, at: (i32, i32), unit: f64) -> bool {
+    !cfg!(target_os = "linux") && ((at.0 - p.spot.0).abs() > 2 || (at.1 - p.spot.1).abs() > 2 || (unit - p.screen.unit()).abs() > 0.01)
 }
 
 #[derive(Serialize, Clone, Debug)]

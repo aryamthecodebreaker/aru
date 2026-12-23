@@ -5,7 +5,7 @@
 //! Background loops call these off the main thread, so each Objective-C call
 //! runs inside its own autorelease pool and only uses thread-safe AppKit
 //! classes (NSWorkspace, NSPasteboard). NSScreen is main-thread only: the
-//! notch is measured once at start-up from `setup`.
+//! screens are measured there (`screens`).
 
 use std::process::Command;
 use std::sync::OnceLock;
@@ -202,39 +202,66 @@ pub fn left_button_down() -> bool {
     unsafe { CGEventSourceButtonState(HID_STATE, 0) }
 }
 
-/// The camera notch on the built-in display, as fractions of the screen
-/// width: (left edge, right edge).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Notch {
-    pub left: f64,
-    pub right: f64,
+/// The pointer, in points from the main screen's top-left corner.
+pub fn cursor() -> (i32, i32) {
+    crate::tools::mouse_helpers::kit::input::cursor()
 }
 
-static NOTCH: OnceLock<Option<Notch>> = OnceLock::new();
-
-/// Measure the notch on the menu-bar screen. Call from the main thread.
-pub fn measure_notch() {
-    let Some(mtm) = MainThreadMarker::new() else { return };
-    let found = autoreleasepool(|_| {
-        let screens = NSScreen::screens(mtm);
-        // The first screen is the one with the menu bar.
-        let screen = screens.iter().next()?;
-        let frame = screen.frame();
-        if screen.safeAreaInsets().top <= 0.0 || frame.size.width <= 0.0 {
-            return None;
-        }
-        let left = screen.auxiliaryTopLeftArea();
-        let right = screen.auxiliaryTopRightArea();
-        let l = (left.origin.x + left.size.width - frame.origin.x) / frame.size.width;
-        let r = (right.origin.x - frame.origin.x) / frame.size.width;
-        (r > l && l > 0.0 && r < 1.0).then_some(Notch { left: l, right: r })
-    });
-    let _ = NOTCH.set(found);
+/// The camera notch in a screen's top edge, as fractions of its width:
+/// (left edge, right edge).
+fn camera(screen: &NSScreen) -> Option<(f64, f64)> {
+    let frame = screen.frame();
+    if screen.safeAreaInsets().top <= 0.0 || frame.size.width <= 0.0 {
+        return None;
+    }
+    let left = screen.auxiliaryTopLeftArea();
+    let right = screen.auxiliaryTopRightArea();
+    let l = (left.origin.x + left.size.width - frame.origin.x) / frame.size.width;
+    let r = (right.origin.x - frame.origin.x) / frame.size.width;
+    (r > l && l > 0.0 && r < 1.0).then_some((l, r))
 }
 
-/// The notch measured at start-up, if this Mac has one.
-pub fn notch() -> Option<Notch> {
-    NOTCH.get().copied().flatten()
+/// Every screen, in points from the main screen's top-left corner. Call from
+/// the main thread (empty anywhere else).
+pub fn screens() -> Vec<crate::screens::Screen> {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::NSString;
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGDisplayVendorNumber(display: u32) -> u32;
+        fn CGDisplayModelNumber(display: u32) -> u32;
+        fn CGDisplaySerialNumber(display: u32) -> u32;
+    }
+    let Some(mtm) = MainThreadMarker::new() else { return Vec::new() };
+    autoreleasepool(|_| {
+        let all = NSScreen::screens(mtm);
+        // The first screen is the one with the menu bar. AppKit measures up
+        // from its bottom edge, windows are placed down from its top.
+        let Some(top) = all.iter().next().map(|s| s.frame().size.height) else { return Vec::new() };
+        all.iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let f = s.frame();
+                // SAFETY: AppKit's documented way to the display number, then
+                // plain queries by that number. Messages to nil answer 0.
+                let id = unsafe {
+                    let about: *mut AnyObject = msg_send![&*s, deviceDescription];
+                    let number: *mut AnyObject = msg_send![about, objectForKey: &*NSString::from_str("NSScreenNumber")];
+                    let d: u32 = msg_send![number, unsignedIntValue];
+                    format!("{}-{}-{}", CGDisplayVendorNumber(d), CGDisplayModelNumber(d), CGDisplaySerialNumber(d))
+                };
+                crate::screens::Screen {
+                    id,
+                    name: s.localizedName().to_string(),
+                    main: i == 0,
+                    area: (f.origin.x.round() as i32, (top - f.origin.y - f.size.height).round() as i32, f.size.width.round() as i32, f.size.height.round() as i32),
+                    scale: s.backingScaleFactor(),
+                    camera: camera(&s),
+                }
+            })
+            .collect()
+    })
 }
 
 /// Keep Aru (and its notch) running when someone "quits" it on a Mac.
