@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **The main window opens faster.** It reads only the section you open, not every section and notch panel. Aru also lets go of the emoji list a minute after you've used it, and writes in its log how long each start took.
+
 ## [0.3.21](docs/releases/v0.3.21.md)
 
 - After a minute without mouse or keyboard, or behind a full-screen app, the notch's scrolling message and colour wave hold still, so Aru uses next to nothing while you're away. They carry on when you're back.
