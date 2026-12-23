@@ -278,12 +278,15 @@ fn init_state(app: &tauri::App) -> Result<AppState, String> {
 /// start, a little later and off the main thread (it runs schtasks, and at
 /// sign-in the PC has enough to do). Dev builds skip it,
 /// since their exe can't run without the dev server.
-fn repair_startup(app: &tauri::AppHandle, state: &AppState) {
-    let off = state.db.lock().ok().and_then(|db| db::get_setting(&db, "autostart.off")).as_deref() == Some("1");
+fn repair_startup(app: &tauri::AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(10));
-        life::guarded(|| startup::repair(&app, off));
+        life::guarded(|| {
+            // Read only now: it may have been switched off since the start.
+            let off = app.state::<AppState>().db.lock().ok().and_then(|db| db::get_setting(&db, "autostart.off")).as_deref() == Some("1");
+            startup::repair(&app, off);
+        });
     });
 }
 
@@ -333,8 +336,8 @@ pub fn run() {
             let state = init_state(app)?;
             let after_update = updater::take_quiet_relaunch(&state.data_dir);
             commands::apply_snippets(&state);
-            repair_startup(app.handle(), &state);
             app.manage(state);
+            repair_startup(app.handle());
             // The notch first: its page waits for the main thread to be free.
             if let Err(e) = notch::place(app.handle()) {
                 eprintln!("notch: {e}");

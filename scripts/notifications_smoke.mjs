@@ -107,6 +107,14 @@ try {
   const left = await call("notifs_dismiss", { ids: [back.items[0].id] });
   say(left.items.length === back.items.length - 1, "dismissing one takes it off Windows' list");
 
+  // "Clear all" from a list that is a moment behind: one is already gone.
+  await send();
+  const both = (await call("notifs_state")).items.filter((i) => i.app.id === SENDER).map((i) => i.id);
+  await call("notifs_dismiss", { ids: [both[0]] });
+  const cleared = await call("notifs_dismiss", { ids: both }).catch((e) => String(e));
+  const kept = (await call("notifs_state")).items.filter((i) => i.app.id === SENDER).length;
+  say(both.length > 1 && typeof cleared === "object" && !kept, `clearing ${both.length} when one is already gone clears the rest (${typeof cleared === "string" ? cleared : "no error"}, ${kept} left)`);
+
   await call("notifs_set_on", { on: false });
   say(!(await send()), "turned off: nothing shows");
   await call("notifs_set_on", { on: true });

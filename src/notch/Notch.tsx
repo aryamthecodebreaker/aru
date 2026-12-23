@@ -48,7 +48,7 @@ import { toolTakesFiles } from "./tools";
 import { toolFiles } from "./tools/types";
 import { statsPace } from "./pace";
 import { soundState } from "./sounds";
-import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
+import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, waitsItsTurn, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
 import { CLICK_OPEN_KEY, WAVE_KEY } from "./look";
 import { useFeatures } from "../lib/features";
@@ -340,12 +340,23 @@ function Notch() {
     if (fullscreenRef.current && (a.kind === "media" || a.kind === "notif")) return;
     if (a.kind === "agent-ask") askUnseen.current = true;
     // A song doesn't push a waiting question off the notch.
-    if (admitAlert(peekRef.current, a, waitingRef.current) !== a) return;
+    if (admitAlert(peekRef.current, a, waitingRef.current) === a) showAlert(a);
+    else if (waitsItsTurn(a)) held.current.push(a);
+  });
+  const showAlert = (a: Alert) => {
+    // Another alert can arrive before the next draw.
+    peekRef.current = a;
     setPeek(a);
     window.clearTimeout(peekTimer.current);
     // A question from an agent stays up longer: it's waiting on you.
     peekTimer.current = window.setTimeout(() => setPeek(null), a.kind === "media" ? 4500 : a.kind === "agent-ask" ? 20_000 : 6000);
-  });
+  };
+  // Alerts waiting for the one that's up to go.
+  const held = useRef<Alert[]>([]);
+  useEffect(() => {
+    const next = !peek && mode === "pill" && held.current.shift();
+    if (next) showAlert(next);
+  }, [peek, mode]);
   // A timer ran out: ring (unless the sound is off) and flash the notch until
   // you look at it, or for the time set (3 s by default). The "Timer done" peek stays up for as
   // long as it rings.

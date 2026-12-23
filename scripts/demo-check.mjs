@@ -869,6 +869,23 @@ await check("W01-notifications", async (page) => {
   return (await page.locator(".notif").count()) === 1 ? "" : "an app switched off should leave the list";
 }, "w=notch", undefined, SYSTEMS.windows);
 
+// W02: a headset connecting, or another song, doesn't cover a meeting; and
+// two devices low at once are both told, one after the other.
+await check("W02-devices-wait-their-turn", async (page) => {
+  const alert = (kind, title, body) => page.evaluate((x) => window.__aruEmit("notch:alert", x), { kind, title, body, art: null });
+  const shown = async () => (await page.locator(".peek-body").allInnerTexts()).join();
+  await alert("meeting", "Standup", "Starts in 5 min");
+  await alert("media", "Golden Hour Drive", "Lumen Tide");
+  await alert("device", "Desk Mouse", "Battery low: 12% left");
+  await alert("device", "Desk Keyboard", "Battery low: 9% left");
+  await page.waitForTimeout(400);
+  if ((await shown()) !== "Starts in 5 min") return `the meeting alert was covered by "${await shown()}"`;
+  await page.waitForTimeout(6000);
+  if ((await shown()) !== "Battery low: 12% left") return `the mouse should be next, not "${await shown()}"`;
+  await page.waitForTimeout(6100);
+  return (await shown()) === "Battery low: 9% left" ? "" : `the keyboard should be last, not "${await shown()}"`;
+}, "w=notch");
+
 // C01: World clock. Ten countries to start, add one by typing its name,
 // type a time to convert it, click a clock to convert from there.
 await scenario("C01-world-clock", "w=notch", async (page) => {

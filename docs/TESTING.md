@@ -54,6 +54,7 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 | P03 | Claude asks two questions and has a plan; Codex asks to run a command | Exactly what was picked and typed is sent; nothing can be sent half answered | Demo `P03-questions-and-plans`, Rust `questions_go_back_with_their_answers` / `plans_start_or_go_back_with_a_note` | Automated |
 | P04 | Real Codex asks; "Show terminal" with two tabs of the same name | Aru's hook starts, Codex obeys Allow and Deny, keys land in the right tab | `agents-smoke.yml` (Windows and Mac) | Run by hand after changing agents.rs or terminal.rs |
 | W01 | A notification arrives: feature off, on, Do not disturb, app switched off, full screen, a meeting alert up | Shows only when it may, never covers a question, meeting or timer, and what it says is never written to disk | Demo `W01-notifications`, `notifications-smoke.yml` (real ones, Windows 11), Rust `notifs::tests` | Automated |
+| W02 | Two devices run low while a meeting alert is up | The meeting stays, then each device is told in turn | Demo `W02-devices-wait-their-turn`, `ticker.test.ts` | Automated |
 | T00 | Start, pause, resume, stop a timer | Each control changes only that timer | Demo `T00-timer-controls` | Passes |
 | T01 | Long timer text and a second ticker item | Second item appears within the cycle | Timers thread (`ticker.test.ts`) | Not automated yet |
 | T02 | Sleep, wake, restart and overdue timer | One outcome, no replay storm | Native, needs a real machine | Untested |
