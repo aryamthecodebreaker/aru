@@ -35,6 +35,18 @@ pub fn mon_at(mons: &[Mon], x: i32, y: i32) -> Option<usize> {
     (0..mons.len()).min_by_key(|&i| dist(&mons[i]))
 }
 
+/// One side of a window being resized by `by`: its new start and size. The
+/// other side stays where it is, also once the window can't get any smaller.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn drag_edge(from: i32, to: i32, first: bool, by: i32, min: i32) -> (i32, i32) {
+    if first {
+        let size = (to - from - by).max(min);
+        (to - size, size)
+    } else {
+        (from, (to - from + by).max(min))
+    }
+}
+
 /// Where the cursor should jump when it is pressed against an outer edge
 /// of the desktop: the opposite outer edge, on whichever screen is there.
 /// `None` when it is not on an outer edge.
@@ -193,6 +205,15 @@ mod tests {
         assert_eq!(parse_shortcut("alt+m+n"), None);
         assert_eq!(parse_shortcut("alt"), None);
         assert_eq!(parse_shortcut("off"), None);
+    }
+
+    #[test]
+    fn resizing_keeps_the_other_side_still() {
+        assert_eq!(drag_edge(100, 500, true, 50, 120), (150, 350));
+        assert_eq!(drag_edge(100, 500, false, 50, 120), (100, 450));
+        // Past the smallest size the window stops; it doesn't slide along.
+        assert_eq!(drag_edge(100, 500, true, 390, 120), (380, 120));
+        assert_eq!(drag_edge(100, 500, false, -390, 120), (100, 120));
     }
 
     #[test]

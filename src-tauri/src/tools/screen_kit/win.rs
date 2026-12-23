@@ -2,7 +2,7 @@
 //! hooks on one thread), hide the pointer while typing, click lock and
 //! window crop (a live DWM thumbnail of part of a window).
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -13,13 +13,13 @@ use windows::Win32::Graphics::Dwm::{
     DWM_TNP_RECTSOURCE, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
 };
 use windows::Win32::Graphics::Gdi::{GetStockObject, HBRUSH, BLACK_BRUSH};
-use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use super::accents;
+use super::{accents, geom};
+use crate::tools::wk::pump::Pump;
 
 // ------------------------------------------------------------------ hooks
 
@@ -28,7 +28,7 @@ const OWN_INPUT: usize = 0x4152_5531; // "ARU1"
 
 static GRAB_ON: AtomicBool = AtomicBool::new(false);
 static ACCENT_ON: AtomicBool = AtomicBool::new(false);
-static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+static HOOKS: Pump = Pump::new("aru-tool-hooks");
 
 /// Shows or hides the accent picker: (choices, highlighted) or None.
 pub type AccentUi = Box<dyn Fn(Option<(Vec<String>, usize)>) + Send + Sync>;
@@ -48,38 +48,34 @@ fn key_down(vk: i32) -> bool {
 pub fn configure_hooks(grab: bool, accent: bool) {
     GRAB_ON.store(grab, Ordering::SeqCst);
     ACCENT_ON.store(accent, Ordering::SeqCst);
-    let running = HOOK_THREAD.load(Ordering::SeqCst);
-    if (grab || accent) && running == 0 {
-        let _ = std::thread::Builder::new().name("aru-tool-hooks".into()).spawn(hook_loop);
-    } else if !(grab || accent) && running != 0 {
-        // SAFETY: asks that thread's message loop to end.
-        unsafe {
-            let _ = PostThreadMessageW(running, WM_QUIT, WPARAM(0), LPARAM(0));
-        }
+    if !(grab || accent) {
+        HOOKS.stop();
+        return;
     }
-}
-
-fn hook_loop() {
-    // SAFETY: hooks are installed and removed on this thread, which pumps
-    // messages as low-level hooks require.
-    unsafe {
-        HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
-        let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0);
-        let keys = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0);
-        if mouse.is_err() || keys.is_err() {
-            crate::life::log("screen tools: could not install input hooks");
-        }
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-            DispatchMessageW(&msg);
-        }
-        if let Ok(h) = mouse {
-            let _ = UnhookWindowsHookEx(h);
-        }
-        if let Ok(h) = keys {
-            let _ = UnhookWindowsHookEx(h);
-        }
-        HOOK_THREAD.store(0, Ordering::SeqCst);
+    let up = HOOKS.start(
+        || {
+            // SAFETY: both hooks are set and removed on the pump's thread, with static callbacks.
+            let mouse = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0) }.ok();
+            let keys = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0) }.ok();
+            if mouse.is_none() || keys.is_none() {
+                crate::life::log("screen tools: could not install input hooks");
+            }
+            (mouse.is_some() || keys.is_some()).then_some([mouse, keys])
+        },
+        |_| false,
+        |hooks| {
+            for h in hooks.into_iter().flatten() {
+                // SAFETY: as above.
+                let _ = unsafe { UnhookWindowsHookEx(h) };
+            }
+            // A drag or a held letter from before must not come back to life
+            // when the tools are switched on again.
+            *DRAG.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            *ACCENT.lock().unwrap_or_else(|e| e.into_inner()) = Accent::NEW;
+        },
+    );
+    if !up {
+        crate::life::log("screen tools: the input hooks aren't running");
     }
 }
 
@@ -168,29 +164,12 @@ unsafe extern "system" fn mouse_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT
             if let Some(d) = *drag {
                 let (dx, dy) = (info.pt.x - d.start.x, info.pt.y - d.start.y);
                 let r = d.rect;
-                let (mut x, mut y, mut cx, mut cy) = (r.left, r.top, r.right - r.left, r.bottom - r.top);
-                let flags = match d.resize {
-                    None => {
-                        x += dx;
-                        y += dy;
-                        SWP_NOSIZE
-                    }
+                let (x, y, cx, cy, flags) = match d.resize {
+                    None => (r.left + dx, r.top + dy, 0, 0, SWP_NOSIZE),
                     Some((left, top)) => {
-                        if left {
-                            x += dx;
-                            cx -= dx;
-                        } else {
-                            cx += dx;
-                        }
-                        if top {
-                            y += dy;
-                            cy -= dy;
-                        } else {
-                            cy += dy;
-                        }
-                        cx = cx.max(120);
-                        cy = cy.max(80);
-                        SET_WINDOW_POS_FLAGS(0)
+                        let (x, cx) = geom::drag_edge(r.left, r.right, left, dx, 120);
+                        let (y, cy) = geom::drag_edge(r.top, r.bottom, top, dy, 80);
+                        (x, y, cx, cy, SET_WINDOW_POS_FLAGS(0))
                     }
                 };
                 let _ = SetWindowPos(d.hwnd, None, x, y, cx, cy, flags | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
@@ -215,11 +194,15 @@ struct Accent {
     active: bool,
     idx: usize,
     list: Vec<String>,
-    /// We swallowed a Space/arrow press; swallow its release too.
-    eat_up: Option<u32>,
+    /// Space and arrow presses we swallowed; swallow their releases too.
+    eat_up: Vec<u32>,
 }
 
-static ACCENT: Mutex<Accent> = Mutex::new(Accent { held: None, active: false, idx: 0, list: Vec::new(), eat_up: None });
+impl Accent {
+    const NEW: Accent = Accent { held: None, active: false, idx: 0, list: Vec::new(), eat_up: Vec::new() };
+}
+
+static ACCENT: Mutex<Accent> = Mutex::new(Accent::NEW);
 
 /// How long the letter must be held before Space opens the picker, so fast
 /// typing ("a b") never does.
@@ -336,7 +319,9 @@ fn on_down(a: &mut Accent, vk: u32) -> bool {
             let back = vk == VK_LEFT || (vk == VK_SPACE && key_down(0x10));
             a.idx = accents::step(a.idx, a.list.len(), back);
         }
-        a.eat_up = Some(vk);
+        if !a.eat_up.contains(&vk) {
+            a.eat_up.push(vk);
+        }
         show_accents(Some((a.list.clone(), a.idx)));
         return true;
     }
@@ -352,8 +337,8 @@ fn on_down(a: &mut Accent, vk: u32) -> bool {
 }
 
 fn on_up(a: &mut Accent, vk: u32) -> bool {
-    if a.eat_up == Some(vk) {
-        a.eat_up = None;
+    if let Some(i) = a.eat_up.iter().position(|k| *k == vk) {
+        a.eat_up.swap_remove(i);
         return true;
     }
     if let Some((_, _, _, _, typed)) = a.held.filter(|h| h.0 == vk) {
