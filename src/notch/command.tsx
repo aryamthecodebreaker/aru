@@ -46,7 +46,7 @@ import { joinableCalls, revalidate, type Call } from "../lib/calls";
 import { parseTranslate } from "../lib/translate";
 import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
-import { canDraw } from "../lib/emoji";
+import { canDraw, useEmoji } from "../lib/emoji";
 import { askedFor, dropGuesses, emojiScore, fuzzy, fuzzyAny, fuzzyWords, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useFeatures } from "../lib/features";
@@ -75,7 +75,6 @@ export type CommandItem = {
 };
 
 type Snippet = { trigger: string; text: string };
-type Emoji = { unicode: string; label: string; tags?: string[] };
 type Usage = Record<string, { n: number; at: number }>;
 
 /** Panels by other names people type. */
@@ -206,7 +205,8 @@ export function CommandBar(props: {
   const [chrome, setChrome] = useState(knownChrome);
   const [clips, setClips] = useState<Clip[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
-  const [emoji, setEmoji] = useState<Emoji[] | null>(null);
+  // Only once a ":" is typed, so opening the bar stays instant.
+  const emoji = useEmoji(q.startsWith(":"));
   const [awake, setAwake] = useState(false);
   const [, setIconTick] = useState(0);
   const [snippets] = useJsonSetting<Snippet[]>("snippets.items", []);
@@ -228,10 +228,6 @@ export function CommandBar(props: {
     const id = window.requestAnimationFrame(() => input.current?.focus());
     return () => window.cancelAnimationFrame(id);
   }, []);
-  // Emoji load on first ":" so opening the bar stays instant.
-  useEffect(() => {
-    if (q.startsWith(":") && !emoji) void import("emojibase-data/en/compact.json").then((m) => setEmoji(m.default as Emoji[]));
-  }, [q, emoji]);
 
   const done = (title?: string, body = "") => {
     if (pending.current) remember(pending.current);

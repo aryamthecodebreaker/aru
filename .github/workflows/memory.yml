@@ -17,7 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: memory-${{ github.ref }}
+  # Runs started by hand are for comparing, so they don't replace each other.
+  group: memory-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:

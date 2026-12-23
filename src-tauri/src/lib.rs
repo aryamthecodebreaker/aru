@@ -267,12 +267,26 @@ fn init_state(app: &tauri::App) -> Result<AppState, String> {
 }
 
 /// Start with Windows unless the user switched it off. Checked on every
-/// start, off the main thread (schtasks takes a moment). Dev builds skip it,
+/// start, a little later and off the main thread (it runs schtasks, and at
+/// sign-in the PC has enough to do). Dev builds skip it,
 /// since their exe can't run without the dev server.
 fn repair_startup(app: &tauri::AppHandle, state: &AppState) {
     let off = state.db.lock().ok().and_then(|db| db::get_setting(&db, "autostart.off")).as_deref() == Some("1");
     let app = app.clone();
-    std::thread::spawn(move || life::guarded(|| startup::repair(&app, off)));
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        life::guarded(|| startup::repair(&app, off));
+    });
+}
+
+/// Start-up chores nothing on screen waits for: starting a process and
+/// reading other apps' settings files can each take a while on a busy PC.
+fn after_start(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        life::guarded(life::start_watchdog);
+        life::guarded(|| commands::refresh_claude_hooks(&app));
+        life::guarded(|| commands::refresh_codex_hooks(&app));
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -313,13 +327,13 @@ pub fn run() {
             let after_update = updater::take_quiet_relaunch(&state.data_dir);
             commands::apply_snippets(&state);
             repair_startup(app.handle(), &state);
-            life::start_watchdog();
             app.manage(state);
-            if let Err(e) = build_tray(app) {
-                eprintln!("tray unavailable: {e}");
-            }
+            // The notch first: its page waits for the main thread to be free.
             if let Err(e) = notch::place(app.handle()) {
                 eprintln!("notch: {e}");
+            }
+            if let Err(e) = build_tray(app) {
+                eprintln!("tray unavailable: {e}");
             }
             notch::start_hover_loop(app.handle().clone());
             launcher::start_hotkey(app.handle());
@@ -328,8 +342,7 @@ pub fn run() {
             news::start(app.handle());
             tools::start(app.handle());
             agents::start(app.handle());
-            commands::refresh_claude_hooks(app.handle());
-            commands::refresh_codex_hooks(app.handle());
+            after_start(app.handle().clone());
             updater::start(app.handle());
             let background = std::env::args().any(|a| a == "--background" || a == "--command-bar") || startup::launched_at_startup() || after_update;
             if !background {
