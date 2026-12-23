@@ -85,7 +85,7 @@ async function start(exe, { args, cold }) {
   const began = Date.now();
   spawn(exe, args, { stdio: "ignore", detached: true }).unref();
   // Looking is left until later, so it doesn't slow the start down.
-  await sleep(cold ? 9000 : 4000);
+  await sleep(cold ? 12000 : 4000);
   const browser = await until(60_000, "remote debugging", () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`));
   try {
     const page = (what, is) => until(30_000, what, () => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes("tauri.localhost") && is(p.url())));

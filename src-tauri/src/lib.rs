@@ -107,6 +107,35 @@ static MAIN_GEN: AtomicU64 = AtomicU64::new(0);
 /// straight away stays instant.
 const MAIN_KEEP: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// Both windows' pages live in one WebView2; handing the notch's over saves
+/// finding it and connecting to it again.
+#[cfg(windows)]
+fn beside_notch<'a>(
+    app: &tauri::AppHandle,
+    b: tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment as Environment;
+    // Not a type that may change threads: on the main thread the closure runs
+    // at once and leaves it here. Called elsewhere, this stays empty and the
+    // window finds WebView2 by itself, as it always did.
+    thread_local!(static SHARED: std::cell::RefCell<Option<Environment>> = const { std::cell::RefCell::new(None) });
+    if let Some(w) = app.get_webview_window(notch::LABEL) {
+        let _ = w.with_webview(|v| SHARED.set(Some(v.environment())));
+    }
+    match SHARED.take() {
+        Some(env) => b.with_environment(env),
+        None => b,
+    }
+}
+
+#[cfg(not(windows))]
+fn beside_notch<'a>(
+    _app: &tauri::AppHandle,
+    b: tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    b
+}
+
 fn build_main(app: &tauri::AppHandle, view: Option<&str>) -> Option<tauri::WebviewWindow> {
     // Same window as tauri.conf.json (and tauri.macos.conf.json) describe;
     // it is marked `"create": false` there so it isn't made at start.
@@ -116,6 +145,7 @@ fn build_main(app: &tauri::AppHandle, view: Option<&str>) -> Option<tauri::Webvi
     }
     let built = tauri::WebviewWindowBuilder::from_config(app, &cfg)
         .map(|b| b.background_color(tauri::window::Color(11, 11, 12, 255)))
+        .map(|b| beside_notch(app, b))
         .and_then(|b| b.build());
     match built {
         Ok(w) => {
@@ -285,10 +315,18 @@ fn repair_startup(app: &tauri::AppHandle, state: &AppState) {
     });
 }
 
-/// Start-up chores nothing on screen waits for: starting a process and
-/// reading other apps' settings files can each take a while on a busy PC.
+/// The rest of Aru, which nothing on screen waits for. Off the main thread:
+/// loading what these need, starting a process and reading other apps'
+/// settings files took over a second on a PC that had just been switched on,
+/// and the notch's page can't draw while the main thread is busy.
 fn after_start(app: tauri::AppHandle) {
     std::thread::spawn(move || {
+        life::guarded(|| tools::start(&app));
+        life::guarded(|| agents::start(&app));
+        life::guarded(|| system::levels::start(&app));
+        life::guarded(|| system::devices::start(&app));
+        life::guarded(|| news::start(&app));
+        life::guarded(|| updater::start(&app));
         life::guarded(life::start_watchdog);
         life::guarded(|| commands::refresh_claude_hooks(&app));
         life::guarded(|| commands::refresh_codex_hooks(&app));
@@ -347,14 +385,8 @@ pub fn run() {
             launcher::start_hotkey(app.handle());
             bg::start(app.handle());
             hang::start(app.handle().clone());
-            system::levels::start(app.handle());
-            system::devices::start(app.handle());
-            news::start(app.handle());
-            tools::start(app.handle());
-            agents::start(app.handle());
-            after_start(app.handle().clone());
-            updater::start(app.handle());
             start::mark("background work");
+            after_start(app.handle().clone());
             let background = std::env::args().any(|a| a == "--background" || a == "--command-bar") || startup::launched_at_startup() || after_update;
             if !background {
                 show_main(app.handle());
