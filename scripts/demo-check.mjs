@@ -45,7 +45,8 @@ async function open(query, viewport = { width: 1280, height: 800 }, os) {
   page.on("console", (m) => {
     // The fixed clock above is itself a script, which an email's sandboxed
     // frame rightly refuses to run.
-    if (m.type() === "error" && !/Blocked script execution in 'about:srcdoc'/.test(m.text())) errors.push(m.text());
+    // The made-up newsletter's tracking pixel is meant to be blocked.
+    if (m.type() === "error" && !/Blocked script execution in 'about:srcdoc'|^Loading the image 'https:\/\/news\.example\.com\/open\.gif/.test(m.text())) errors.push(m.text());
   });
   const q = new URLSearchParams(query);
   if (!LOOSE) q.set("strict", "");
