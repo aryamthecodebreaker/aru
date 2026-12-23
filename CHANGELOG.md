@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Lyrics that follow the song.** Switch on **Show lyrics** in Now playing and the words scroll along beside the player. They come from LRCLIB, a free public lyrics site. It's off until you turn it on, because Aru then sends LRCLIB the title, artist and length of what's playing while that panel is open.
+- The time in Now playing is right when you open the panel partway through a song, and follows songs played faster or slower on Windows.
+
 ## [0.3.21](docs/releases/v0.3.21.md)
 
 - After a minute without mouse or keyboard, or behind a full-screen app, the notch's scrolling message and colour wave hold still, so Aru uses next to nothing while you're away. They carry on when you're back.

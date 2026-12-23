@@ -112,7 +112,7 @@ const PANEL_WORDS: Record<string, string[]> = {
   sounds: ["ambient sounds", "white noise", "focus sounds", "rain"],
   notes: ["sticky notes", "pinned notes", "new note", "add note", "todo", "to do"],
   snippets: ["text expansion", "text shortcuts"],
-  media: ["music", "spotify", "player", "song", "playback"],
+  media: ["music", "spotify", "player", "song", "playback", "lyrics"],
   volume: ["sound", "mixer", "audio", "microphone"],
   ai: ["claude", "codex", "limits", "tokens", "quota"],
   // Not "lock", "awake" or "dark mode": typing those should run the

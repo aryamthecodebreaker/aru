@@ -23,6 +23,7 @@ import { CollectControl } from "../ui/collect";
 import { friendlyGoogleSignInError } from "../lib/syncerror";
 import { REPO_URL } from "../lib/star";
 import { IS_LINUX, IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
+import { LYRICS_KEY, LYRICS_NOTE } from "../lib/lyrics";
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, RING_OPTIONS, ringSecondsOf, volumeOf, type ChimeSetting } from "../lib/chime";
 
 const ALERTS: { kind: string; label: string; hint: string }[] = [
@@ -249,6 +250,9 @@ export function SettingsView() {
           </Row>
           <Row label="Screen time" hint="Seconds per app per day, kept on this computer. Clear it in the Screen time panel.">
             <CollectControl what="Screen time" modeKey="screentime" pauseKey="screentime_pause_until" bare />
+          </Row>
+          <Row label="Song lyrics" hint={`${LYRICS_NOTE} Off until you turn it on.`}>
+            <Switch on={s[LYRICS_KEY] === "1"} onChange={(v) => void set(LYRICS_KEY, v ? "1" : "0")} label="Song lyrics" />
           </Row>
           <Row label="Images in email" hint="Remote images can tell a sender when you opened their email. Hidden until you click Show images, unless you choose Always.">
             <Seg

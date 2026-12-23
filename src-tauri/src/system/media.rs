@@ -16,6 +16,11 @@ pub struct NowPlaying {
     pub art: Option<String>,
     pub position_s: Option<f64>,
     pub duration_s: Option<f64>,
+    /// Playback speed, when it's known and isn't normal.
+    pub rate: Option<f64>,
+    /// When `position_s` was true (unix ms), so a page opened later can still
+    /// work out where the song is. Set by the background loop as it sends.
+    pub at_ms: Option<i64>,
 }
 
 impl NowPlaying {
@@ -66,7 +71,7 @@ const ART_KEEP: usize = 4;
 /// asked for a few more times, then left alone.
 const ART_TRIES: u32 = 3;
 const ART_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
-const SEEK_SECS: f64 = 3.0;
+const SEEK_SECS: f64 = 2.0;
 const ALERT_AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Tracker {
@@ -144,8 +149,10 @@ fn differs(old: Option<&NowPlaying>, new: Option<&NowPlaying>, elapsed: f64) -> 
             }
             match (a.position_s, b.position_s) {
                 (Some(p), Some(q)) => {
-                    let expected = if a.playing { p + elapsed } else { p };
-                    (q - expected).abs() > SEEK_SECS
+                    let expected = if a.playing { p + elapsed * a.rate.unwrap_or(1.0) } else { p };
+                    // The very same number again is a player that doesn't
+                    // say when it read it, not a seek.
+                    p != q && (q - expected).abs() > SEEK_SECS
                 }
                 (None, None) => false,
                 _ => true,
@@ -153,6 +160,19 @@ fn differs(old: Option<&NowPlaying>, new: Option<&NowPlaying>, elapsed: f64) -> 
         }
         _ => true,
     }
+}
+
+/// Where the song is now. Windows hands out the position a player last
+/// reported, with when it did: seconds ago for Spotify, at the last play or
+/// seek for a browser. Times are Windows' own, 100 ns since 1601.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn live_position(position: f64, reported: i64, now: i64, rate: f64, duration: Option<f64>) -> f64 {
+    let age = (now - reported) as f64 / 1e7;
+    // Some players never fill in when: a day old means "don't know".
+    if reported <= 0 || !(0.0..86_400.0).contains(&age) {
+        return position;
+    }
+    (position + age * rate).min(duration.unwrap_or(f64::INFINITY))
 }
 
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
@@ -228,13 +248,22 @@ mod imp {
         if title.is_empty() {
             return None;
         }
-        let playing = s
-            .GetPlaybackInfo()
-            .ok()
-            .and_then(|i| i.PlaybackStatus().ok())
-            .is_some_and(|st| st == Status::Playing);
+        let info = s.GetPlaybackInfo().ok();
+        let playing = info.as_ref().and_then(|i| i.PlaybackStatus().ok()).is_some_and(|st| st == Status::Playing);
+        let rate = info.and_then(|i| i.PlaybackRate().ok()?.Value().ok()).filter(|r| (0.1..=10.0).contains(r));
         let timeline = s.GetTimelineProperties().ok();
         let secs = |d: windows::Foundation::TimeSpan| d.Duration as f64 / 10_000_000.0;
+        let duration_s = timeline.as_ref().and_then(|t| t.EndTime().ok()).map(secs).filter(|d| *d > 0.0);
+        let position_s = timeline.as_ref().and_then(|t| {
+            let at = secs(t.Position().ok()?);
+            if !playing {
+                return Some(at);
+            }
+            let reported = t.LastUpdatedTime().map(|d| d.UniversalTime).unwrap_or(0);
+            // Unix time to Windows time.
+            let now = chrono::Utc::now().timestamp_micros() * 10 + 116_444_736_000_000_000;
+            Some(live_position(at, reported, now, rate.unwrap_or(1.0), duration_s))
+        });
         Some(NowPlaying {
             title,
             artist: props.Artist().map(|h| h.to_string()).unwrap_or_default(),
@@ -242,8 +271,10 @@ mod imp {
             app: app_label(&s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default()),
             playing,
             art: if with_art { props.Thumbnail().ok().and_then(|t| art(&t)) } else { None },
-            position_s: timeline.as_ref().and_then(|t| t.Position().ok()).map(secs),
-            duration_s: timeline.as_ref().and_then(|t| t.EndTime().ok()).map(secs).filter(|d| *d > 0.0),
+            position_s,
+            duration_s,
+            rate: rate.filter(|r| *r != 1.0),
+            at_ms: None,
         })
     }
 
@@ -281,6 +312,7 @@ pub fn parse_mac_track(app: &str, out: &str) -> Option<NowPlaying> {
         art: Some(text(6)).filter(|u| u.starts_with("https://")),
         position_s: num(4),
         duration_s: num(5).filter(|d| *d > 0.0),
+        ..Default::default()
     })
 }
 
@@ -480,6 +512,7 @@ fn parse_mpris(meta: &str) -> Option<NowPlaying> {
         art: gvariant_str(meta, "mpris:artUrl").filter(|a| !a.is_empty()),
         position_s: None,
         duration_s: length.map(|us| us / 1e6).filter(|d| *d > 0.0),
+        ..Default::default()
     })
 }
 
@@ -587,6 +620,31 @@ mod tests {
             .emit
             .is_none());
         assert_eq!(reads.get(), 1);
+    }
+
+    #[test]
+    fn position_counts_from_when_the_player_reported_it() {
+        let now = 134_000_000_000_000_000;
+        let ago = |s: i64| now - s * 10_000_000;
+        assert_eq!(live_position(10.0, ago(5), now, 1.0, Some(200.0)), 15.0);
+        assert_eq!(live_position(10.0, ago(4), now, 1.5, None), 16.0);
+        assert_eq!(live_position(190.0, ago(60), now, 1.0, Some(200.0)), 200.0, "never past the end");
+        assert_eq!(live_position(10.0, 0, now, 1.0, None), 10.0, "never said when");
+        assert_eq!(live_position(10.0, ago(-3), now, 1.0, None), 10.0, "a clock set back");
+    }
+
+    #[test]
+    fn tracker_leaves_a_stuck_position_and_a_faster_song_alone() {
+        use std::time::{Duration, Instant};
+        let (mut t, t0) = (Tracker::default(), Instant::now());
+        t.step(Some(track("One", 5.0)), || None, t0);
+        for i in 1..5 {
+            assert_eq!(t.step(Some(track("One", 5.0)), || None, t0 + Duration::from_secs(i)).emit, None, "same number again");
+        }
+        let fast = |pos| NowPlaying { rate: Some(2.0), ..track("Two", pos) };
+        t.step(Some(fast(0.0)), || None, t0 + Duration::from_secs(5));
+        assert_eq!(t.step(Some(fast(8.0)), || None, t0 + Duration::from_secs(9)).emit, None);
+        assert!(t.step(Some(fast(20.0)), || None, t0 + Duration::from_secs(10)).emit.is_some(), "a seek");
     }
 
     #[test]

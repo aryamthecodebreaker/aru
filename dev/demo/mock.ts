@@ -565,6 +565,16 @@ Object.assign(responses, {
   claude_disconnect: () => null,
   image_convert: (a: any) => a.paths.map((src: string) => ({ src, out: src.replace(/\.[^.]+$/, `.${a.format}`), error: null })),
   notch_test_alert: () => null,
+  // Words written for this demo, not from any real song.
+  lyrics_now: () => {
+    if (SETTINGS["lyrics.on"] !== "1") throw "Lyrics are off.";
+    const m = responses.media_now!(null) as any;
+    if (!m) return null;
+    const words = ["Windows down along the bay", "Radio on low", "Every light a little gold", "Nowhere we should go", "", "Hold the wheel and hum with me", "Let the evening slow", "All the miles we haven't seen", "Waiting in the glow", "", "Golden hour, golden hour", "Stay a minute more", "Paint the road in amber light", "All along the shore"];
+    const at = (i: number) => { const t = 62 + i * 5; return `[${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}.00]`; };
+    const found = m.title === "Golden Hour Drive";
+    return { title: m.title, artist: m.artist, status: found ? "found" : "missing", synced: found ? words.map((w, i) => at(i) + w).join("\n") : null, plain: found ? words.join("\n") : null };
+  },
   media_control: (a: any) => {
     const m = responses.media_now!(null) as any;
     if (a.action === "toggle") m.playing = !m.playing;

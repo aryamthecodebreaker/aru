@@ -153,6 +153,10 @@ export type NowPlaying = {
   art: string | null;
   position_s: number | null;
   duration_s: number | null;
+  /** Playback speed, when it isn't normal. */
+  rate?: number | null;
+  /** When position_s was true (ms); see livePosition in lib/lyrics.ts. */
+  at_ms?: number | null;
 };
 export type AppTime = { app: string; name: string; seconds: number };
 export type DayTotal = { day: string; seconds: number };
@@ -372,6 +376,8 @@ export const api = {
   clipClear: () => call<void>("clip_clear"),
 
   mediaNow: () => call<NowPlaying | null>("media_now"),
+  /** Lyrics for what's playing; fails while they're off (`lyrics.on`). */
+  lyrics: () => call<import("./lyrics").Lyrics | null>("lyrics_now"),
   mediaControl: (action: "toggle" | "next" | "prev") => call<void>("media_control", { action }),
 
   screentimeDay: (day: string) => call<AppTime[]>("screentime_day", { day }),

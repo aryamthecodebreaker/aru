@@ -16,6 +16,7 @@ mod google;
 mod chrome;
 mod launcher;
 pub mod life;
+mod lyrics;
 mod mail;
 mod money;
 mod mycal;
@@ -402,6 +403,7 @@ pub fn run() {
             commands::clip_clear,
             commands::media_now,
             commands::media_control,
+            lyrics::lyrics_now,
             commands::screentime_clear,
             commands::screentime_day,
             commands::weather_get,

@@ -114,6 +114,36 @@ async function openBoard(page, panel) {
   }
 }
 
+// ---- lyrics: nothing is asked for before "Turn on lyrics", then the words
+// follow the song.
+await check(
+  "lyrics",
+  async (page) => {
+    await openBoard(page, "Now playing");
+    await page.getByRole("switch", { name: "Show lyrics" }).click();
+    if (await page.locator(".lyr-lines").count()) return "lyrics came on without asking";
+    if (!/LRCLIB/.test(await page.locator(".lyr-note").innerText())) return "doesn't say where song names go";
+    await page.screenshot({ path: `${OUT}/lyrics-ask.png` });
+    await page.getByRole("button", { name: "Turn on lyrics" }).click();
+    await page.clock.runFor(1000);
+    const now = page.locator(".lyr-lines .now");
+    const first = await now.innerText();
+    const redraws = await page.evaluate(() => {
+      window.__lyr = 0;
+      new MutationObserver((m) => (window.__lyr += m.length)).observe(document.querySelector(".lyr"), { subtree: true, childList: true, attributes: true, characterData: true });
+      return window.__lyr;
+    });
+    await page.clock.runFor(5000);
+    if ((await now.count()) !== 1 || (await now.innerText()) === first) return `stuck on "${first}"`;
+    const n = (await page.evaluate(() => window.__lyr)) - redraws;
+    if (n > 6) return `${n} changes to the page for one new line`;
+    const over = await page.locator(".np").evaluate((e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1);
+    await page.screenshot({ path: `${OUT}/lyrics.png` });
+    return over ? "the player doesn't fit beside the lyrics" : "";
+  },
+  "w=notch",
+);
+
 // ---- Tools: every tool, as each system lists them
 const SYSTEMS = {
   windows: { platform: "Win32", agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140" },

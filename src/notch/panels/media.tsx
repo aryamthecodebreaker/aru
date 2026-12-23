@@ -25,7 +25,9 @@ import { clock } from "../../lib/format";
 import { useNow, useSettings } from "../../lib/hooks";
 import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
 import { Led } from "../../ui/Led";
+import { LYRICS_KEY, livePosition } from "../../lib/lyrics";
 import { useNotch } from "../data";
+import { LyricsAsk, LyricsView } from "./lyrics";
 import { fadeOutIn, setVolume, soundState, SOUNDS, toggleSound, type SoundId } from "../sounds";
 import { IS_LINUX, IS_MAC } from "../../lib/platform";
 
@@ -40,25 +42,10 @@ export function MediaPanel() {
     setControlError(null);
     void controlMedia(action).catch((e) => setControlError(errText(e)));
   };
-  // Windows reports the position only now and then; count forward locally.
-  const [anchor, setAnchor] = useState<{ pos: number; at: number } | null>(null);
-  const reported = media?.position_s ?? null;
-  const title = media?.title;
-  const playing = !!media?.playing;
-  const was = useRef({ reported, title, playing });
-  useEffect(() => {
-    const before = was.current;
-    was.current = { reported, title, playing };
-    const at = Date.now();
-    setAnchor((a) => {
-      if (reported == null) return null;
-      // Paused or resumed with no new position: stop (or go on) from here.
-      if (a && before.reported === reported && before.title === title) return { pos: a.pos + (before.playing ? (at - a.at) / 1000 : 0), at };
-      return { pos: reported, at };
-    });
-  }, [reported, title, playing]);
-  const pos = anchor ? Math.min(media?.duration_s ?? Infinity, anchor.pos + (media?.playing ? Math.max(0, now - anchor.at) / 1000 : 0)) : null;
+  const pos = media ? livePosition(media, now) : null;
   const alerts = s["alert.media"] !== "0";
+  const lyrics = s[LYRICS_KEY] === "1";
+  const [asking, setAsking] = useState(false);
 
   if (!media?.title) {
     return (
@@ -77,10 +64,10 @@ export function MediaPanel() {
   }
   const dur = media.duration_s ?? 0;
   return (
-    <div className="np">
+    <div className={`np ${lyrics || asking ? "with-lyrics" : ""}`}>
       {media.art ? <img className="np-art" src={media.art} alt={`Cover of ${media.album || media.title}`} /> : <div className="np-art art-blank"><Music /></div>}
       <div className="np-main">
-        <Led text={media.title} dot={4} label={media.title} />
+        <Led text={media.title} dot={lyrics || asking ? 3 : 4} label={media.title} />
         <p className="np-artist truncate">{media.artist || "Unknown artist"}</p>
         <p className="faint truncate">{[media.album, media.app].filter(Boolean).join(" · ")}</p>
         {pos != null && dur > 0 && (
@@ -108,7 +95,31 @@ export function MediaPanel() {
           <Switch on={alerts} onChange={(v) => void set("alert.media", v ? "1" : "0")} label="Show new tracks on the notch" />
           <span className="muted">Pop up new tracks on the notch</span>
         </label>
+        <label className="row np-lyrics">
+          <Switch
+            on={lyrics}
+            onChange={(v) => {
+              setAsking(v);
+              if (!v) void set(LYRICS_KEY, "0");
+            }}
+            label="Show lyrics"
+          />
+          <span className="muted">Show lyrics</span>
+        </label>
       </div>
+      {lyrics ? (
+        <LyricsView media={media} />
+      ) : (
+        asking && (
+          <LyricsAsk
+            onYes={() => {
+              setAsking(false);
+              void set(LYRICS_KEY, "1");
+            }}
+            onNo={() => setAsking(false)}
+          />
+        )
+      )}
     </div>
   );
 }
