@@ -14,8 +14,7 @@ public interface IQHS { [return: MarshalAs(UnmanagedType.LPWStr)] string Get(); 
 [ComImport, Guid("f53321fa-34f8-4b7f-b9a3-361877cb94cf")] public class QHS {}
 public static class Q { public static string G(){return ((IQHS)new QHS()).Get();} public static void S(string p){((IQHS)new QHS()).Set(p);} }
 "@
-Start-Sleep 8; Toast One a; Start-Sleep 10; Toast Two b; Start-Sleep -Milliseconds 400; Toast Three c; Start-Sleep 15
-try { Say ("dnd was " + [Q]::G()); [Q]::S("Microsoft.QuietHoursProfile.PriorityOnly"); Say ("dnd now " + [Q]::G()) } catch { Say "dnd: $_" }
-Start-Sleep 4; Toast Four d; Start-Sleep 8
-try { [Q]::S("Microsoft.QuietHoursProfile.Unrestricted"); Say ("dnd now " + [Q]::G()) } catch { Say "dnd: $_" }
-Start-Sleep 4; Toast Five e
+function Dnd($p){ try { [Q]::S("Microsoft.QuietHoursProfile.$p"); Say ("dnd now " + [Q]::G()) } catch { Say "dnd: $_" } }
+Dnd Unrestricted; Start-Sleep 2; Toast One a; Start-Sleep 9; Toast Two b; Start-Sleep -Milliseconds 400; Toast Three c; Start-Sleep 14
+Dnd PriorityOnly; Start-Sleep 2; Toast Four d; Start-Sleep 5; Dnd Unrestricted
+Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings | ForEach-Object { Write-Host ("[sender key] " + $_.PSChildName + " " + (($_.Property | ForEach-Object { "$_=" + $args }) -join ",")) ; $_.Property | ForEach-Object { Write-Host "[sender val]   $_" } }
