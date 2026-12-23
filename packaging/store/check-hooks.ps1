@@ -16,8 +16,8 @@ $msix = Get-ChildItem "$out/*.msix" | Select-Object -First 1
 
 $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My `
   -TextExtension "2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}"
-Export-Certificate $cert -FilePath "$out/test.cer" | Out-Null
-Import-Certificate "$out/test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+Export-Certificate -Cert $cert -FilePath "$out/test.cer" | Out-Null
+Import-Certificate -FilePath "$out/test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
 & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $msix.FullName
 if ($LASTEXITCODE) { throw "signing failed" }
