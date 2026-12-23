@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Volume and brightness on the pill.** Change the volume, mute it or turn a laptop's screen brighter, and the pill shows the new level for a moment, without growing. Switching to other speakers says nothing. Windows, Mac and Linux; brightness on Windows and Linux laptops.
+- **Bluetooth batteries.** The notch says how full your headphones, mouse or keyboard are when they connect, and warns once at 15%. System > Performance lists every connected device that shares its level. Settings > Alerts switches each of these off.
+
 ## [0.3.21](docs/releases/v0.3.21.md)
 
 - After a minute without mouse or keyboard, or behind a full-screen app, the notch's scrolling message and colour wave hold still, so Aru uses next to nothing while you're away. They carry on when you're back.
@@ -11,9 +14,6 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Tidier notch panels.** Figures on the board end where the number ends, headers are clearer, buttons that aren't ready are quieter, tooltips match the board, and Money, AI usage, Weather and the stopwatch have better spacing.
 - Settings links to Aru on GitHub, to star it or report a problem. A few days after setup, the main window offers this once.
 - **Paste as** keeps acronyms together in camelCase, snake_case and kebab-case ("XMLHttpRequest" becomes "xml_http_request"), and Sort lines puts empty lines last.
-
-- **Volume and brightness on the pill.** Change the volume, mute it or turn a laptop's screen brighter, and the pill shows the new level for a moment, without growing. Switching to other speakers says nothing. Windows, Mac and Linux; brightness on Windows and Linux laptops.
-- **Bluetooth batteries.** The notch says how full your headphones, mouse or keyboard are when they connect, and warns once at 15%. System > Performance lists every connected device that shares its level. Settings > Alerts switches each of these off.
 
 ## [0.3.20](docs/releases/v0.3.20.md)
 
