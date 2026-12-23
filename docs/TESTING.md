@@ -94,7 +94,8 @@ Anyway" steps.
 drags the notch across, unplugs and replugs the screen, follows the mouse,
 changes the scale, and checks that Aru is missing from a screen grab only
 when asked. On real displays, before calling a release done: drag near an
-edge, unplug a display, sleep and wake, and play a full-screen video (the pill tucks away). On a Mac also check a
+edge, unplug a display, sleep and wake, and play a full-screen video (the pill tucks away, or stays with
+**Stay on top of full screen** on). On a Mac also check a
 menu-bar-only session.
 
 ## Release gates

@@ -861,6 +861,32 @@ await scenario("N01-news-opt-in", "w=notch&fresh", async (page) => {
   return (await page.getByRole("heading", { name: "Local" }).count()) ? "" : "expected the Local list after Done";
 });
 
+// "Stay on top of full screen": the pill tucks away until it's switched on on
+// Home. Windows only, so a Mac doesn't offer it.
+await check("over-fullscreen", async (page) => {
+  const away = () => page.locator(".hang.away").count();
+  const full = async (on) => {
+    await page.evaluate((x) => window.__aruEmit("notch:fullscreen", x), on);
+    await page.waitForTimeout(400);
+  };
+  await full(true);
+  if (!(await away())) return "the pill should tuck away by default";
+  await full(false);
+  await openBoard(page);
+  await page.screenshot({ path: `${OUT}/home-switches.png` });
+  const row = await page.locator(".home-look").evaluate((el) => ({ over: el.scrollWidth > el.clientWidth, tall: el.clientHeight }));
+  if (row.over || row.tall > 44) return `the switches don't fit on one line (${JSON.stringify(row)})`;
+  await page.getByRole("switch", { name: "Stay on top of full screen" }).click();
+  await page.evaluate(() => window.__aruEmit("notch:hover", false));
+  await page.waitForTimeout(600);
+  await full(true);
+  return (await away()) ? "the pill should stay once switched on" : "";
+}, "w=notch", undefined, SYSTEMS.windows);
+await check("over-fullscreen-mac", async (page) => {
+  await openBoard(page);
+  return (await page.getByRole("switch", { name: "Stay on top of full screen" }).count()) ? "a Mac shouldn't offer it" : "";
+}, "w=notch", undefined, SYSTEMS.mac);
+
 // W01: Windows notifications are off on a fresh install; an alert opens the
 // list; an app can be switched off; and one never covers a waiting agent.
 await check("W01-notifications-opt-in", async (page) => {

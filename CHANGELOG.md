@@ -28,6 +28,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Agents are called what you call them.** The list and the pop-ups show the name a session has in the Claude app instead of its folder, a session opened by a Claude project says "Project thread", and one that finished and closed stays on the list as done for 20 minutes.
 - Codex sessions that had been open for hours could be missing from Agents on Windows. They show again.
 - Agents and AI usage say that they only know what runs or is saved on your computer, not conversations in the cloud.
+- **Keep the notch in sight over full screen.** Switch on **Stay on top of full screen** on Home (or in Settings › Notch) and the small notch stays put over videos, games and presentations instead of tucking away. It holds still there, and opens on a click, so reaching for the player's own buttons doesn't drop the board on your film. Off until you turn it on. Windows; a Mac already shows it, and games that take over the whole display still hide it.
 
 ## [0.3.23](docs/releases/v0.3.23.md)
 

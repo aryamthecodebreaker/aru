@@ -13,7 +13,7 @@ import { ConnectClaude } from "../notch/panels/ai";
 import { CODEX_TRUST, linkNote, useAgentApprove, useCodexApprove, useLinkApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
-import { CLICK_OPEN_KEY, SCALE_KEY, SCALE_MAX, SCALE_MIN, SCALE_STEP, WAVE_KEY, scaleOf, stepScale } from "../notch/look";
+import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, SCALE_KEY, SCALE_MAX, SCALE_MIN, SCALE_STEP, WAVE_KEY, scaleOf, stepScale } from "../notch/look";
 import { TRACKERS, panelId, toolId, useFeatures } from "../lib/features";
 import { PANELS } from "../notch/panels";
 import { TOOLS } from "../notch/tools";
@@ -25,7 +25,7 @@ import { CollectControl } from "../ui/collect";
 import { friendlyGoogleSignInError } from "../lib/syncerror";
 import { SHARE_HIDE_KEY } from "../lib/share";
 import { REPO_URL } from "../lib/star";
-import { IS_LINUX, IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
+import { IS_LINUX, IS_MAC, OS, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
 import { LYRICS_KEY, LYRICS_NOTE } from "../lib/lyrics";
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, RING_OPTIONS, ringSecondsOf, volumeOf, type ChimeSetting } from "../lib/chime";
 
@@ -156,6 +156,11 @@ export function SettingsView() {
           <Row label="Colour wave" hint="Rivers of colour flow round the inside of the notch's rim while you use it">
             <Switch on={s[WAVE_KEY] === "1"} onChange={(v) => void set(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
           </Row>
+          {OS === "windows" && (
+            <Row label="Stay on top of full screen" hint="Keeps the small notch in sight over videos, games and presentations; click it to open the board. Off, it tucks away until you leave full screen">
+              <Switch on={s[OVER_FULLSCREEN_KEY] === "1"} onChange={(v) => void set(OVER_FULLSCREEN_KEY, v ? "1" : "0")} label="Stay on top of full screen" />
+            </Row>
+          )}
           <Row wide label="Ticker" hint="What the pill cycles through when nothing else is happening">
             <div className="chips">
               {TICKER_KEYS.map((k) => {
