@@ -1338,6 +1338,27 @@
   display: flex;
   flex-direction: column;
 }
+.view-head-end {
+  margin-left: auto;
+}
+.view-head-end.on {
+  background: var(--panel-3);
+  color: var(--ink-hi);
+}
+.resize-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+}
+/* Wide enough for "130%", so nothing shifts as the number changes. */
+.size-control .num {
+  width: 38px;
+  text-align: right;
+}
 .settings-main {
   display: grid;
   flex: 1;

@@ -523,6 +523,40 @@ fn fullscreen_app(_s: Area) -> bool {
     false
 }
 
+/// Is the app in front stacked over the notch? A full-screen app normally
+/// isn't, because the notch is always-on-top, but some players and games make
+/// themselves always-on-top too. Left alone when a game has the screen to
+/// itself (exclusive full screen): nothing can be drawn over it, and moving
+/// windows about could throw it out of that mode.
+#[cfg(windows)]
+fn under_front_app(w: &WebviewWindow) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindow, GW_HWNDPREV};
+    let Ok(h) = w.hwnd() else { return false };
+    let front = unsafe { GetForegroundWindow() };
+    if front.0.is_null() {
+        return false;
+    }
+    let mut at = HWND(h.0);
+    // Capped: the order can change while it's being walked.
+    for _ in 0..500 {
+        match unsafe { GetWindow(at, GW_HWNDPREV) } {
+            Ok(above) if above == front => {
+                return !unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN);
+            }
+            Ok(above) if !above.is_invalid() => at = above,
+            _ => return false,
+        }
+    }
+    false
+}
+
+#[cfg(not(windows))]
+fn under_front_app(_w: &WebviewWindow) -> bool {
+    false
+}
+
 /// Keep the pill (centre `frac`, half-width `half`, both as fractions of the
 /// screen width) clear of the camera notch: if it would overlap, move it to
 /// the nearer side, `gap` away. Without a notch it stays where it is.
@@ -914,6 +948,14 @@ fn click_to_open(app: &AppHandle) -> bool {
     crate::db::get_setting(&db, "notch.click_open").as_deref() == Some("1")
 }
 
+/// Setting `notch.over_fullscreen` = "1": the pill stays in sight over a
+/// full-screen app instead of tucking away (the page reads the same key).
+fn stays_over_fullscreen(app: &AppHandle) -> bool {
+    let st = app.state::<crate::AppState>();
+    let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
+    crate::db::get_setting(&db, "notch.over_fullscreen").as_deref() == Some("1")
+}
+
 /// Whether the pointer resting on the notch opens the board by itself.
 pub fn hover_opens(click_only: bool, board_open: bool) -> bool {
     !click_only && !board_open
@@ -1242,6 +1284,10 @@ pub fn start_hover_loop(app: AppHandle) {
         // page is showing its "click me" nudge.
         let mut click_only = false;
         let mut nudging = false;
+        // Over a full-screen app the pill needs a click too: a mouse on its way
+        // to a player's or a game's own controls shouldn't drop the board on it.
+        // Moving away still folds the board, or the click to do so would pause the film.
+        let mut needs_click = false;
         // The primary button on the last tick, to spot a fresh press.
         let mut was_down = false;
         // The pointer is nowhere near the notch: look less often.
@@ -1250,6 +1296,7 @@ pub fn start_hover_loop(app: AppHandle) {
         let mut last_check = Instant::now();
         let mut fullscreen = false;
         let mut strays = 0;
+        let mut lifts = 0;
         let mut resting = false;
         let mut last_rest = Instant::now();
         // The page's memory is trimmed while nobody is near the notch.
@@ -1294,7 +1341,7 @@ pub fn start_hover_loop(app: AppHandle) {
                 was_open = open;
                 if drag.is_none() && last_check.elapsed() >= Duration::from_millis(1000) {
                     last_check = Instant::now();
-                    check_screen(&app, &w, inside, &mut fullscreen, &mut strays);
+                    check_screen(&app, &w, inside, &mut fullscreen, &mut strays, &mut lifts);
                 }
                 // Linux may have to start a program to ask, so not every second there.
                 let gap = if resting && !cfg!(target_os = "linux") { 1 } else { 5 };
@@ -1434,7 +1481,8 @@ pub fn start_hover_loop(app: AppHandle) {
                         keep_out_of_alt_tab(&w);
                         raise(&w);
                         click_only = click_to_open(&app);
-                        if click_only && !hold && !st.open.load(Ordering::SeqCst) && moved {
+                        needs_click = click_only || (fullscreen && stays_over_fullscreen(&app));
+                        if needs_click && !hold && !st.open.load(Ordering::SeqCst) && moved {
                             nudging = true;
                             nudge(&app, true);
                         }
@@ -1449,7 +1497,7 @@ pub fn start_hover_loop(app: AppHandle) {
                     if down {
                         // A press (maybe the start of a drag) restarts the wait.
                         intent.press(now);
-                    } else if !hold && hover_opens(click_only, st.open.load(Ordering::SeqCst)) && intent.should_open(now) {
+                    } else if !hold && hover_opens(needs_click, st.open.load(Ordering::SeqCst)) && intent.should_open(now) {
                         st.open.store(true, Ordering::SeqCst);
                         log_open(&format!(
                             "hover at {:.0},{:.0} (page {lx:.0},{ly:.0}), area {:.0},{:.0} {:.0}x{:.0}, window {},{} scale {scale} zoom {z}",
@@ -1513,11 +1561,15 @@ pub fn start_hover_loop(app: AppHandle) {
 /// it, before leaving it there.
 const PUT_BACK: u32 = 3;
 
+/// How many times the notch is lifted over one full-screen app that keeps
+/// going above it, before letting it win: taking turns would flicker.
+const LIFTS: u32 = 5;
+
 /// Once a second: move the notch if it belongs somewhere else now (screens
 /// changed, or it follows the mouse to another one), put it back if the
-/// system moved it, and tuck it away while a full-screen app is in front on
-/// its screen.
-fn check_screen(app: &AppHandle, w: &WebviewWindow, inside: bool, fullscreen: &mut bool, strays: &mut u32) {
+/// system moved it, and tuck it away (or keep it on top, if asked to) while a
+/// full-screen app is in front on its screen.
+fn check_screen(app: &AppHandle, w: &WebviewWindow, inside: bool, fullscreen: &mut bool, strays: &mut u32, lifts: &mut u32) {
     let st = app.state::<NotchState>();
     let Some(scr) = home_screen(app, &screens::list(w)) else { return };
     let Some(was) = placed(app) else { return };
@@ -1542,7 +1594,12 @@ fn check_screen(app: &AppHandle, w: &WebviewWindow, inside: bool, fullscreen: &m
     let now = !st.command.load(Ordering::SeqCst) && fullscreen_app(on);
     if now != *fullscreen {
         *fullscreen = now;
+        *lifts = 0;
         let _ = app.emit_to(LABEL, "notch:fullscreen", now);
+    }
+    if now && *lifts < LIFTS && stays_over_fullscreen(app) && under_front_app(w) {
+        *lifts += 1;
+        raise(w);
     }
 }
 

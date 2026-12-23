@@ -45,7 +45,8 @@ async function open(query, viewport = { width: 1280, height: 800 }, os) {
   page.on("console", (m) => {
     // The fixed clock above is itself a script, which an email's sandboxed
     // frame rightly refuses to run.
-    if (m.type() === "error" && !/Blocked script execution in 'about:srcdoc'/.test(m.text())) errors.push(m.text());
+    // The made-up newsletter's tracking pixel is meant to be blocked.
+    if (m.type() === "error" && !/Blocked script execution in 'about:srcdoc'|^Loading the image 'https:\/\/news\.example\.com\/open\.gif/.test(m.text())) errors.push(m.text());
   });
   const q = new URLSearchParams(query);
   if (!LOOSE) q.set("strict", "");
@@ -483,7 +484,10 @@ await scenario("Judge-opt-in", "w=notch", async (page) => {
   if ((await sessions.innerText()).includes("C:/code/api")) return "Codex is selectable";
   await sessions.selectOption({ index: 1 });
   await button("Enable Auto").click();
+  // Suggestions were on before, so stopping Auto goes back to them.
   await button("Stop Auto").click();
+  await panel.locator('button[aria-pressed="true"]', { hasText: "Assisted" }).waitFor();
+  await button("Manual").click();
   await panel.locator('button[aria-pressed="true"]', { hasText: "Manual" }).waitFor();
   return "";
 });
@@ -594,6 +598,35 @@ await scenario("P04-no-always-allow", "w=notch&fixture=undelivered", async (page
   await openBoard(page, "Agents");
   const ask = page.getByRole("region", { name: /aru asks for permission/ });
   if (await ask.getByRole("button", { name: /Always allow/ }).count()) return "offered without a rule from Claude Code";
+  return "";
+});
+
+// P05: Copilot's request is answered from the notch, OpenCode's question is
+// only shown, and each is offered its own connection until it has one.
+await scenario("P05-copilot-and-opencode", "w=notch&fixture=more-agents", async (page) => {
+  await openBoard(page, "Agents");
+  const board = page.getByRole("list", { name: "Coding agents" });
+  for (const words of [/shop · Copilot/, /site · OpenCode/, /Which links should it have\?/]) if (!(await board.getByText(words).count())) return `not on the board: ${words}`;
+  if ((await page.getByRole("region").filter({ hasText: "Which links" }).count()) !== 0) return "a question that can't be answered here has a card";
+  const ask = page.getByRole("region", { name: /shop asks for permission/ });
+  if (!/\+ {2}if \(!user\) return null/.test(await ask.innerText())) return "doesn't show the whole change";
+  await ask.getByRole("button", { name: "Allow once" }).click();
+  await ask.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Connect Copilot" }).click();
+  await page.getByText("Works in Copilot sessions you start from now on.").waitFor();
+  if (!(await page.getByRole("button", { name: "Connect OpenCode" }).count())) return "OpenCode isn't offered";
+  return "";
+});
+
+// P06: Claude Code's sessions show without connecting it, called what the
+// Claude app calls them, and the list says what it can't see.
+await scenario("P06-claude-without-setup", "w=notch&fixture=claude-files", async (page) => {
+  await openBoard(page, "Agents");
+  const board = page.getByRole("list", { name: "Coding agents" });
+  for (const words of [/Project thread/, /Claude in website/, /Plan the garden/, /Claude chat/, /shop · Claude/, /Waiting for your next message/]) if (!(await board.getByText(words).count())) return `not on the board: ${words}`;
+  if (/scratch/i.test(await board.innerText())) return "shows a made-up folder name";
+  if (!(await page.getByRole("button", { name: "Connect Claude Code" }).count())) return "connecting isn't offered";
+  if (!(await page.getByText(/Conversations in the cloud don't show here/).count())) return "doesn't say what it can't see";
   return "";
 });
 
@@ -829,6 +862,32 @@ await scenario("N01-news-opt-in", "w=notch&fresh", async (page) => {
   return (await page.getByRole("heading", { name: "Local" }).count()) ? "" : "expected the Local list after Done";
 });
 
+// "Stay on top of full screen": the pill tucks away until it's switched on on
+// Home. Windows only, so a Mac doesn't offer it.
+await check("over-fullscreen", async (page) => {
+  const away = () => page.locator(".hang.away").count();
+  const full = async (on) => {
+    await page.evaluate((x) => window.__aruEmit("notch:fullscreen", x), on);
+    await page.waitForTimeout(400);
+  };
+  await full(true);
+  if (!(await away())) return "the pill should tuck away by default";
+  await full(false);
+  await openBoard(page);
+  await page.screenshot({ path: `${OUT}/home-switches.png` });
+  const row = await page.locator(".home-look").evaluate((el) => ({ over: el.scrollWidth > el.clientWidth, tall: el.clientHeight }));
+  if (row.over || row.tall > 44) return `the switches don't fit on one line (${JSON.stringify(row)})`;
+  await page.getByRole("switch", { name: "Stay on top of full screen" }).click();
+  await page.evaluate(() => window.__aruEmit("notch:hover", false));
+  await page.waitForTimeout(600);
+  await full(true);
+  return (await away()) ? "the pill should stay once switched on" : "";
+}, "w=notch", undefined, SYSTEMS.windows);
+await check("over-fullscreen-mac", async (page) => {
+  await openBoard(page);
+  return (await page.getByRole("switch", { name: "Stay on top of full screen" }).count()) ? "a Mac shouldn't offer it" : "";
+}, "w=notch", undefined, SYSTEMS.mac);
+
 // W01: Windows notifications are off on a fresh install; an alert opens the
 // list; an app can be switched off; and one never covers a waiting agent.
 await check("W01-notifications-opt-in", async (page) => {
@@ -894,6 +953,23 @@ await check("W01-notifications", async (page) => {
   await page.waitForTimeout(200);
   return (await page.locator(".notif").count()) === 0 ? "" : "an opened notification should leave the list";
 }, "w=notch", undefined, SYSTEMS.windows);
+
+// W02: a headset connecting, or another song, doesn't cover a meeting; and
+// two devices low at once are both told, one after the other.
+await check("W02-devices-wait-their-turn", async (page) => {
+  const alert = (kind, title, body) => page.evaluate((x) => window.__aruEmit("notch:alert", x), { kind, title, body, art: null });
+  const shown = async () => (await page.locator(".peek-body").allInnerTexts()).join();
+  await alert("meeting", "Standup", "Starts in 5 min");
+  await alert("media", "Golden Hour Drive", "Lumen Tide");
+  await alert("device", "Desk Mouse", "Battery low: 12% left");
+  await alert("device", "Desk Keyboard", "Battery low: 9% left");
+  await page.waitForTimeout(400);
+  if ((await shown()) !== "Starts in 5 min") return `the meeting alert was covered by "${await shown()}"`;
+  await page.waitForTimeout(6000);
+  if ((await shown()) !== "Battery low: 12% left") return `the mouse should be next, not "${await shown()}"`;
+  await page.waitForTimeout(6100);
+  return (await shown()) === "Battery low: 9% left" ? "" : `the keyboard should be last, not "${await shown()}"`;
+}, "w=notch");
 
 // C01: World clock. Ten countries to start, add one by typing its name,
 // type a time to convert it, click a clock to convert from there.
@@ -1014,6 +1090,25 @@ await scenario("S01-settings-sections", "", async (page) => {
   await page.locator(".settings-body").evaluate((e) => e.scrollTo({ top: 1, behavior: "instant" }));
   await page.waitForTimeout(200);
   return (await nav.locator("[aria-current]").innerText()) === "Email accounts" ? "" : "the list doesn't follow the scroll";
+});
+
+// S02: Resize, at the top of Settings, changes the notch's size and puts it back.
+await scenario("S02-resize", "", async (page) => {
+  const saved = () => page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_all").then((s) => s["notch.scale"]));
+  await section(page, "Settings");
+  await page.getByRole("button", { name: "Resize", exact: true }).click();
+  const bar = page.getByRole("region", { name: "Resize the notch" });
+  await bar.getByRole("button", { name: "Bigger notch" }).click();
+  await bar.getByRole("button", { name: "Bigger notch" }).click();
+  if ((await saved()) !== "1.1") return `two steps bigger saved ${await saved()}`;
+  await page.screenshot({ path: `${OUT}/settings-resize.png` });
+  await bar.getByLabel("Notch size", { exact: true }).fill("80");
+  if ((await saved()) !== "0.8") return `the slider saved ${await saved()}`;
+  if (!(await bar.getByRole("button", { name: "Smaller notch" }).isDisabled())) return "it offers to go below the smallest size";
+  await bar.getByRole("button", { name: "Reset the notch to 100%" }).click();
+  if ((await saved()) !== "1") return `Reset saved ${await saved()}`;
+  await page.getByRole("button", { name: "Resize", exact: true }).click();
+  return (await bar.count()) ? "Resize didn't close it" : "";
 });
 
 // E01: an event being typed survives a stray click outside it.

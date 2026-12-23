@@ -686,7 +686,7 @@ pub fn refresh_codex_hooks(app: &AppHandle) {
     match usage::connect_codex(&exe) {
         Ok(true) => {
             crate::life::log("Codex hooks updated");
-            let _ = set_codex(app, &app.state::<AppState>(), crate::agents::CODEX_HEARD, "0");
+            let _ = set_agent_setting(app, &app.state::<AppState>(), crate::agents::CODEX_HEARD, "0");
         }
         Ok(false) => {}
         Err(e) => crate::life::log(&format!("Codex hooks not updated: {e}")),
@@ -750,7 +750,7 @@ pub fn agents_show(app: AppHandle, id: String) -> R<()> {
     Ok(())
 }
 
-fn set_codex(app: &AppHandle, state: &State<AppState>, key: &str, value: &str) -> R<()> {
+fn set_agent_setting(app: &AppHandle, state: &State<AppState>, key: &str, value: &str) -> R<()> {
     {
         let db = state.db.lock().map_err(|_| "database busy")?;
         db::set_setting(&db, key, value).map_err(|e| e.to_string())?;
@@ -764,15 +764,55 @@ fn set_codex(app: &AppHandle, state: &State<AppState>, key: &str, value: &str) -
 pub fn codex_connect(app: AppHandle, state: State<AppState>) -> R<()> {
     if usage::connect_codex(&exe_path()?)? {
         // New hooks: Codex runs them once the user has trusted them there.
-        set_codex(&app, &state, crate::agents::CODEX_HEARD, "0")?;
+        set_agent_setting(&app, &state, crate::agents::CODEX_HEARD, "0")?;
     }
-    set_codex(&app, &state, "agents.codex", "1")
+    set_agent_setting(&app, &state, "agents.codex", "1")
 }
 
 #[tauri::command]
 pub fn codex_disconnect(app: AppHandle, state: State<AppState>) -> R<()> {
-    set_codex(&app, &state, "agents.codex", "0")?;
+    set_agent_setting(&app, &state, "agents.codex", "0")?;
     usage::disconnect_codex()
+}
+
+/// Copilot and OpenCode: the agents whose link is one file of Aru's own.
+fn agent_link(app: &AppHandle, tool: &str) -> R<()> {
+    match tool {
+        crate::copilot::ID => crate::copilot::connect(&exe_path()?),
+        crate::opencode::ID => crate::opencode::connect(&app.state::<AppState>().data_dir),
+        _ => Err("Aru can't answer that agent.".into()),
+    }
+}
+
+/// Turn "approve from the notch" on for Copilot or OpenCode.
+#[tauri::command]
+pub fn agent_connect(app: AppHandle, state: State<AppState>, tool: String) -> R<()> {
+    agent_link(&app, &tool)?;
+    set_agent_setting(&app, &state, &crate::agents::approve_key(&tool), "1")
+}
+
+#[tauri::command]
+pub fn agent_disconnect(app: AppHandle, state: State<AppState>, tool: String) -> R<()> {
+    set_agent_setting(&app, &state, &crate::agents::approve_key(&tool), "0")?;
+    match tool.as_str() {
+        crate::copilot::ID => crate::copilot::disconnect(),
+        crate::opencode::ID => crate::opencode::disconnect(),
+        _ => Ok(()),
+    }
+}
+
+/// At start: bring those files up to this version of Aru, and to where it is.
+pub fn refresh_agent_links(app: &AppHandle) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    for tool in [crate::copilot::ID, crate::opencode::ID] {
+        if crate::agents::approve_on_for(app, tool) {
+            if let Err(e) = agent_link(app, tool) {
+                crate::life::log(&format!("{tool} link not updated: {e}"));
+            }
+        }
+    }
 }
 
 /// Turn "approve from the notch" on or off (and set how long to wait), then

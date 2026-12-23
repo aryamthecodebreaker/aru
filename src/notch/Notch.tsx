@@ -49,10 +49,10 @@ import { toolTakesFiles } from "./tools";
 import { toolFiles } from "./tools/types";
 import { statsPace } from "./pace";
 import { soundState } from "./sounds";
-import { hold as holdNotif, next as nextNotif, type Waiting } from "./notifQueue";
-import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
+import { hold, next, type Waiting } from "./notifQueue";
+import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, waitsItsTurn, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
-import { CLICK_OPEN_KEY, WAVE_KEY } from "./look";
+import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, SCALE_KEY, WAVE_KEY, scaleOf, stepScale } from "./look";
 import { useFeatures } from "../lib/features";
 
 type Mode = "pill" | "peek" | "open";
@@ -107,7 +107,7 @@ const RESIZE_MS = 340;
 /** How long a new volume or brightness stays on the pill. */
 const LEVEL_MS = 1600;
 /** How long a notification stays up when another one is waiting. */
-const NOTIF_TURN_MS = 3500;
+const TURN_MS = 3500;
 const RELEASES = "https://github.com/aryamthecodebreaker/aru/releases";
 
 /**
@@ -164,9 +164,11 @@ function Notch() {
   // A full-screen app (a game, a video, a presentation) is in front on the
   // notch's screen: the pill tucks away above the edge, like the taskbar.
   // Alerts still drop down; the shortcut still opens the command bar.
+  // With "Stay on top of full screen" on, the pill stays, but holds still.
   const [fullscreen, setFullscreen] = useState(false);
   useEvent<boolean>("notch:fullscreen", setFullscreen);
-  const away = fullscreen && mode === "pill";
+  const behind = fullscreen && mode === "pill";
+  const away = behind && s[OVER_FULLSCREEN_KEY] !== "1";
   // Nobody has touched the computer for a minute: hold the pill still.
   const [resting, setResting] = useState(false);
   useEvent<boolean>("notch:resting", setResting);
@@ -174,7 +176,9 @@ function Notch() {
   // board; Rust says when the pointer is on it and the pill wiggles and glows.
   const [nudge, setNudge] = useState(false);
   useEvent<boolean>("notch:nudge", setNudge);
-  const nudging = nudge && mode === "pill" && s[CLICK_OPEN_KEY] === "1";
+  // Over a full-screen app it needs a click too, whatever that setting says.
+  const byClick = s[CLICK_OPEN_KEY] === "1" || behind;
+  const nudging = nudge && mode === "pill" && byClick;
   // Colour wave: rivers of colour flowing round the inside rim of the housing,
   // under the board. They flow smoothly while the notch is in use (open, an
   // alert, a nudge) and drift slowly, in steps, the rest of the time.
@@ -201,7 +205,7 @@ function Notch() {
   const waveLive = (mode !== "pill" && !stillWave) || nudging;
   const waveRef = useRef<HTMLDivElement>(null);
   const turned = useRef([0, 0]);
-  useSteps(waveRef, wave && (waveLive || (!away && !resting)), waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS, (el) => {
+  useSteps(waveRef, wave && (waveLive || (!behind && !resting)), waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS, (el) => {
     // Degrees a second: one river each way, a turn in 16 s and 11 s in flow.
     const [a, b] = waveLive ? [22.5, 32.7] : [6, 8];
     const secs = (waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS) / 1000;
@@ -284,14 +288,14 @@ function Notch() {
   }, [command]);
 
   // Hold Ctrl (or Alt) and scroll over the notch to resize it (80% to 130%).
-  const scaleRef = useRef(1);
-  scaleRef.current = Number(s["notch.scale"] || 1);
+  const scaleRef = useRef(100);
+  scaleRef.current = scaleOf(s[SCALE_KEY]);
   useEffect(() => {
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.altKey) return;
       e.preventDefault();
-      const next = Math.min(1.3, Math.max(0.8, Math.round((scaleRef.current + (e.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100));
-      if (next !== scaleRef.current) void set("notch.scale", String(next));
+      const next = stepScale(scaleRef.current, e.deltaY < 0 ? 1 : -1);
+      if (next !== scaleRef.current) void set(SCALE_KEY, String(next / 100));
     };
     window.addEventListener("wheel", onWheel, { passive: false });
     return () => window.removeEventListener("wheel", onWheel);
@@ -324,7 +328,7 @@ function Notch() {
   });
 
   // Alerts: show for a few seconds, newest wins. Other apps' notifications
-  // take turns instead, and wait while something else has the notch.
+  // and device batteries take turns instead, and wait for what outranks them.
   const peekTimer = useRef<number>(0);
   // A peek's timer must not fire after the notch goes away.
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
@@ -339,52 +343,54 @@ function Notch() {
   waitingRef.current = waitingCount;
   // True from a new "needs you" until the board has been opened on it.
   const askUnseen = useRef(false);
-  const waitingNotifs = useRef<Waiting[]>([]);
+  // Alerts waiting for the one that's up to go.
+  const waiting = useRef<Waiting[]>([]);
   const peekSince = useRef(0);
   const canPeek = useRef(true);
-  canPeek.current = !fullscreen && (mode === "pill" || (mode === "peek" && !picking && !fontPick));
+  canPeek.current = mode === "pill" || (mode === "peek" && !picking && !fontPick);
   const showPeek = (a: Waiting, ms: number) => {
     setPeek(a);
     peekRef.current = a; // the next alert can come before the page is drawn
     peekSince.current = Date.now();
-    window.clearTimeout(peekTimer.current);
-    peekTimer.current = window.setTimeout(() => showNotif() || setPeek(null), ms);
+    endPeekIn(ms);
   };
-  /** The next notification in line, if the notch is free for it. */
-  const showNotif = () => {
+  const endPeekIn = (ms: number) => {
+    window.clearTimeout(peekTimer.current);
+    peekTimer.current = window.setTimeout(() => showNext() || setPeek(null), ms);
+  };
+  /** The next alert in line, if the notch is free for it. Another app's
+   *  message has no business on top of a film or a presentation. */
+  const showNext = () => {
     if (!canPeek.current) return false;
-    const [n, rest] = nextNotif(waitingNotifs.current);
-    waitingNotifs.current = rest;
-    if (n) showPeek(n, rest.length ? NOTIF_TURN_MS : 6000);
-    return !!n;
+    const [a, rest] = next(waiting.current, fullscreenRef.current);
+    waiting.current = rest;
+    if (a) showPeek(a, rest.length ? TURN_MS : 6000);
+    return !!a;
   };
   const readingNotifs = mode === "open" && panel.id === "notifs";
   useEffect(() => {
-    if (readingNotifs) waitingNotifs.current = [];
-    else if (!peek) showNotif();
+    // The list has them all.
+    if (readingNotifs) waiting.current = waiting.current.filter((a) => a.kind !== "notif");
+    else if (!peek) showNext();
   }, [readingNotifs, peek, mode, fullscreen]); // eslint-disable-line react-hooks/exhaustive-deps
   useEvent<Alert>("notch:alert", (a) => {
-    if (a.kind === "notif") {
-      // The list already has it.
-      if (readingNotifs) return;
-      waitingNotifs.current = holdNotif(waitingNotifs.current, a);
-      const cur = peekRef.current;
-      if (admitAlert(cur, a, waitingRef.current) === a) showNotif();
-      else if (cur?.kind === "notif") {
-        // Someone's next: the one on show gets its turn, not longer.
-        window.clearTimeout(peekTimer.current);
-        peekTimer.current = window.setTimeout(() => showNotif() || setPeek(null), Math.max(0, NOTIF_TURN_MS - (Date.now() - peekSince.current)));
-      }
-      return;
-    }
     // A new track isn't worth dropping over a film or a game.
     if (fullscreenRef.current && a.kind === "media") return;
+    if (a.kind === "notif" && readingNotifs) return;
     if (a.kind === "agent-ask") askUnseen.current = true;
-    // A song doesn't push a waiting question off the notch.
     const cur: Waiting | null = peekRef.current;
-    if (admitAlert(cur, a, waitingRef.current) !== a) return;
+    const mayShow = admitAlert(cur, a, waitingRef.current) === a;
+    if (a.kind === "notif" || (!mayShow && waitsItsTurn(a))) {
+      waiting.current = hold(waiting.current, a);
+      if (mayShow) showNext();
+      // Someone's next: a notification on show gets its turn, not longer.
+      else if (cur?.kind === "notif") endPeekIn(Math.max(0, TURN_MS - (Date.now() - peekSince.current)));
+      return;
+    }
+    // A song doesn't push a waiting question off the notch.
+    if (!mayShow) return;
     // Cut off before it could be read: it comes back afterwards.
-    if (cur?.kind === "notif" && cur.from && Date.now() - peekSince.current < NOTIF_TURN_MS) waitingNotifs.current = [cur, ...waitingNotifs.current];
+    if (cur?.kind === "notif" && cur.from && Date.now() - peekSince.current < TURN_MS) waiting.current = [cur, ...waiting.current];
     // A question from an agent stays up longer: it's waiting on you.
     showPeek(a, a.kind === "media" ? 4500 : a.kind === "agent-ask" ? 20_000 : 6000);
   });
@@ -527,7 +533,7 @@ function Notch() {
         className={`shell ${mode} ${beside ? `beside beside-${side}` : ""} ${beside && edge.current ? "edge" : ""}`}
         style={{ width: sizeOf(mode, beside).w, height: sizeOf(mode, beside).h, ...faceVars(mode) }}
         onClickCapture={ringing ? () => stopRing() : undefined}
-        title={mode === "pill" ? `${s[CLICK_OPEN_KEY] === "1" ? "Click to open · " : ""}Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
+        title={mode === "pill" ? `${byClick ? "Click to open · " : ""}Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
       >
         {/* First child, so the board's faces all paint over it. */}
         {wave && <div ref={waveRef} className={`wave ${waveLive ? "live" : ""} ${burst ? "burst" : ""} ${resizing ? "resizing" : ""}`} aria-hidden />}
@@ -536,7 +542,7 @@ function Notch() {
             <Pill level={level} />
           </div>
         )}
-        {mode === "pill" && <Pill frozen={away || resting} level={level} />}
+        {mode === "pill" && <Pill frozen={behind || resting} level={level} />}
         {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : fontPick ? <FontPeek f={fontPick.f} /> : peek && <PeekFace a={peek} onOpen={() => void api.notchOpen().catch(() => {})} />)}
         {mode === "open" && command && !cmdPanel && (
           <CommandBar
@@ -582,7 +588,8 @@ function Notch() {
 
 // ---------------------------------------------------------------------- pill
 
-/** `frozen`: nobody can see the text move, so it doesn't. */
+/** `frozen`: nobody is looking, or they're watching something full screen,
+ *  so the text doesn't move. */
 function Pill({ frozen = false, level }: { frozen?: boolean; level: Level | null }) {
   const d = useNotch();
   const { s } = useSettings();

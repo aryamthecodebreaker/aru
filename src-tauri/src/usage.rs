@@ -8,6 +8,7 @@
 //!
 //! When a source has nothing, the UI says "no data yet". Nothing is guessed.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -207,13 +208,17 @@ pub fn last_codex_turn(text: &str) -> Option<(Turn, i64)> {
 /// newest logs and today's folder are: new sessions always start there.
 const WALK_EVERY: Duration = Duration::from_secs(30);
 const LOGS_KEPT: usize = 8;
+/// How many are looked at to find those. A log's saved time can be hours old
+/// while Codex still writes to it: Windows sets it when the file is closed.
+const LOGS_SEEN: usize = 64;
 
 /// One Codex session log, as last read.
 #[derive(Clone)]
 struct Log {
     path: PathBuf,
-    saved: SystemTime,
     size: u64,
+    /// When its last event happened, in Unix seconds.
+    wrote: i64,
     turn: Option<(Turn, i64)>,
     id: Option<String>,
     cwd: String,
@@ -224,6 +229,8 @@ struct Log {
 #[derive(Default)]
 struct Logs {
     walked: Option<Instant>,
+    /// Size and last event of every log looked at.
+    seen: HashMap<PathBuf, (u64, i64)>,
     /// Newest first.
     logs: Vec<Log>,
     #[cfg(test)]
@@ -232,37 +239,43 @@ struct Logs {
 
 impl Logs {
     fn refresh(&mut self, dir: &Path, today: chrono::NaiveDate) -> &[Log] {
-        let mut paths: Vec<PathBuf> = self.logs.iter().map(|l| l.path.clone()).collect();
+        let mut paths: Vec<PathBuf> = self.seen.keys().cloned().collect();
         if self.walked.is_none_or(|t| t.elapsed() >= WALK_EVERY) {
             self.walked = Some(Instant::now());
-            paths.extend(newest_files(dir, "jsonl", LOGS_KEPT));
+            paths = newest_files(dir, "jsonl", LOGS_SEEN);
+            paths.extend(self.logs.iter().map(|l| l.path.clone()));
         } else {
             paths.extend(newest_files(&dir.join(today.format("%Y/%m/%d").to_string()), "jsonl", LOGS_KEPT));
         }
         paths.sort_unstable();
         paths.dedup();
-        // Asked of the file itself: Windows' folder listings lag behind for a
-        // log that is still open.
-        let mut found: Vec<(SystemTime, u64, PathBuf)> = paths
-            .into_iter()
-            .filter_map(|p| {
-                let m = fs::metadata(&p).ok()?;
-                Some((m.modified().ok()?, m.len(), p))
-            })
-            .collect();
-        found.sort_by_key(|f| std::cmp::Reverse(f.0));
+        let before = std::mem::take(&mut self.seen);
+        for p in paths {
+            // Asked of the file itself: Windows' folder listings lag behind
+            // for a log that is still open.
+            let Ok(m) = fs::metadata(&p) else { continue };
+            let wrote = match before.get(&p) {
+                Some(&(size, wrote)) if size == m.len() => wrote,
+                _ => last_event(&tail(&p, 32 * 1024)).or_else(|| Some(m.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs() as i64)).unwrap_or(0),
+            };
+            self.seen.insert(p, (m.len(), wrote));
+        }
+        let mut found: Vec<(i64, u64, PathBuf)> = self.seen.iter().map(|(p, &(size, wrote))| (wrote, size, p.clone())).collect();
+        found.sort_unstable_by(|a, b| b.cmp(a));
         found.truncate(LOGS_KEPT);
         let mut old = std::mem::take(&mut self.logs);
-        for (saved, size, path) in found {
+        for (wrote, size, path) in found {
             let known = old.iter().position(|l| l.path == path).map(|i| old.swap_remove(i));
             let log = match known {
-                Some(l) if (l.saved, l.size) == (saved, size) => l,
+                Some(l) if l.size == size => l,
                 known => {
                     #[cfg(test)]
                     {
                         self.reads += 1;
                     }
-                    let turn = last_codex_turn(&tail(&path, 512 * 1024));
+                    // A long turn's start can be further back than this reads;
+                    // then what was known still holds.
+                    let turn = last_codex_turn(&tail(&path, 512 * 1024)).or(known.as_ref().and_then(|l| l.turn));
                     // The first line never changes once it's there.
                     let (id, cwd) = match known {
                         Some(l) if l.id.is_some() => (l.id, l.cwd),
@@ -272,13 +285,18 @@ impl Logs {
                             (text("/payload/id"), text("/payload/cwd").unwrap_or_default())
                         }
                     };
-                    Log { path, saved, size, turn, id, cwd }
+                    Log { path, size, wrote, turn, id, cwd }
                 }
             };
             self.logs.push(log);
         }
         &self.logs
     }
+}
+
+/// When the last event in a log happened, in Unix seconds.
+fn last_event(log: &str) -> Option<i64> {
+    log.lines().rev().find_map(|l| epoch_of(serde_json::from_str::<Value>(l).ok()?.get("timestamp")?))
 }
 
 /// The newest `n` Codex session logs.
@@ -749,19 +767,21 @@ fn git_bash() -> Option<PathBuf> {
     tries.into_iter().find(|p| p.is_file())
 }
 
-/// Codex sessions active in the last 20 minutes, as agents for the notch.
+/// Codex sessions that work now or just finished, as agents for the notch.
 pub fn codex_live(at: i64) -> Vec<crate::agents::Agent> {
-    let cutoff = SystemTime::now() - Duration::from_secs(20 * 60);
-    codex_logs(4)
+    codex_logs(LOGS_KEPT)
         .into_iter()
-        .filter(|l| l.saved >= cutoff)
-        .filter_map(|Log { path, turn, id, cwd, .. }| {
+        .filter_map(|Log { path, wrote, turn, id, cwd, .. }| {
             let (turn, t) = turn?;
             let state = match turn {
                 Turn::Finished if at - t >= CODEX_SETTLE => "done",
                 Turn::Stopped => "ready",
                 _ => "working",
             };
+            // A long command writes nothing while it runs.
+            if !crate::agent_apps::shows(state, wrote.max(t), at) {
+                return None;
+            }
             let mut project = crate::agents::project_of(&cwd);
             if cwd.is_empty() {
                 project = "Codex".into();
@@ -783,11 +803,17 @@ pub fn codex_live(at: i64) -> Vec<crate::agents::Agent> {
 
 /// The first line of a session log (Codex puts `session_meta` there).
 fn head_line(path: &Path) -> Option<Value> {
+    serde_json::from_str(&first_line_of(path)).ok()
+}
+
+/// The first line of a file; empty when it can't be read.
+pub(crate) fn first_line_of(path: &Path) -> String {
     use std::io::BufRead;
-    let f = fs::File::open(path).ok()?;
     let mut line = String::new();
-    std::io::BufReader::new(f).take(64 * 1024).read_line(&mut line).ok()?;
-    serde_json::from_str(&line).ok()
+    if let Ok(f) = fs::File::open(path) {
+        let _ = std::io::BufReader::new(f).take(64 * 1024).read_line(&mut line);
+    }
+    line
 }
 
 pub fn snapshot(data_dir: &Path) -> UsageSnapshot {
@@ -831,6 +857,21 @@ mod tests {
         let turn = |id: &str| l.iter().find(|x| x.id.as_deref() == Some(id)).and_then(|x| x.turn).map(|t| t.0);
         assert_eq!((turn("one"), turn("two")), (Some(Turn::Finished), Some(Turn::Running)));
         assert_eq!(logs.reads, 3);
+
+        // A long turn: its start is further back than is read each time.
+        let long = head("two") + &line("task_started", 3) + &line("other", 4).repeat(10_000);
+        std::fs::write(log(23, "two"), long).unwrap();
+        let two = logs.refresh(&dir, day(23)).iter().find(|x| x.id.as_deref() == Some("two")).and_then(|x| x.turn);
+        assert_eq!(two.map(|t| t.0), Some(Turn::Running), "still working");
+
+        // Its saved time says yesterday, but Codex wrote to it last.
+        let f = std::fs::File::options().append(true).open(log(22, "one")).unwrap();
+        std::io::Write::write_all(&mut &f, line("task_started", 9).as_bytes()).unwrap();
+        f.set_modified(SystemTime::now() - Duration::from_secs(86_400)).unwrap();
+        let mut fresh = Logs::default();
+        for l in [&mut logs, &mut fresh] {
+            assert_eq!(l.refresh(&dir, day(23))[0].id.as_deref(), Some("one"));
+        }
 
         std::fs::remove_file(log(22, "one")).unwrap();
         assert_eq!(logs.refresh(&dir, day(23)).len(), 1, "a deleted log is forgotten");

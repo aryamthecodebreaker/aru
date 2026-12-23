@@ -232,6 +232,8 @@ export type JudgeMode = "manual" | "assisted" | "auto";
 export type JudgeDecision = { verdict: "Allow" | "Ask" | "Block"; rule_id: string; reason: string };
 export type JudgeStatus = {
   mode: JudgeMode;
+  /** Suggestions are on, also for when Auto ends. */
+  assist: boolean;
   session: string | null;
   cwd: string | null;
   history: { at: number; decision: JudgeDecision; outcome: string }[];
@@ -271,14 +273,16 @@ export type AgentQuestion = {
   options: { label: string; description: string; preview?: string | null }[];
 };
 export type PlanChoice = "ask" | "edits" | "keep";
-export type AgentTool = "claude" | "codex" | "antigravity" | "t3code" | "zcode";
+export type AgentTool = "claude" | "codex" | "copilot" | "opencode" | "antigravity" | "t3code" | "zcode";
 /** Each coding agent app's name as the notch shows it. */
-export const AGENT_APP: Record<AgentTool, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity", t3code: "T3 Code", zcode: "ZCode" };
+export const AGENT_APP: Record<AgentTool, string> = { claude: "Claude", codex: "Codex", copilot: "Copilot", opencode: "OpenCode", antigravity: "Antigravity", t3code: "T3 Code", zcode: "ZCode" };
 export type Agent = {
   id: string;
   tool: AgentTool;
   project: string;
   cwd: string;
+  /** What the session is called, when it has a name of its own. */
+  title?: string | null;
   state: "ready" | "working" | "waiting" | "done" | "failed";
   prompt: string | null;
   note: string | null;
@@ -289,6 +293,9 @@ export type Agent = {
   /** What Aru can bring forward for this session; none when it can't. */
   place?: "terminal" | "app" | "window" | null;
 };
+/** What to call a session everywhere: its own name, else its folder. The
+ *  alerts, which Rust writes, use the same. */
+export const agentLabel = (a: Pick<Agent, "title" | "project">): string => a.title || a.project;
 export type Alert = { kind: string; title: string; body: string; art: string | null; /** The app a Windows notification came from. */ from?: string | null };
 export type HitRect = { x: number; y: number; w: number; h: number };
 /** An app from the Start menu, for the command bar. */
@@ -389,6 +396,8 @@ export const api = {
   agentsShow: (id: string) => call<void>("agents_show", { id }),
   codexConnect: () => call<void>("codex_connect"),
   codexDisconnect: () => call<void>("codex_disconnect"),
+  agentConnect: (tool: "copilot" | "opencode") => call<void>("agent_connect", { tool }),
+  agentDisconnect: (tool: "copilot" | "opencode") => call<void>("agent_disconnect", { tool }),
   agentsSetApprove: (on: boolean, hold?: number) => call<void>("agents_set_approve", { on, hold: hold ?? null }),
 
   clipHistory: () => call<Clip[]>("clip_history"),

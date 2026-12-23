@@ -35,14 +35,16 @@ Aru sits at the top of your screen as a small black pill with an amber ticker. H
 
 Run Claude Code or Codex in a few terminals and stop alt-tabbing to check on them. The notch shows every live session like a departure board (**WORKING**, **NEEDS YOU**, **DONE**), the pill says `WEBSITE NEEDS YOU` when one is waiting, and with **Approve from the notch** on you can Allow or Deny a permission prompt, answer Claude's questions and start its plans without finding the terminal. When you do want the terminal, **Show terminal** brings the right one to the front (on Linux, that needs an X11 window).
 
-It runs on your PC only: Claude Code's hooks hand each event to Aru on `127.0.0.1`, and if Aru isn't running Claude Code doesn't notice. Turn it on with **Connect Claude Code** in Settings. Codex sessions show up by themselves; turn on **Approve Codex from the notch** to Allow or Deny its requests too.
+It runs on your PC only: Claude Code's hooks hand each event to Aru on `127.0.0.1`, and if Aru isn't running Claude Code doesn't notice. Claude Code, Codex, Copilot CLI and OpenCode sessions show up by themselves (those that run on your computer; Aru can't see conversations in the cloud). Turn on answering with **Connect Claude Code** in Settings, and for the others turn on **Approve from the notch** for each in Settings to Allow or Deny its requests too.
 
-**[Aru Judge](docs/ARU_JUDGE.md)** is experimental and optional. With **Approve from the notch** enabled, open **Agents** and choose **Assisted** for local rule suggestions or **Auto** for one trusted Claude Code CLI session. Auto can approve verified project source reads and deny recognized risks. Other requests need your review. Judge starts in Manual, uses no model or external service, and is a permission helper, not a sandbox.
+**[Aru Judge](docs/ARU_JUDGE.md)** is experimental and optional. With **Approve from the notch** enabled, open **Agents** and choose **Assisted** for a suggestion on each request, or **Auto** for one Claude Code session in a project you trust. Auto allows source file changes in that project and its plain test, build and lint commands, and denies known risks. Everything else still asks you. Judge is off until you pick one, follows fixed rules with no AI model or external service, and is a permission helper, not a sandbox.
 
 | Agent | On the notch | Allow or Deny there | Usage |
 | --- | --- | --- | --- |
 | Claude Code | Working, needs you, done | Yes | 5-hour and weekly limits, tokens, projects |
 | Codex | Working, needs you, done | Yes | 5-hour and weekly limits |
+| GitHub Copilot CLI | Working, needs you, done | Yes | |
+| OpenCode | Working, needs you, done | Yes | |
 | Antigravity | Working, needs you, done | | Calls and tokens |
 | T3 Code, ZCode | Working, needs you, done | | |
 

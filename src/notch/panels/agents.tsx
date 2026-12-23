@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
-import { AGENT_APP, api, errText, type Agent, type AgentAlways, type AgentAsk, type PlanChoice } from "../../lib/api";
+import { agentLabel, AGENT_APP, api, errText, type Agent, type AgentAlways, type AgentAsk, type PlanChoice } from "../../lib/api";
 import { duration } from "../../lib/format";
 import { useNow, useSettings } from "../../lib/hooks";
+import { THIS_COMPUTER } from "../../lib/platform";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
 import { JudgeControls } from "./judge";
 import { ConnectClaude } from "./ai";
 
 const WORD: Record<Agent["state"], string> = {
-  ready: "READY",
+  ready: "IDLE",
   working: "WORKING",
   waiting: "NEEDS YOU",
   done: "DONE",
@@ -18,14 +19,15 @@ const WORD: Record<Agent["state"], string> = {
 const RANK: Record<Agent["state"], number> = { waiting: 0, working: 1, failed: 2, ready: 3, done: 4 };
 
 /** Who needs you first, then who's working, then the rest; the longest in
- *  each state on top, so rows hold still while agents work. */
+ *  each state on top, so rows hold still while agents work. Finished ones the
+ *  other way round: the one an alert was just about comes first. */
 export function byUrgency(agents: Agent[]): Agent[] {
-  return [...agents].sort((a, b) => RANK[a.state] - RANK[b.state] || a.since - b.since || a.id.localeCompare(b.id));
+  return [...agents].sort((a, b) => RANK[a.state] - RANK[b.state] || (a.state === "done" ? b.since - a.since : a.since - b.since) || a.id.localeCompare(b.id));
 }
 
-/** Live sessions of Claude Code, Codex, Antigravity, T3 Code and ZCode,
- *  styled as a departure board. Permission requests from Claude Code and
- *  Codex, and Claude's questions and plans, can be answered right here. */
+/** Live sessions of every coding agent Aru knows, styled as a departure
+ *  board. Permission requests from Claude Code, Codex, Copilot and OpenCode,
+ *  and Claude's questions and plans, can be answered right here. */
 export function AgentsPanel() {
   const { agents, usage, refreshUsage } = useNotch();
   const now = useNow(1000);
@@ -41,13 +43,14 @@ export function AgentsPanel() {
         <div className="agents-empty">
           <Led text="NO AGENTS RUNNING" dot={3} color="var(--ink-3)" fit />
           {usage?.claude_connected ? (
-            <p className="muted">Start Claude Code, Codex, Antigravity, T3 Code or ZCode and each session shows up here: what it's doing, when it needs you, and when it's done.</p>
+            <p className="muted">Start Claude Code, Codex, Copilot CLI, OpenCode, Antigravity, T3 Code or ZCode and each session shows up here: what it's doing, when it needs you, and when it's done.</p>
           ) : (
             <>
-              <p className="muted">Codex, Antigravity, T3 Code and ZCode sessions show up by themselves. For Claude Code, connect it once: Aru adds a few small hooks to Claude Code's settings and keeps a backup.</p>
+              <p className="muted">Claude Code, Codex, Copilot CLI, OpenCode, Antigravity, T3 Code and ZCode sessions show up by themselves. Connect Claude Code to answer it from here too: Aru adds a few small hooks to its settings and keeps a backup.</p>
               <ConnectClaude onDone={refreshUsage} />
             </>
           )}
+          <LocalOnly />
         </div>
       </div>
     );
@@ -61,7 +64,7 @@ export function AgentsPanel() {
       <ul className="list agents-board" aria-label="Coding agents">
         <li className="agents-row head" aria-hidden>
           <span>Status</span>
-          <span>Project</span>
+          <span>Session</span>
           <span>Doing</span>
           <span className="num">Time</span>
           <span />
@@ -69,12 +72,18 @@ export function AgentsPanel() {
         {byUrgency(agents).map((a) => (
           <li key={a.tool + a.id} className={`agents-row ${a.state}`}>
             <Led text={WORD[a.state]} dot={2.2} color={a.state === "waiting" || a.state === "working" ? undefined : a.state === "failed" ? "var(--danger)" : "var(--ink-3)"} fit />
-            <span className="truncate agents-proj" title={a.cwd}>
-              {a.project}
-              <span className="faint"> · {AGENT_APP[a.tool] ?? a.tool}</span>
+            <span className="truncate agents-proj" title={[agentLabel(a), a.cwd].filter(Boolean).join(" · ")}>
+              {agentLabel(a)}
+              {a.title ? (
+                <small className="faint truncate">
+                  {a.project === "Chat" ? `${AGENT_APP[a.tool]} chat` : `${AGENT_APP[a.tool] ?? a.tool} in ${a.project}`}
+                </small>
+              ) : (
+                <span className="faint"> · {AGENT_APP[a.tool] ?? a.tool}</span>
+              )}
             </span>
-            <span className="truncate faint" title={a.note ?? a.prompt ?? ""}>
-              {a.note ?? a.prompt ?? (a.state === "ready" ? "Waiting for a prompt" : a.tool !== "claude" && a.state === "working" ? `${AGENT_APP[a.tool] ?? "Agent"} task` : "")}
+            <span className="truncate faint" title={doing(a)}>
+              {doing(a)}
             </span>
             <span className="num faint">{duration(Math.max(0, now / 1000 - a.since))}</span>
             <ShowButton a={a} onError={setShowErr} />
@@ -86,10 +95,28 @@ export function AgentsPanel() {
           {showErr}
         </p>
       )}
+      <ClaudeHint agents={agents} />
       <CodexHint agents={agents} />
+      <LinkHint tool="copilot" agents={agents} />
+      <LinkHint tool="opencode" agents={agents} />
       {judge}
+      <LocalOnly />
     </div>
   );
+}
+
+/** What this list can't know, so a missing conversation isn't a riddle. */
+function LocalOnly() {
+  return <small className="faint agents-local">Aru sees agents that run on {THIS_COMPUTER}. Conversations in the cloud don't show here.</small>;
+}
+
+/** What a session is doing, in words. */
+export function doing(a: Agent): string {
+  if (a.note) return a.note;
+  if (a.state === "ready") return "Waiting for your next message";
+  if (a.prompt) return a.prompt;
+  if (a.state === "done") return "Finished its turn";
+  return a.state === "working" ? "Working on a task" : "";
 }
 
 /** What to say when an answer didn't get there. */
@@ -100,8 +127,8 @@ const placeOf = (a: Agent) => (a.place === "window" || (!a.place && a.tool !== "
 
 /** Two sessions in one folder are told apart by what they were asked. */
 export function showLabel(a: Agent, agents: Agent[]) {
-  const twin = agents.some((b) => b.id !== a.id && b.project === a.project && placeOf(b) === placeOf(a));
-  return `Show ${placeOf(a)} for ${a.project}${twin && a.prompt ? `: ${a.prompt}` : ""}`;
+  const twin = agents.some((b) => b.id !== a.id && agentLabel(b) === agentLabel(a) && placeOf(b) === placeOf(a));
+  return `Show ${placeOf(a)} for ${agentLabel(a)}${twin && a.prompt ? `: ${a.prompt}` : ""}`;
 }
 
 /** Bring the session's window forward. */
@@ -165,9 +192,9 @@ function AskCard({ a }: { a: Agent }) {
   );
   const Body = ask.kind === "question" ? QuestionAsk : ask.kind === "plan" ? PlanAsk : ToolAsk;
   return (
-    <section className="ask" aria-label={`${a.project} ${ASKS[ask.kind]}`}>
+    <section className="ask" aria-label={`${agentLabel(a)} ${ASKS[ask.kind]}`}>
       <div className="ask-head">
-        <Led text={`${a.project.toUpperCase()} ASKS`} dot={2.4} fit />
+        <Led text={`${agentLabel(a).toUpperCase()} ASKS`} dot={2.4} fit />
         <span className="faint grow">{ask.kind === "question" ? `${AGENT_APP[a.tool]} has a question` : ask.kind === "plan" ? "Its plan is ready" : `wants to use ${ask.tool}`}</span>
         {live && <span className="faint num">{left > 90 ? duration(left) : `${left}s`} left</span>}
       </div>
@@ -408,6 +435,68 @@ export function useCodexApprove() {
   };
   /** Codex has run Aru's hooks, so the user trusted them there. */
   return { on: s["agents.codex"] === "1", heard: s["agents.codex_heard"] === "1", err, busy, set };
+}
+
+/** Agents whose requests come here once Aru has put one file of its own into
+ *  their folder. */
+export type LinkedTool = "copilot" | "opencode";
+
+/** Copilot and OpenCode load that file when a session starts. */
+export const linkNote = (tool: LinkedTool) => `Works in ${AGENT_APP[tool]} sessions you start from now on.`;
+
+/** Claude Code's sessions show by themselves; answering them needs its hooks. */
+function ClaudeHint({ agents }: { agents: Agent[] }) {
+  const { usage, refreshUsage } = useNotch();
+  if (!usage || usage.claude_connected || !agents.some((a) => a.tool === "claude")) return null;
+  return (
+    <div className="codex-hint">
+      <p className="faint grow">Connect Claude Code to answer its questions here and see its limits.</p>
+      <ConnectClaude onDone={refreshUsage} />
+    </div>
+  );
+}
+
+/** The same offer for Copilot and OpenCode, until it's taken. */
+function LinkHint({ tool, agents }: { tool: LinkedTool; agents: Agent[] }) {
+  const link = useLinkApprove(tool);
+  // Say once that open sessions need a restart, then leave the board alone.
+  const [fresh, setFresh] = useState(false);
+  if (!agents.some((a) => a.tool === tool) || (link.on && !fresh)) return null;
+  return (
+    <div className="codex-hint">
+      <p className={link.err ? "err grow" : "faint grow"} role={link.err ? "alert" : undefined}>
+        {link.err ?? (link.on ? linkNote(tool) : `Allow or Deny ${AGENT_APP[tool]}'s requests here too.`)}
+      </p>
+      {!link.on && (
+        <button
+          className="btn sm"
+          disabled={link.busy}
+          onClick={() => {
+            setFresh(true);
+            link.set(true);
+          }}
+        >
+          Connect {AGENT_APP[tool]}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** "Approve ... from the notch" for Copilot or OpenCode, for Settings and
+ *  the board. */
+export function useLinkApprove(tool: LinkedTool) {
+  const { s } = useSettings();
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (on: boolean) => {
+    setBusy(true);
+    void (on ? api.agentConnect(tool) : api.agentDisconnect(tool))
+      .then(() => setErr(null))
+      .catch((e) => setErr(errText(e)))
+      .finally(() => setBusy(false));
+  };
+  return { on: s[`agents.${tool}`] === "1", err, busy, set };
 }
 
 /** "Approve from the notch" for the Settings view. */

@@ -4,9 +4,35 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
-- **App notifications explains itself.** The panel, now called App notifications, says in plain words what it does before you turn it on, and you can turn it off from the panel too.
 - **App notifications misses less and looks better.** When several arrive together each gets its turn instead of only the last, and ones that come in during a meeting alert, a timer or a full-screen app show afterwards. A chat's next message shows even when it replaces the one before. The pop-up and the panel show each app's own icon, the panel groups by app, and **Hide app** is one click away.
 - Windows' own notices, such as battery and storage tips, no longer show on the notch unless you pick them in **Choose apps**.
+
+## [0.3.24](docs/releases/v0.3.24.md)
+
+- **Always allow** is no longer offered for rules that would let Claude run anything, such as every command that starts with `uv run`, `npm exec`, `docker exec` or `ssh` and a computer's name. Allow once still works for those. A rule you already agreed to stays until you remove it with `/permissions`.
+- A headset connecting or a new song no longer covers a meeting alert, a finished timer or an agent waiting for you. When two devices are low at once, the notch tells you about both.
+- On Windows, two Bluetooth devices of the same model are both listed.
+- When headphones connect on Windows, the notch no longer shows the battery level from last time. It waits for them to say today's, up to about 15 seconds.
+- Codex stays in Agents through a long turn, instead of disappearing partway.
+- Switching off "start with the computer" in Aru's first seconds is no longer undone.
+- Lyrics never come from another artist whose name merely contains the right one.
+- A section of the main window can no longer stay empty when it loads at the very moment it opens. Typing "alerts" or "toasts" in the command bar finds Notifications.
+- Links in event text keep brackets that belong to them, as in Wikipedia addresses, and addresses that start with `www.` are links too. Thanks to jay23606.
+- **GitHub Copilot CLI and OpenCode in Agents.** Their sessions show up by themselves: working, done or needs you, with an alert when one finishes or has a question. Switch on **Approve Copilot from the notch** or **Approve OpenCode from the notch** in Settings to Allow or Deny what they ask without leaving what you're doing. Works with OpenCode 1 and 2.
+- Two agent sessions sharing one process no longer vanish from the board while they run.
+- **Opening Aru answers your click at once.** On Windows its window is on the screen straight away and fills in first, before the notch, instead of appearing only once everything else was ready.
+- The notch comes up sooner after the PC was switched on: tools, agents, volume, Bluetooth and the rest now start beside it instead of ahead of it.
+- **Resize, at the top of Settings.** Click **Resize** to make the notch bigger or smaller, from 80% to 130%, and watch it change as you do. **Reset** puts it back to 100%. Ctrl+scroll over the notch still works too.
+- **Aru Judge (Experimental) does its job now.** Auto could only allow file reads that Claude Code never asks about. It now allows source file changes in the project you pick, and plain test, build and lint commands such as `npm test`. Everything else still asks you.
+- Judge no longer blocks `npm run format`, a commit message with the word "token" or a file called `tokenizer.rs`. It now catches a downloaded script that is saved and then run, force pushes from another folder, and risks inside `bash -c "…"`.
+- Judge's suggestions say what a command does when it can tell: installs packages, sends commits, throws away changes.
+- Assisted stays on when Aru restarts. Auto no longer stops when Claude moves into a folder of the project or compacts its history, and works for sessions in the Claude app too. When Auto blocks something, Claude is told to ask you before trying another way.
+- **Claude Code sessions show up by themselves.** Nothing to connect, and sessions that were open before Aru started are there too. Connecting Claude Code is only for answering it from the notch and for its limits.
+- **Agents are called what you call them.** The list and the pop-ups show the name a session has in the Claude app instead of its folder, a session opened by a Claude project says "Project thread", and one that finished and closed stays on the list as done for 20 minutes.
+- Codex sessions that had been open for hours could be missing from Agents on Windows. They show again.
+- Agents and AI usage say that they only know what runs or is saved on your computer, not conversations in the cloud.
+- **Keep the notch in sight over full screen.** Switch on **Stay on top of full screen** on Home (or in Settings › Notch) and the small notch stays put over videos, games and presentations instead of tucking away. It holds still there, and opens on a click, so reaching for the player's own buttons doesn't drop the board on your film. Off until you turn it on. Windows; a Mac already shows it, and games that take over the whole display still hide it.
+- **App notifications explains itself.** The panel, now called App notifications, says in plain words what it does before you turn it on, and you can turn it off from the panel too.
 
 ## [0.3.23](docs/releases/v0.3.23.md)
 

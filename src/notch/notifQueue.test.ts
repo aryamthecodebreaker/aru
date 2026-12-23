@@ -20,4 +20,13 @@ describe("notifications waiting for the notch", () => {
     const [all, rest] = next(q);
     expect([all?.title, all?.body, rest]).toEqual(["4 new notifications", "Chatter, Mail, Files", []]);
   });
+  it("tells every device, even over a full-screen app, while messages wait", () => {
+    const device = (title: string): Waiting => ({ kind: "device", title, body: "10%", art: null });
+    const q = [note("Chatter", "a"), device("Mouse"), device("Keyboard")].reduce(hold, [] as Waiting[]);
+    const [one, r1] = next(q, true);
+    const [two, r2] = next(r1, true);
+    expect([one?.title, two?.title]).toEqual(["Mouse", "Keyboard"]);
+    expect(next(r2, true)).toEqual([null, r2]);
+    expect(next(r2)[0]?.body).toBe("a");
+  });
 });

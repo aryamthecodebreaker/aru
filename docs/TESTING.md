@@ -53,7 +53,10 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 | P02 | Summary-only request or double click | No incomplete authorisation, at most one response | Agents thread | Not automated yet |
 | P03 | Claude asks two questions and has a plan; Codex asks to run a command | Exactly what was picked and typed is sent; nothing can be sent half answered | Demo `P03-questions-and-plans`, Rust `questions_go_back_with_their_answers` / `plans_start_or_go_back_with_a_note` | Automated |
 | P04 | Real Codex asks; "Show terminal" with two tabs of the same name | Aru's hook starts, Codex obeys Allow and Deny, keys land in the right tab | `agents-smoke.yml` (Windows and Mac) | Run by hand after changing agents.rs or terminal.rs |
+| P05 | Copilot wants to change a file; OpenCode has a question; OpenCode 2 runs two folders from one process | The whole change is shown before Allow; the question says where to answer; both folders stay on the board | Demo `P05-copilot-and-opencode`, Rust `copilot::tests` / `opencode::tests` / `two_sessions_of_one_process_both_live` | Automated; run the real tools by hand after changing copilot.rs, opencode.rs or opencode_plugin.js |
+| P06 | Claude Code isn't connected; a project thread and a chat without a folder ran in the Claude app | Each session shows by itself under its own name, stays as done after it closes, and the list says cloud conversations don't show | Demo `P06-claude-without-setup`, Rust `claude_sessions::tests` / `a_finished_app_session_stays_for_a_while` | Automated; run real Claude Code by hand after changing claude_sessions.rs |
 | W01 | A notification arrives: feature off, on, Do not disturb, app switched off, full screen, a meeting alert up, several at once, one replaced by the next, an older app's layout, a website | Every one shows once, only when it may; never covers a question, meeting or timer but waits behind it; Windows' own notices stay hidden; and what it says is never written to disk | Demo `W01-notifications`, `notifications-smoke.yml` (real ones, Windows 11), Rust `notifs::tests`, `notifQueue.test.ts` | Automated |
+| W02 | Two devices run low while a meeting alert is up | The meeting stays, then each device is told in turn | Demo `W02-devices-wait-their-turn`, `ticker.test.ts` | Automated |
 | T00 | Start, pause, resume, stop a timer | Each control changes only that timer | Demo `T00-timer-controls` | Passes |
 | T01 | Long timer text and a second ticker item | Second item appears within the cycle | Timers thread (`ticker.test.ts`) | Not automated yet |
 | T02 | Sleep, wake, restart and overdue timer | One outcome, no replay storm | Native, needs a real machine | Untested |
@@ -91,7 +94,8 @@ Anyway" steps.
 drags the notch across, unplugs and replugs the screen, follows the mouse,
 changes the scale, and checks that Aru is missing from a screen grab only
 when asked. On real displays, before calling a release done: drag near an
-edge, unplug a display, sleep and wake, and play a full-screen video (the pill tucks away). On a Mac also check a
+edge, unplug a display, sleep and wake, and play a full-screen video (the pill tucks away, or stays with
+**Stay on top of full screen** on). On a Mac also check a
 menu-bar-only session.
 
 ## Release gates
@@ -156,11 +160,28 @@ Checks:
   opening the board, every panel twice and the main window, and measures
   memory again after all that use. These are printed, not judged. Compare
   only numbers from one run: runners differ.
-- `aru.log` has a "started in" line for each start, with the time every step
-  took (`src-tauri/src/start.rs`), so a slow start on a real PC can be read
-  afterwards.
 - `P01-board-memory` and `P01-main-memory` in `scripts/demo-check.mjs` open
   and close the board through every panel, and switch every main section,
   many times over: after garbage collection the JS heap, DOM nodes and
   listeners must come back to where they were, and each window's settled
   heap must stay under its budget.
+
+## Start time
+
+Opened by hand, Aru makes its main window first and then the notch; at
+sign-in, only the notch. What nothing on screen waits for (tools, agents,
+volume, Bluetooth, news, updates) starts on another thread (`after_start` in
+`src-tauri/src/lib.rs`), because no page can draw while the main thread is
+busy. Put new start-up work there unless it has to be on the main thread.
+
+- `aru.log` has a "started in" line for each start, with the time every step
+  took (`src-tauri/src/start.rs`), so a slow start on a real PC can be read
+  afterwards. It ends when the pill is drawn.
+- `.github/workflows/start-time.yml` (by hand) times this version and the
+  latest release on one Windows machine, taking turns
+  (`scripts/start-check.mjs`): opened by hand and at sign-in, with and
+  without everything already in memory. A runner's disk is slow, so the runs
+  with nothing in memory show the order of things, not what a PC would take.
+- Most of a start is WebView2 itself. Browser switches (no background
+  network, no proxy lookup, no GPU, a spare page) made no difference worth
+  having when tried on 23 December 2026.

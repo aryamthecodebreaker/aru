@@ -1,5 +1,6 @@
 // What the closed pill rolls through. Pure, so it can be tested.
 import type { Agent, CalEvent, NowPlaying, Stats, Timer, Unread, UsageSnapshot, Weather } from "../lib/api";
+import { agentLabel } from "../lib/api";
 import { clock, tempC } from "../lib/format";
 import { mailTicker, summarizeUnread, type MailSummary } from "../lib/mailsummary";
 
@@ -105,7 +106,7 @@ export function timerText(timers: Timer[], now: number): string | null {
 /** What the pill says about coding agents: who needs you, else how many are working. */
 export function agentsText(agents: Agent[]): string | null {
   const waiting = agents.filter((a) => a.state === "waiting");
-  if (waiting.length === 1) return `${waiting[0].project.toUpperCase()} NEEDS YOU`;
+  if (waiting.length === 1) return `${agentLabel(waiting[0]).toUpperCase()} NEEDS YOU`;
   if (waiting.length > 1) return `${waiting.length} AGENTS NEED YOU`;
   const working = agents.filter((a) => a.state === "working").length;
   if (working) return `${working} AGENT${working > 1 ? "S" : ""} WORKING`;
@@ -129,15 +130,20 @@ export function rotation(items: { key: TickerKey; text: string }[], agentsWaitin
 
 type Peekable = { kind: string };
 
+/** Announcements that can wait: a new track, another app's notification, a
+ *  device's battery. */
+const PASSING = ["media", "notif", "device"];
+
 /** Which alert the notch should show when `incoming` arrives while `current`
- *  is up. A question from an agent outranks a passing announcement such as a
- *  new track: the track still updates the player, it just doesn't take the
- *  question's place while someone is waiting. Another app's notification
- *  waits behind a meeting, a timer and the notification before it, and a song
- *  doesn't cut one short. */
+ *  is up. A question from an agent (while someone is waiting), a meeting and a
+ *  timer outrank a passing announcement: the track still updates the player,
+ *  it just doesn't take their place. Devices and notifications don't cover
+ *  each other, and a song doesn't cut one short. */
 export function admitAlert<A extends Peekable>(current: A | null, incoming: A, agentsWaiting: number): A | null {
-  if (current?.kind === "agent-ask" && agentsWaiting > 0 && (incoming.kind === "media" || incoming.kind === "notif")) return current;
-  if (incoming.kind === "notif" && current && ["meeting", "timer", "notif"].includes(current.kind)) return current;
-  if (incoming.kind === "media" && current?.kind === "notif") return current;
-  return incoming;
+  if (!current || !PASSING.includes(incoming.kind)) return incoming;
+  const stays = current.kind === "agent-ask" ? agentsWaiting > 0 : ["meeting", "timer", "device", "notif"].includes(current.kind);
+  return stays ? current : incoming;
 }
+
+/** Turned away by admitAlert, is it told later? A song is already in the player. */
+export const waitsItsTurn = (a: Peekable) => a.kind === "device" || a.kind === "notif";

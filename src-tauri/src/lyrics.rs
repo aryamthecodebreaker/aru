@@ -144,6 +144,19 @@ fn usable(r: &Record, q: &Query) -> Option<(Status, Option<String>, Option<Strin
     }
 }
 
+/// Whether `artist` (as `plain_name` gives it) is one of the names in
+/// `credit`: "Ash" is in "Ana & Ash" but not in "Johnny Cash".
+fn credits(credit: &str, artist: &str) -> bool {
+    let words: Vec<String> = credit.split(|c: char| !c.is_alphanumeric()).map(plain_name).filter(|w| !w.is_empty()).collect();
+    (0..words.len()).any(|from| {
+        let mut name = String::new();
+        words[from..].iter().any(|w| {
+            name.push_str(w);
+            name == artist
+        })
+    })
+}
+
 /// The best of a search: the same song by the same artist, timed before
 /// plain, then the nearest length. A search also returns other people's
 /// songs with similar names; those are never shown.
@@ -159,7 +172,7 @@ fn best<'a>(list: &'a [Record], q: &Query) -> Option<&'a Record> {
     list.iter()
         .filter(|r| {
             let t = plain_name(&EXTRAS.replace_all(r.track_name.as_deref().unwrap_or(""), ""));
-            t == title && plain_name(r.artist_name.as_deref().unwrap_or("")).contains(&artist)
+            t == title && credits(r.artist_name.as_deref().unwrap_or(""), &artist)
         })
         .filter_map(|r| usable(r, q).map(|u| (r, u.1.is_none())))
         .min_by(|(a, x), (b, y)| x.cmp(y).then(off(a).total_cmp(&off(b))))
@@ -306,6 +319,11 @@ mod tests {
     fn a_search_never_shows_someone_elses_song() {
         let q = Query { title: "Paper Boats".into(), artist: "Lumen Tide, Ana".into(), secs: Some(200.0) };
         assert!(best(&[rec("Paper Boats", "Other Band", 200.0, true), rec("Paper Planes", "Lumen Tide", 200.0, true)], &q).is_none());
+        let short = Query { artist: "Ash".into(), ..q.clone() };
+        assert!(best(&[rec("Paper Boats", "Johnny Cash", 200.0, true)], &short).is_none(), "part of another name");
+        for same in ["Ash", "Ana & Ash", "A.S.H.", "ash feat. Ana"] {
+            assert!(best(&[rec("Paper Boats", same, 200.0, true)], &short).is_some(), "{same}");
+        }
         let list = [rec("Paper Boats", "Lumen Tide", 200.0, false), rec("Paper boats (feat. Ana)", "Lumen Tide & Ana", 202.0, true), rec("Paper Boats", "Lumen Tide", 203.0, true)];
         assert_eq!(best(&list, &q).unwrap().duration, Some(202.0), "timed first, then the nearest length");
     }

@@ -24,7 +24,7 @@ export type NotchData = {
   weather: Weather | null;
   timers: Timer[];
   accounts: Account[];
-  /** Live coding agent sessions (Claude Code, Codex, Antigravity, T3 Code, ZCode). */
+  /** Live coding agent sessions (Claude Code, Codex, Copilot, OpenCode and others). */
   agents: Agent[];
   refreshUsage: () => void;
   refreshWeather: (force?: boolean) => void;
