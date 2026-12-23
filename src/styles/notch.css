@@ -882,11 +882,11 @@ button.ver:not(.ready):hover:not(:disabled) {
    the housing, like water along a bank. The layer is the housing's first
    child, so every face (pill, alert, board, command bar) paints over it: it
    only shows in the dark margins, never over a reading or a control. Two
-   oversized conic layers with lobes of colour turn against each other on the
-   compositor (no blur, no repaint), so bursts of colour run along the rim and
-   pass each other; a mask keeps them to a soft band at the edges. They flow
-   smoothly while the notch is in use; at rest they drift slowly in small
-   steps, 2 frames a second, so the pill stays alive at almost no cost. */
+   oversized conic layers with lobes of colour turn against each other (no
+   blur, no repaint), so bursts of colour run along the rim and pass each
+   other; a mask keeps them to a soft band at the edges. They flow at 20 steps
+   a second while the notch is in use; at rest they drift slowly, 2 steps a
+   second, so the pill stays alive at almost no cost. */
 /* Registered so the opening flare can widen the rivers smoothly. */
 @property --river {
   syntax: "<length>";
@@ -937,23 +937,11 @@ button.ver:not(.ready):hover:not(:disabled) {
   opacity: 0.8;
   rotate: var(--turn-back, 0deg);
 }
+/* In use the rivers turn 20 times a second (also set by Notch.tsx), as layers
+   of their own, so a step mixes them again without painting them. */
 .wave.live::before,
 .wave.live::after {
-  will-change: transform;
-}
-.wave.live::before {
-  animation: wave-turn 16s linear infinite;
-}
-.wave.live::after {
-  animation: wave-turn 11s linear infinite reverse;
-}
-@keyframes wave-turn {
-  from {
-    rotate: 0deg;
-  }
-  to {
-    rotate: 360deg;
-  }
+  will-change: transform, rotate;
 }
 /* Faded out while the housing grows or folds. */
 .wave.resizing {

@@ -96,6 +96,10 @@ const ALERT_ICON: Record<string, LucideIcon> = {
 
 /** How long the colour wave keeps moving with nobody pointing at the notch. */
 const WAVE_IDLE_MS = 60_000;
+/** Between two steps of the colour wave: in use, and at rest. Its colours are
+ *  soft, so 20 a second looks smooth and takes less than half the graphics work of 60. */
+const WAVE_FLOW_MS = 50;
+const WAVE_DRIFT_MS = 500;
 /** The housing's open/fold transition (320 ms in notch.css), plus a frame. */
 const RESIZE_MS = 340;
 /** How long a new volume or brightness stays on the pill. */
@@ -192,9 +196,14 @@ function Notch() {
   }, [wave, mode]);
   const waveLive = (mode !== "pill" && !stillWave) || nudging;
   const waveRef = useRef<HTMLDivElement>(null);
-  useSteps(waveRef, wave && !waveLive && !away && !resting, 500, (el, n) => {
-    el.style.setProperty("--turn", `${(n * 3) % 360}deg`);
-    el.style.setProperty("--turn-back", `${-((n * 4) % 360)}deg`);
+  const turned = useRef([0, 0]);
+  useSteps(waveRef, wave && (waveLive || (!away && !resting)), waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS, (el) => {
+    // Degrees a second: one river each way, a turn in 16 s and 11 s in flow.
+    const [a, b] = waveLive ? [22.5, 32.7] : [6, 8];
+    const secs = (waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS) / 1000;
+    turned.current = [(turned.current[0] + a * secs) % 360, (turned.current[1] + b * secs) % 360];
+    el.style.setProperty("--turn", `${turned.current[0].toFixed(2)}deg`);
+    el.style.setProperty("--turn-back", `${-turned.current[1].toFixed(2)}deg`);
   });
   // While the housing grows or folds, its rim moves through the board; the
   // rivers fade out for the resize, and opening brightens them once the board
