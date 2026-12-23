@@ -241,7 +241,18 @@ jobs:
       # (bundle.macOS.signingIdentity "-"), which Apple silicon needs to run
       # it at all. Users open it once via Privacy & Security; see README.
       - name: Build Aru.app and the disk image
-        run: npx tauri build --target universal-apple-darwin --bundles app,dmg
+        run: |
+          npx tauri build --target universal-apple-darwin --no-bundle
+          # macOS now and then keeps the half-made disk image busy ("couldn't
+          # eject"), which used to fail a release after 40 minutes of building.
+          for try in 1 2 3 4; do
+            if npx tauri bundle --target universal-apple-darwin --bundles app,dmg; then exit 0; fi
+            echo "Packing failed (try $try)."
+            for disk in $(hdiutil info | awk '/\/Volumes\/(Aru|dmg\.)/ {print $1}'); do hdiutil detach "$disk" -force || true; done
+            rm -f src-tauri/target/universal-apple-darwin/release/bundle/macos/rw.*.dmg
+            sleep $((try * 15))
+          done
+          exit 1
 
       - name: Sign the update
         env:
