@@ -153,6 +153,10 @@ export type NowPlaying = {
   art: string | null;
   position_s: number | null;
   duration_s: number | null;
+  /** Playback speed, when it isn't normal. */
+  rate?: number | null;
+  /** When position_s was true (ms); see livePosition in lib/lyrics.ts. */
+  at_ms?: number | null;
 };
 export type AppTime = { app: string; name: string; seconds: number };
 export type DayTotal = { day: string; seconds: number };
@@ -395,6 +399,8 @@ export const api = {
   clipClear: () => call<void>("clip_clear"),
 
   mediaNow: () => call<NowPlaying | null>("media_now"),
+  /** Lyrics for what's playing; fails while they're off (`lyrics.on`). */
+  lyrics: () => call<import("./lyrics").Lyrics | null>("lyrics_now"),
   mediaControl: (action: "toggle" | "next" | "prev") => call<void>("media_control", { action }),
 
   screentimeDay: (day: string) => call<AppTime[]>("screentime_day", { day }),
@@ -413,6 +419,11 @@ export const api = {
   newsSetLocal: (url: string, local: boolean) => call<import("./news").NewsState>("news_set_local", { url, local }),
   newsRefresh: () => call<import("./news").NewsState>("news_refresh"),
 
+  notifs: () => call<import("./notifs").NotifState>("notifs_state"),
+  notifsSetOn: (on: boolean) => call<import("./notifs").NotifState>("notifs_set_on", { on }),
+  notifsSetApp: (id: string, shown: boolean) => call<import("./notifs").NotifState>("notifs_set_app", { id, shown }),
+  notifsDismiss: (ids: number[]) => call<import("./notifs").NotifState>("notifs_dismiss", { ids }),
+
   notes: () => call<Note[]>("notes_list"),
   noteSave: (id: number | null, body: string, pinned: boolean) => call<number>("note_save", { id, body, pinned }),
   noteDelete: (id: number) => call<void>("note_delete", { id }),
@@ -430,7 +441,8 @@ export const api = {
   notchPanel: (id: string) => call<void>("notch_panel", { id }),
   openMain: (view?: string) => call<void>("open_main", { view: view ?? null }),
   notchTestAlert: () => call<void>("notch_test_alert"),
-  notchDragStart: () => call<void>("notch_drag_start"),
+  /** `x`: where in the window the pointer went down, CSS px. */
+  notchDragStart: (x: number) => call<void>("notch_drag_start", { x }),
   notchOpen: () => call<void>("notch_open"),
   /** A text box in the board was clicked: it needs the keyboard. */
   notchTyping: () => call<void>("notch_typing"),

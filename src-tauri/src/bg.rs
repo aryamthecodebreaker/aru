@@ -127,8 +127,12 @@ pub fn start(app: &AppHandle) {
             }
             was_on = true;
             let probe = media::now_playing(false);
+            let read_at = chrono::Utc::now().timestamp_millis();
             let step = tracker.step(probe, || media::now_playing(true).and_then(|n| n.art), Instant::now());
-            if let Some(np) = step.emit {
+            if let Some(mut np) = step.emit {
+                if let Some(n) = np.as_mut() {
+                    n.at_ms = Some(read_at);
+                }
                 let st = app.state::<AppState>();
                 if let Ok(mut m) = st.media.lock() {
                     *m = np.clone();

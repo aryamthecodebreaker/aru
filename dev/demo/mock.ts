@@ -233,7 +233,27 @@ const NEWS = {
 };
 const newsNow = () => ({ ...NEWS, sources: NEWS.sources.map((x) => ({ ...x })), stories: [...NEWS.stories] });
 
+// Windows notifications: made-up apps and messages.
+const chatApp = { id: "Demo.Chat", name: "Chatter" };
+const filesApp = { id: "Demo.Files", name: "Cloud Files" };
+const NOTIFS = {
+  support: "ok",
+  on: !FRESH,
+  quiet: false,
+  items: [
+    { id: 3, app: chatApp, title: "Maya", body: "Are we still on for eight? I can bring the projector if you book the room.", at: S - 40 },
+    { id: 2, app: filesApp, title: "Upload finished", body: "12 files are now in Holiday photos", at: S - 900 },
+    { id: 1, app: chatApp, title: "Design team", body: "Leo: new icons are up", at: S - 5400 },
+  ],
+  apps: [{ ...chatApp, shown: true }, { ...filesApp, shown: true }],
+};
+const notifsNow = () => ({ ...NOTIFS, apps: NOTIFS.apps.map((x) => ({ ...x })), items: NOTIFS.on ? NOTIFS.items.filter((i) => NOTIFS.apps.find((x) => x.id === i.app.id)?.shown) : [] });
+
 const responses: Record<string, (a: any) => unknown> = {
+  notifs_state: () => notifsNow(),
+  notifs_set_on: (a: any) => { NOTIFS.on = !!a.on; return notifsNow(); },
+  notifs_set_app: (a: any) => { for (const x of NOTIFS.apps) if (x.id === a.id) x.shown = !!a.shown; return notifsNow(); },
+  notifs_dismiss: (a: any) => { NOTIFS.items = NOTIFS.items.filter((x) => !a.ids.includes(x.id)); return notifsNow(); },
   news_state: () => newsNow(),
   news_set_on: (a: any) => { NEWS.on = !!a.on; return newsNow(); },
   news_add_source: (a: any) => {
@@ -580,6 +600,16 @@ Object.assign(responses, {
   claude_disconnect: () => null,
   image_convert: (a: any) => a.paths.map((src: string) => ({ src, out: src.replace(/\.[^.]+$/, `.${a.format}`), error: null })),
   notch_test_alert: () => null,
+  // Words written for this demo, not from any real song.
+  lyrics_now: () => {
+    if (SETTINGS["lyrics.on"] !== "1") throw "Lyrics are off.";
+    const m = responses.media_now!(null) as any;
+    if (!m) return null;
+    const words = ["Windows down along the bay", "Radio on low", "Every light a little gold", "Nowhere we should go", "", "Hold the wheel and hum with me", "Let the evening slow", "All the miles we haven't seen", "Waiting in the glow", "", "Golden hour, golden hour", "Stay a minute more", "Paint the road in amber light", "All along the shore"];
+    const at = (i: number) => { const t = 62 + i * 5; return `[${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}.00]`; };
+    const found = m.title === "Golden Hour Drive";
+    return { title: m.title, artist: m.artist, status: found ? "found" : "missing", synced: found ? words.map((w, i) => at(i) + w).join("\n") : null, plain: found ? words.join("\n") : null };
+  },
   media_control: (a: any) => {
     const m = responses.media_now!(null) as any;
     if (a.action === "toggle") m.playing = !m.playing;
@@ -600,9 +630,6 @@ function myEvents() {
 
 // ?nocal: mail accounts whose calendars aren't linked yet.
 if (new URLSearchParams(location.search).has("nocal")) for (const a of ACCOUNTS) a.has_calendar = false;
-
-// ?updated: Aru just auto-updated (the notch says so once).
-if (new URLSearchParams(location.search).has("updated")) SETTINGS["version.seen"] = "0.2.3";
 
 // ?signedout: Google signed the second account out (its 7-day Testing limit).
 if (new URLSearchParams(location.search).has("signedout")) {

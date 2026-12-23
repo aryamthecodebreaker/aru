@@ -17,11 +17,13 @@ mod google;
 mod chrome;
 mod launcher;
 pub mod life;
+mod lyrics;
 mod mail;
 mod money;
 mod mycal;
 mod news;
 mod notch;
+mod notifs;
 mod screens;
 mod secrets;
 mod share;
@@ -347,6 +349,7 @@ pub fn run() {
             system::levels::start(app.handle());
             system::devices::start(app.handle());
             news::start(app.handle());
+            notifs::start(app.handle());
             tools::start(app.handle());
             agents::start(app.handle());
             after_start(app.handle().clone());
@@ -428,6 +431,7 @@ pub fn run() {
             commands::clip_clear,
             commands::media_now,
             commands::media_control,
+            lyrics::lyrics_now,
             commands::screentime_clear,
             commands::screentime_day,
             commands::weather_get,
@@ -501,6 +505,10 @@ pub fn run() {
             news::news_remove_source,
             news::news_set_local,
             news::news_refresh,
+            notifs::notifs_state,
+            notifs::notifs_set_on,
+            notifs::notifs_set_app,
+            notifs::notifs_dismiss,
         ])
         .build(tauri::generate_context!())
         .expect("error while running Aru")

@@ -731,17 +731,16 @@ fn save(app: &AppHandle, key: &str, value: &str) {
 
 /// Start dragging the notch: the hover loop moves the window with the cursor
 /// until the button is let go. An open board folds back into the pill.
-pub fn drag_start(app: &AppHandle) -> Result<(), String> {
+/// `x` is where in the window the pointer went down, in the page's CSS px: by
+/// now it can be well past that, as a busy page starts the drag late.
+pub fn drag_start(app: &AppHandle, x: f64) -> Result<(), String> {
     let w = app.get_webview_window(LABEL).ok_or("notch window missing")?;
-    let (cur, pos, _) = whereabouts(app, &w).ok_or("no pointer")?;
     let list = screens::list(&w);
     let on = placed(app).map(|p| p.screen.id);
     let scr = screens::choose(&list, on.as_deref().unwrap_or(""), None, None).ok_or("no screen")?;
-    let d = drag_on(scr, zoom_of(app));
-    // Grabbed on the pill: keep the grip. Grabbed on the board's header: the
-    // pill comes to the cursor as the board folds away.
-    let off = cur.x as i32 - pos.x;
-    let d = Drag { grab: if (off - d.half).abs() <= d.pill / 2 { off } else { d.half }, ..d };
+    let zoom = zoom_of(app);
+    let d = drag_on(scr, zoom);
+    let d = Drag { grab: grip((x * zoom * scr.unit()).round() as i32, d.half, d.pill), ..d };
     let st = app.state::<NotchState>();
     *st.drag_screens.lock().unwrap_or_else(|e| e.into_inner()) = list;
     *st.drag.lock().unwrap_or_else(|e| e.into_inner()) = Some(d);
@@ -749,6 +748,17 @@ pub fn drag_start(app: &AppHandle) -> Result<(), String> {
         emit_hover(app, false);
     }
     Ok(())
+}
+
+/// Where the pill is held, from a press at `off`. Grabbed on the pill: right
+/// there. Grabbed on the board's header: by its middle, so the pill comes to
+/// the cursor as the board folds away.
+fn grip(off: i32, half: i32, pill: i32) -> i32 {
+    if (off - half).abs() <= pill / 2 {
+        off
+    } else {
+        half
+    }
 }
 
 /// A drag on this screen, held by the middle of the pill.
@@ -1702,6 +1712,13 @@ mod tests {
         assert_eq!(zoom_from(Some("5")), 1.3);
         assert_eq!(zoom_from(Some("0.1")), 0.8);
         assert_eq!(zoom_from(Some("big")), 1.0);
+    }
+
+    #[test]
+    fn the_pill_is_held_where_it_was_pressed() {
+        assert_eq!(grip(790, 740, 240), 790, "on the pill");
+        assert_eq!(grip(620, 740, 240), 620, "at its very edge");
+        assert_eq!(grip(300, 740, 240), 740, "on the board's header");
     }
 
     #[test]

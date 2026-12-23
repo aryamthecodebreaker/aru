@@ -11,7 +11,8 @@
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -202,13 +203,99 @@ pub fn last_codex_turn(text: &str) -> Option<(Turn, i64)> {
     last
 }
 
+/// How often every session folder is looked through. In between, only the
+/// newest logs and today's folder are: new sessions always start there.
+const WALK_EVERY: Duration = Duration::from_secs(30);
+const LOGS_KEPT: usize = 8;
+
+/// One Codex session log, as last read.
+#[derive(Clone)]
+struct Log {
+    path: PathBuf,
+    saved: SystemTime,
+    size: u64,
+    turn: Option<(Turn, i64)>,
+    id: Option<String>,
+    cwd: String,
+}
+
+/// The newest Codex session logs. Two loops ask every few seconds, so a log
+/// is read again only once it has changed.
+#[derive(Default)]
+struct Logs {
+    walked: Option<Instant>,
+    /// Newest first.
+    logs: Vec<Log>,
+    #[cfg(test)]
+    reads: usize,
+}
+
+impl Logs {
+    fn refresh(&mut self, dir: &Path, today: chrono::NaiveDate) -> &[Log] {
+        let mut paths: Vec<PathBuf> = self.logs.iter().map(|l| l.path.clone()).collect();
+        if self.walked.is_none_or(|t| t.elapsed() >= WALK_EVERY) {
+            self.walked = Some(Instant::now());
+            paths.extend(newest_files(dir, "jsonl", LOGS_KEPT));
+        } else {
+            paths.extend(newest_files(&dir.join(today.format("%Y/%m/%d").to_string()), "jsonl", LOGS_KEPT));
+        }
+        paths.sort_unstable();
+        paths.dedup();
+        // Asked of the file itself: Windows' folder listings lag behind for a
+        // log that is still open.
+        let mut found: Vec<(SystemTime, u64, PathBuf)> = paths
+            .into_iter()
+            .filter_map(|p| {
+                let m = fs::metadata(&p).ok()?;
+                Some((m.modified().ok()?, m.len(), p))
+            })
+            .collect();
+        found.sort_by_key(|f| std::cmp::Reverse(f.0));
+        found.truncate(LOGS_KEPT);
+        let mut old = std::mem::take(&mut self.logs);
+        for (saved, size, path) in found {
+            let known = old.iter().position(|l| l.path == path).map(|i| old.swap_remove(i));
+            let log = match known {
+                Some(l) if (l.saved, l.size) == (saved, size) => l,
+                known => {
+                    #[cfg(test)]
+                    {
+                        self.reads += 1;
+                    }
+                    let turn = last_codex_turn(&tail(&path, 512 * 1024));
+                    // The first line never changes once it's there.
+                    let (id, cwd) = match known {
+                        Some(l) if l.id.is_some() => (l.id, l.cwd),
+                        _ => {
+                            let meta = head_line(&path);
+                            let text = |k: &str| meta.as_ref().and_then(|v| v.pointer(k)).and_then(Value::as_str).map(str::to_string);
+                            (text("/payload/id"), text("/payload/cwd").unwrap_or_default())
+                        }
+                    };
+                    Log { path, saved, size, turn, id, cwd }
+                }
+            };
+            self.logs.push(log);
+        }
+        &self.logs
+    }
+}
+
+/// The newest `n` Codex session logs.
+fn codex_logs(n: usize) -> Vec<Log> {
+    static LOGS: Mutex<Option<Logs>> = Mutex::new(None);
+    let Some(h) = home() else { return vec![] };
+    let mut logs = LOGS.lock().unwrap_or_else(|e| e.into_inner());
+    let all = logs.get_or_insert_default().refresh(&h.join(".codex").join("sessions"), chrono::Local::now().date_naive());
+    all.iter().take(n).cloned().collect()
+}
+
 /// Codex sessions whose last turn finished after `since` and has stayed
 /// finished for `CODEX_SETTLE` seconds, newest first.
 pub fn codex_completions_since(since: i64, now: i64) -> Vec<i64> {
-    let Some(h) = home() else { return vec![] };
-    let mut out: Vec<i64> = newest_files(&h.join(".codex").join("sessions"), "jsonl", 3)
-        .iter()
-        .filter_map(|f| last_codex_turn(&tail(f, 512 * 1024)))
+    let mut out: Vec<i64> = codex_logs(3)
+        .into_iter()
+        .filter_map(|l| l.turn)
         .filter(|&(turn, t)| turn == Turn::Finished && t > since && now - t >= CODEX_SETTLE)
         .map(|(_, t)| t)
         .collect();
@@ -664,17 +751,12 @@ fn git_bash() -> Option<PathBuf> {
 
 /// Codex sessions active in the last 20 minutes, as agents for the notch.
 pub fn codex_live(at: i64) -> Vec<crate::agents::Agent> {
-    let Some(h) = home() else { return vec![] };
-    let cutoff = SystemTime::now() - std::time::Duration::from_secs(20 * 60);
-    newest_files(&h.join(".codex").join("sessions"), "jsonl", 4)
+    let cutoff = SystemTime::now() - Duration::from_secs(20 * 60);
+    codex_logs(4)
         .into_iter()
-        .filter(|f| fs::metadata(f).and_then(|m| m.modified()).is_ok_and(|m| m >= cutoff))
-        .filter_map(|f| {
-            let text = tail(&f, 512 * 1024);
-            let (turn, t) = last_codex_turn(&text)?;
-            let meta = head_line(&f);
-            let cwd = meta.as_ref().and_then(|v| v.pointer("/payload/cwd")).and_then(Value::as_str).unwrap_or("").to_string();
-            let id = meta.as_ref().and_then(|v| v.pointer("/payload/id")).and_then(Value::as_str).map(str::to_string);
+        .filter(|l| l.saved >= cutoff)
+        .filter_map(|Log { path, turn, id, cwd, .. }| {
+            let (turn, t) = turn?;
             let state = match turn {
                 Turn::Finished if at - t >= CODEX_SETTLE => "done",
                 Turn::Stopped => "ready",
@@ -685,7 +767,7 @@ pub fn codex_live(at: i64) -> Vec<crate::agents::Agent> {
                 project = "Codex".into();
             }
             Some(crate::agents::Agent {
-                id: id.unwrap_or_else(|| f.to_string_lossy().into_owned()),
+                id: id.unwrap_or_else(|| path.to_string_lossy().into_owned()),
                 tool: "codex".into(),
                 project,
                 cwd,
@@ -720,6 +802,41 @@ pub fn snapshot(data_dir: &Path) -> UsageSnapshot {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn codex_logs_are_read_again_only_after_a_change() {
+        use super::*;
+        let dir = std::env::temp_dir().join(format!("aru-codex-logs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let day = |d: u32| chrono::NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        let log = |d: u32, name: &str| dir.join(format!("2026/12/{d}/{name}.jsonl"));
+        let line = |kind: &str, s: u32| format!("{{\"timestamp\":\"2026-12-23T10:00:{s:02}Z\",\"payload\":{{\"type\":\"{kind}\"}}}}\n");
+        let head = |id: &str| format!("{{\"payload\":{{\"id\":\"{id}\",\"cwd\":\"/work/{id}\"}}}}\n");
+        for d in [22, 23] {
+            std::fs::create_dir_all(dir.join(format!("2026/12/{d}"))).unwrap();
+        }
+        let old = head("one") + &line("task_started", 1);
+        std::fs::write(log(22, "one"), &old).unwrap();
+
+        let mut logs = Logs::default();
+        let l = logs.refresh(&dir, day(23));
+        assert_eq!((l.len(), l[0].id.as_deref(), l[0].cwd.as_str(), l[0].turn.map(|t| t.0)), (1, Some("one"), "/work/one", Some(Turn::Running)));
+        logs.refresh(&dir, day(23));
+        assert_eq!(logs.reads, 1, "nothing changed");
+
+        // An older session goes on, and a new one starts in today's folder:
+        // both show without another walk.
+        std::fs::write(log(22, "one"), old + &line("task_complete", 2)).unwrap();
+        std::fs::write(log(23, "two"), head("two") + &line("task_started", 3)).unwrap();
+        let l = logs.refresh(&dir, day(23));
+        let turn = |id: &str| l.iter().find(|x| x.id.as_deref() == Some(id)).and_then(|x| x.turn).map(|t| t.0);
+        assert_eq!((turn("one"), turn("two")), (Some(Turn::Finished), Some(Turn::Running)));
+        assert_eq!(logs.reads, 3);
+
+        std::fs::remove_file(log(22, "one")).unwrap();
+        assert_eq!(logs.refresh(&dir, day(23)).len(), 1, "a deleted log is forgotten");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn old_settings_backups_are_pruned() {
         let dir = std::env::temp_dir().join(format!("aru-prune-{}", std::process::id()));

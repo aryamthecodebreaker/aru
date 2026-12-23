@@ -9,6 +9,7 @@ Aru has no Aru account and no telemetry. Your working data is stored on this dev
 - **Clipboard history:** while it's on, Aru checks the clipboard every 0.6 seconds and keeps text you copy (up to 200 unpinned items; known app-password shapes and copies other apps mark as private are skipped). Copied passwords can still be saved. **Pause for 15 minutes** or **Off** (Clipboard panel, or Settings > Privacy) stops Aru reading the clipboard at all, link cleaning included; nothing copied during a pause is picked up later. Pinned items stay until you delete them; **Clear unpinned** removes the rest.
 - **Bluetooth batteries:** Aru shows the names and battery levels your system already has for connected devices. It never searches for devices, and saves none of this.
 - **Screen time:** while it's on, Aru adds up seconds per app in front, per day, and pauses after two minutes without input. Pause or turn it off on its own in Settings > Privacy or the Screen time panel; **Clear history** there deletes all of it. Timers, search and everything else work with both off.
+- **Windows notifications (off until you turn them on):** Aru reads what is waiting in Windows' notification centre when something arrives, to show it on the notch. What notifications say is held in memory only, never saved and never logged. Aru keeps the names of the apps that sent one, so you can pick which may show. Turn it off in Settings > Notifications, or for every app at once in Windows Settings > Privacy & security > Notifications.
 - Text snippets: the keyboard hook keeps only the last 64 typed characters, in memory, and clears them when you switch windows. It only runs while snippets are switched on.
 - Claude and Codex limits and sessions are read from files those tools already write on your computer (`~/.claude`, `~/.codex`).
 
@@ -25,14 +26,15 @@ Every request goes straight from your computer to the service named here.
 | Saving a calendar event to Google | Only when you pick a Google account under **Save to** in the event editor | Google Calendar, that account | The event's title, time, place and notes. **This computer** keeps it local |
 | Weather | Weather is on | api.open-meteo.com | The coordinates of the city you chose |
 | News | You turned News on and added a source | Only the news sites you added (Aru ships none) | A plain request for each site's RSS or Atom feed, about every 15 minutes |
+| Song lyrics | You turned lyrics on, and the Now playing panel is open | lrclib.net | The title, artist and length of what's playing, videos in a browser included, and Aru's name and version. Tracks with no artist, under 30 seconds or over 15 minutes aren't looked up. Aru keeps the last few answers in memory, never on disk |
 | City search | You search for a city | geocoding-api.open-meteo.com and photon.komoot.io | What you type in the city box |
 | Currency conversion | You convert a currency in the command bar | api.frankfurter.dev (fallback api.frankfurter.app) | Nothing about you: Aru downloads the day's rates table and converts on your computer |
-| Updates | A minute after Aru starts, then every two hours | github.com and api.github.com (this project's releases) | A normal download request. Updates are signed and checked before they install. The Microsoft Store version is updated by the Store instead |
+| Updates | A minute after Aru starts, then every half hour | github.com and api.github.com (this project's releases) | A normal download request. Updates are signed and checked before they install. The Microsoft Store version is updated by the Store instead |
 | Share mouse and keyboard | You switch the tool on | The other computer you pair, on your own network (TCP port 47811; UDP port 47812 to find it) | Mouse moves, keys and, if you leave that on, copied text, encrypted with your pairing code. To be found, Aru also announces this computer's name to your network |
 | Coding agents | You click **Connect Claude Code** | Nothing leaves your computer | Claude Code's hooks hand events to Aru on 127.0.0.1 only |
 | Codex requests | You turn on **Approve Codex from the notch** | Nothing leaves your computer | Codex's hooks hand events to Aru on 127.0.0.1 only |
 
-You can turn each one off: remove the account in Settings, switch weather off, switch News off or remove its sources, switch Share mouse off, or disconnect Claude Code.
+You can turn each one off: remove the account in Settings, switch weather off, switch News off or remove its sources, switch Song lyrics off, switch Share mouse off, or disconnect Claude Code.
 
 ## Changes Aru makes to your system
 

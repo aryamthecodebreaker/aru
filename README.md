@@ -81,7 +81,7 @@ Prefer a file? Get the `.exe`, `.dmg`, `.deb` or `.AppImage` from [Releases](../
 
 ## Privacy
 
-Aru has no account, no server and no telemetry. Remote images in email stay blocked until you ask, so senders can't tell when you read them. Connected features talk straight to their own providers: your mail provider and calendar link, Google if you sign in with it, Open-Meteo and Photon for weather and city search, Frankfurter for currency rates, the news sites you add yourself if you turn News on, and GitHub for updates. Clipboard history and screen time can each be paused for 15 minutes or switched off. The [privacy policy](PRIVACY.md) lists what each feature sends, when, and how to turn it off.
+Aru has no account, no server and no telemetry. Remote images in email stay blocked until you ask, so senders can't tell when you read them. Connected features talk straight to their own providers: your mail provider and calendar link, Google if you sign in with it, Open-Meteo and Photon for weather and city search, Frankfurter for currency rates, the news sites you add yourself if you turn News on, LRCLIB for song lyrics if you turn them on, and GitHub for updates. Clipboard history and screen time can each be paused for 15 minutes or switched off. The [privacy policy](PRIVACY.md) lists what each feature sends, when, and how to turn it off.
 
 ## Contribute
 
