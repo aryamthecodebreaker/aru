@@ -22,6 +22,10 @@ Notable changes are summarized here. See the linked release notes for details.
 - Judge no longer blocks `npm run format`, a commit message with the word "token" or a file called `tokenizer.rs`. It now catches a downloaded script that is saved and then run, force pushes from another folder, and risks inside `bash -c "…"`.
 - Judge's suggestions say what a command does when it can tell: installs packages, sends commits, throws away changes.
 - Assisted stays on when Aru restarts. Auto no longer stops when Claude moves into a folder of the project or compacts its history, and works for sessions in the Claude app too. When Auto blocks something, Claude is told to ask you before trying another way.
+- **Claude Code sessions show up by themselves.** Nothing to connect, and sessions that were open before Aru started are there too. Connecting Claude Code is only for answering it from the notch and for its limits.
+- **Agents are called what you call them.** The list and the pop-ups show the name a session has in the Claude app instead of its folder, a session opened by a Claude project says "Project thread", and one that finished and closed stays on the list as done for 20 minutes.
+- Codex sessions that had been open for hours could be missing from Agents on Windows. They show again.
+- Agents and AI usage say that they only know what runs or is saved on your computer, not conversations in the cloud.
 
 ## [0.3.23](docs/releases/v0.3.23.md)
 

@@ -757,6 +757,16 @@ if (fixture === "more-agents") {
     { id: "c2", tool: "copilot", project: "docs", cwd: "C:/code/docs", state: "done", prompt: "Check the links", note: null, started: S - 700, since: S - 300, updated: S - 300, ask: null, place: "window" },
   );
 }
+if (fixture === "claude-files") {
+  // P06: Claude Code isn't connected. Its sessions come from its own files.
+  AGENTS.splice(0, AGENTS.length,
+    { id: "s1", tool: "claude", project: "website", cwd: "C:/code/website", title: "Project thread", state: "working", prompt: "Write the release notes", note: null, started: S - 80, since: S - 80, updated: S - 80, ask: null, place: "app" },
+    { id: "s2", tool: "claude", project: "Chat", cwd: "C:/data/scratch-workspaces/1/2/scratch-2026-12-09-e4", title: "Plan the garden", state: "done", prompt: "Which plants like shade?", note: null, started: S - 700, since: S - 300, updated: S - 300, ask: null },
+    { id: "s3", tool: "claude", project: "shop", cwd: "C:/code/shop", title: null, state: "ready", prompt: null, note: null, started: S - 60, since: S - 60, updated: S - 60, ask: null, place: "terminal" },
+  );
+  const usage = responses.usage_snapshot(null);
+  responses.usage_snapshot = () => ({ ...usage, claude: null, claude_connected: false });
+}
 if (fixture === "collision") {
   // The review's case: agent A asks, a new song starts, agent B asks, then
   // A's wait runs out (A stays waiting, but only the terminal can answer it).

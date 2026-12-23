@@ -155,6 +155,8 @@ pub struct Agent {
     pub tool: String,
     pub project: String,
     pub cwd: String,
+    /// What the session is called, when it has a name of its own.
+    pub title: Option<String>,
     /// "ready", "working", "waiting" (needs you), "done" or "failed".
     pub state: String,
     /// First line of the last prompt, shortened.
@@ -177,9 +179,18 @@ pub struct Agent {
     pub host: Option<Host>,
     #[serde(skip)]
     pub transcript: Option<Transcript>,
+    /// It's done and its process has gone.
+    #[serde(skip)]
+    pub over: bool,
 }
 
 impl Agent {
+    /// What to call it, in alerts and in the list alike: its own name, else
+    /// the folder it works in.
+    fn label(&self) -> &str {
+        self.title.as_deref().unwrap_or(&self.project)
+    }
+
     fn set(&mut self, state: &str, note: Option<String>, at: i64) {
         if self.state != state {
             self.state = state.into();
@@ -240,7 +251,10 @@ struct Waiting {
 
 #[derive(Default)]
 struct Hub {
+    /// Claude Code sessions as its hooks report them; `claude_files` is what
+    /// the files of the running ones say.
     claude: Mutex<HashMap<String, Agent>>,
+    claude_files: Mutex<Vec<Agent>>,
     /// Codex sessions as its hooks report them; `codex` is what its logs say.
     codex_hooked: Mutex<HashMap<String, Agent>>,
     codex: Mutex<Vec<Agent>>,
@@ -269,7 +283,19 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// Last folder name of a path, whichever slash it uses.
 pub fn project_of(cwd: &str) -> String {
+    // The Claude app gives a chat without a folder one with a made-up name.
+    if cwd.replace('\\', "/").contains("/scratch-workspaces/") {
+        return "Chat".into();
+    }
     cwd.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().filter(|s| !s.is_empty()).unwrap_or("Claude").to_string()
+}
+
+/// Whether a prompt is the user's own words, not what Claude Code puts in
+/// their place: slash commands, news from what runs in the background, and
+/// what a project's threads tell each other.
+pub(crate) fn typed(prompt: &str) -> bool {
+    const NOT: [&str; 6] = ["<task-notification", "<command-", "<local-command", "<relay", "<coordinator-relay", "[Request interrupted"];
+    !NOT.iter().any(|t| prompt.trim_start().starts_with(t))
 }
 
 /// First non-empty line, at most `max` characters.
@@ -427,7 +453,7 @@ fn apply_for(map: &mut HashMap<String, Agent>, tool: &str, ev: &Value, at: i64) 
     let name = ev.get("hook_event_name").and_then(Value::as_str).unwrap_or("");
     let cwd = ev.get("cwd").and_then(Value::as_str).unwrap_or("").to_string();
     if name == "SessionEnd" {
-        map.remove(&id);
+        end(map, &id);
         return None;
     }
     let a = map.entry(id.clone()).or_insert_with(|| Agent {
@@ -446,6 +472,7 @@ fn apply_for(map: &mut HashMap<String, Agent>, tool: &str, ev: &Value, at: i64) 
         a.cwd = cwd;
     }
     a.updated = at;
+    a.over = false;
     if let Some(path) = ev.get("transcript_path").and_then(Value::as_str).filter(|p| !p.is_empty()) {
         let turn = a.transcript.as_ref().filter(|_| name != "UserPromptSubmit").map_or(at, |t| t.turn);
         a.transcript = Some(Transcript { path: path.into(), turn });
@@ -460,10 +487,10 @@ fn apply_for(map: &mut HashMap<String, Agent>, tool: &str, ev: &Value, at: i64) 
             }
         }
         "UserPromptSubmit" => {
-            // An agent in the background finishing also starts a turn. It
-            // isn't something the user asked for.
+            // News from elsewhere also starts a turn. It isn't something the
+            // user asked for.
             let prompt = ev.get("prompt").and_then(Value::as_str).unwrap_or("");
-            if !prompt.trim_start().starts_with("<task-notification>") {
+            if typed(prompt) {
                 a.prompt = Some(first_line(prompt, 120)).filter(|p| !p.is_empty());
             }
             if a.drop_asks(main_over, at) {
@@ -490,7 +517,7 @@ fn apply_for(map: &mut HashMap<String, Agent>, tool: &str, ev: &Value, at: i64) 
                     let fresh = a.state != "waiting";
                     a.set("waiting", msg.clone(), at);
                     if fresh {
-                        return Some((format!("{} needs you · {}", crate::agent_apps::name(tool), a.project), msg.unwrap_or_else(|| "Waiting for your answer".into())));
+                        return Some((format!("{} needs you · {}", crate::agent_apps::name(tool), a.label()), msg.unwrap_or_else(|| "Waiting for your answer".into())));
                     }
                 }
                 // Waiting for the next prompt. Mostly it's "done" already;
@@ -506,7 +533,7 @@ fn apply_for(map: &mut HashMap<String, Agent>, tool: &str, ev: &Value, at: i64) 
             let was_working = a.state == "working" || a.state == "waiting";
             a.set("done", None, at);
             if was_working {
-                return Some((format!("Claude finished · {}", a.project), a.prompt.clone().unwrap_or_else(|| "Your Claude Code turn is done".into())));
+                return Some((format!("Claude finished · {}", a.label()), a.prompt.clone().unwrap_or_else(|| "Your Claude Code turn is done".into())));
             }
         }
         "StopFailure" => {
@@ -515,16 +542,37 @@ fn apply_for(map: &mut HashMap<String, Agent>, tool: &str, ev: &Value, at: i64) 
             if quiet {
                 a.set("failed", Some(err.clone()), at);
             }
-            return Some((format!("Claude stopped · {}", a.project), format!("It hit an error: {err}")));
+            return Some((format!("Claude stopped · {}", a.label()), format!("It hit an error: {err}")));
         }
         _ => {}
     }
     None
 }
 
+/// Take a session that ended off the list. One that did its work in an app
+/// closes by itself right after: it stays as done for a while, so the list
+/// still shows what the alert was about. A closed terminal is the user's doing.
+fn end(map: &mut HashMap<String, Agent>, id: &str) {
+    if let Some(a) = map.get_mut(id).filter(|a| a.state == "done" && a.place == Some("app")) {
+        a.host = None;
+        a.place = None;
+        a.over = true;
+    } else {
+        map.remove(id);
+    }
+}
+
+/// Whether a session still belongs on the list.
+fn kept(a: &Agent, at: i64) -> bool {
+    if a.over {
+        return crate::agent_apps::shows("done", a.since, at);
+    }
+    at - a.updated < FORGET_AFTER
+}
+
 /// Whether the last thing in a Claude Code transcript is the user stopping
 /// the turn that began at `turn`.
-fn interrupted(tail: &str, turn: i64) -> bool {
+pub(crate) fn interrupted(tail: &str, turn: i64) -> bool {
     for line in tail.lines().rev() {
         if !line.contains("\"type\":\"user\"") && !line.contains("\"type\":\"assistant\"") {
             continue;
@@ -565,7 +613,7 @@ fn catch_up(map: &Mutex<HashMap<String, Agent>>, read: &mut HashMap<String, Syst
     for (id, host) in dead {
         // Unless it was picked up again somewhere else meanwhile.
         if m.get(&id).is_some_and(|a| a.host == Some(host)) {
-            m.remove(&id);
+            end(&mut m, &id);
         }
     }
     for (id, t) in stopped {
@@ -594,9 +642,11 @@ pub fn list() -> Vec<Agent> {
     let at = now();
     let mut out: Vec<Agent> = {
         let mut m = lock(&h.claude);
-        m.retain(|_, a| at - a.updated < FORGET_AFTER);
+        m.retain(|_, a| kept(a, at));
         m.values().cloned().collect()
     };
+    let unheard: Vec<Agent> = lock(&h.claude_files).iter().filter(|f| !out.iter().any(|a| a.id == f.id)).cloned().collect();
+    out.extend(unheard);
     out.sort_by_key(|a| std::cmp::Reverse(a.updated));
     let logs = lock(&h.codex).clone();
     let hooked = |who: Who| {
@@ -647,9 +697,10 @@ fn merge_hooked(logs: Vec<Agent>, mut hooked: HashMap<String, Agent>, at: i64) -
 /// T3 Code can drive Claude Code, whose hooks may report the same session.
 /// Keep the hook's copy (it can be answered from the notch) and drop T3
 /// Code's when a Claude session in the same folder was seen in that time.
+/// One in a terminal is another session.
 fn without_hooked(apps: Vec<Agent>, have: &[Agent]) -> Vec<Agent> {
     apps.into_iter()
-        .filter(|a| !(a.id.starts_with("t3:claude") && have.iter().any(|c| c.tool == "claude" && !c.cwd.is_empty() && c.cwd.eq_ignore_ascii_case(&a.cwd))))
+        .filter(|a| !(a.id.starts_with("t3:claude") && have.iter().any(|c| c.tool == "claude" && c.place != Some("terminal") && !c.cwd.is_empty() && c.cwd.eq_ignore_ascii_case(&a.cwd))))
         .collect()
 }
 
@@ -666,15 +717,45 @@ fn news(before: &[Agent], after: &[Agent], hooked: &HashMap<String, Agent>, at: 
             let who = crate::agent_apps::name(&a.tool);
             match a.state.as_str() {
                 "waiting" if hooked.get(&a.id).is_none_or(|h| at - h.updated >= NEWS) => {
-                    Some(("agent-ask", format!("{who} needs you · {}", a.project), a.note.clone().unwrap_or_else(|| "Waiting for your answer".into())))
+                    Some(("agent-ask", format!("{who} needs you · {}", a.label()), a.note.clone().unwrap_or_else(|| "Waiting for your answer".into())))
                 }
                 // With a note, the user stopped it.
-                "done" if a.note.is_none() => Some(("agent", format!("{who} finished · {}", a.project), a.prompt.clone().unwrap_or_else(|| format!("Your {who} task is done")))),
-                "failed" => Some(("agent", format!("{who} stopped · {}", a.project), a.note.clone().unwrap_or_else(|| "It hit an error".into()))),
+                "done" if a.note.is_none() => Some(("agent", format!("{who} finished · {}", a.label()), a.prompt.clone().unwrap_or_else(|| format!("Your {who} task is done")))),
+                "failed" => Some(("agent", format!("{who} stopped · {}", a.label()), a.note.clone().unwrap_or_else(|| "It hit an error".into()))),
                 _ => None,
             }
         })
         .collect()
+}
+
+/// Seconds a hook may take to tell what a session's file says already.
+const LATE: i64 = 8;
+
+/// Put what the sessions' files say next to what the hooks said: names, and
+/// sessions the hooks never mentioned. One that is done and whose file went
+/// away stays for a while, as in `end`.
+fn settle_files(before: &[Agent], mut files: Vec<Agent>, hooked: &mut HashMap<String, Agent>, at: i64) -> Vec<Agent> {
+    for f in &files {
+        if let Some(a) = hooked.get_mut(&f.id) {
+            a.title = f.title.clone().or(a.title.take());
+            a.prompt = a.prompt.take().or_else(|| f.prompt.clone());
+            if a.host.is_none() {
+                a.host = f.host;
+                a.place = f.place;
+            }
+            // The end of the turn never got here.
+            if a.state == "working" && f.state == "done" && f.since >= a.since && at - f.since >= LATE {
+                a.set("done", None, f.since);
+            }
+        }
+    }
+    let mut left: HashMap<String, Agent> = before.iter().filter(|b| !files.iter().any(|f| f.id == b.id)).map(|b| (b.id.clone(), b.clone())).collect();
+    for b in before.iter().filter(|b| !b.over) {
+        end(&mut left, &b.id);
+    }
+    files.extend(left.into_values().filter(|a| kept(a, at)));
+    files.sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| a.id.cmp(&b.id)));
+    files
 }
 
 /// Seconds in which a change is still worth an alert.
@@ -966,15 +1047,12 @@ pub fn judge_configure(app: &AppHandle, mode: Mode, session: Option<String>, cwd
     let session = session.filter(|s| !s.trim().is_empty()).ok_or("Select a Claude Code session.")?;
     let cwd = cwd.ok_or("Missing project folder.")?;
     let root = judge::root_for(&cwd).ok_or("Auto needs a session in a project folder on this computer.")?;
-    {
-        let sessions = lock(&hub().claude);
-        if !sessions.get(&session).is_some_and(|a| a.cwd == cwd && now() - a.updated < FORGET_AFTER) {
-            return Err("This session changed. Select it again.".into());
-        }
-        // Suggestions stay as they were, for every other session and for
-        // when Auto ends.
-        lock(&hub().judge).policy.auto = Some(judge::Scope { session, cwd, root });
+    if !list().iter().any(|a| a.tool == "claude" && !a.over && a.id == session && a.cwd == cwd) {
+        return Err("This session changed. Select it again.".into());
     }
+    // Suggestions stay as they were, for every other session and for
+    // when Auto ends.
+    lock(&hub().judge).policy.auto = Some(judge::Scope { session, cwd, root });
     judge_changed(app);
     Ok(())
 }
@@ -1116,7 +1194,7 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
             agent: ev.get("agent_id").and_then(Value::as_str).unwrap_or("").to_string(),
         };
         a.add_ask(ask, at);
-        a.project.clone()
+        a.label().to_string()
     };
     changed(app);
     let what = match kind {
@@ -1492,23 +1570,34 @@ pub fn start(app: &AppHandle) {
                     // Claude Code and the OpenCode sessions that asked
                     // something: gone when their process is.
                     let caught = catch_up(&hub().claude, &mut read, now()) | catch_up(&hub().opencode_hooked, &mut HashMap::new(), now());
-                    // A session that was closed or killed takes Auto with it.
-                    let live: Vec<String> = lock(&hub().claude).keys().cloned().collect();
-                    if caught && end_auto(|s| !live.contains(&s.session)) {
-                        judge_changed(&app);
-                    }
                     // Switched off in Settings: don't read its logs at all.
                     let fresh = if crate::features::on(&app, crate::features::CODEX) { crate::usage::codex_live(now()) } else { Vec::new() };
                     let apps = crate::agent_apps::live(now(), |tool| crate::features::on(&app, &crate::features::agent(tool)));
                     let before = lock(&hub().apps).clone();
-                    let differs = caught || *lock(&hub().codex) != fresh || before != apps;
+                    let claude_on = crate::features::on(&app, crate::features::CLAUDE);
+                    let files_before = lock(&hub().claude_files).clone();
+                    let files = if claude_on { crate::claude_sessions::live(now()) } else { Vec::new() };
+                    let files = if claude_on { settle_files(&files_before, files, &mut lock(&hub().claude), now()) } else { files };
+                    let differs = caught || *lock(&hub().codex) != fresh || before != apps || files_before != files;
                     if differs {
+                        *lock(&hub().claude_files) = files.clone();
                         *lock(&hub().codex) = fresh;
                         *lock(&hub().apps) = apps.clone();
                         changed(&app);
                     }
                     let claude: Vec<Agent> = lock(&hub().claude).values().cloned().collect();
-                    for (kind, title, body) in news(&before, &without_hooked(apps, &claude), &lock(&hub().copilot_hooked).clone(), now()) {
+                    // A session that was closed or killed takes Auto with it.
+                    let live = |id: &str| claude.iter().chain(&files).any(|a| a.id == id && !a.over);
+                    if differs && end_auto(|s| !live(&s.session)) {
+                        judge_changed(&app);
+                    }
+                    let mut told = news(&before, &without_hooked(apps, &[claude.as_slice(), &files].concat()), &lock(&hub().copilot_hooked).clone(), now());
+                    // The hooks tell it first where they're connected.
+                    if !crate::usage::claude_connected(&app.state::<AppState>().data_dir) {
+                        let unheard: Vec<Agent> = files.into_iter().filter(|f| !claude.iter().any(|a| a.id == f.id)).collect();
+                        told.extend(news(&files_before, &unheard, &HashMap::new(), now()));
+                    }
+                    for (kind, title, body) in told {
                         alert(&app, kind, title, body, None);
                     }
                 });
@@ -1788,6 +1877,9 @@ mod tests {
         assert_eq!(first_line("<wake reason=\"x\">\n  <message id=\"1\">can you add a test?</message>\n</wake>", 120), "can you add a test?");
         assert_eq!(first_line("is 2 < 3 and a<b>c?", 120), "is 2 < 3 and a c?");
         assert_eq!(first_line("<only/><tags/>", 120), "<only/><tags/>");
+        apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "<relay from=\"x\">another thread's words</relay>" })), 2);
+        assert_eq!(m["s1"].prompt.as_deref(), Some("fix the login bug"));
+        assert_eq!(project_of("C:\\Data\\scratch-workspaces\\1\\2\\scratch-2026-12-23-e4"), "Chat");
         let n = apply(&mut m, &ev("Notification", json!({ "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash" })), 3);
         assert_eq!(n.unwrap().0, "Claude needs you · aru");
         assert_eq!(m["s1"].state, "waiting");
@@ -1802,6 +1894,43 @@ mod tests {
         assert!(apply(&mut m, &ev("Stop", json!({})), 7).is_none());
         apply(&mut m, &ev("SessionEnd", json!({})), 8);
         assert!(m.is_empty());
+    }
+
+    #[test]
+    fn a_finished_app_session_stays_for_a_while() {
+        let mut m = HashMap::new();
+        apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "go" })), 1);
+        m.get_mut("s1").unwrap().place = Some("app");
+        apply(&mut m, &ev("Stop", json!({})), 2);
+        apply(&mut m, &ev("SessionEnd", json!({})), 60);
+        let a = &m["s1"];
+        assert_eq!((a.state.as_str(), a.place, a.over), ("done", None, true));
+        assert!(kept(a, 2 + 19 * 60) && !kept(a, 2 + 21 * 60));
+        // Stopped halfway: nothing to show for it.
+        apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "more" })), 70);
+        assert!(!m["s1"].over, "picked up again");
+        m.get_mut("s1").unwrap().place = Some("app");
+        apply(&mut m, &ev("SessionEnd", json!({})), 80);
+        assert!(m.is_empty());
+    }
+
+    #[test]
+    fn files_name_the_sessions_and_fill_in_the_rest() {
+        let row = |id: &str, state: &str, since: i64| Agent { id: id.into(), tool: "claude".into(), project: "shop".into(), state: state.into(), since, updated: since, place: Some("app"), ..Agent::default() };
+        let mut hooked = HashMap::from([("a".to_string(), row("a", "working", 1))]);
+        let named = Agent { title: Some("Fix the cart".into()), prompt: Some("go".into()), ..row("a", "working", 1) };
+        let before = [row("b", "done", 100), row("c", "working", 100), named.clone()];
+        let files = settle_files(&before, vec![named.clone()], &mut hooked, 160);
+        assert_eq!(hooked["a"].label(), "Fix the cart");
+        assert_eq!((hooked["a"].prompt.as_deref(), hooked["a"].state.as_str()), (Some("go"), "working"));
+        let mut missed = hooked.clone();
+        settle_files(&[], vec![row("a", "done", 150)], &mut missed, 155);
+        assert_eq!(missed["a"].state, "working", "its hook may still come");
+        settle_files(&[], vec![row("a", "done", 150)], &mut missed, 160);
+        assert_eq!((missed["a"].state.as_str(), missed["a"].since), ("done", 150));
+        assert_eq!(files.iter().map(|a| (a.id.as_str(), a.over)).collect::<Vec<_>>(), [("b", true), ("a", false)], "done ones stay, others go");
+        assert_eq!(settle_files(&files, vec![named.clone()], &mut hooked, 170).len(), 2);
+        assert_eq!(settle_files(&files, vec![named], &mut hooked, 100 + 21 * 60).len(), 1, "but not for ever");
     }
 
     #[test]

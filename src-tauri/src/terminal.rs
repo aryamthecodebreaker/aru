@@ -43,10 +43,21 @@ fn processes() -> System {
 
 /// A process that runs now, by its id.
 pub fn running(pid: u32) -> Option<Host> {
+    running_of(vec![pid]).pop()
+}
+
+/// The processes in `pids` that run now.
+pub fn running_of(mut pids: Vec<u32>) -> Vec<Host> {
+    // Each only once, as in `ended`.
+    pids.sort_unstable();
+    pids.dedup();
+    let pids: Vec<Pid> = pids.into_iter().map(Pid::from_u32).collect();
+    if pids.is_empty() {
+        return vec![];
+    }
     let mut sys = System::new();
-    let pid = Pid::from_u32(pid);
-    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
-    sys.process(pid).map(|p| Host { pid: pid.as_u32(), started: p.start_time() })
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, ProcessRefreshKind::nothing());
+    pids.iter().filter_map(|&pid| Some(Host { pid: pid.as_u32(), started: sys.process(pid)?.start_time() })).collect()
 }
 
 /// When the longest-running program with `name` in its own name started.

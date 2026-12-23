@@ -1,5 +1,6 @@
 // What the closed pill rolls through. Pure, so it can be tested.
 import type { Agent, CalEvent, NowPlaying, Stats, Timer, Unread, UsageSnapshot, Weather } from "../lib/api";
+import { agentLabel } from "../lib/api";
 import { clock, tempC } from "../lib/format";
 import { mailTicker, summarizeUnread, type MailSummary } from "../lib/mailsummary";
 
@@ -105,7 +106,7 @@ export function timerText(timers: Timer[], now: number): string | null {
 /** What the pill says about coding agents: who needs you, else how many are working. */
 export function agentsText(agents: Agent[]): string | null {
   const waiting = agents.filter((a) => a.state === "waiting");
-  if (waiting.length === 1) return `${waiting[0].project.toUpperCase()} NEEDS YOU`;
+  if (waiting.length === 1) return `${agentLabel(waiting[0]).toUpperCase()} NEEDS YOU`;
   if (waiting.length > 1) return `${waiting.length} AGENTS NEED YOU`;
   const working = agents.filter((a) => a.state === "working").length;
   if (working) return `${working} AGENT${working > 1 ? "S" : ""} WORKING`;

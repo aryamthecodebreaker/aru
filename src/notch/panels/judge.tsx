@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, errText, type Agent, type JudgeMode } from "../../lib/api";
+import { agentLabel, api, errText, type Agent, type JudgeMode } from "../../lib/api";
 import { useAsync, useEvent, useSettings } from "../../lib/hooks";
 import { Seg } from "../../ui/controls";
 
@@ -72,7 +72,7 @@ export function JudgeControls({ agents, connected }: { agents: Agent[]; connecte
           <p>In the session you pick, Auto allows changes to source files in its folder and plain test, build and lint commands like “npm test”. Those run the project's own code, so pick a project you trust. It denies known risks, like deleting folders. Everything else Claude Code asks about still comes to you.</p>
           <select disabled={busy} aria-label="Claude Code session" value={selected ? choice : ""} onChange={(e) => setChoice(e.target.value)}>
             <option value="">{sessions.length ? "Choose a session…" : "Start a Claude Code session first"}</option>
-            {sessions.map((a) => <option key={key(a)} value={key(a)}>{a.project} · {a.id.slice(0, 8)} · {a.cwd}</option>)}
+            {sessions.map((a) => <option key={key(a)} value={key(a)}>{agentLabel(a)} · {a.id.slice(0, 8)} · {a.cwd}</option>)}
           </select>
           {selected && <code>{selected.cwd} · {selected.id}</code>}
           <div className="judge-row">
