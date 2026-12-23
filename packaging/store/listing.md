@@ -8,7 +8,9 @@ Aru puts your whole day in a notch at the top of your screen.
 
 Hover the small pill and it opens into a board that shows your next meeting, unread mail across all your accounts, money in and out, how much of your Claude and Codex limits you have left, and what's playing. Click through for a calm main window with a real inbox, a week calendar, a money view and your notes.
 
-There's no Aru account, no server and no API keys. Aru talks straight to your mail provider with an app password, reads your calendar from its private iCal link, and keeps everything on your PC. No telemetry, no ads, and it's free and open source under the MIT license.
+If you use Claude Code or Codex, the notch shows which session is working and which one needs you. Allow or deny a command there, answer Claude's questions and start its plans, without looking for the right terminal.
+
+There's no Aru account, no server and no API keys. Aru talks straight to your mail provider, reads your calendar from its private iCal link, and keeps everything on your PC. No telemetry, no ads, and it's free and open source under the MIT license.
 
 Works with Gmail, iCloud, Yahoo, Zoho, Fastmail, AOL and most other IMAP mail. Outlook.com isn't supported yet, because Microsoft no longer accepts app passwords from other apps.
 
@@ -19,6 +21,7 @@ Your whole day in a notch: mail, calendar, money, AI limits and music, all on yo
 ## Product features (one per line)
 
 Hover notch with your next meeting, unread mail, money and AI limits
+Claude Code and Codex: see who needs you, and allow or deny commands
 Every inbox in one list: read, star, archive, keyboard shortcuts
 Every calendar in one week view, from private iCal links
 Money in and out, read from bank alerts and receipts in your mail
@@ -32,7 +35,7 @@ Free and open source (MIT)
 
 ## Search terms (max 7)
 
-notch, productivity, inbox, calendar, dashboard, menu bar, open source
+notch, claude code, codex, inbox, calendar, productivity, open source
 
 ## Other fields
 

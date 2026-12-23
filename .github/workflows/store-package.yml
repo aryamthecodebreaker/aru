@@ -1,0 +1,38 @@
+name: Store package
+
+# Packs a published release for the Microsoft Store, installs it on a clean
+# Windows machine and checks that coding agents can reach it there. Nothing is
+# submitted.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - packaging/AppxManifest.xml
+      - packaging/make-msix.ps1
+      - packaging/store/check-hooks.ps1
+      - .github/workflows/store-package.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get aru.exe from the latest release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern '*-setup.exe' --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { exit 1 }
+          Start-Process (Get-Item "$env:RUNNER_TEMP/*-setup.exe").FullName '/S' -Wait
+          Get-Process aru -ErrorAction SilentlyContinue | Stop-Process -Force
+          Copy-Item "$env:LOCALAPPDATA\Aru\aru.exe" "$env:RUNNER_TEMP\aru.exe"
+          Start-Process "$env:LOCALAPPDATA\Aru\uninstall.exe" '/S' -Wait
+      - name: Install the package and check it
+        shell: pwsh
+        timeout-minutes: 6
+        run: ./packaging/store/check-hooks.ps1 -Exe "$env:RUNNER_TEMP\aru.exe"
