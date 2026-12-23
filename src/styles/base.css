@@ -375,21 +375,7 @@ input[type="range"]::-webkit-slider-thumb {
   white-space: nowrap;
 }
 
-/* Empty / notice states */
-.chips {
-  justify-content: flex-start;
-  max-width: none;
-}
-.srow-l {
-  font-weight: 500;
-}
-.srow-h {
-  margin-top: 2px;
-  font-size: 12px;
-}
-.row-full {
-  padding: 4px 0 10px;
-}
+/* Choices to switch on and off */
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -417,6 +403,7 @@ input[type="range"]::-webkit-slider-thumb {
   color: var(--ink);
 }
 
+/* Empty / notice states */
 .empty {
   display: grid;
   place-items: center;

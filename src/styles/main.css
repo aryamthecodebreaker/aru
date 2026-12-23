@@ -1413,9 +1413,19 @@
 .srow.wide > .grow {
   flex-basis: 100%;
 }
-.srow.wide .srow .chips {
+.srow:not(.wide) .chips {
   justify-content: flex-end;
   max-width: 460px;
+}
+.srow-l {
+  font-weight: 500;
+}
+.srow-h {
+  margin-top: 2px;
+  font-size: 12px;
+}
+.row-full {
+  padding: 4px 0 10px;
 }
 .client-setup {
   display: grid;
