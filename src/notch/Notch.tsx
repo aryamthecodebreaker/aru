@@ -36,6 +36,7 @@ import { api, errText, type Alert, type CommandStatus, type FontInfo, type Level
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, chimeOf, onRinging, ring, ringSecondsOf, stopRing, volumeOf } from "../lib/chime";
 import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { fontCss, fontDetail, fontStyle } from "../lib/font";
+import { AppFace } from "../ui/AppIcon";
 import { Meter } from "../ui/controls";
 import { Led, type LedEffect } from "../ui/Led";
 import { BackToSearch, CommandBar, prettyHotkey } from "./command";
@@ -48,6 +49,7 @@ import { toolTakesFiles } from "./tools";
 import { toolFiles } from "./tools/types";
 import { statsPace } from "./pace";
 import { soundState } from "./sounds";
+import { hold as holdNotif, next as nextNotif, type Waiting } from "./notifQueue";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
 import { CLICK_OPEN_KEY, WAVE_KEY } from "./look";
@@ -104,6 +106,8 @@ const WAVE_DRIFT_MS = 500;
 const RESIZE_MS = 340;
 /** How long a new volume or brightness stays on the pill. */
 const LEVEL_MS = 1600;
+/** How long a notification stays up when another one is waiting. */
+const NOTIF_TURN_MS = 3500;
 const RELEASES = "https://github.com/aryamthecodebreaker/aru/releases";
 
 /**
@@ -133,7 +137,7 @@ export function NotchApp() {
 function Notch() {
   const { s, set } = useSettings();
   const [hover, setHover] = useState(false);
-  const [peek, setPeek] = useState<Alert | null>(null);
+  const [peek, setPeek] = useState<Waiting | null>(null);
   const [picking, setPicking] = useState<Picked | null | "start">(null);
   // Font finding: what's under the pointer (null = no readable text yet).
   const [fontPick, setFontPick] = useState<{ f: FontInfo | null } | null>(null);
@@ -319,7 +323,8 @@ function Notch() {
     }
   });
 
-  // Alerts: show for a few seconds, newest wins.
+  // Alerts: show for a few seconds, newest wins. Other apps' notifications
+  // take turns instead, and wait while something else has the notch.
   const peekTimer = useRef<number>(0);
   // A peek's timer must not fire after the notch goes away.
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
@@ -334,17 +339,54 @@ function Notch() {
   waitingRef.current = waitingCount;
   // True from a new "needs you" until the board has been opened on it.
   const askUnseen = useRef(false);
+  const waitingNotifs = useRef<Waiting[]>([]);
+  const peekSince = useRef(0);
+  const canPeek = useRef(true);
+  canPeek.current = !fullscreen && (mode === "pill" || (mode === "peek" && !picking && !fontPick));
+  const showPeek = (a: Waiting, ms: number) => {
+    setPeek(a);
+    peekRef.current = a; // the next alert can come before the page is drawn
+    peekSince.current = Date.now();
+    window.clearTimeout(peekTimer.current);
+    peekTimer.current = window.setTimeout(() => showNotif() || setPeek(null), ms);
+  };
+  /** The next notification in line, if the notch is free for it. */
+  const showNotif = () => {
+    if (!canPeek.current) return false;
+    const [n, rest] = nextNotif(waitingNotifs.current);
+    waitingNotifs.current = rest;
+    if (n) showPeek(n, rest.length ? NOTIF_TURN_MS : 6000);
+    return !!n;
+  };
+  const readingNotifs = mode === "open" && panel.id === "notifs";
+  useEffect(() => {
+    if (readingNotifs) waitingNotifs.current = [];
+    else if (!peek) showNotif();
+  }, [readingNotifs, peek, mode, fullscreen]); // eslint-disable-line react-hooks/exhaustive-deps
   useEvent<Alert>("notch:alert", (a) => {
-    // A new track isn't worth dropping over a film or a game, and another
-    // app's message has no business on top of a presentation.
-    if (fullscreenRef.current && (a.kind === "media" || a.kind === "notif")) return;
+    if (a.kind === "notif") {
+      // The list already has it.
+      if (readingNotifs) return;
+      waitingNotifs.current = holdNotif(waitingNotifs.current, a);
+      const cur = peekRef.current;
+      if (admitAlert(cur, a, waitingRef.current) === a) showNotif();
+      else if (cur?.kind === "notif") {
+        // Someone's next: the one on show gets its turn, not longer.
+        window.clearTimeout(peekTimer.current);
+        peekTimer.current = window.setTimeout(() => showNotif() || setPeek(null), Math.max(0, NOTIF_TURN_MS - (Date.now() - peekSince.current)));
+      }
+      return;
+    }
+    // A new track isn't worth dropping over a film or a game.
+    if (fullscreenRef.current && a.kind === "media") return;
     if (a.kind === "agent-ask") askUnseen.current = true;
     // A song doesn't push a waiting question off the notch.
-    if (admitAlert(peekRef.current, a, waitingRef.current) !== a) return;
-    setPeek(a);
-    window.clearTimeout(peekTimer.current);
+    const cur: Waiting | null = peekRef.current;
+    if (admitAlert(cur, a, waitingRef.current) !== a) return;
+    // Cut off before it could be read: it comes back afterwards.
+    if (cur?.kind === "notif" && cur.from && Date.now() - peekSince.current < NOTIF_TURN_MS) waitingNotifs.current = [cur, ...waitingNotifs.current];
     // A question from an agent stays up longer: it's waiting on you.
-    peekTimer.current = window.setTimeout(() => setPeek(null), a.kind === "media" ? 4500 : a.kind === "agent-ask" ? 20_000 : 6000);
+    showPeek(a, a.kind === "media" ? 4500 : a.kind === "agent-ask" ? 20_000 : 6000);
   });
   // A timer ran out: ring (unless the sound is off) and flash the notch until
   // you look at it, or for the time set (3 s by default). The "Timer done" peek stays up for as
@@ -495,7 +537,7 @@ function Notch() {
           </div>
         )}
         {mode === "pill" && <Pill frozen={away || resting} level={level} />}
-        {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : fontPick ? <FontPeek f={fontPick.f} /> : peek && <Peek a={peek} onOpen={() => void api.notchOpen().catch(() => {})} />)}
+        {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : fontPick ? <FontPeek f={fontPick.f} /> : peek && <PeekFace a={peek} onOpen={() => void api.notchOpen().catch(() => {})} />)}
         {mode === "open" && command && !cmdPanel && (
           <CommandBar
             onClose={closeCommand}
@@ -613,7 +655,34 @@ function LevelFace({ l }: { l: Level }) {
 
 // ---------------------------------------------------------------------- peek
 
-function Peek({ a, onOpen }: { a: Alert; onOpen: () => void }) {
+type PeekProps = { a: Waiting; onOpen: () => void };
+const PeekFace = (p: PeekProps) => (p.a.kind === "notif" ? <NotifPeek {...p} /> : <Peek {...p} />);
+
+/** Another app's notification: its icon, who it's from and what it says, in
+ *  ordinary letters, since names and messages come in every script. */
+function NotifPeek({ a, onOpen }: PeekProps) {
+  return (
+    <div className="peek-face notif-peek" role="status" onClick={onOpen}>
+      {a.from ? (
+        <AppFace name={a.from} icon={a.art} />
+      ) : (
+        <span className="app-face letter">
+          <BellRing aria-hidden />
+        </span>
+      )}
+      <div className="grow">
+        <div className="notif-peek-head">
+          <b className="truncate">{a.title}</b>
+          {a.from && a.from !== a.title && <span className="faint truncate">{a.from}</span>}
+          {(a.count ?? 1) > 1 && <span className="notif-count">{a.count} new</span>}
+        </div>
+        <div className="notif-peek-body">{a.body}</div>
+      </div>
+    </div>
+  );
+}
+
+function Peek({ a, onOpen }: PeekProps) {
   const Icon = ALERT_ICON[a.kind] ?? Bell;
   const color = a.kind === "color" ? a.title : null;
   // A click opens the board straight away (to the player for a new track,

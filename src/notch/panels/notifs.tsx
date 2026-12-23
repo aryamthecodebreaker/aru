@@ -1,9 +1,10 @@
-import { BellRing, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { BellRing, EyeOff, X } from "lucide-react";
+import { useState } from "react";
 import { api } from "../../lib/api";
 import { useNow } from "../../lib/hooks";
 import { ago } from "../../lib/news";
-import { NOTIF_TWICE, NOTIF_WHY, useNotifs, type Notif } from "../../lib/notifs";
+import { byApp, NOTIF_TWICE, NOTIF_WHY, useNotifs, type Notif, type NotifState } from "../../lib/notifs";
+import { AppIcon } from "../../ui/AppIcon";
 import { NotifApps } from "../../ui/NotifApps";
 import { Notice, Spinner } from "../../ui/controls";
 
@@ -11,6 +12,7 @@ import { Notice, Spinner } from "../../ui/controls";
 export function NotifsPanel() {
   const { st, err, busy, run, reload } = useNotifs();
   const [choosing, setChoosing] = useState(false);
+  const [hidden, setHidden] = useState<Notif["app"] | null>(null);
   const now = useNow(30_000) / 1000;
 
   if (!st)
@@ -55,11 +57,28 @@ export function NotifsPanel() {
             Clear all
           </button>
         )}
-        <button className="btn sm" aria-expanded={choosing} onClick={() => setChoosing((c) => !c)}>
+        <button className="btn sm" aria-expanded={choosing} onClick={() => {
+            setHidden(null);
+            setChoosing((c) => !c);
+          }}>
           {choosing ? "Done" : "Choose apps"}
         </button>
       </div>
       {err && <Notice>{err}</Notice>}
+      {hidden && !choosing && (
+        <Notice>
+          {hidden.name} won't show here any more.{" "}
+          <button
+            className="btn sm"
+            onClick={() => {
+              run(api.notifsSetApp(hidden.id, true));
+              setHidden(null);
+            }}
+          >
+            Undo
+          </button>
+        </Notice>
+      )}
       {choosing ? (
         <>
           <NotifApps apps={st.apps} run={run} />
@@ -78,11 +97,20 @@ export function NotifsPanel() {
           </div>
         </>
       ) : st.items.length ? (
-        <ul className="list">
-          {st.items.map((n) => (
-            <Row key={n.id} n={n} when={ago(n.at, now)} onDismiss={() => run(api.notifsDismiss([n.id]))} />
-          ))}
-        </ul>
+        byApp(st.items).map((g) => (
+          <Group
+            key={g.app.id}
+            app={g.app}
+            items={g.items}
+            now={now}
+            opens={!st.apps.some((a) => a.id === g.app.id && a.system)}
+            run={run}
+            onHide={() => {
+              setHidden(g.app);
+              run(api.notifsSetApp(g.app.id, false));
+            }}
+          />
+        ))
       ) : (
         <p className="faint">Nothing new. The next time an app sends you a notification, it pops up on the notch and is listed here.</p>
       )}
@@ -90,40 +118,57 @@ export function NotifsPanel() {
   );
 }
 
-/** An app keeps its icon while Aru runs, so each is asked for once. */
-const icons = new Map<string, Promise<string | null>>();
-const iconOf = (id: string) => {
-  let p = icons.get(id);
-  if (!p) icons.set(id, (p = api.launcherIcon(id).catch(() => null)));
-  return p;
-};
+/** An app with a lot to say shows its newest few first. */
+const FEW = 3;
 
-function Row({ n, when, onDismiss }: { n: Notif; when: string; onDismiss: () => void }) {
-  const [icon, setIcon] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  useEffect(() => {
-    let gone = false;
-    void iconOf(n.app.id).then((i) => !gone && setIcon(i));
-    return () => {
-      gone = true;
-    };
-  }, [n.app.id]);
+type GroupProps = { app: Notif["app"]; items: Notif[]; now: number; /** Windows' own notices have no app to open. */ opens: boolean; run: (p: Promise<NotifState>) => void; onHide: () => void };
+
+function Group({ app, items, now, opens, run, onHide }: GroupProps) {
+  const [all, setAll] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // As in Windows: opening one takes it off the list.
+  const open = (n: Notif) =>
+    void api.launcherOpen(app.id).then(
+      () => run(api.notifsDismiss([n.id])),
+      () => setFailed(true),
+    );
+  const shown = all ? items : items.slice(0, FEW);
   return (
-    <li className="notif">
-      <button className="notif-open" title={`Open ${n.app.name}`} onClick={() => void api.launcherOpen(n.app.id).then(() => setFailed(null), () => setFailed(`Aru couldn't open ${n.app.name}. Open it from the Start menu.`))}>
-        {icon ? <img src={icon} alt="" /> : <BellRing aria-hidden />}
-        <span className="notif-text">
-          <span className="truncate notif-title">{n.title || n.app.name}</span>
-          {n.body && <span className="notif-body">{n.body}</span>}
-          <span className="faint truncate">
-            {n.app.name} · {when}
-          </span>
-        </span>
-      </button>
-      <button className="btn sm ghost" onClick={onDismiss} aria-label={`Dismiss ${n.title || n.app.name}`}>
-        <X />
-      </button>
-      {failed && <p role="alert">{failed}</p>}
-    </li>
+    <section className="notif-group" aria-label={app.name}>
+      <header>
+        <AppIcon id={app.id} name={app.name} />
+        <b className="truncate">{app.name}</b>
+        {items.length > 1 && <span className="notif-count">{items.length}</span>}
+        <span className="grow" />
+        <button className="btn sm ghost" onClick={onHide} title={`Stop showing ${app.name} on the notch`}>
+          <EyeOff /> Hide app
+        </button>
+        {items.length > 1 && (
+          <button className="btn sm ghost" onClick={() => run(api.notifsDismiss(items.map((i) => i.id)))} aria-label={`Clear ${app.name}`}>
+            Clear
+          </button>
+        )}
+      </header>
+      {failed && <p role="alert">Aru couldn't open {app.name}. Open it from the Start menu.</p>}
+      <ul>
+        {shown.map((n) => (
+          <li key={n.id} className="notif">
+            <button className="notif-open" disabled={!opens} title={opens ? `Open ${app.name}` : undefined} onClick={() => open(n)}>
+              <span className="notif-title truncate">{n.title || "New notification"}</span>
+              <span className="faint notif-when">{ago(n.at, now)}</span>
+              {n.body && <span className="notif-body">{n.body}</span>}
+            </button>
+            <button className="btn sm ghost" onClick={() => run(api.notifsDismiss([n.id]))} aria-label={`Dismiss ${n.title || app.name}`}>
+              <X />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {items.length > FEW && (
+        <button className="btn sm ghost notif-more" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show ${items.length - FEW} more`}
+        </button>
+      )}
+    </section>
   );
 }

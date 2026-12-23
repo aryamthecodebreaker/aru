@@ -170,6 +170,10 @@ describe("a waiting agent stays reachable", () => {
     expect(admitAlert(meeting, notif, 0)).toBe(meeting);
     expect(admitAlert({ kind: "timer" }, notif, 0)).toEqual({ kind: "timer" });
     expect(admitAlert(song, notif, 0)).toBe(notif);
+    // They take turns, and a song doesn't cut one short.
+    expect(admitAlert(notif, { kind: "notif" }, 0)).toBe(notif);
+    expect(admitAlert(notif, song, 0)).toBe(notif);
+    expect(admitAlert(notif, meeting, 0)).toBe(meeting);
   });
 
   it("the pill comes back to who needs you after every other reading", () => {

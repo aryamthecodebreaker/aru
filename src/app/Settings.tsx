@@ -431,7 +431,7 @@ function NotificationsSection() {
   const { s, set } = useSettings();
   const { st, err, run } = useNotifs();
   return (
-    <Group title="App notifications" note="When an app like WhatsApp or Discord sends you a notification, see it on the notch too. It stays quiet while Do not disturb is on or an app is full screen. Your messages stay on this computer and are never saved by Aru.">
+    <Group title="App notifications" note="When an app like WhatsApp or Discord sends you a notification, see it on the notch too. It stays quiet while Do not disturb is on, and waits while an app is full screen. Your messages stay on this computer and are never saved by Aru.">
       <Row label="Show app notifications on the notch" hint={err ?? (st && NOTIF_WHY[st.support]) ?? (st?.on ? NOTIF_TWICE : "Point at the notch to read the ones you missed")}>
         {!st ? !err && <Spinner /> : (st.on || st.support !== "old") && <Switch on={st.on} onChange={(v) => run(api.notifsSetOn(v))} label="Show app notifications on the notch" />}
       </Row>
@@ -440,7 +440,7 @@ function NotificationsSection() {
           <Row label="Show the message" hint="Switch this off to see only the app's name when one pops up, for example when others can see your screen. You can still read it in the App notifications panel.">
             <Switch on={s[NOTIF_TEXT_KEY] !== "0"} onChange={(v) => void set(NOTIF_TEXT_KEY, v ? "1" : "0")} label="Show the message" />
           </Row>
-          <Row wide label="Apps" hint="Click an app to show or hide its notifications. New apps show until you hide them.">
+          <Row wide label="Apps" hint="Click an app to show or hide its notifications. New apps show until you hide them. Windows' own notices don't.">
             <NotifApps apps={st.apps} run={run} />
           </Row>
         </>

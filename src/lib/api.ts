@@ -289,7 +289,7 @@ export type Agent = {
   /** What Aru can bring forward for this session; none when it can't. */
   place?: "terminal" | "app" | "window" | null;
 };
-export type Alert = { kind: string; title: string; body: string; art: string | null };
+export type Alert = { kind: string; title: string; body: string; art: string | null; /** The app a Windows notification came from. */ from?: string | null };
 export type HitRect = { x: number; y: number; w: number; h: number };
 /** An app from the Start menu, for the command bar. */
 export type LauncherApp = { name: string; id: string };

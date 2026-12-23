@@ -76,11 +76,37 @@ try {
   await sleep(1500);
   say(!(await alerts(MARK)).length, "the one already waiting doesn't pop up");
   const first = await send();
-  say(first?.body.startsWith("Maya: "), "a new one shows on the notch");
-  say(await notch.locator(".peek-body", { hasText: MARK }).count(), "and can be read there");
+  say(first?.title === "Maya" && first.body === `${MARK} ${n}` && first.from, "a new one shows on the notch");
+  say(await notch.locator(".notif-peek-body", { hasText: MARK }).count(), "and can be read there");
+  say(first?.art, "with the app's own icon");
+  const told = (what, wait = 4000) => until(wait, what, async () => (await alerts(what)).length).catch(() => 0);
   ps("-Title", "Maya", "-Body", `${MARK} burst a`);
   ps("-Title", "Maya", "-Body", `${MARK} burst b`);
-  say(await until(3000, "burst", async () => (await alerts("burst b")).length).catch(() => false), "one right after another shows too");
+  say((await told("burst a")) === 1 && (await told("burst b")) === 1, "one right after another: both, once each");
+  ps("-Title", "Maya", "-Body", `${MARK} tag a`, "-Tag", "chat");
+  say(await told("tag a"), "one with a tag shows");
+  ps("-Title", "Maya", "-Body", `${MARK} tag b`, "-Tag", "chat");
+  say(await told("tag b"), "and so does the one that takes its place");
+  ps("-Title", "Maya", "-Body", `${MARK} old layout`, "-Layout", "old");
+  say(await told("old layout"), "an older app's layout can be read");
+  // An app Windows was never told about. Windows may refuse it altogether.
+  ps("-Title", "Maya", "-Body", `${MARK} stranger`, "-App", "Aru.Test.Stranger");
+  console.log(`      an app Windows doesn't know: ${(await told("stranger")) ? "shown" : "not shown"}`);
+  // A website's notification, through a real browser.
+  const edge = await chromium.launch({ channel: "msedge", headless: false });
+  try {
+    const web = await edge.newContext({ permissions: ["notifications"] });
+    const page = await web.newPage();
+    await page.route("http://localhost/", (r) => r.fulfill({ contentType: "text/html", body: "<title>Chat</title>" }));
+    await page.goto("http://localhost/");
+    await page.evaluate((body) => void new Notification("Maya", { body }), `${MARK} website`);
+    say(await told("website", 8000), "a website's notification shows");
+    console.log(`      from ${JSON.stringify((await alerts("website"))[0]?.from)}, icon ${(await alerts("website"))[0]?.art ? "yes" : "no"}`);
+  } finally {
+    await edge.close();
+  }
+  const system = (await call("notifs_state")).apps.filter((a) => a.system);
+  say(system.every((a) => !a.shown), `Windows' own notices start hidden (${system.map((a) => a.name).join(", ") || "none here"})`);
 
   ps("-Dnd", "on");
   say(!(await send()), "Do not disturb: nothing shows");

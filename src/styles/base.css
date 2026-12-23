@@ -410,6 +410,43 @@ input[type="range"]::-webkit-slider-thumb {
   color: var(--ink);
 }
 
+.chip .app-face {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 10px;
+}
+.notif-apps {
+  display: grid;
+  gap: 10px;
+}
+
+/* An app's icon, or its first letter */
+.app-face {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 5px;
+  object-fit: contain;
+}
+.app-face.letter {
+  display: grid;
+  place-items: center;
+  background: var(--panel-3);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+.notif-count {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--panel-3);
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
 /* Empty / notice states */
 .empty {
   display: grid;

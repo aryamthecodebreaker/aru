@@ -3569,49 +3569,70 @@ label.ctl-row {
   display: grid;
   gap: 10px;
 }
+.notif-group {
+  padding: 8px 6px 6px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--panel);
+}
+.notif-group > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.notif-group > header .btn {
+  color: var(--ink-3);
+}
+.notif-group > header .btn:hover {
+  color: var(--ink);
+}
+.notif-group > ul {
+  margin: 4px 0 0 22px; /* in line with the app's name */
+  padding: 0;
+  list-style: none;
+}
 .notif {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+}
+.notif + .notif {
+  border-top: 1px solid var(--rule);
 }
 .notif-open {
-  display: flex;
+  display: grid;
   flex: 1;
-  align-items: flex-start;
-  gap: 12px;
+  grid-template-columns: minmax(0, auto) 1fr;
+  align-items: baseline;
+  gap: 2px 8px;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 7px 8px;
   border: 0;
   border-radius: var(--r-1);
   background: transparent;
+  color: inherit;
   text-align: left;
 }
-.notif-open:hover {
+.notif-open:not(:disabled):hover {
   background: var(--panel-2);
-}
-.notif-open > img,
-.notif-open > svg {
-  width: 24px;
-  height: 24px;
-  margin-top: 4px;
-  flex: none;
-  color: var(--ink-3);
-}
-.notif-text {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
 }
 .notif-title {
   font-weight: 500;
 }
+.notif-when {
+  font-size: 12px;
+}
 .notif-body {
   display: -webkit-box;
+  grid-column: 1 / -1;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   color: var(--ink-2);
+}
+.notif-more {
+  margin: 2px 0 2px 22px;
 }
 
 /* ----------------------------------------------------------------- news */

@@ -1559,6 +1559,8 @@ pub struct Alert {
     pub title: String,
     pub body: String,
     pub art: Option<String>,
+    /// The app another app's notification came from.
+    pub from: Option<String>,
 }
 
 /// Whether an alert type is switched on (Settings, Alerts). They all start on.
@@ -1570,6 +1572,10 @@ pub fn alert_on(app: &AppHandle, kind: &str) -> bool {
 
 /// Show a short alert in the pill (if that alert type is switched on).
 pub fn alert(app: &AppHandle, kind: &str, title: impl Into<String>, body: impl Into<String>, art: Option<String>) {
+    alert_from(app, kind, title, body, art, None);
+}
+
+pub fn alert_from(app: &AppHandle, kind: &str, title: impl Into<String>, body: impl Into<String>, art: Option<String>, from: Option<String>) {
     if alert_on(app, kind) {
         if let Some(w) = app.get_webview_window(LABEL) {
             raise(&w);
@@ -1577,7 +1583,7 @@ pub fn alert(app: &AppHandle, kind: &str, title: impl Into<String>, body: impl I
         let _ = app.emit_to(
             LABEL,
             "notch:alert",
-            Alert { kind: kind.into(), title: title.into(), body: body.into(), art },
+            Alert { kind: kind.into(), title: title.into(), body: body.into(), art, from },
         );
     }
 }

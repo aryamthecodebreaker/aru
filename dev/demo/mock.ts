@@ -236,6 +236,12 @@ const newsNow = () => ({ ...NEWS, sources: NEWS.sources.map((x) => ({ ...x })), 
 // Windows notifications: made-up apps and messages.
 const chatApp = { id: "Demo.Chat", name: "Chatter" };
 const filesApp = { id: "Demo.Files", name: "Cloud Files" };
+const demoIcon = (bg: string, path: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${bg}"/><path d="${path}" fill="#fff"/></svg>`)}`;
+const NOTIF_ICONS: Record<string, string> = {
+  "Demo.Chat": demoIcon("#2f9e6e", "M14 16h36a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H30L18 54V44h-4a4 4 0 0 1-4-4V20a4 4 0 0 1 4-4z"),
+  "Demo.Files": demoIcon("#3b6fd4", "M20 46a11 11 0 0 1-1-22 15 15 0 0 1 28-2 12 12 0 0 1-1 24z"),
+};
+const batteryNotice = { id: "Windows.SystemToast.Demo", name: "Power & Battery" };
 const NOTIFS = {
   support: "ok",
   on: !FRESH,
@@ -244,8 +250,9 @@ const NOTIFS = {
     { id: 3, app: chatApp, title: "Maya", body: "Are we still on for eight? I can bring the projector if you book the room.", at: S - 40 },
     { id: 2, app: filesApp, title: "Upload finished", body: "12 files are now in Holiday photos", at: S - 900 },
     { id: 1, app: chatApp, title: "Design team", body: "Leo: new icons are up", at: S - 5400 },
+    { id: 4, app: batteryNotice, title: "Battery saver is on", body: "Some apps may not run in the background", at: S - 7200 },
   ],
-  apps: [{ ...chatApp, shown: true }, { ...filesApp, shown: true }],
+  apps: [{ ...chatApp, shown: true, system: false }, { ...filesApp, shown: true, system: false }, { ...batteryNotice, shown: false, system: true }],
 };
 const notifsNow = () => ({ ...NOTIFS, apps: NOTIFS.apps.map((x) => ({ ...x })), items: NOTIFS.on ? NOTIFS.items.filter((i) => NOTIFS.apps.find((x) => x.id === i.app.id)?.shown) : [] });
 
@@ -307,7 +314,7 @@ const responses: Record<string, (a: any) => unknown> = {
     { name: "Music", id: "demo.music" },
     { name: "Calculator", id: "demo.calc" },
   ],
-  launcher_icon: () => null,
+  launcher_icon: (a: any) => NOTIF_ICONS[a.id] ?? null,
   launcher_open: () => null,
   chrome_profiles: () => [
     { dir: "Default", name: "Alex", email: "alex@example.com", color: "#1a73e8", picture: null },
