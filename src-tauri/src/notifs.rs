@@ -14,6 +14,9 @@
 //! else. It is never saved and never logged. Only the names of the apps that
 //! sent something are kept, for the list of which ones may show.
 
+// The rules are tested on every system, but only Windows has anything to feed them.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use std::collections::HashSet;
 
 use rusqlite::Connection;
@@ -52,7 +55,6 @@ pub struct Item {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
-#[cfg_attr(not(windows), allow(dead_code))]
 pub enum Support {
     Ok,
     /// This system doesn't tell apps when Do not disturb is on.
