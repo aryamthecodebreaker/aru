@@ -112,6 +112,14 @@ try {
   say(!(await send()), "Do not disturb: nothing shows");
   const quiet = await call("notifs_state");
   say(quiet.quiet && quiet.items[0]?.body === `${MARK} ${n}`, "but it waits in the list");
+  // Someone who keeps Do not disturb on reads everything in the list.
+  const before = quiet.items.length;
+  for (const x of ["a", "b", "c"]) ps("-Title", "Maya", "-Body", `${MARK} quiet ${x}`);
+  const listed = await until(5000, "quiet list", async () => {
+    const { items } = await call("notifs_state");
+    return items.length === before + 3 && ["c", "b", "a"].every((x, i) => items[i].body === `${MARK} quiet ${x}`);
+  }).catch(() => false);
+  say(listed && !(await alerts(`${MARK} quiet`)).length, "several during Do not disturb: all in the list, newest first, none on the notch");
   ps("-Dnd", "off");
   say(await send(), "Do not disturb off: they show again");
 
