@@ -3,7 +3,7 @@
 //! Every release on GitHub carries a `latest.json` (version, notes, installer
 //! URL and a minisign signature made with the release key; the public half is
 //! in tauri.conf.json). Aru checks it a minute after starting and then every
-//! two hours (by the wall clock, so sleep doesn't stall it), downloads a newer installer in the background and verifies its
+//! half hour (by the wall clock, so sleep doesn't stall it), downloads a newer installer in the background and verifies its
 //! signature. The update is applied when the user clicks "Update" on the
 //! notch, or by itself once the PC has been idle for 15 minutes: the installer
 //! runs with a small progress bar and starts Aru again.
@@ -28,8 +28,8 @@ use crate::life::log;
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 /// Wall-clock gap between checks. Timed by the clock on the wall, not a
 /// sleeping timer: a laptop that mostly sleeps barely advances a monotonic
-/// timer, so a 6-hour sleep() could take days of use to fire.
-const CHECK_EVERY_SECS: i64 = 2 * 60 * 60;
+/// timer, so a long sleep() could take days of use to fire.
+const CHECK_EVERY_SECS: i64 = 30 * 60;
 /// How often to look at the clock.
 const CLOCK_TICK: Duration = Duration::from_secs(5 * 60);
 const IDLE_TICK: Duration = Duration::from_secs(60);
@@ -152,7 +152,12 @@ pub fn start(app: &AppHandle) {
             let now = chrono::Utc::now().timestamp();
             if due(last, now) {
                 last = now;
-                let task = tauri::async_runtime::spawn(check(a.clone()));
+                let app = a.clone();
+                let task = tauri::async_runtime::spawn(async move {
+                    let pending = app.state::<Pending>();
+                    let guard = pending.begin()?;
+                    check(&app, guard).await
+                });
                 if !matches!(task.await, Ok(Ok(()))) {
                     log("update check didn't finish; trying again later");
                 }
@@ -206,7 +211,11 @@ pub async fn check_now(app: AppHandle) -> Result<Status, String> {
     if cfg!(debug_assertions) {
         return Err("Development builds don't update.".into());
     }
-    check(app.clone()).await?;
+    // The background check may be downloading a new version right now: wait for
+    // it and report what it found, rather than fail.
+    let pending = app.state::<Pending>();
+    let guard = pending.operation.lock().await;
+    check(&app, guard).await?;
     Ok(status(&app))
 }
 
@@ -225,14 +234,14 @@ fn reconcile_manual(known: &mut Option<Manual>, rel: &Manual, current: &str) -> 
     Ok(notify)
 }
 
-async fn check(app: AppHandle) -> Result<(), String> {
+/// `_guard` keeps an install or another check from running meanwhile.
+async fn check(app: &AppHandle, _guard: tokio::sync::MutexGuard<'_, ()>) -> Result<(), String> {
     let st = app.state::<Pending>();
-    let _guard = st.begin()?;
-    if signed(&app).await {
+    if signed(app).await {
         return Ok(());
     }
     // No signed update came through: see if GitHub has a newer release anyway.
-    let Some(rel) = latest_release(&app).await else {
+    let Some(rel) = latest_release(app).await else {
         return Err("Couldn't reach GitHub. Check your connection and try again.".into());
     };
     let current = app.package_info().version.to_string();
@@ -247,10 +256,10 @@ async fn check(app: AppHandle) -> Result<(), String> {
     };
     if notify {
         log(&format!("v{} is out but can't update by itself; asking the user to download it", rel.version));
-        crate::notch::alert(&app, "update", format!("Aru v{} is out", rel.version), "Open the notch and click it to download", None);
+        crate::notch::alert(app, "update", format!("Aru v{} is out", rel.version), "Open the notch and click it to download", None);
     }
     if changed {
-        let _ = app.emit("update:status", status(&app));
+        let _ = app.emit("update:status", status(app));
     }
     Ok(())
 }
