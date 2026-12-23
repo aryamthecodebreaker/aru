@@ -167,9 +167,17 @@ const AI_WORDS: &[&str] = &[
     "sarvam", "replit", "lovable", "v0", "kling", "runway", "x premium", "grok",
 ];
 
+/// Whether a (lowercase) name mentions a brand. Short brands must be whole
+/// words: "numa" is also inside "Hanuman", "kling" inside "Sparkling". Long
+/// ones may be glued to others, as banks print "OPENAICHATGPT".
+fn mentions(name: &str, brand: &str) -> bool {
+    let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    name.match_indices(brand).any(|(i, _)| brand.len() > 5 || (edge(name[..i].chars().next_back()) && edge(name[i + brand.len()..].chars().next())))
+}
+
 pub fn categorize(counterparty: &str, direction: Direction, fallback: &str) -> String {
     let c = counterparty.to_lowercase();
-    if direction == Direction::Out && AI_WORDS.iter().any(|w| c.contains(w)) {
+    if direction == Direction::Out && AI_WORDS.iter().any(|w| mentions(&c, w)) {
         return "AI & software".into();
     }
     fallback.into()
@@ -567,6 +575,16 @@ fn parse_any(e: &Email) -> Option<Parsed> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_ai_names_are_whole_words() {
+        for who in ["Hanuman Stores", "SPARKLING WATER CO", "Rev0lt"] {
+            assert_eq!(categorize(who, Direction::Out, "Payments"), "Payments", "{who}");
+        }
+        for who in ["Numa", "numa.ai", "Vercel v0", "xAI Grok", "OPENAICHATGPT SUBSCR"] {
+            assert_eq!(categorize(who, Direction::Out, "Payments"), "AI & software", "{who}");
+        }
+    }
 
     #[test]
     fn dollar_prefix_selects_currency() {

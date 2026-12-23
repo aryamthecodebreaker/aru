@@ -9,7 +9,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::google::{calendar, gmail, oauth};
 use crate::notch::{self, NotchState, Rect};
-use crate::system::{audio, clipboard, color, controls, convert, font, fx, media, procs, screentime, startup_apps, stats, weather};
+use crate::system::{audio, clipboard, color, controls, convert, devices, font, fx, media, procs, screentime, startup_apps, stats, weather};
 use crate::{claude_stats, db, mail, money, mycal, timers::Timer, usage, vault, AppState};
 
 type R<T> = Result<T, String>;
@@ -56,8 +56,11 @@ pub fn settings_set(app: AppHandle, state: State<AppState>, key: String, value: 
         let _ = app.emit("settings:changed", ("notch.x", ""));
         notch::place(&app)?;
     }
-    if key == "notch.scale" {
+    if key == "notch.scale" || key == crate::screens::KEY {
         notch::place(&app)?;
+    }
+    if key == crate::share::KEY {
+        crate::share::apply(&app);
     }
     if key.starts_with("snippets.") {
         apply_snippets(&state);
@@ -67,6 +70,29 @@ pub fn settings_set(app: AppHandle, state: State<AppState>, key: String, value: 
     }
     let _ = app.emit("settings:changed", (&key, &value));
     Ok(())
+}
+
+/// What Settings offers for the notch's screen and for screen sharing.
+#[derive(Serialize)]
+pub struct ScreensInfo {
+    screens: Vec<crate::screens::Choice>,
+    /// The id of the one the notch is on.
+    current: Option<String>,
+    /// The notch can move to whichever screen the pointer is on.
+    follow_mouse: bool,
+    /// Aru can keep itself out of a shared screen on this system.
+    can_hide: bool,
+}
+
+#[tauri::command(async)]
+pub fn screens_info(app: AppHandle) -> R<ScreensInfo> {
+    let w = app.get_webview_window(notch::LABEL).ok_or("notch window missing")?;
+    Ok(ScreensInfo {
+        screens: crate::screens::choices(&crate::screens::list(&w)),
+        current: notch::current_screen(&app),
+        follow_mouse: crate::screens::can_follow_mouse(),
+        can_hide: crate::share::supported(),
+    })
 }
 
 /// Hand the saved snippets to the keyboard hook (starts or stops it).
@@ -692,6 +718,12 @@ pub fn agents_decide(app: AppHandle, id: u64, allow: bool) -> bool {
     crate::agents::decide(&app, id, allow)
 }
 
+/// Allow this request and keep the rule shown with it.
+#[tauri::command(async)]
+pub fn agents_always(app: AppHandle, id: u64) -> R<bool> {
+    crate::agents::decide_always(&app, id)
+}
+
 #[tauri::command]
 pub fn agents_hand_off(app: AppHandle, id: u64) {
     crate::agents::hand_off(&app, id)
@@ -1048,6 +1080,12 @@ pub fn notch_hover_ack(app: AppHandle) {
     crate::notch::hover_ack(&app);
 }
 
+/// The notch page has drawn its first picture (see start.rs).
+#[tauri::command]
+pub fn notch_drawn() {
+    crate::start::finish("page drawn");
+}
+
 #[tauri::command]
 pub fn notch_panel(app: AppHandle, id: String) {
     crate::notch::set_panel(&app, id);
@@ -1255,6 +1293,12 @@ pub fn startup_apps_settings() -> R<()> {
 pub async fn claude_stats(state: State<'_, AppState>) -> R<claude_stats::ClaudeStats> {
     let db = state.db.lock().map_err(|_| "database busy")?;
     sql(claude_stats::stats(&db, chrono::Local::now().date_naive()))
+}
+
+/// Connected Bluetooth devices that report a battery level.
+#[tauri::command]
+pub async fn bluetooth_devices() -> R<Vec<devices::Device>> {
+    blocking(|| devices::scan().found).await
 }
 
 // --------------------------------------------------------------------- audio

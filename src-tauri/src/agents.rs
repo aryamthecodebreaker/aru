@@ -13,6 +13,8 @@
 //!   SDK hosts the hook runs alongside the host's own prompt and whichever
 //!   answers first applies (code.claude.com/docs/en/hooks, PermissionRequest),
 //!   so the notch offers Allow there too.
+//! - "Always allow" hands Claude Code's own suggested rule back with the
+//!   answer (`always`), after showing what the rule covers.
 //! - Claude's own questions (`AskUserQuestion`) and plans (`ExitPlanMode`)
 //!   come through the same hook. They are answered by handing back the tool's
 //!   input with the answers filled in; a plain "allow" is ignored for them.
@@ -33,12 +35,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::always::{self, Always};
 use crate::notch::alert;
 use crate::judge::{self, Mode, Policy};
 use crate::terminal::{self, Host};
@@ -81,6 +84,11 @@ pub struct Ask {
     pub kind: Kind,
     /// Claude's questions, for "question".
     pub questions: Vec<Question>,
+    /// What "Always allow" would cover. None when it isn't offered.
+    pub always: Option<Always>,
+    /// Which of the session's agents asks; empty for the main one.
+    #[serde(skip)]
+    pub agent: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
@@ -111,7 +119,32 @@ pub struct Choice {
     pub preview: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+impl Ask {
+    /// The board's note while this is what the agent waits for.
+    fn note(&self) -> String {
+        match self.kind {
+            Kind::Tool => format!("Allow {}?", self.tool),
+            Kind::Question => self.detail.clone(),
+            Kind::Plan => "Read its plan".into(),
+        }
+    }
+
+    /// A tool ran with exactly this input, so this request was answered.
+    fn settled_by(&self, ev: &Value) -> bool {
+        ev.get("tool_name").and_then(Value::as_str) == Some(&self.tool)
+            && card(&self.tool, ev.get("tool_input").unwrap_or(&Value::Null)).is_some_and(|(_, full, questions)| full == self.full && questions == self.questions)
+    }
+}
+
+/// Where Claude Code writes a session down, and when its turn began. The one
+/// place that tells of a turn stopped with Esc: no hook runs for that.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Transcript {
+    path: PathBuf,
+    turn: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Agent {
     pub id: String,
     /// "claude", "codex", "antigravity", "t3code" or "zcode".
@@ -129,11 +162,64 @@ pub struct Agent {
     pub since: i64,
     pub updated: i64,
     pub ask: Option<Ask>,
+    /// More requests from the same session, oldest first: agents it started
+    /// can each ask at once. The notch shows one at a time.
+    #[serde(skip)]
+    pub queued: Vec<Ask>,
     /// What "Show ..." brings forward: "terminal", "app" or "window". None
     /// when Aru doesn't know where the agent runs.
     pub place: Option<&'static str>,
     #[serde(skip)]
     pub host: Option<Host>,
+    #[serde(skip)]
+    pub transcript: Option<Transcript>,
+}
+
+impl Agent {
+    fn set(&mut self, state: &str, note: Option<String>, at: i64) {
+        if self.state != state {
+            self.state = state.into();
+            self.since = at;
+        }
+        self.note = note;
+    }
+
+    /// Show a request, or line it up behind another agent's. One agent asks
+    /// one thing at a time, so its own earlier request is over: Claude Code
+    /// leaves the hook running when it's answered in the terminal.
+    fn add_ask(&mut self, ask: Ask, at: i64) {
+        self.queued.retain(|k| k.agent != ask.agent);
+        self.ask.take_if(|k| k.agent == ask.agent);
+        self.queued.push(ask);
+        self.next_ask(at);
+    }
+
+    /// Bring the next request forward once the shown one is over. One that
+    /// can still be answered here goes before one that can't.
+    fn next_ask(&mut self, at: i64) {
+        if self.ask.as_ref().is_some_and(|k| k.can_answer) {
+            return;
+        }
+        let next = match self.queued.iter().position(|k| k.can_answer) {
+            Some(i) => i,
+            None if self.ask.is_none() && !self.queued.is_empty() => 0,
+            None => return,
+        };
+        let next = self.queued.remove(next);
+        self.set("waiting", Some(next.note()), at);
+        self.since = next.at;
+        self.queued.extend(self.ask.replace(next));
+    }
+
+    /// Forget the requests that are over. True when none is left.
+    fn drop_asks(&mut self, over: impl Fn(&Ask) -> bool, at: i64) -> bool {
+        self.queued.retain(|k| !over(k));
+        if self.ask.as_ref().is_some_and(&over) {
+            self.ask = None;
+        }
+        self.next_ask(at);
+        self.ask.is_none()
+    }
 }
 
 /// A permission request the notch can still answer.
@@ -142,6 +228,9 @@ struct Waiting {
     kind: Kind,
     /// The tool's input as it came, to hand back with the answers in it.
     input: Value,
+    /// The rule to hand back for "Always allow", as Claude Code sent it.
+    /// Only there when the user was shown what it covers.
+    rule: Option<Value>,
 }
 
 #[derive(Default)]
@@ -331,42 +420,47 @@ fn apply_for(map: &mut HashMap<String, Agent>, tool: &str, ev: &Value, at: i64) 
         project: project_of(&cwd),
         cwd: cwd.clone(),
         state: "ready".into(),
-        prompt: None,
-        note: None,
         started: at,
         since: at,
         updated: at,
-        ask: None,
-        place: None,
-        host: None,
+        ..Agent::default()
     });
     if !cwd.is_empty() && cwd != a.cwd {
         a.project = project_of(&cwd);
         a.cwd = cwd;
     }
     a.updated = at;
-    let set = |a: &mut Agent, state: &str, note: Option<String>| {
-        if a.state != state {
-            a.state = state.into();
-            a.since = at;
-        }
-        a.note = note;
-    };
+    if let Some(path) = ev.get("transcript_path").and_then(Value::as_str).filter(|p| !p.is_empty()) {
+        let turn = a.transcript.as_ref().filter(|_| name != "UserPromptSubmit").map_or(at, |t| t.turn);
+        a.transcript = Some(Transcript { path: path.into(), turn });
+    }
+    // A turn starting or ending settles what the main agent asked. Agents it
+    // left running in the background can still be asking.
+    let main_over = |k: &Ask| k.agent.is_empty() || !k.can_answer;
     match name {
         "SessionStart" => {
             if a.state != "working" {
-                set(a, "ready", None);
+                a.set("ready", None, at);
             }
         }
         "UserPromptSubmit" => {
-            a.prompt = ev.get("prompt").and_then(Value::as_str).map(|p| first_line(p, 120)).filter(|p| !p.is_empty());
-            a.ask = None;
-            set(a, "working", None);
+            // An agent in the background finishing also starts a turn. It
+            // isn't something the user asked for.
+            let prompt = ev.get("prompt").and_then(Value::as_str).unwrap_or("");
+            if !prompt.trim_start().starts_with("<task-notification>") {
+                a.prompt = Some(first_line(prompt, 120)).filter(|p| !p.is_empty());
+            }
+            if a.drop_asks(main_over, at) {
+                a.set("working", None, at);
+            }
         }
         "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "SubagentStart" | "SubagentStop" => {
-            // Any tool activity means a pending question was answered.
-            a.ask = None;
-            set(a, "working", None);
+            // Tool activity means what was asked outside the notch is
+            // answered. A request the notch still holds stays: this can be
+            // late news of the tool before it, or another of its agents.
+            if a.drop_asks(|k| !k.can_answer || k.settled_by(ev), at) {
+                a.set("working", None, at);
+            }
         }
         "Notification" => {
             let kind = ev.get("notification_type").and_then(Value::as_str).unwrap_or("");
@@ -378,32 +472,97 @@ fn apply_for(map: &mut HashMap<String, Agent>, tool: &str, ev: &Value, at: i64) 
                         return None;
                     }
                     let fresh = a.state != "waiting";
-                    set(a, "waiting", msg.clone());
+                    a.set("waiting", msg.clone(), at);
                     if fresh {
                         return Some((format!("Claude needs you · {}", a.project), msg.unwrap_or_else(|| "Waiting for your answer".into())));
                     }
                 }
-                // idle_prompt: done and waiting for the next prompt; already "done".
+                // Waiting for the next prompt. Mostly it's "done" already;
+                // still "working" means the end of the turn was missed.
+                "idle_prompt" if a.state == "working" => a.set("ready", None, at),
                 _ => {}
             }
         }
         "Stop" => {
-            a.ask = None;
+            if !a.drop_asks(main_over, at) {
+                return None;
+            }
             let was_working = a.state == "working" || a.state == "waiting";
-            set(a, "done", None);
+            a.set("done", None, at);
             if was_working {
                 return Some((format!("Claude finished · {}", a.project), a.prompt.clone().unwrap_or_else(|| "Your Claude Code turn is done".into())));
             }
         }
         "StopFailure" => {
-            a.ask = None;
+            let quiet = a.drop_asks(main_over, at);
             let err = ev.get("error").and_then(Value::as_str).unwrap_or("error").replace('_', " ");
-            set(a, "failed", Some(err.clone()));
+            if quiet {
+                a.set("failed", Some(err.clone()), at);
+            }
             return Some((format!("Claude stopped · {}", a.project), format!("It hit an error: {err}")));
         }
         _ => {}
     }
     None
+}
+
+/// Whether the last thing in a Claude Code transcript is the user stopping
+/// the turn that began at `turn`.
+fn interrupted(tail: &str, turn: i64) -> bool {
+    for line in tail.lines().rev() {
+        if !line.contains("\"type\":\"user\"") && !line.contains("\"type\":\"assistant\"") {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let kind = v.get("type").and_then(Value::as_str);
+        if !matches!(kind, Some("user" | "assistant")) || v.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        let said = v.pointer("/message/content/0/text").or_else(|| v.pointer("/message/content")).and_then(Value::as_str);
+        return kind == Some("user")
+            && said.is_some_and(|t| t.starts_with("[Request interrupted by user"))
+            && v.get("timestamp").and_then(crate::usage::epoch_of).is_some_and(|t| t >= turn);
+    }
+    false
+}
+
+/// Catch what Claude Code's hooks don't tell: a turn stopped with Esc, and a
+/// session whose process is gone without a goodbye (killed, or a crash).
+/// `read` is when each transcript was last looked at. True when a row changed.
+fn catch_up(map: &Mutex<HashMap<String, Agent>>, read: &mut HashMap<String, SystemTime>, at: i64) -> bool {
+    let hosts: Vec<(String, Host)> = lock(map).values().filter_map(|a| Some((a.id.clone(), a.host?))).collect();
+    let dead = terminal::ended(hosts);
+    let busy: Vec<(String, Transcript)> =
+        lock(map).values().filter(|a| matches!(a.state.as_str(), "working" | "waiting")).filter_map(|a| Some((a.id.clone(), a.transcript.clone()?))).collect();
+    read.retain(|id, _| busy.iter().any(|(b, _)| b == id));
+    let stopped: Vec<(String, Transcript)> = busy
+        .into_iter()
+        .filter(|(id, t)| {
+            let Ok(saved) = fs::metadata(&t.path).and_then(|m| m.modified()) else { return false };
+            read.insert(id.clone(), saved) != Some(saved) && interrupted(&crate::usage::tail(&t.path, 256 * 1024), t.turn)
+        })
+        .collect();
+    if dead.is_empty() && stopped.is_empty() {
+        return false;
+    }
+    let mut m = lock(map);
+    for (id, host) in dead {
+        // Unless it was picked up again somewhere else meanwhile.
+        if m.get(&id).is_some_and(|a| a.host == Some(host)) {
+            m.remove(&id);
+        }
+    }
+    for (id, t) in stopped {
+        if let Some(a) = m.get_mut(&id).filter(|a| a.transcript.as_ref() == Some(&t)) {
+            if a.drop_asks(|k| !k.can_answer, at) {
+                a.set("ready", None, at);
+            } else {
+                // Its hook is still hanging up: look again next time.
+                read.remove(&id);
+            }
+        }
+    }
+    true
 }
 
 /// Every live agent of the apps the user tracks, Claude first, newest
@@ -446,7 +605,7 @@ fn merge_codex(logs: Vec<Agent>, mut hooked: HashMap<String, Agent>, at: i64) ->
             a.place = h.place;
             a.host = h.host;
             // A turn that ended after the request answered it in Codex.
-            if h.ask.as_ref().is_some_and(|k| !(a.state == "done" && a.since >= k.at)) {
+            if h.ask.as_ref().is_some_and(|k| !(a.state != "working" && a.since >= k.at)) {
                 a.state = h.state;
                 a.note = h.note;
                 a.since = h.since;
@@ -514,8 +673,9 @@ impl Who {
 fn with_ask(id: u64, f: impl Fn(Who, &mut Ask)) {
     for who in [Who::Claude, Who::Codex] {
         for a in lock(who.map()).values_mut() {
-            if let Some(ask) = a.ask.as_mut().filter(|k| k.id == id) {
+            if let Some(ask) = a.ask.iter_mut().chain(&mut a.queued).find(|k| k.id == id) {
                 f(who, ask);
+                a.next_ask(now());
             }
         }
     }
@@ -549,6 +709,17 @@ fn take(id: u64, kinds: &[Kind]) -> Option<Waiting> {
 /// The user clicked Allow or Deny.
 pub fn decide(app: &AppHandle, id: u64, allow: bool) -> bool {
     deliver(app, id, take(id, &[Kind::Tool]), decision_json(allow))
+}
+
+/// The user read what "Always allow" covers and clicked it: allow this
+/// request and have Claude Code keep the rule.
+pub fn decide_always(app: &AppHandle, id: u64) -> Result<bool, String> {
+    let rule = match lock(&hub().waiting).get(&id) {
+        Some(w) => Some(w.rule.clone().ok_or("This request can only be allowed once.")?),
+        None => None,
+    };
+    let body = rule.map(always_json).unwrap_or_default();
+    Ok(deliver(app, id, take(id, &[Kind::Tool]), body))
 }
 
 /// The user answered Claude's questions: the chosen labels, or their own
@@ -792,20 +963,19 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
     }
     let hold = if kind == Kind::Tool { hold_secs(app) } else { hold_secs(app).max(READING_HOLD) };
     let (tx, rx) = mpsc::channel();
-    lock(&hub().waiting).insert(id, Waiting { tx, kind, input: input.clone() });
+    // Codex has no such rules, and what the Judge would block isn't offered.
+    let suggested = ev.get("permission_suggestions").filter(|_| {
+        who == Who::Claude && kind == Kind::Tool && advice.is_none_or(|d| d.verdict != judge::Verdict::Block)
+    });
+    let always = always::read(suggested);
+    let rule = always.as_ref().and(suggested).cloned();
+    lock(&hub().waiting).insert(id, Waiting { tx, kind, input: input.clone(), rule });
     let project = {
         let mut m = lock(who.map());
         apply_for(&mut m, &who.name().to_lowercase(), &serde_json::json!({ "session_id": sid, "hook_event_name": "PreToolUse", "cwd": ev.get("cwd") }), at);
         let a = m.get_mut(&sid).expect("just inserted");
-        a.state = "waiting".into();
-        a.since = at;
-        a.note = Some(match kind {
-            Kind::Tool => format!("Allow {tool}?"),
-            Kind::Question => detail.clone(),
-            Kind::Plan => "Read its plan".into(),
-        });
         settle_place(a, who, entry, from);
-        a.ask = Some(Ask {
+        let ask = Ask {
             id,
             tool: tool.clone(),
             detail: detail.clone(),
@@ -817,7 +987,10 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
             judge: advice,
             kind,
             questions,
-        });
+            always,
+            agent: ev.get("agent_id").and_then(Value::as_str).unwrap_or("").to_string(),
+        };
+        a.add_ask(ask, at);
         a.project.clone()
     };
     changed(app);
@@ -848,9 +1021,10 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
     lock(&hub().waiting).remove(&id);
     let _ = stream.set_nonblocking(false);
 
-    // Claude Code stops the hook when its own prompt is answered, so for a
-    // question or a plan "gone" means it's settled, not that it went wrong.
-    let answered_there = matches!(end, End::Gone) && kind != Kind::Tool;
+    // Claude Code stops the hook when its own prompt is dismissed (and a
+    // question or plan when it's answered there), so "gone" means it's
+    // settled, not that it went wrong. Codex asks only after the hook.
+    let answered_there = matches!(end, End::Gone) && who == Who::Claude;
     let (delivered, why) = match end {
         End::Answer(answer, done) => {
             respond(stream, "200 OK", &answer);
@@ -871,23 +1045,20 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
     {
         let mut m = lock(who.map());
         if let Some(a) = m.get_mut(&sid) {
-            // Only this request's card changes: a newer request from the
-            // same session keeps its own.
-            let mine = a.ask.as_ref().is_some_and(|k| k.id == id);
-            if delivered && mine {
-                a.ask = None;
-                a.note = None;
-                a.state = "working".into();
-                a.since = now();
-            } else if answered_there && mine {
-                // If it goes on working, its next event says so.
-                a.ask = None;
-                a.note = None;
-                a.state = "ready".into();
-                a.since = now();
-            } else if let Some(k) = a.ask.as_mut().filter(|k| k.id == id) {
+            // Only this request changes: others from the same session stay.
+            let at = now();
+            if delivered || answered_there {
+                let mine = a.ask.as_ref().is_some_and(|k| k.id == id);
+                if a.drop_asks(|k| k.id == id, at) && mine {
+                    // After its own question or plan it may also have been
+                    // told to stop. If it goes on, its next event says so.
+                    a.set(if delivered || kind == Kind::Tool { "working" } else { "ready" }, None, at);
+                    a.since = at;
+                }
+            } else if let Some(k) = a.ask.iter_mut().chain(&mut a.queued).find(|k| k.id == id) {
                 k.can_answer = false;
                 k.why = why;
+                a.next_ask(at);
             }
         }
     }
@@ -916,6 +1087,10 @@ fn decision_message(allow: bool, reason: &str) -> String {
         serde_json::json!({ "behavior": "deny", "message": reason })
     };
     serde_json::json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } }).to_string()
+}
+
+fn always_json(rule: Value) -> String {
+    serde_json::json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": { "behavior": "allow", "updatedPermissions": rule } } }).to_string()
 }
 
 fn allow_with(input: Value, permissions: Option<Value>) -> String {
@@ -1172,18 +1347,21 @@ fn only_mine(path: &Path) {
 
 pub fn start(app: &AppHandle) {
     // Codex, Antigravity, T3 Code and ZCode: poll their logs and databases.
+    // For Claude Code, only what its hooks don't tell.
     // Started first and on its own, so they still show up when the hook
     // port below can't be opened.
     {
         let app = app.clone();
+        let mut read = HashMap::new();
         std::thread::Builder::new()
             .name("aru-agents-poll".into())
             .spawn(move || loop {
                 crate::life::guarded(|| {
+                    let caught = catch_up(&hub().claude, &mut read, now());
                     // Switched off in Settings: don't read its logs at all.
                     let fresh = if crate::features::on(&app, crate::features::CODEX) { crate::usage::codex_live(now()) } else { Vec::new() };
                     let apps = crate::agent_apps::live(now(), |tool| crate::features::on(&app, &crate::features::agent(tool)));
-                    let differs = *lock(&hub().codex) != fresh || *lock(&hub().apps) != apps;
+                    let differs = caught || *lock(&hub().codex) != fresh || *lock(&hub().apps) != apps;
                     if differs {
                         *lock(&hub().codex) = fresh;
                         *lock(&hub().apps) = apps;
@@ -1317,7 +1495,7 @@ pub fn read_response(stream: &mut impl Read) -> Option<String> {
 
 /// Events the notch listens to. All run in the background except the
 /// permission request, which is the one that waits for an answer.
-const EVENTS: [&str; 6] = ["SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop", "SessionEnd"];
+const EVENTS: [&str; 8] = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "StopFailure", "SessionEnd"];
 
 /// One hook command of Aru's (current, or the old stops log).
 fn is_ours(hook: &Value) -> bool {
@@ -1481,9 +1659,118 @@ mod tests {
         let mut m = HashMap::new();
         apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "go" })), 1);
         assert!(apply(&mut m, &ev("Notification", json!({ "notification_type": "idle_prompt" })), 2).is_none());
+        // Waiting for a prompt while "working": the turn's end was missed.
+        assert_eq!(m["s1"].state, "ready");
         let n = apply(&mut m, &ev("StopFailure", json!({ "error": "rate_limit" })), 3).unwrap();
         assert!(n.1.contains("rate limit"));
         assert_eq!(m["s1"].state, "failed");
+    }
+
+    fn ask(id: u64, tool: &str, input: &Value) -> Ask {
+        let (kind, full, questions) = card(tool, input).unwrap();
+        Ask { id, tool: tool.into(), detail: describe(tool, input), at: id as i64, full, until: 99, can_answer: true, why: None, judge: None, kind, questions, always: None, agent: format!("a{id}") }
+    }
+
+    #[test]
+    fn late_news_does_not_wipe_a_new_request() {
+        let mut m = HashMap::new();
+        apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "go" })), 1);
+        // Claude asks for the second edit while the first one's news is on its way.
+        let (first, second) = (json!({ "file_path": "a.rs", "old_string": "1", "new_string": "2" }), json!({ "file_path": "a.rs", "old_string": "3", "new_string": "4" }));
+        m.get_mut("s1").unwrap().add_ask(ask(1, "Edit", &second), 2);
+        apply(&mut m, &ev("PostToolUse", json!({ "tool_name": "Edit", "tool_input": first })), 3);
+        assert_eq!((m["s1"].state.as_str(), m["s1"].ask.is_some()), ("waiting", true));
+        // Its own news means it was answered elsewhere.
+        apply(&mut m, &ev("PostToolUseFailure", json!({ "tool_name": "Edit", "tool_input": second })), 4);
+        assert_eq!((m["s1"].state.as_str(), m["s1"].ask.is_some()), ("working", false));
+        // One the notch can't answer any more ends with the next tool.
+        let mut old = ask(2, "Bash", &json!({ "command": "ls" }));
+        old.can_answer = false;
+        m.get_mut("s1").unwrap().add_ask(old, 5);
+        apply(&mut m, &ev("PostToolUse", json!({ "tool_name": "Read", "tool_input": {} })), 6);
+        assert!(m["s1"].ask.is_none());
+    }
+
+    #[test]
+    fn requests_from_one_session_wait_in_line() {
+        let mut m = HashMap::new();
+        apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "go" })), 1);
+        let a = m.get_mut("s1").unwrap();
+        for (id, cmd) in [(1, "one"), (2, "two"), (3, "three")] {
+            a.add_ask(ask(id, "Bash", &json!({ "command": cmd })), id as i64);
+        }
+        let shown = |a: &Agent| a.ask.as_ref().map(|k| k.id);
+        assert_eq!(shown(a), Some(1));
+        // The second ends behind the scenes, the first is answered.
+        assert!(!a.drop_asks(|k| k.id == 2, 5));
+        assert_eq!(shown(a), Some(1));
+        assert!(!a.drop_asks(|k| k.id == 1, 6));
+        assert_eq!((shown(a), a.state.as_str(), a.note.as_deref()), (Some(3), "waiting", Some("Allow Bash?")));
+        // One that can still be answered goes before one that ran out.
+        a.ask.as_mut().unwrap().can_answer = false;
+        a.add_ask(ask(4, "Bash", &json!({ "command": "four" })), 7);
+        assert_eq!(shown(a), Some(4));
+        assert!(!a.drop_asks(|k| k.id == 4, 8));
+        assert_eq!(shown(a), Some(3));
+        assert!(a.drop_asks(|k| k.id == 3, 9));
+        // The same agent asking again means the first was answered.
+        a.add_ask(ask(6, "Bash", &json!({ "command": "six" })), 10);
+        a.add_ask(Ask { id: 7, ..ask(6, "Bash", &json!({ "command": "seven" })) }, 10);
+        assert_eq!((shown(a), a.queued.len()), (Some(7), 0));
+        assert!(a.drop_asks(|k| k.id == 7, 10));
+        // The turn's end waits for an agent in the background that still asks.
+        a.add_ask(ask(5, "Bash", &json!({ "command": "five" })), 10);
+        assert!(apply(&mut m, &ev("Stop", json!({})), 11).is_none());
+        assert_eq!(m["s1"].state, "waiting");
+        // Another one finishing starts a turn, which isn't the user's.
+        apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "<task-notification>\n<task-id>a73c</task-id>" })), 12);
+        assert_eq!((m["s1"].state.as_str(), m["s1"].ask.is_some(), m["s1"].prompt.as_deref()), ("waiting", true, Some("go")));
+        // The main agent's own request ends with its turn.
+        let a = m.get_mut("s1").unwrap();
+        assert!(a.drop_asks(|_| true, 13));
+        a.add_ask(Ask { agent: String::new(), ..ask(8, "Bash", &json!({ "command": "eight" })) }, 13);
+        assert!(apply(&mut m, &ev("Stop", json!({})), 14).is_some());
+        assert!(m["s1"].ask.is_none());
+    }
+
+    #[test]
+    fn a_turn_stopped_with_esc_is_not_working() {
+        // As Claude Code 2.1.357 writes it, with its own lines after it.
+        let stop = r#"{"isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]},"timestamp":"2026-12-23T09:41:53.522Z"}"#;
+        let rest = r#"{"type":"mode","mode":"normal"}"#;
+        let at = chrono::DateTime::parse_from_rfc3339("2026-12-23T09:41:53Z").unwrap().timestamp();
+        let text = format!("{stop}\n{rest}\n");
+        assert!(interrupted(&text, at - 30));
+        // Left over from the turn before.
+        assert!(!interrupted(&text, at + 1));
+        let on = r#"{"isSidechain":false,"type":"user","message":{"role":"user","content":"go on"},"timestamp":"2026-12-23T09:42:00Z"}"#;
+        assert!(!interrupted(&format!("{text}{on}"), at - 30));
+
+        let path = std::env::temp_dir().join(format!("aru-transcript-{}.jsonl", std::process::id()));
+        fs::write(&path, &text).unwrap();
+        let mut m = HashMap::new();
+        apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "go", "transcript_path": path })), at - 30);
+        apply(&mut m, &ev("PostToolUse", json!({ "transcript_path": path })), at - 5);
+        let (m, mut read) = (Mutex::new(m), HashMap::new());
+        assert!(catch_up(&m, &mut read, at + 2));
+        assert_eq!(lock(&m)["s1"].state, "ready");
+        assert!(!catch_up(&m, &mut read, at + 6));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_session_whose_process_died_goes_away() {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap()).arg("--list").stdout(std::process::Stdio::null()).spawn().unwrap();
+        let gone = Host { pid: child.id(), started: 1 };
+        child.wait().unwrap();
+        let mut m = HashMap::new();
+        apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "go" })), 1);
+        let m = Mutex::new(m);
+        // Not known where it runs: nothing to go by.
+        assert!(!catch_up(&m, &mut HashMap::new(), 2));
+        lock(&m).get_mut("s1").unwrap().host = Some(gone);
+        assert!(catch_up(&m, &mut HashMap::new(), 3));
+        assert!(lock(&m).is_empty());
     }
 
     #[test]
@@ -1632,6 +1919,13 @@ mod tests {
     }
 
     #[test]
+    fn always_allow_hands_back_the_rule_as_it_came() {
+        let rule = serde_json::json!([{ "type": "addRules", "rules": [{ "toolName": "Bash", "ruleContent": "npm test *" }], "behavior": "allow", "destination": "localSettings" }]);
+        let v: Value = serde_json::from_str(&always_json(rule.clone())).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["decision"], serde_json::json!({ "behavior": "allow", "updatedPermissions": rule }));
+    }
+
+    #[test]
     fn no_ack_means_not_delivered() {
         // The hook was killed (Claude Code gave up): nothing comes back.
         let (mut srv, cli) = pair();
@@ -1745,7 +2039,7 @@ mod tests {
         // A request shows as "needs you" until Codex's turn ends after it.
         let a = hooked.get_mut("c1").unwrap();
         a.state = "waiting".into();
-        a.ask = Some(Ask { id: 1, tool: "Bash".into(), detail: "ls".into(), at: 110, full: "ls".into(), until: 155, can_answer: true, why: None, judge: None, kind: Kind::Tool, questions: vec![] });
+        a.ask = Some(Ask { id: 1, tool: "Bash".into(), detail: "ls".into(), at: 110, full: "ls".into(), until: 155, can_answer: true, why: None, judge: None, kind: Kind::Tool, questions: vec![], always: None, agent: String::new() });
         assert_eq!(row(&log, &hooked)[0].state, "waiting");
         log.state = "done".into();
         log.since = 105;

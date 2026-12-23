@@ -273,6 +273,27 @@ await scenario("update-status", "w=notch&fixture=update-status", async (page) =>
   return "";
 });
 
+// A volume or brightness change shows on the closed pill for a moment, without
+// growing it or losing the ticker's place, then the readings come back.
+await scenario("levels", "w=notch", async (page) => {
+  const face = page.locator(".pill-face.level-face");
+  const send = (l) => page.evaluate((x) => window.__aruEmit("notch:level", x), l);
+  await send({ kind: "volume", value: 62, muted: false });
+  await face.waitFor({ timeout: 2500 });
+  if ((await page.getByRole("meter", { name: "Volume" }).getAttribute("aria-valuenow")) !== "62") return "wrong volume";
+  if ((await page.locator(".shell").getAttribute("class")).includes("peek")) return "the pill grew";
+  await page.screenshot({ path: `${OUT}/level-volume.png` });
+  await page.clock.runFor(1000);
+  await send({ kind: "brightness", value: 40, muted: false });
+  await page.getByRole("meter", { name: "Screen brightness" }).waitFor({ timeout: 2500 });
+  await page.clock.runFor(1000);
+  if (!(await face.count())) return "a new change didn't keep it up";
+  await page.clock.runFor(1000);
+  await face.waitFor({ state: "detached", timeout: 2500 });
+  await page.locator(".pill-led").waitFor({ timeout: 2500 });
+  return "";
+});
+
 // The mock consumes the package on install failure, just like the native updater.
 await scenario("update-retry", "w=notch&fixture=update-retry", async (page) => {
   await openBoard(page);
@@ -540,6 +561,31 @@ await scenario("P03-questions-and-plans", "w=notch&fixture=questions", async (pa
   await codex.waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Show terminal for website" }).click();
   if ((await page.evaluate(() => window.__aruShown)) !== "a1") return "Show didn't ask for the right session";
+  return "";
+});
+
+// P04: "Always allow" says what it covers first, can be backed out of, and is
+// only there when Claude Code suggested a rule.
+await scenario("P04-always-allow", "w=notch", async (page) => {
+  await openBoard(page, "Agents");
+  const ask = page.getByRole("region", { name: /website asks for permission/ });
+  await ask.getByRole("button", { name: "Always allow…" }).click();
+  const step = ask.getByRole("group", { name: "Always allow" });
+  if (!/starts with npm run\b[\s\S]*starts with npx lighthouse[\s\S]*In this project/.test(await step.innerText())) return `doesn't say what it covers: ${await step.innerText()}`;
+  if (await page.evaluate(() => window.__aruAnswered)) return "sent before it was confirmed";
+  await step.getByRole("button", { name: "Back" }).click();
+  if (!(await ask.getByRole("button", { name: "Allow once" }).count())) return "Back doesn't bring Allow once back";
+  await ask.getByRole("button", { name: "Always allow…" }).click();
+  await step.getByRole("button", { name: "Always allow" }).click();
+  await ask.waitFor({ state: "detached" });
+  const sent = await page.evaluate(() => JSON.stringify(window.__aruAnswered));
+  if (sent !== '{"id":1,"always":true}') return `wrong answer sent: ${sent}`;
+  return "";
+});
+await scenario("P04-no-always-allow", "w=notch&fixture=undelivered", async (page) => {
+  await openBoard(page, "Agents");
+  const ask = page.getByRole("region", { name: /aru asks for permission/ });
+  if (await ask.getByRole("button", { name: /Always allow/ }).count()) return "offered without a rule from Claude Code";
   return "";
 });
 

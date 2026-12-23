@@ -2,6 +2,8 @@
 
 pub mod parsers;
 
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
@@ -60,20 +62,60 @@ pub fn insert(conn: &Connection, account: &str, msg_id: &str, date: i64, subject
 
 /// A wallet debit (e.g. FamApp "paid ₹1950 to Google Play") is the same money
 /// as a merchant receipt for the same amount within 36 hours. Keep the
-/// receipt (it names what was bought) and hide the wallet line.
+/// receipt (it names what was bought) and hide the wallet line. One receipt
+/// stands for one payment, so it hides at most one line of each app or bank:
+/// the nearest in time. Worked out afresh each time, as mail arrives in any
+/// order. Returns how many lines changed.
 pub fn link_duplicates(conn: &Connection) -> rusqlite::Result<usize> {
-    conn.execute(
-        "UPDATE transactions SET hidden = 1
-         WHERE kind = 'wallet' AND direction = 'out' AND hidden = 0 AND overridden = 0
-           AND EXISTS (
-             SELECT 1 FROM transactions r
-             WHERE r.kind = 'receipt' AND r.direction = 'out'
-               AND r.amount_minor = transactions.amount_minor
-               AND r.currency = transactions.currency
-               AND ABS(r.date - transactions.date) <= 129600
-           )",
-        [],
-    )
+    const NEAR: i64 = 36 * 3600;
+    let pairs: Vec<(i64, i64, String)> = conn
+        .prepare(
+            "SELECT w.id, r.id, w.source FROM transactions w JOIN transactions r
+               ON r.kind = 'receipt' AND r.direction = 'out' AND r.amount_minor = w.amount_minor
+              AND r.currency = w.currency AND ABS(r.date - w.date) <= ?1
+             WHERE w.kind = 'wallet' AND w.direction = 'out' AND w.overridden = 0
+             ORDER BY ABS(r.date - w.date), w.id, r.id",
+        )?
+        .query_map([NEAR], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let (mut lines, mut used) = (HashSet::new(), HashSet::new());
+    for (line, receipt, source) in pairs {
+        if !lines.contains(&line) && used.insert((receipt, source)) {
+            lines.insert(line);
+        }
+    }
+    let were: Vec<(i64, bool)> = conn
+        .prepare("SELECT id, hidden FROM transactions WHERE kind = 'wallet' AND direction = 'out' AND overridden = 0")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut changed = 0;
+    for (id, hidden) in were {
+        if hidden != lines.contains(&id) {
+            changed += conn.execute("UPDATE transactions SET hidden = ?2 WHERE id = ?1", params![id, !hidden])?;
+        }
+    }
+    Ok(changed)
+}
+
+/// Rows filed under "AI & software" by a name that only looked like one
+/// ("Hanuman" has "numa" in it, before 0.3.22). The user's own choices stay.
+fn refile_ai(conn: &Connection) -> rusqlite::Result<()> {
+    let rows: Vec<(i64, String, String, String)> = conn
+        .prepare("SELECT id, counterparty, kind, source FROM transactions WHERE category = 'AI & software' AND direction = 'out' AND overridden = 0")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, who, kind, source) in rows {
+        let otherwise = match (kind.as_str(), source.as_str()) {
+            ("wallet", _) => "Payments",
+            (_, "Google Play") => "Apps & subscriptions",
+            _ => "Shopping",
+        };
+        let category = parsers::categorize(&who, parsers::Direction::Out, otherwise);
+        if category == otherwise {
+            conn.execute("UPDATE transactions SET category = ?2 WHERE id = ?1", params![id, category])?;
+        }
+    }
+    Ok(())
 }
 
 fn row_to_txn(r: &rusqlite::Row) -> rusqlite::Result<Txn> {
@@ -402,6 +444,7 @@ pub async fn sync(state: &AppState, account: &str) -> Result<SyncResult, String>
         let _ = db.execute("INSERT OR IGNORE INTO money_seen(msg_id) VALUES (?1)", [&m.id]);
     }
     let _ = link_duplicates(&db);
+    let _ = refile_ai(&db);
     if got.complete {
         let _ = crate::db::set_setting(&db, &key, &started.to_string());
     }
@@ -444,6 +487,39 @@ mod tests {
         assert_eq!(link_duplicates(&c).unwrap(), 1);
         let s = summary(&c, 0, i64::MAX).unwrap();
         assert_eq!(s.totals, vec![Totals { currency: "INR".into(), income_minor: 75_000, spent_minor: 195_000 }]);
+    }
+
+    #[test]
+    fn one_receipt_hides_one_payment() {
+        let c = conn();
+        let day = 1_795_452_648;
+        let pay = |id: &str, at: i64, source: &'static str| insert(&c, "a", id, at, "", &Parsed { source, ..txn(50_000, Direction::Out, "Shop", Kind::Wallet, None) }).unwrap();
+        // Two equal payments a few hours apart; the bank tells of the second too.
+        pay("m1", day, "FamApp");
+        pay("m2", day + 7200, "FamApp");
+        pay("m3", day + 7210, "HDFC Bank");
+        insert(&c, "a", "r1", day + 7300, "", &txn(50_000, Direction::Out, "Shop", Kind::Receipt, None)).unwrap();
+        // As older versions left it: the first one hidden too.
+        c.execute("UPDATE transactions SET hidden = 1 WHERE msg_id = 'm1'", []).unwrap();
+        assert_eq!(link_duplicates(&c).unwrap(), 3);
+        assert_eq!(link_duplicates(&c).unwrap(), 0);
+        assert_eq!(summary(&c, 0, i64::MAX).unwrap().totals[0].spent_minor, 100_000);
+        // The other receipt arrives: both are paired.
+        insert(&c, "a", "r2", day + 60, "", &txn(50_000, Direction::Out, "Shop", Kind::Receipt, None)).unwrap();
+        assert_eq!(link_duplicates(&c).unwrap(), 1);
+        assert_eq!(summary(&c, 0, i64::MAX).unwrap().totals[0].spent_minor, 100_000);
+    }
+
+    #[test]
+    fn wrong_ai_rows_are_filed_again() {
+        let c = conn();
+        for (id, who) in [("m1", "Hanuman Stores"), ("m2", "Numa"), ("m3", "Hanuman Sweets")] {
+            insert(&c, "a", id, 1, "", &Parsed { category: "AI & software".into(), ..txn(100, Direction::Out, who, Kind::Wallet, None) }).unwrap();
+        }
+        c.execute("UPDATE transactions SET overridden = 1 WHERE msg_id = 'm3'", []).unwrap();
+        refile_ai(&c).unwrap();
+        let got: Vec<String> = c.prepare("SELECT category FROM transactions ORDER BY msg_id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(got, ["Payments", "AI & software", "AI & software"]);
     }
 
     #[test]

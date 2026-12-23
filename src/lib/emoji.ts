@@ -1,3 +1,43 @@
+import { useEffect, useState } from "react";
+import listUrl from "emojibase-data/en/compact.json?url";
+
+export type Emoji = { unicode: string; label: string; tags?: string[]; group?: number };
+
+// The list is by far the biggest thing the notch can load (3 MB once read), so
+// it's fetched when something shows emoji and dropped a minute after the last
+// use. Not import(): a page never lets go of a module.
+const KEEP_MS = 60_000;
+let list: Promise<Emoji[]> | null = null;
+let users = 0;
+let dropping: ReturnType<typeof setTimeout> | undefined;
+
+const load = () =>
+  (list ??= fetch(listUrl)
+    .then((r) => r.json() as Promise<Emoji[]>)
+    .then((all) => all.map(({ unicode, label, tags, group }) => ({ unicode, label, tags, group })))
+    .catch((e: unknown) => {
+      list = null; // so the next look tries again
+      throw e;
+    }));
+
+/** Every emoji, or null until they're here. They load while `wanted`. */
+export function useEmoji(wanted = true): Emoji[] | null {
+  const [all, setAll] = useState<Emoji[] | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let here = true;
+    users++;
+    clearTimeout(dropping);
+    load().then((l) => here && setAll(l)).catch(() => {});
+    return () => {
+      here = false;
+      setAll(null);
+      if (--users === 0) dropping = setTimeout(() => (list = null), KEEP_MS);
+    };
+  }, [wanted]);
+  return all;
+}
+
 // Emoji the system's font can draw. Windows gets new emoji long after the list
 // Aru ships has them, and an empty box is no use to anyone.
 

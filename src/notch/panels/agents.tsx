@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { AGENT_APP, api, errText, type Agent, type AgentAsk, type PlanChoice } from "../../lib/api";
+import { useEffect, useState } from "react";
+import { AGENT_APP, api, errText, type Agent, type AgentAlways, type AgentAsk, type PlanChoice } from "../../lib/api";
 import { duration } from "../../lib/format";
 import { useNow, useSettings } from "../../lib/hooks";
 import { Led } from "../../ui/Led";
@@ -117,10 +117,22 @@ function ShowButton({ a, className = "btn sm ghost", onError }: { a: Agent; clas
 
 const ASKS: Record<AgentAsk["kind"], string> = { tool: "asks for permission", question: "has a question", plan: "has a plan ready" };
 
+/** When the last answer was sent. The session's next request takes the same
+ *  place at once, and a double click must not answer that one too. */
+let answeredAt = 0;
+const SETTLE_MS = 700;
+
 function AskCard({ a }: { a: Agent }) {
   const ask = a.ask!;
   const now = useNow(1000);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(() => Date.now() - answeredAt < SETTLE_MS);
+  useEffect(() => {
+    if (!busy) return;
+    const t = window.setTimeout(() => setBusy(false), SETTLE_MS);
+    return () => window.clearTimeout(t);
+    // Only for how the card starts out.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   // Rust decides when the wait ends; this only counts down to it.
@@ -128,10 +140,14 @@ function AskCard({ a }: { a: Agent }) {
   const live = ask.can_answer && !err && left > 0;
   const send = (answer: Promise<boolean>) => {
     setBusy(true);
+    answeredAt = Date.now();
     answer
       .then((ok) => !ok && setErr(missed(a)))
       .catch((e) => setErr(errText(e)))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        answeredAt = Date.now();
+        setBusy(false);
+      });
   };
   // Leave without choosing: the agent asks where it runs, so go there too.
   const handOff = () => {
@@ -173,7 +189,41 @@ function AskCard({ a }: { a: Agent }) {
 
 type AskBody = { ask: AgentAsk; live: boolean; busy: boolean; send: (answer: Promise<boolean>) => void; leave: React.ReactNode };
 
+/** Where an "Always allow" rule counts, and how to take it back. */
+const SCOPE: Record<AgentAlways["scope"], string> = {
+  session: "Until this session ends.",
+  project: "In this project, from now on. Undo it with /permissions in Claude Code.",
+  team: "In this project, for everyone who works on it. Undo it with /permissions in Claude Code.",
+  everywhere: "In all your projects, from now on. Undo it with /permissions in Claude Code.",
+};
+
+/** The second step of "Always allow": what it covers, before it counts. */
+function AlwaysAsk({ always, busy, onAllow, onBack }: { always: AgentAlways; busy: boolean; onAllow: () => void; onBack: () => void }) {
+  return (
+    <div className="ask-always" role="group" aria-label="Always allow">
+      <strong>Claude won't ask again for:</strong>
+      <ul>
+        {always.rules.map((r) => (
+          <li key={r.what + r.value}>
+            {r.what} {r.value && <code>{r.value}</code>}
+          </li>
+        ))}
+      </ul>
+      <p className="faint">{SCOPE[always.scope]}</p>
+      <div className="ask-btns">
+        <button className="btn primary sm" disabled={busy} onClick={onAllow}>
+          Always allow
+        </button>
+        <button className="btn sm" autoFocus disabled={busy} onClick={onBack}>
+          Back
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ToolAsk({ ask, live, busy, send, leave }: AskBody) {
+  const [asking, setAsking] = useState(false);
   return (
     <>
       {(ask.full || ask.detail) && <code className="ask-detail">{ask.full || ask.detail}</code>}
@@ -182,11 +232,17 @@ function ToolAsk({ ask, live, busy, send, leave }: AskBody) {
           <strong className={ask.judge.verdict}>Judge · {ask.judge.verdict}</strong> {ask.judge.reason}
         </div>
       )}
-      {live && (
+      {live && asking && ask.always && <AlwaysAsk always={ask.always} busy={busy} onAllow={() => send(api.agentsAlways(ask.id))} onBack={() => setAsking(false)} />}
+      {live && !(asking && ask.always) && (
         <div className="ask-btns">
           <button className="btn primary sm" disabled={busy} onClick={() => send(api.agentsDecide(ask.id, true))}>
             Allow once
           </button>
+          {ask.always && (
+            <button className="btn sm" disabled={busy} title="Shows what it covers first" onClick={() => setAsking(true)}>
+              Always allow…
+            </button>
+          )}
           <button className="btn sm" disabled={busy} onClick={() => send(api.agentsDecide(ask.id, false))}>
             Deny
           </button>

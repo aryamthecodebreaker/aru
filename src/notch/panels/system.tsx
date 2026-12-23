@@ -19,6 +19,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   api,
   errText,
+  type BluetoothDevice,
   type Place,
   type ProcGroup,
   type ProcSnapshot,
@@ -238,7 +239,8 @@ function ProcessesView({ tabs }: { tabs: ReactNode }) {
       <button
         className={`tm-th ${key === "name" ? "tm-name" : "num"} ${on ? "on" : ""}`}
         onClick={() => setSort({ key, desc: on ? !sort.desc : key !== "name" })}
-        aria-sort={on ? (sort.desc ? "descending" : "ascending") : "none"}
+        aria-pressed={on}
+        title={on ? (sort.desc ? "Highest first. Click to turn it round" : "Lowest first. Click to turn it round") : "Sort by this"}
       >
         {key !== "name" && <span className="tm-total">{extra}</span>}
         <span>
@@ -342,7 +344,7 @@ function ProcessesView({ tabs }: { tabs: ReactNode }) {
           {head("disk", "Disk", totDisk < 1024 ? "0" : `${bytes(totDisk)}/s`)}
         </div>
       </div>
-      <div className="tm-table" role="table" aria-label="Running programs">
+      <div className="tm-table" role="group" aria-label="Running programs">
         {sorted.length === 0 && (
           <p className="muted">Nothing running matches “{q}”.</p>
         )}
@@ -386,6 +388,32 @@ function CoreBars({ snap }: { snap: ProcSnapshot }) {
           </span>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Connected Bluetooth devices that say how full they are; nothing without any. */
+function BluetoothBatteries() {
+  const [devices, setDevices] = useState<BluetoothDevice[]>([]);
+  useEffect(() => {
+    const load = () => void api.bluetoothDevices().then(setDevices).catch(() => {});
+    load();
+    const id = window.setInterval(load, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  if (!devices.length) return null;
+  return (
+    <div className="stat wide">
+      <h2 className="bay-h">Bluetooth</h2>
+      <ul className="bt-list">
+        {devices.map((d) => (
+          <li key={d.id} title={d.parts ?? undefined}>
+            <span className="truncate">{d.name}</span>
+            <Meter value={d.battery} label={`${d.name} battery`} hot={101} />
+            <span className="num faint">{d.battery}%</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -434,6 +462,7 @@ function PerformanceView() {
           <p className="muted">No battery. Running on mains.</p>
         )}
       </div>
+      <BluetoothBatteries />
       {snap && <CoreBars snap={snap} />}
       <div className="stat wide">
         <div className="row">

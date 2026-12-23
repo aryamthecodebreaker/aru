@@ -1,0 +1,215 @@
+//! "Always allow": Claude Code sends its own suggestion for a rule with each
+//! permission request (`permission_suggestions`). Handing it back with the
+//! answer (`updatedPermissions`) makes Claude Code save the rule, so the same
+//! kind of request stops asking.
+//!
+//! The rule is often wider than the request ("npm run build" suggests
+//! "npm run *"), so each rule is put in plain words for the user to read
+//! first. A suggestion Aru can't put fully into words isn't offered.
+//! Format: code.claude.com/docs/en/hooks, "Permission update entries".
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::agents::REVIEW_MAX;
+
+/// What pressing "Always allow" would let Claude do from then on.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Always {
+    pub rules: Vec<Rule>,
+    pub scope: Scope,
+}
+
+/// One rule in words: "Any command that starts with" + "npm run".
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Rule {
+    pub what: &'static str,
+    pub value: String,
+}
+
+/// Where the rule counts, by the settings file Claude Code saves it in.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    /// Until the session ends; not saved.
+    Session,
+    /// This project, only for this user.
+    Project,
+    /// This project, for everyone who works on it.
+    Team,
+    /// Every project of this user.
+    Everywhere,
+}
+
+#[derive(Deserialize)]
+struct Update {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    behavior: String,
+    #[serde(default)]
+    destination: String,
+    #[serde(default)]
+    rules: Vec<RawRule>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawRule {
+    tool_name: String,
+    #[serde(default)]
+    rule_content: Option<String>,
+}
+
+/// Claude Code's suggestion in plain words. None unless every part of it
+/// only adds "allow" rules, all in one place, that Aru can describe and that
+/// don't open the door to running anything at all.
+pub fn read(suggestions: Option<&Value>) -> Option<Always> {
+    let updates: Vec<Update> = serde_json::from_value(suggestions?.clone()).ok()?;
+    let to = updates.first()?.destination.as_str();
+    let scope = match to {
+        "session" => Scope::Session,
+        "localSettings" => Scope::Project,
+        "projectSettings" => Scope::Team,
+        "userSettings" => Scope::Everywhere,
+        _ => return None,
+    };
+    // Changing the permission mode or adding folders allows more than the
+    // request at hand; that stays a choice for the terminal.
+    if updates.iter().any(|u| u.kind != "addRules" || u.behavior != "allow" || u.destination != to) {
+        return None;
+    }
+    let rules: Vec<Rule> = updates.iter().flat_map(|u| &u.rules).map(words).collect::<Option<_>>()?;
+    let length: usize = rules.iter().map(|r| r.value.chars().count()).sum();
+    (!rules.is_empty() && length <= REVIEW_MAX).then_some(Always { rules, scope })
+}
+
+fn words(rule: &RawRule) -> Option<Rule> {
+    let tool = rule.tool_name.as_str();
+    let content = rule.rule_content.as_deref().map(str::trim).filter(|c| !c.is_empty());
+    let say = |what, value: &str| Some(Rule { what, value: value.to_string() });
+    match (tool, content) {
+        ("Bash" | "PowerShell", None) => None,
+        ("Bash" | "PowerShell", Some(c)) => {
+            // "npm run *" and the older "npm run:*" mean the same.
+            let start = c.strip_suffix(" *").or_else(|| c.strip_suffix(":*"));
+            let body = start.unwrap_or(c);
+            if runs_anything(body, start.is_some()) {
+                return None;
+            }
+            match start {
+                _ if body.contains('*') => say("Commands that match", c),
+                Some(s) => say("Any command that starts with", s),
+                None => say("Exactly this command", c),
+            }
+        }
+        ("Read", Some(c)) => match folder(c) {
+            Some(f) => say("Reading any file in", &f),
+            None => say("Reading files that match", c),
+        },
+        ("Edit" | "Write", Some(c)) => match folder(c) {
+            Some(f) => say("Changing any file in", &f),
+            None => say("Changing files that match", c),
+        },
+        ("WebFetch", Some(c)) => say("Opening any page on", c.strip_prefix("domain:")?),
+        ("WebSearch", None) => say("Any web search", ""),
+        (t, None) if t.starts_with("mcp__") => say("Any use of the tool", t),
+        (t, Some(c)) => say("Requests that match", &format!("{t}({c})")),
+        // A whole built-in tool, such as every edit anywhere.
+        (_, None) => None,
+    }
+}
+
+/// "//etc/**" is everything in /etc. Anything else with a pattern in it, or
+/// a path from the project's own folder, is shown as Claude Code wrote it.
+fn folder(pattern: &str) -> Option<String> {
+    let f = pattern.strip_suffix("/**")?;
+    let path = match f.strip_prefix("//") {
+        Some(rest) if !rest.is_empty() => format!("/{rest}"),
+        _ if f.starts_with("~/") => f.to_string(),
+        _ => return None,
+    };
+    (!path.contains('*')).then_some(path)
+}
+
+/// Programs that run whatever they are given, or delete it. A rule for all
+/// uses of one would leave nothing to ask about.
+const OPEN_ENDED: &[&str] = &[
+    "sh", "bash", "zsh", "dash", "fish", "ksh", "pwsh", "powershell", "cmd", "eval", "exec", "env", "xargs", "ssh", "python", "python3", "py", "node", "deno", "bun", "npx", "ruby", "perl",
+    "php", "rm", "del", "remove-item", "iex", "invoke-expression",
+];
+/// Programs that run others with full rights.
+const ELEVATED: &[&str] = &["sudo", "su", "doas", "runas", "gsudo"];
+
+fn runs_anything(command: &str, open: bool) -> bool {
+    let mut parts = command.split_whitespace();
+    let first = parts.next().unwrap_or("").to_lowercase();
+    let name = first.rsplit(['/', '\\']).next().unwrap_or("");
+    let name = name.strip_suffix(".exe").unwrap_or(name);
+    // A bare "sh" is the end of "curl ... | sh".
+    let whole = parts.next().is_none();
+    name.is_empty() || first.contains('*') || ELEVATED.contains(&name) || (OPEN_ENDED.contains(&name) && (whole || (open && command.split_whitespace().skip(1).all(|p| p.starts_with('-')))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn add(rules: Value) -> Value {
+        json!([{ "type": "addRules", "rules": rules, "behavior": "allow", "destination": "localSettings" }])
+    }
+
+    fn told(rules: Value) -> Option<Vec<String>> {
+        read(Some(&add(rules))).map(|a| a.rules.iter().map(|r| format!("{} {}", r.what, r.value).trim().to_string()).collect())
+    }
+
+    // The suggestions below are what Claude Code 2.1.357 sent.
+    #[test]
+    fn says_how_far_each_rule_reaches() {
+        let bash = |c: &str| json!({ "toolName": "Bash", "ruleContent": c });
+        assert_eq!(told(json!([bash("npm run *"), bash("git push *")])).unwrap(), ["Any command that starts with npm run", "Any command that starts with git push"]);
+        assert_eq!(told(json!([bash("npm run:*")])).unwrap(), ["Any command that starts with npm run"]);
+        assert_eq!(told(json!([bash("python3 -c 'print(1)'")])).unwrap(), ["Exactly this command python3 -c 'print(1)'"]);
+        assert_eq!(told(json!([bash("git * main")])).unwrap(), ["Commands that match git * main"]);
+        assert_eq!(told(json!([{ "toolName": "Read", "ruleContent": "//tmp/**" }])).unwrap(), ["Reading any file in /tmp"]);
+        assert_eq!(told(json!([{ "toolName": "Read", "ruleContent": "src/**" }])).unwrap(), ["Reading files that match src/**"]);
+        assert_eq!(told(json!([{ "toolName": "WebFetch", "ruleContent": "domain:example.com" }])).unwrap(), ["Opening any page on example.com"]);
+        assert_eq!(told(json!([{ "toolName": "WebSearch" }])).unwrap(), ["Any web search"]);
+        assert_eq!(told(json!([{ "toolName": "mcp__github__get_issue" }])).unwrap(), ["Any use of the tool mcp__github__get_issue"]);
+    }
+
+    #[test]
+    fn never_offers_a_rule_that_allows_everything() {
+        for c in ["sh", "bash *", "bash -c *", "/bin/sh", "python3:*", "sudo apt install jq", "rm -rf *", "*", "* --version", "powershell.exe *"] {
+            assert_eq!(told(json!([{ "toolName": "Bash", "ruleContent": c }])), None, "{c}");
+        }
+        assert_eq!(told(json!([{ "toolName": "Bash" }])), None);
+        assert_eq!(told(json!([{ "toolName": "Edit" }])), None);
+        // One bad rule spoils the lot: they are only sent together.
+        assert_eq!(told(json!([{ "toolName": "Bash", "ruleContent": "curl -s https://x.dev" }, { "toolName": "Bash", "ruleContent": "sh" }])), None);
+        // A named script is one thing, not anything.
+        assert!(told(json!([{ "toolName": "Bash", "ruleContent": "bash scripts/test.sh" }])).is_some());
+    }
+
+    #[test]
+    fn offers_nothing_but_added_allow_rules() {
+        let rule = json!([{ "toolName": "Bash", "ruleContent": "npm test *" }]);
+        assert_eq!(read(None), None);
+        assert_eq!(read(Some(&json!([]))), None);
+        assert_eq!(read(Some(&add(json!([])))), None);
+        assert_eq!(read(Some(&json!([{ "type": "setMode", "mode": "acceptEdits", "destination": "session" }]))), None);
+        assert_eq!(read(Some(&json!([{ "type": "addDirectories", "directories": ["/tmp"], "destination": "session" }]))), None);
+        assert_eq!(read(Some(&json!([{ "type": "replaceRules", "rules": rule, "behavior": "allow", "destination": "session" }]))), None);
+        assert_eq!(read(Some(&json!([{ "type": "addRules", "rules": rule, "behavior": "deny", "destination": "session" }]))), None);
+        assert_eq!(read(Some(&json!([{ "type": "addRules", "rules": rule, "behavior": "allow", "destination": "cliArg" }]))), None);
+        let mixed = json!([
+            { "type": "addRules", "rules": rule, "behavior": "allow", "destination": "session" },
+            { "type": "addRules", "rules": rule, "behavior": "allow", "destination": "userSettings" }
+        ]);
+        assert_eq!(read(Some(&mixed)), None);
+        assert_eq!(read(Some(&json!([{ "type": "addRules", "rules": rule, "behavior": "allow", "destination": "session" }]))).unwrap().scope, Scope::Session);
+        let long = json!([{ "toolName": "Bash", "ruleContent": format!("echo {}", "x".repeat(REVIEW_MAX)) }]);
+        assert_eq!(told(long), None);
+    }
+}

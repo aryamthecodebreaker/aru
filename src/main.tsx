@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import "./styles/base.css";
+import { api } from "./lib/api";
 import { installTips } from "./ui/tips";
 
 // One bundle, two windows: the notch loads `index.html?w=notch`.
@@ -17,7 +18,10 @@ if (which === "overlay") {
   void Promise.all([import("./notch/Notch"), import("./styles/notch.css"), import("./styles/panels.css"), import("./notch/typing")]).then(([m, , , t]) => {
     t.installTyping();
     root.render(<m.NotchApp />);
+    // Two frames on, the pill is on the screen: Rust notes how long that took.
+    requestAnimationFrame(() => requestAnimationFrame(() => void api.notchDrawn().catch(() => {})));
   });
 } else {
+  document.documentElement.classList.add("main");
   void Promise.all([import("./app/App"), import("./styles/panels.css"), import("./styles/main.css")]).then(([m]) => root.render(<m.App />));
 }

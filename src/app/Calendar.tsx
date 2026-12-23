@@ -12,6 +12,7 @@ import { eventLength, eventWhen, lengthText } from "../lib/event-times";
 import { CopyLink, Linked } from "../ui/links";
 import { Notice, Spinner, Switch } from "../ui/controls";
 import { SyncNotice } from "./SyncNotice";
+import { ShareAsk, useShareAsk } from "../ui/ShareAsk";
 import { friendlySyncError, needsSignIn } from "../lib/syncerror";
 import { AddAccount, CalendarStep } from "./AddAccount";
 
@@ -318,7 +319,7 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
                     </button>
                   );
                 })}
-                {d === today && <div className="now-line" style={{ top: nowTop }} aria-label="Now" />}
+                {d === today && <div className="now-line" style={{ top: nowTop }} role="img" aria-label="Now" />}
               </div>
             );
           })}
@@ -703,6 +704,7 @@ function EventCard({ e, onClose, onEdit }: { e: CalEvent; onClose: () => void; o
   const live = !e.all_day && e.start * 1000 <= now && now < e.end * 1000;
   const soon = !e.all_day && !live && e.start * 1000 > now && e.start * 1000 - now < 86_400_000;
   const join = meetingUrl(e);
+  const askShare = useShareAsk(join ? 1 : 0);
   return (
     <div className="scrim" onClick={onClose}>
       <div className="ev-card" role="dialog" aria-modal aria-label={e.title} onClick={(x) => x.stopPropagation()}>
@@ -752,6 +754,7 @@ function EventCard({ e, onClose, onEdit }: { e: CalEvent; onClose: () => void; o
             </>
           )}
         </div>
+        {askShare && <ShareAsk />}
       </div>
     </div>
   );

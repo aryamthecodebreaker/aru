@@ -779,6 +779,22 @@ button.dropzone:hover {
 .stat .led {
   height: 30px;
 }
+.bt-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  gap: 8px;
+}
+.bt-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px 36px;
+  align-items: center;
+  gap: 12px;
+}
+.bt-list .num {
+  text-align: right;
+}
 .stat.wide {
   grid-column: 1 / -1;
 }
@@ -1812,6 +1828,31 @@ button.dropzone:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+.ask-always {
+  display: grid;
+  gap: 7px;
+}
+.ask-always ul {
+  display: grid;
+  gap: 5px;
+  max-height: 120px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.ask-always p {
+  margin: 0;
+}
+.ask-always code {
+  padding: 1px 6px;
+  border-radius: var(--r-1);
+  background: var(--housing);
+  color: var(--ink);
+  font: 12px/1.5 "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .agents-row > .btn {
   justify-self: end;

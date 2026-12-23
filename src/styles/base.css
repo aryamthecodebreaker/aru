@@ -48,11 +48,18 @@ body {
   font-size: 13px;
   line-height: 1.4;
   color: var(--ink);
-  background: var(--housing);
   -webkit-font-smoothing: antialiased;
   font-variant-numeric: tabular-nums;
   user-select: none;
   cursor: default;
+}
+
+/* Only the main window has a background. The notch and the tool overlays are
+   see-through, and must be from their very first frame: the WebKit in the Linux
+   AppImage never clears a background it has painted once, which left a dark
+   block over the top of the screen. */
+html.main body {
+  background: var(--housing);
 }
 
 ::selection {
@@ -460,4 +467,20 @@ a.link:hover {
   white-space: pre-line;
   overflow-wrap: anywhere;
   pointer-events: none;
+}
+
+/* The one-time question about screen sharing: on Home it takes the place of
+   the strip below until it's answered. */
+.share-ask {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px;
+  background: var(--panel);
+  font-size: 12px;
+}
+.ev-card .share-ask {
+  padding: 8px 0 0;
+  background: none;
 }

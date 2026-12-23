@@ -215,6 +215,22 @@ html.notch #root {
   }
 }
 
+/* The volume or brightness, for a moment. Nothing on it moves by itself. */
+.level-face > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--ink-2);
+}
+
+/* Room for "MUTE", so the bar keeps its length from 9 to 10 and 99 to 100. */
+.level-value {
+  display: flex;
+  justify-content: flex-end;
+  width: 56px;
+  flex: none;
+}
+
 /* ------------------------------------------------------------------ peek */
 
 .peek-face {
@@ -385,7 +401,6 @@ html.notch #root {
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 10px;
   letter-spacing: 0.02em;
-  opacity: 0.55;
   white-space: nowrap;
 }
 button.ver:not(.ready) {
