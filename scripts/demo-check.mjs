@@ -6,9 +6,10 @@
 //   node scripts/demo-check.mjs      [--url http://localhost:1420] [--out demo-check] [--loose]
 //
 // --only I01: just the checks whose ID contains that text.
+// --jobs 4: the same checks, shared between that many browsers at once.
 // --loose: warn about unknown commands instead of failing (for exploring).
 // Exit code 1 on any unknown command, page error or failed scenario.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 // Playwright isn't an app dependency: CI installs it for this job; locally a
@@ -23,6 +24,31 @@ const BASE = arg("--url", "http://localhost:1420");
 const OUT = arg("--out", "demo-check");
 const ONLY = arg("--only", "");
 const LOOSE = process.argv.includes("--loose");
+const JOBS = Number(arg("--jobs", "1"));
+// Most of a run is waiting, so the parts of a shared run hardly slow each
+// other down: each is this script again, with --part.
+if (JOBS > 1) {
+  const { spawn } = await import("node:child_process");
+  mkdirSync(OUT, { recursive: true });
+  const parts = [...Array(JOBS).keys()];
+  const codes = await Promise.all(parts.map((i) => new Promise((done) => spawn(process.execPath, [...process.argv.slice(1).filter((a, n, all) => a !== "--jobs" && all[n - 1] !== "--jobs"), "--part", `${i}/${JOBS}`], { stdio: "inherit" }).on("exit", (c) => done(c ?? 1)))));
+  const files = parts.map((i) => `${OUT}/results-${i}.json`).filter((f) => existsSync(f));
+  const read = files.map((f) => JSON.parse(readFileSync(f, "utf8")));
+  for (const f of files) rmSync(f);
+  const results = read.flatMap((r) => r.results);
+  writeFileSync(`${OUT}/results.json`, JSON.stringify({ clock: read[0]?.clock, results }, null, 2));
+  const failed = results.filter((r) => r.ok === false);
+  console.log(`\nAll parts: ${results.filter((r) => r.ok === true).length}/${results.length} passed${failed.map((r) => `\nFAIL  ${r.id}  ${r.detail}`).join("")}`);
+  process.exit(codes.some(Boolean) ? 1 : 0);
+}
+const [PART, PARTS] = arg("--part", "0/1").split("/").map(Number);
+let turn = -1;
+/** Is this check wanted, and is it this part's? A "-repeat" goes with the one before it. */
+const mine = (id) => {
+  if (!id.includes(ONLY)) return false;
+  if (!id.endsWith("-repeat")) turn++;
+  return turn % PARTS === PART;
+};
 // A fixed, ordinary weekday afternoon so every run renders the same board.
 const CLOCK = new Date("2026-12-09T14:05:00");
 mkdirSync(OUT, { recursive: true });
@@ -59,7 +85,7 @@ async function unknownOf(page) {
 }
 
 async function check(id, run, query = "", viewport, os) {
-  if (!id.includes(ONLY)) return;
+  if (!mine(id)) return;
   const { page, ctx, errors } = await open(query, viewport, os);
   let fail = "";
   try {
@@ -238,7 +264,7 @@ await check("main-sections", (p) => mainSections(p, "main"), "");
 // issue that owns the fix: it's reported, not failed. Remove the marker in
 // the change that fixes it.
 async function scenario(id, query, run, gap) {
-  if (!id.includes(ONLY)) return "";
+  if (!mine(id)) return "";
   const { page, ctx, errors } = await open(query);
   let fail = "";
   try {
@@ -1168,7 +1194,7 @@ await scenario("P01-main-memory", "", async (page) => {
 });
 
 await browser.close();
-writeFileSync(`${OUT}/results.json`, JSON.stringify({ clock: CLOCK.toISOString(), results }, null, 2));
+writeFileSync(`${OUT}/results${PARTS > 1 ? `-${PART}` : ""}.json`, JSON.stringify({ clock: CLOCK.toISOString(), results }, null, 2));
 const failed = results.filter((r) => r.ok === false);
 const gaps = results.filter((r) => r.ok === "gap");
 if (gaps.length) console.log(`${gaps.length} known gap(s), reported but not failing`);

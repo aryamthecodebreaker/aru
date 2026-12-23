@@ -295,7 +295,7 @@ def is_open():
 def open_notch():
     if is_open():
         return
-    w = sh("xdotool", "search", "--name", "^Aru notch$").splitlines()[0]
+    w = until(6, "the notch window", lambda: sh("xdotool", "search", "--name", "^Aru notch$")).splitlines()[0]
     box = dict(re.findall(r"(\w+)=(-?\d+)", sh("xdotool", "getwindowgeometry", "--shell", w)))
     glide(int(box["X"]) + int(box["WIDTH"]) // 2, int(box["Y"]) + 12)
     until(6, "the notch opening under the mouse", is_open)

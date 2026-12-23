@@ -24,7 +24,7 @@ public static class Pc {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(IntPtr c, string n);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LAST l);
@@ -44,7 +44,7 @@ $main = Get-CimInstance Win32_Process -Filter "Name='aru.exe'" | Where-Object { 
 if (-not $main) { Say $false "Aru isn't running"; exit 1 }
 $version = (Get-Item $main.ExecutablePath).VersionInfo.ProductVersion
 Write-Host "Aru $version, running since $($main.CreationDate)"
-$notch = [Pc]::FindWindow($null, "Aru notch")
+$notch = [Pc]::FindWindow([IntPtr]::Zero, "Aru notch")
 if ($notch -eq [IntPtr]::Zero) { Say $false "no notch window"; exit 1 }
 
 # ---- answering at all: what a freeze after sleep breaks first
