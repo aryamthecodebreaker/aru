@@ -113,6 +113,10 @@ impl Default for NotchState {
 /// the screen width (about 8 pt on a 14" MacBook Pro).
 const NOTCH_GAP: f64 = 0.005;
 
+/// With no mouse or keyboard used for this long, nobody is likely watching:
+/// the pill holds still until someone is back.
+const REST_AFTER_SECS: u64 = 60;
+
 /// How long the pointer must be on the pill before the board opens, so
 /// passing over it on the way to a browser tab doesn't open it.
 const DWELL: Duration = Duration::from_millis(300);
@@ -1150,6 +1154,8 @@ pub fn start_hover_loop(app: AppHandle) {
         // Screen checks (monitor changes, full-screen apps) run about once a second.
         let mut last_check = Instant::now();
         let mut fullscreen = false;
+        let mut resting = false;
+        let mut last_rest = Instant::now();
         // The page's memory is trimmed while nobody is near the notch.
         let mut last_active = Instant::now();
         let mut trimmed = false;
@@ -1193,6 +1199,16 @@ pub fn start_hover_loop(app: AppHandle) {
                 if drag.is_none() && last_check.elapsed() >= Duration::from_millis(1000) {
                     last_check = Instant::now();
                     check_screen(&app, &w, inside, &mut fullscreen);
+                }
+                // Linux may have to start a program to ask, so not every second there.
+                let gap = if resting && !cfg!(target_os = "linux") { 1 } else { 5 };
+                if last_rest.elapsed() >= Duration::from_secs(gap) || (resting && inside) {
+                    last_rest = Instant::now();
+                    let now = !inside && crate::system::screentime::idle_secs() >= REST_AFTER_SECS;
+                    if now != resting {
+                        resting = now;
+                        let _ = app.emit_to(LABEL, "notch:resting", now);
+                    }
                 }
                 // Back to normal as soon as the pointer comes near (before the
                 // board opens); trimmed after a quiet spell with it closed.

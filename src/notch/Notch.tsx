@@ -153,6 +153,9 @@ function Notch() {
   const [fullscreen, setFullscreen] = useState(false);
   useEvent<boolean>("notch:fullscreen", setFullscreen);
   const away = fullscreen && mode === "pill";
+  // Nobody has touched the computer for a minute: hold the pill still.
+  const [resting, setResting] = useState(false);
+  useEvent<boolean>("notch:resting", setResting);
   // Open on click (Home or Settings): hovering the pill doesn't open the
   // board; Rust says when the pointer is on it and the pill wiggles and glows.
   const [nudge, setNudge] = useState(false);
@@ -183,7 +186,7 @@ function Notch() {
   }, [wave, mode]);
   const waveLive = (mode !== "pill" && !stillWave) || nudging;
   const waveRef = useRef<HTMLDivElement>(null);
-  useSteps(waveRef, wave && !waveLive && !away, 500, (el, n) => {
+  useSteps(waveRef, wave && !waveLive && !away && !resting, 500, (el, n) => {
     el.style.setProperty("--turn", `${(n * 3) % 360}deg`);
     el.style.setProperty("--turn-back", `${-((n * 4) % 360)}deg`);
   });
@@ -489,7 +492,7 @@ function Notch() {
             <Pill />
           </div>
         )}
-        {mode === "pill" && <Pill />}
+        {mode === "pill" && <Pill frozen={away || resting} />}
         {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : fontPick ? <FontPeek f={fontPick.f} /> : peek && <Peek a={peek} onOpen={() => void api.notchOpen().catch(() => {})} />)}
         {mode === "open" && command && !cmdPanel && (
           <CommandBar
@@ -535,7 +538,8 @@ function Notch() {
 
 // ---------------------------------------------------------------------- pill
 
-function Pill() {
+/** `frozen`: nobody can see the text move, so it doesn't. */
+function Pill({ frozen = false }: { frozen?: boolean }) {
   const d = useNotch();
   const { s } = useSettings();
   const now = useNow(1000);
@@ -578,9 +582,10 @@ function Pill() {
           speed={Number(s["message.speed"]) || 22}
           align="center"
           className="grow"
+          frozen={frozen}
         />
       ) : (
-        <Led key={current?.key} text={current?.text ?? "ARU"} dot={2.4} align="center" className="grow pill-led" />
+        <Led key={current?.key} text={current?.text ?? "ARU"} dot={2.4} align="center" className="grow pill-led" frozen={frozen} />
       )}
     </div>
   );
