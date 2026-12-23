@@ -303,7 +303,7 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
                     </button>
                   );
                 })}
-                {d === today && <div className="now-line" style={{ top: nowTop }} aria-label="Now" />}
+                {d === today && <div className="now-line" style={{ top: nowTop }} role="img" aria-label="Now" />}
               </div>
             );
           })}
