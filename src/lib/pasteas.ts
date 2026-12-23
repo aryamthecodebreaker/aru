@@ -6,11 +6,20 @@ export type PasteAs = { id: string; label: string; group: "Text" | "Case" | "Lin
 const words = (s: string) =>
   s
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    // XMLHttp is XML Http, but PDFs and IDs are one word.
+    .replace(/([A-Z]+)([A-Z](?!s(?![a-z]))[a-z])/g, "$1 $2")
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 
 const lines = (s: string) => s.replace(/\r\n?/g, "\n").split("\n");
+
+/** Sorted, with the empty lines kept but moved to the end. */
+const sortLines = (s: string) => {
+  const all = lines(s);
+  const full = all.filter((l) => l.trim());
+  full.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+  return [...full, ...all.filter((l) => !l.trim())].join("\n");
+};
 
 export const PASTE_AS: PasteAs[] = [
   { id: "plain", label: "Plain text", group: "Text", run: (s) => lines(s).map((l) => l.replace(/[ \t]+$/, "")).join("\n").replace(/[\u200b\ufeff]/g, "").trim() },
@@ -23,7 +32,7 @@ export const PASTE_AS: PasteAs[] = [
   { id: "camel", label: "camelCase", group: "Case", run: (s) => words(s).map((w, i) => (i ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase())).join("") },
   { id: "snake", label: "snake_case", group: "Case", run: (s) => words(s).map((w) => w.toLowerCase()).join("_") },
   { id: "kebab", label: "kebab-case", group: "Case", run: (s) => words(s).map((w) => w.toLowerCase()).join("-") },
-  { id: "sort", label: "Sort lines", group: "Lines", run: (s) => { const all = lines(s); const blank = all.filter((l) => !l.trim()); return [...all.filter((l) => l.trim()).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })), ...blank].join("\n"); } },
+  { id: "sort", label: "Sort lines", group: "Lines", run: sortLines },
   { id: "dedupe", label: "Remove repeated lines", group: "Lines", run: (s) => [...new Set(lines(s))].join("\n") },
   { id: "noblank", label: "Remove empty lines", group: "Lines", run: (s) => lines(s).filter((l) => l.trim()).join("\n") },
   { id: "list", label: "Bulleted list", group: "Lines", run: (s) => lines(s).filter((l) => l.trim()).map((l) => `- ${l.trim().replace(/^[-*•]\s*/, "")}`).join("\n") },

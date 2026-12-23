@@ -26,6 +26,8 @@ describe("paste as", () => {
     expect(pasteAs("camel", "parseHTMLString")).toBe("parseHtmlString");
     expect(pasteAs("snake", "parseHTMLString")).toBe("parse_html_string");
     expect(pasteAs("camel", "IDCard")).toBe("idCard");
+    expect(pasteAs("snake", "PDFs and userIDs")).toBe("pdfs_and_user_ids");
+    expect(pasteAs("snake", "getURLsFor HTTPServer")).toBe("get_urls_for_http_server");
     expect(pasteAs("kebab", "IDCard")).toBe("id-card");
   });
   it("works on lines", () => {
