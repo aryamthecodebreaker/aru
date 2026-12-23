@@ -100,7 +100,8 @@ try {
   await call("settings_set", { key: "notifs.text", value: "1" });
 
   const off = await call("notifs_set_app", { id: SENDER, shown: false });
-  say(!off.items.length && off.apps.some((a) => a.id === SENDER && !a.shown), "an app switched off leaves the list");
+  // (Windows has some of its own waiting, such as AutoPlay's.)
+  say(!off.items.some((i) => i.app.id === SENDER) && off.apps.some((a) => a.id === SENDER && !a.shown), "an app switched off leaves the list");
   say(!(await send()), "and no longer shows");
   const back = await call("notifs_set_app", { id: SENDER, shown: true });
   const left = await call("notifs_dismiss", { ids: [back.items[0].id] });
