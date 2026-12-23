@@ -245,6 +245,14 @@ export type AgentAsk = {
   /** Allow or Deny a tool, answer Claude's questions, or start its plan. */
   kind: "tool" | "question" | "plan";
   questions: AgentQuestion[];
+  /** What "Always allow" would cover; none when it isn't offered. */
+  always?: AgentAlways | null;
+};
+export type AgentAlways = {
+  /** Each rule in words: "Any command that starts with" + "npm run". */
+  rules: { what: string; value: string }[];
+  /** This session, this project (only you, or everyone in it), or everywhere. */
+  scope: "session" | "project" | "team" | "everywhere";
 };
 export type AgentQuestion = {
   question: string;
@@ -356,6 +364,7 @@ export const api = {
   judgeClear: () => call<void>("judge_clear"),
   agents: () => call<Agent[]>("agents_list"),
   agentsDecide: (id: number, allow: boolean) => call<boolean>("agents_decide", { id, allow }),
+  agentsAlways: (id: number) => call<boolean>("agents_always", { id }),
   agentsHandOff: (id: number) => call<void>("agents_hand_off", { id }),
   agentsAnswer: (id: number, answers: Record<string, string[]>) => call<boolean>("agents_answer", { id, answers }),
   agentsAnswerPlan: (id: number, choice: PlanChoice, note: string) => call<boolean>("agents_answer_plan", { id, choice, note }),

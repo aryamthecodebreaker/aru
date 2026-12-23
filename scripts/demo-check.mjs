@@ -513,6 +513,31 @@ await scenario("P03-questions-and-plans", "w=notch&fixture=questions", async (pa
   return "";
 });
 
+// P04: "Always allow" says what it covers first, can be backed out of, and is
+// only there when Claude Code suggested a rule.
+await scenario("P04-always-allow", "w=notch", async (page) => {
+  await openBoard(page, "Agents");
+  const ask = page.getByRole("region", { name: /website asks for permission/ });
+  await ask.getByRole("button", { name: "Always allow…" }).click();
+  const step = ask.getByRole("group", { name: "Always allow" });
+  if (!/starts with npm run\b[\s\S]*starts with npx lighthouse[\s\S]*In this project/.test(await step.innerText())) return `doesn't say what it covers: ${await step.innerText()}`;
+  if (await page.evaluate(() => window.__aruAnswered)) return "sent before it was confirmed";
+  await step.getByRole("button", { name: "Back" }).click();
+  if (!(await ask.getByRole("button", { name: "Allow once" }).count())) return "Back doesn't bring Allow once back";
+  await ask.getByRole("button", { name: "Always allow…" }).click();
+  await step.getByRole("button", { name: "Always allow" }).click();
+  await ask.waitFor({ state: "detached" });
+  const sent = await page.evaluate(() => JSON.stringify(window.__aruAnswered));
+  if (sent !== '{"id":1,"always":true}') return `wrong answer sent: ${sent}`;
+  return "";
+});
+await scenario("P04-no-always-allow", "w=notch&fixture=undelivered", async (page) => {
+  await openBoard(page, "Agents");
+  const ask = page.getByRole("region", { name: /aru asks for permission/ });
+  if (await ask.getByRole("button", { name: /Always allow/ }).count()) return "offered without a rule from Claude Code";
+  return "";
+});
+
 // T00: start, pause, resume and stop a timer.
 await scenario("T00-timer-controls", "w=notch", async (page) => {
   await openBoard(page, "Timers");

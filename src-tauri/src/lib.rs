@@ -3,6 +3,7 @@
 
 pub mod agents;
 pub mod agent_apps;
+mod always;
 pub mod judge;
 mod bg;
 pub mod antigravity;
@@ -386,6 +387,7 @@ pub fn run() {
             commands::judge_clear,
             commands::agents_list,
             commands::agents_decide,
+            commands::agents_always,
             commands::agents_hand_off,
             commands::agents_answer,
             commands::agents_answer_plan,

@@ -5,6 +5,7 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [Unreleased]
 
 - After a minute without mouse or keyboard, or behind a full-screen app, the notch's scrolling message and colour wave hold still, so Aru uses next to nothing while you're away. They carry on when you're back.
+- **Always allow, from the notch.** When Claude Code asks to run a command, **Always allow…** shows what that would cover in plain words ("Any command that starts with `npm run`", in this project) before you agree. Claude Code keeps the rule in its own settings, and `/permissions` takes it back. It isn't offered for `sudo`, a bare shell or anything else that would allow everything.
 
 ## [0.3.20](docs/releases/v0.3.20.md)
 
