@@ -5,6 +5,10 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [Unreleased]
 
 - After a minute without mouse or keyboard, or behind a full-screen app, the notch's scrolling message and colour wave hold still, so Aru uses next to nothing while you're away. They carry on when you're back.
+- **Agents say what's really going on.** Stopping Claude Code with Esc, an API error or limit, a failed command and a closed or crashed session all show in the notch now, instead of "working" for hours. Stopping Codex does too.
+- When Claude Code runs several agents that ask at once, their requests wait in line, so you can answer every one from the notch. Before, the last one replaced the others, and news of an earlier command could take a request away.
+- Money counts two equal payments as two, even with only one receipt, and shops such as "Hanuman Stores" are no longer filed under AI & software. Rows already saved are put right.
+- Bulk rename understands `$1_copy` and `$1{n}` in a pattern's replacement. With nothing typed, the command bar also lists the tools you use most, and it says why when a link can't open.
 
 ## [0.3.20](docs/releases/v0.3.20.md)
 

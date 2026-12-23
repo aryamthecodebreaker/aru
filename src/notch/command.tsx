@@ -352,7 +352,7 @@ export function CommandBar(props: {
     const name = askedFor(text);
     if (isUrl(name) || looksLikeDomain(name)) {
       const url = /^https?:\/\//i.test(name) ? name : `https://${name}`;
-      push({ id: "url", title: `Open ${name}`, kind: "Link", icon: Globe, score: 2800, run: () => void openUrl(url).then(() => done()) });
+      push({ id: "url", title: `Open ${name}`, kind: "Link", icon: Globe, score: 2800, run: () => void openUrl(url).then(() => done(), fail) });
     }
     const note = /^note\s+(.+)/i.exec(text);
     if (note) {
@@ -386,8 +386,8 @@ export function CommandBar(props: {
       if (s != null) push({ id: c.id, title: c.title, sub: c.sub, kind: "Chrome", icon: c.icon, score: s + 55, match: s, run: c.run });
     }
     // Tools from the Tools panel (the command bar itself is one; skip it here).
-    for (const t of TOOLS) {
-      if (t.status !== "ready" || !runsHere(t) || t.id === "command-bar" || t.id === "app-launcher" || !features.toolOn(t.id)) continue;
+    const tools = TOOLS.filter((t) => t.status === "ready" && runsHere(t) && t.id !== "command-bar" && t.id !== "app-launcher" && features.toolOn(t.id));
+    for (const t of tools) {
       const s = find((x) => toolScore(x, t));
       if (s != null) push({ id: `tool:${t.id}`, title: t.name, sub: t.blurb, kind: "Tool", icon: t.icon, score: s + 45, match: s, run: () => runTool(t.id) });
     }
@@ -423,7 +423,7 @@ export function CommandBar(props: {
       const bang = /^(\w+)\s+(.+)/.exec(text);
       const e = bang && BANGS[bang[1].toLowerCase()] ? ENGINES[BANGS[bang[1].toLowerCase()]] : ENGINES[engine] ?? ENGINES.google;
       const query = bang && BANGS[bang[1].toLowerCase()] ? bang[2] : text;
-      push({ id: "web", title: `Search ${e.label} for “${query}”`, kind: "Web", icon: Search, score: -1000, run: () => void openUrl(e.url + encodeURIComponent(query)).then(() => done()) });
+      push({ id: "web", title: `Search ${e.label} for “${query}”`, kind: "Web", icon: Search, score: -1000, run: () => void openUrl(e.url + encodeURIComponent(query)).then(() => done(), fail) });
     }
 
     // Calls you can join: on now, or starting within 15 minutes. The same
@@ -464,6 +464,8 @@ export function CommandBar(props: {
         if (act) push({ id, title: act.title, kind: "Command", icon: act.icon, score: 100, run: act.run });
         const ch = id.startsWith("chrome:") ? chromeItems().find((c) => c.id === id) : null;
         if (ch) push({ id, title: ch.title, sub: ch.sub, kind: "Chrome", icon: ch.icon, score: 100, run: ch.run });
+        const tool = id.startsWith("tool:") ? tools.find((t) => `tool:${t.id}` === id) : null;
+        if (tool) push({ id, title: tool.name, sub: tool.blurb, kind: "Tool", icon: tool.icon, score: 100, run: () => runTool(tool.id) });
         const p = id.startsWith("panel:") ? PANELS.find((x) => `panel:${x.id}` === id && features.panelOn(x.id)) : null;
         if (p) push({ id, title: p.title, kind: "Panel", icon: p.icon, score: 100, run: () => props.onPanel(p.id) });
       }
@@ -516,7 +518,7 @@ export function CommandBar(props: {
   }
 
   function actions(): { id: string; title: string; words: string[]; icon: LucideIcon; run: () => unknown }[] {
-    const go = (view: string) => () => void api.openMain(view).then(() => done());
+    const go = (view: string) => () => void api.openMain(view).then(() => done(), fail);
     const quiet = (p: Promise<unknown>, title: string, body = "") => void p.then(() => done(title, body)).catch((e) => fail(e));
     return [
       {

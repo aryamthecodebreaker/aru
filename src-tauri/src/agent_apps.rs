@@ -69,7 +69,7 @@ fn shows(state: &str, since: i64, at: i64) -> bool {
 /// `(started, since)`: when the turn began and when its state last changed.
 fn agent(tool: &str, id: String, cwd: String, state: &str, prompt: Option<String>, note: Option<String>, (started, since): (i64, i64)) -> Agent {
     let project = if cwd.is_empty() { name(tool).to_string() } else { project_of(&cwd) };
-    Agent { id, tool: tool.into(), project, cwd, state: state.into(), prompt, note, started, since, updated: since, ask: None, place: None, host: None }
+    Agent { id, tool: tool.into(), project, cwd, state: state.into(), prompt, note, started, since, updated: since, ..Agent::default() }
 }
 
 /// The app's name as the notch shows it.
