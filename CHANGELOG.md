@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- After a minute without mouse or keyboard, or behind a full-screen app, the notch's scrolling message and colour wave hold still, so Aru uses next to nothing while you're away. They carry on when you're back.
+
 ## [0.3.20](docs/releases/v0.3.20.md)
 
 - **Less work to draw the notch.** Scrolling text, the rainbow and pulse effects and the resting colour wave take less of your computer, and look the same.
