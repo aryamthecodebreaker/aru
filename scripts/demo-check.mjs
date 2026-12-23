@@ -890,11 +890,15 @@ await check("over-fullscreen-mac", async (page) => {
 // W01: Windows notifications are off on a fresh install; an alert opens the
 // list; an app can be switched off; and one never covers a waiting agent.
 await check("W01-notifications-opt-in", async (page) => {
-  await openBoard(page, "Notifications");
-  if (!(await page.getByText("Notifications are off").count())) return "Notifications should start off";
-  await page.getByRole("button", { name: "Turn on notifications" }).click();
+  await openBoard(page, "App notifications");
+  if (!(await page.getByText("See messages from your other apps here").count())) return "Notifications should start off";
+  await page.getByRole("button", { name: "Turn on", exact: true }).click();
   await page.waitForTimeout(200);
-  return (await page.locator(".notif").count()) === 3 ? "" : "expected the three waiting notifications";
+  if ((await page.locator(".notif").count()) !== 3) return "expected the three waiting notifications";
+  await page.getByRole("button", { name: "Choose apps" }).click();
+  await page.getByRole("button", { name: "Turn off app notifications" }).click();
+  await page.waitForTimeout(200);
+  return (await page.getByRole("button", { name: "Turn on", exact: true }).count()) ? "" : "it should turn off from the panel too";
 }, "w=notch&fresh", undefined, SYSTEMS.windows);
 await check("W01-notifications", async (page) => {
   const notif = { kind: "notif", title: "Chatter", body: "Maya: Are we still on for eight?", art: null };

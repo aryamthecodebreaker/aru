@@ -4,7 +4,7 @@ import type { NotifApp, NotifState } from "../lib/notifs";
 
 /** Which apps' notifications Aru shows. */
 export function NotifApps({ apps, run }: { apps: NotifApp[]; run: (p: Promise<NotifState>) => void }) {
-  if (!apps.length) return <p className="faint">Apps are listed here once they send something.</p>;
+  if (!apps.length) return <p className="faint">No apps yet. Each one appears here after it sends its first notification.</p>;
   return (
     <div className="chips">
       {apps.map((a) => (
