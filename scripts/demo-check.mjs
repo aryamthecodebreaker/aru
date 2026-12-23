@@ -84,7 +84,7 @@ async function boardPanels(page, shotPrefix) {
     await page.waitForTimeout(350);
     await page.screenshot({ path: `${OUT}/${shotPrefix}-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png` });
     // Nothing on the board may stick out past the housing (it clips: 0.3.0
-    // lost the right 32px of every panel when the dock outgrew the board).
+    // lost the right 32px of every panel when the bottom row outgrew the board).
     const out = await page.evaluate(() => {
       const sh = document.querySelector(".shell")?.getBoundingClientRect();
       if (!sh) return "";
@@ -725,7 +725,7 @@ await scenario("N01-click-open-and-colour-wave", "w=notch", async (page) => {
 });
 
 // X01: Settings, Features. A panel or tool switched off disappears from the
-// Apps grid, the dock, the Tools panel and the command bar; the rest stay.
+// Apps grid, the bottom row, the Tools panel and the command bar; the rest stay.
 await scenario("X01-features-off", "w=notch", async (page) => {
   await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_set", { key: "features.off", value: JSON.stringify(["panel.weather", "tool.text-grab"]) }));
   await openBoard(page);
@@ -738,6 +738,51 @@ await scenario("X01-features-off", "w=notch", async (page) => {
   const tools = await page.locator(".board-body").innerText();
   if (/Text grab/i.test(tools)) return "Text grab still in Tools after switching it off";
   if (!/World clock/i.test(tools)) return "a tool that's still on went missing";
+  return "";
+});
+
+// D01: the bottom row. The usual panels sit in it, the others are one click
+// away behind More, and a row someone chose is left alone.
+await scenario("D01-bottom-row", "w=notch", async (page) => {
+  const save = (value) => page.evaluate((v) => window.__TAURI_INTERNALS__.invoke("settings_set", { key: "dock.pins", value: v }), value);
+  const names = (sel) => page.locator(sel).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  await openBoard(page);
+  const row = await names(".dock-btn");
+  const more = page.locator(".dock-more");
+  await more.hover();
+  await page.clock.runFor(200);
+  const rest = await names(".more-btn");
+  await page.locator("button.apps-btn").click();
+  const all = await page.locator(".apps-grid .app-tile span").allInnerTexts();
+  await page.locator("button.apps-btn").click();
+  if (row.length > 13) return `${row.length} icons in the usual row`;
+  if ([...row, ...rest].sort().join() !== [...all].sort().join()) return "the row and More together don't hold every panel once";
+  await page.clock.runFor(400);
+  if (await page.locator(".more-line").count()) return "More stayed open after the pointer left";
+  // Pointing, then one click. A click on More itself mustn't close it.
+  await more.hover();
+  await page.clock.runFor(200);
+  await more.click();
+  if (!(await page.locator(".more-line").count())) return "clicking More closed what pointing had opened";
+  await page.screenshot({ path: `${OUT}/bottom-row-more.png` });
+  await page.locator(".more-btn", { hasText: "Emoji" }).click();
+  if ((await page.locator(".board-title h1").innerText()) !== "Emoji") return "a panel behind More didn't open in one click";
+  if (await page.locator(".more-line").count()) return "More stayed open after picking";
+  // Keyboard: Enter opens, Esc closes and keeps the place.
+  await more.focus();
+  await page.keyboard.press("Enter");
+  if (!(await page.locator(".more-line").count())) return "Enter on More does nothing";
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Escape");
+  if (await page.locator(".more-line").count()) return "Esc doesn't close More";
+  if (!(await more.evaluate((e) => e === document.activeElement))) return "Esc lost the keyboard's place";
+  // A chosen row keeps its panels and order.
+  await save(JSON.stringify({ v: 1, ids: ["home", "money", "mail", "agents"] }));
+  await page.waitForTimeout(100);
+  if ((await names(".dock-btn")).join() !== "Home,Money,Mail,Agents") return "a chosen row was changed";
+  await save("");
+  await page.waitForTimeout(100);
+  if ((await names(".dock-btn")).length !== all.length || (await more.count())) return "Show every panel no longer shows every panel";
   return "";
 });
 

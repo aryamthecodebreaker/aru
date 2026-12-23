@@ -157,6 +157,25 @@ try {
     });
   }
 
+  // ---- More in the bottom row: point with the real mouse, then one click
+  const mouseTo = async (sel) => {
+    const box = await sel.boundingBox();
+    const at = await notch.evaluate(() => [window.screenX, window.screenY, window.devicePixelRatio]);
+    desktop("move", Math.round((at[0] + box.x + box.width / 2) * at[2]), Math.round((at[1] + box.y + box.height / 2) * at[2]));
+  };
+  await step("04-more", notch, ".board", async () => {
+    await mouseTo(notch.locator(".dock-more"));
+    await until(3000, "More to open by pointing", () => notch.locator(".more-line").count());
+    const emoji = notch.locator(".more-btn", { hasText: "Emoji" });
+    await mouseTo(emoji);
+    await sleep(600);
+    if (!(await emoji.count())) throw new Error("More closed on the way to an icon");
+    desktop("shot", `${OUT}/04-more-on-screen.jpg`);
+    await emoji.click();
+    await until(3000, "Emoji after one click", async () => (await notch.locator(".board-title h1").innerText()) === "Emoji");
+    desktop("move", x, y);
+  });
+
   // ---- typing in the board, then back to the app you came from
   try {
     desktop("move", x, y + 700);
