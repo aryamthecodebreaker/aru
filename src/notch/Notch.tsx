@@ -50,7 +50,7 @@ import { statsPace } from "./pace";
 import { soundState } from "./sounds";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
-import { CLICK_OPEN_KEY, WAVE_KEY } from "./look";
+import { CLICK_OPEN_KEY, SCALE_KEY, WAVE_KEY, scaleOf, stepScale } from "./look";
 import { useFeatures } from "../lib/features";
 
 type Mode = "pill" | "peek" | "open";
@@ -280,14 +280,14 @@ function Notch() {
   }, [command]);
 
   // Hold Ctrl (or Alt) and scroll over the notch to resize it (80% to 130%).
-  const scaleRef = useRef(1);
-  scaleRef.current = Number(s["notch.scale"] || 1);
+  const scaleRef = useRef(100);
+  scaleRef.current = scaleOf(s[SCALE_KEY]);
   useEffect(() => {
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.altKey) return;
       e.preventDefault();
-      const next = Math.min(1.3, Math.max(0.8, Math.round((scaleRef.current + (e.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100));
-      if (next !== scaleRef.current) void set("notch.scale", String(next));
+      const next = stepScale(scaleRef.current, e.deltaY < 0 ? 1 : -1);
+      if (next !== scaleRef.current) void set(SCALE_KEY, String(next / 100));
     };
     window.addEventListener("wheel", onWheel, { passive: false });
     return () => window.removeEventListener("wheel", onWheel);

@@ -1,6 +1,6 @@
 import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Check, Minus, MoveDiagonal, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { api, errText, type Account } from "../lib/api";
 import { AddAccount, CalendarLink } from "./AddAccount";
@@ -13,7 +13,7 @@ import { ConnectClaude } from "../notch/panels/ai";
 import { CODEX_TRUST, useAgentApprove, useCodexApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
-import { CLICK_OPEN_KEY, WAVE_KEY } from "../notch/look";
+import { CLICK_OPEN_KEY, SCALE_KEY, SCALE_MAX, SCALE_MIN, SCALE_STEP, WAVE_KEY, scaleOf, stepScale } from "../notch/look";
 import { TRACKERS, panelId, toolId, useFeatures } from "../lib/features";
 import { PANELS } from "../notch/panels";
 import { TOOLS } from "../notch/tools";
@@ -78,9 +78,9 @@ export function SettingsView() {
   const approve = useAgentApprove();
   const codex = useCodexApprove();
   const [city, setCity] = useState(false);
+  const [resizing, setResizing] = useState(false);
   const [tested, setTested] = useState(false);
   const [startErr, setStartErr] = useState<string | null>(null);
-  const scale = Math.round((Number(s["notch.scale"]) || 1) * 100);
   let place = "";
   try {
     place = s["weather.place"] ? (JSON.parse(s["weather.place"]) as { name: string }).name : "";
@@ -92,7 +92,20 @@ export function SettingsView() {
     <div className="settings">
       <header className="view-head">
         <h1>Settings</h1>
+        <button className={`btn view-head-end ${resizing ? "on" : ""}`} aria-expanded={resizing} aria-controls="resize-bar" onClick={() => setResizing(!resizing)}>
+          <MoveDiagonal aria-hidden />
+          Resize
+        </button>
       </header>
+      {resizing && (
+        <section className="resize-bar" id="resize-bar" aria-label="Resize the notch">
+          <div className="grow">
+            <div className="srow-l">Notch size</div>
+            <div className="faint srow-h">Watch the notch at the top of the screen as you change it</div>
+          </div>
+          <SizeControl />
+        </section>
+      )}
       <div className="settings-main">
       <nav className="settings-nav" aria-label="Settings sections">
         {SECTIONS.map((x) => (
@@ -133,16 +146,7 @@ export function SettingsView() {
           </Row>
           <ScreenRow />
           <Row label="Size" hint={IS_MAC ? "Also: pinch, or hold Control and scroll, over the notch" : "Also: hold Ctrl (or Alt) and scroll over the notch"}>
-            <div className="row">
-              <Range
-                label="Notch size"
-                min={80}
-                max={130}
-                value={scale}
-                onChange={(v) => void set("notch.scale", String(v / 100))}
-              />
-              <span className="num faint">{scale}%</span>
-            </div>
+            <SizeControl />
           </Row>
           <Row label="Open on click" hint="Hovering the pill makes it wiggle and glow; click it to open the board">
             <Switch on={s[CLICK_OPEN_KEY] === "1"} onChange={(v) => void set(CLICK_OPEN_KEY, v ? "1" : "0")} label="Open on click" />
@@ -324,6 +328,28 @@ export function SettingsView() {
 }
 
 const HOTKEYS = ["auto", "alt+space", "ctrl+space", "ctrl+alt+space", "off"];
+
+/** Makes the notch bigger or smaller; it changes on screen straight away. */
+function SizeControl() {
+  const { s, set } = useSettings();
+  const size = scaleOf(s[SCALE_KEY]);
+  const save = (pct: number) => void set(SCALE_KEY, String(pct / 100));
+  return (
+    <div className="row size-control">
+      <button className="icon-btn" aria-label="Smaller notch" disabled={size <= SCALE_MIN} onClick={() => save(stepScale(size, -1))}>
+        <Minus />
+      </button>
+      <Range label="Notch size" min={SCALE_MIN} max={SCALE_MAX} step={SCALE_STEP} value={size} onChange={save} />
+      <button className="icon-btn" aria-label="Bigger notch" disabled={size >= SCALE_MAX} onClick={() => save(stepScale(size, 1))}>
+        <Plus />
+      </button>
+      <span className="num faint">{size}%</span>
+      <button className="btn ghost sm" aria-label="Reset the notch to 100%" disabled={size === 100} onClick={() => save(100)}>
+        Reset
+      </button>
+    </div>
+  );
+}
 
 /** Which screen the notch hangs on; only worth showing with a choice to make. */
 function ScreenRow() {

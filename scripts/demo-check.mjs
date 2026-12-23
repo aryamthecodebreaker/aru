@@ -990,6 +990,25 @@ await scenario("S01-settings-sections", "", async (page) => {
   return (await nav.locator("[aria-current]").innerText()) === "Email accounts" ? "" : "the list doesn't follow the scroll";
 });
 
+// S02: Resize, at the top of Settings, changes the notch's size and puts it back.
+await scenario("S02-resize", "", async (page) => {
+  const saved = () => page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_all").then((s) => s["notch.scale"]));
+  await section(page, "Settings");
+  await page.getByRole("button", { name: "Resize", exact: true }).click();
+  const bar = page.getByRole("region", { name: "Resize the notch" });
+  await bar.getByRole("button", { name: "Bigger notch" }).click();
+  await bar.getByRole("button", { name: "Bigger notch" }).click();
+  if ((await saved()) !== "1.1") return `two steps bigger saved ${await saved()}`;
+  await page.screenshot({ path: `${OUT}/settings-resize.png` });
+  await bar.getByLabel("Notch size", { exact: true }).fill("80");
+  if ((await saved()) !== "0.8") return `the slider saved ${await saved()}`;
+  if (!(await bar.getByRole("button", { name: "Smaller notch" }).isDisabled())) return "it offers to go below the smallest size";
+  await bar.getByRole("button", { name: "Reset the notch to 100%" }).click();
+  if ((await saved()) !== "1") return `Reset saved ${await saved()}`;
+  await page.getByRole("button", { name: "Resize", exact: true }).click();
+  return (await bar.count()) ? "Resize didn't close it" : "";
+});
+
 // E01: an event being typed survives a stray click outside it.
 await scenario("E01-event-draft", "", async (page) => {
   await section(page, "Calendar");
