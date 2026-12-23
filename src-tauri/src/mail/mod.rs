@@ -408,6 +408,7 @@ pub async fn events(state: &AppState, email: &str, color: &str, from: i64, to: i
             end: o.end,
             all_day: o.all_day,
             link: o.link,
+            holiday: false,
         })
         .collect())
 }

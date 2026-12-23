@@ -7,6 +7,7 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [0.3.21](docs/releases/v0.3.21.md)
 
 - After a minute without mouse or keyboard, or behind a full-screen app, the notch's scrolling message and colour wave hold still, so Aru uses next to nothing while you're away. They carry on when you're back.
+- **Holidays no longer fill your calendar.** Google adds a public holiday calendar to every account, so each holiday showed on the notch for a week ahead, once per account. They're now hidden. To see them, switch on **Holidays** at the top of Calendar, and each shows once.
 - **Tidier notch panels.** Figures on the board end where the number ends, headers are clearer, buttons that aren't ready are quieter, tooltips match the board, and Money, AI usage, Weather and the stopwatch have better spacing.
 - Settings links to Aru on GitHub, to star it or report a problem. A few days after setup, the main window offers this once.
 - **Paste as** keeps acronyms together in camelCase, snake_case and kebab-case ("XMLHttpRequest" becomes "xml_http_request"), and Sort lines puts empty lines last.
