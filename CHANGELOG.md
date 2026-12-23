@@ -10,6 +10,8 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Always allow, from the notch.** When Claude Code asks to run a command, **Always allow…** shows what that would cover in plain words ("Any command that starts with `npm run`", in this project) before you agree. Claude Code keeps the rule in its own settings, and `/permissions` takes it back. It isn't offered for `sudo`, a bare shell or anything else that would allow everything.
 - **Two screens.** Drag the pill onto any screen and it stays there, or pick one under Settings › Notch › Screen. It can also follow your mouse from screen to screen. Unplug the screen it's on and it waits on the main one, then goes back when you plug it in again. The notch keeps the right size and spot on screens with different scaling.
 - **You choose whether people see Aru when you share your screen.** Aru asks once, beside a call you can join, and stays visible unless you pick Hide. Change it in Settings › Privacy or from the command bar. Works on Windows 10 (version 2004) and later, and on macOS before 15; newer macOS versions show every window, so Aru doesn't offer it there.
+- **Volume and brightness on the pill.** Change the volume, mute it or turn a laptop's screen brighter, and the pill shows the new level for a moment, without growing. Switching to other speakers says nothing. Windows, Mac and Linux; brightness on Windows and Linux laptops.
+- **Bluetooth batteries.** The notch says how full your headphones, mouse or keyboard are when they connect, and warns once at 15%. System > Performance lists every connected device that shares its level. Settings > Alerts switches each of these off.
 
 ## [0.3.21](docs/releases/v0.3.21.md)
 

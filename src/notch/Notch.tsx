@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Bell,
+  Bluetooth,
   CalendarDays,
   Droplet,
   Hand,
@@ -21,15 +22,20 @@ import {
   Sparkles,
   SkipForward,
   SquareTerminal,
+  Sun,
   Timer as TimerIcon,
   Type as TypeIcon,
+  Volume1,
+  Volume2,
+  VolumeX,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { api, errText, type Alert, type CommandStatus, type FontInfo, type Picked, type Timer, type UpdateStatus } from "../lib/api";
+import { api, errText, type Alert, type CommandStatus, type FontInfo, type Level, type Picked, type Timer, type UpdateStatus } from "../lib/api";
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, chimeOf, onRinging, ring, ringSecondsOf, stopRing, volumeOf } from "../lib/chime";
 import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { fontCss, fontDetail, fontStyle } from "../lib/font";
+import { Meter } from "../ui/controls";
 import { Led, type LedEffect } from "../ui/Led";
 import { BackToSearch, CommandBar, prettyHotkey } from "./command";
 import { NotchDataProvider, useNotch } from "./data";
@@ -84,6 +90,7 @@ const ALERT_ICON: Record<string, LucideIcon> = {
   tour: Sparkles,
   command: Search,
   news: Newspaper,
+  device: Bluetooth,
 };
 
 /** The version Aru last ran, to notice an auto-update. */
@@ -92,6 +99,8 @@ const VERSION_SEEN = "version.seen";
 const WAVE_IDLE_MS = 60_000;
 /** The housing's open/fold transition (320 ms in notch.css), plus a frame. */
 const RESIZE_MS = 340;
+/** How long a new volume or brightness stays on the pill. */
+const LEVEL_MS = 1600;
 const RELEASES = "https://github.com/aryamthecodebreaker/aru/releases";
 /** Set to the new version for this run after an auto-update. */
 const justUpdated = createStore<string | null>(null);
@@ -370,6 +379,16 @@ function Notch() {
       peekTimer.current = window.setTimeout(() => setPeek(null), Math.max(6000, secs * 1000));
     }
   });
+  // The volume or the screen's brightness changed: the pill shows the new
+  // level in place of its readings. It doesn't grow, so a held key is calm.
+  const [level, setLevel] = useState<Level | null>(null);
+  const levelTimer = useRef<number>(0);
+  useEffect(() => () => window.clearTimeout(levelTimer.current), []);
+  useEvent<Level>("notch:level", (l) => {
+    setLevel(l);
+    window.clearTimeout(levelTimer.current);
+    levelTimer.current = window.setTimeout(() => setLevel(null), LEVEL_MS);
+  });
   const flashing = ringing && s[CHIME_FLASH_KEY] !== "0";
 
   // Once nothing is waiting any more, drop a stale "needs you" peek.
@@ -489,10 +508,10 @@ function Notch() {
         {wave && <div ref={waveRef} className={`wave ${waveLive ? "live" : ""} ${burst ? "burst" : ""} ${resizing ? "resizing" : ""}`} aria-hidden />}
         {mode === "open" && beside && (
           <div className="board-strip">
-            <Pill />
+            <Pill level={level} />
           </div>
         )}
-        {mode === "pill" && <Pill frozen={away || resting} />}
+        {mode === "pill" && <Pill frozen={away || resting} level={level} />}
         {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : fontPick ? <FontPeek f={fontPick.f} /> : peek && <Peek a={peek} onOpen={() => void api.notchOpen().catch(() => {})} />)}
         {mode === "open" && command && !cmdPanel && (
           <CommandBar
@@ -539,7 +558,7 @@ function Notch() {
 // ---------------------------------------------------------------------- pill
 
 /** `frozen`: nobody can see the text move, so it doesn't. */
-function Pill({ frozen = false }: { frozen?: boolean }) {
+function Pill({ frozen = false, level }: { frozen?: boolean; level: Level | null }) {
   const d = useNotch();
   const { s } = useSettings();
   const now = useNow(1000);
@@ -570,6 +589,7 @@ function Pill({ frozen = false }: { frozen?: boolean }) {
   useSteps(lamp, waiting, 160, (el, n) => {
     el.style.opacity = waiting ? String(0.65 + 0.35 * Math.cos((n % 10) * (Math.PI / 5))) : "";
   });
+  if (level) return <LevelFace l={level} />;
   return (
     <div className="pill-face">
       <span ref={lamp} className={`pill-lamp ${waiting ? "asking" : playing ? "on" : ""}`} aria-hidden />
@@ -587,6 +607,23 @@ function Pill({ frozen = false }: { frozen?: boolean }) {
       ) : (
         <Led key={current?.key} text={current?.text ?? "ARU"} dot={2.4} align="center" className="grow pill-led" frozen={frozen} />
       )}
+    </div>
+  );
+}
+
+/** The volume or brightness you just set, for a moment. */
+function LevelFace({ l }: { l: Level }) {
+  const off = l.kind === "volume" && (l.muted || l.value === 0);
+  const Icon = l.kind === "brightness" ? Sun : off ? VolumeX : l.value < 50 ? Volume1 : Volume2;
+  return (
+    <div className="pill-face level-face">
+      <Icon aria-hidden />
+      <div className="grow">
+        <Meter value={l.muted ? 0 : l.value} segments={24} hot={101} label={l.kind === "brightness" ? "Screen brightness" : "Volume"} />
+      </div>
+      <span className="level-value">
+        <Led text={l.muted ? "MUTE" : String(l.value)} dot={2.4} fit />
+      </span>
     </div>
   );
 }

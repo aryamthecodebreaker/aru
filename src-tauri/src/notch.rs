@@ -1551,14 +1551,16 @@ pub struct Alert {
     pub art: Option<String>,
 }
 
+/// Whether an alert type is switched on (Settings, Alerts). They all start on.
+pub fn alert_on(app: &AppHandle, kind: &str) -> bool {
+    let st = app.state::<crate::AppState>();
+    let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
+    crate::db::get_setting(&db, &format!("alert.{kind}")).as_deref() != Some("0")
+}
+
 /// Show a short alert in the pill (if that alert type is switched on).
 pub fn alert(app: &AppHandle, kind: &str, title: impl Into<String>, body: impl Into<String>, art: Option<String>) {
-    let enabled = {
-        let st = app.state::<crate::AppState>();
-        let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
-        crate::db::get_setting(&db, &format!("alert.{kind}")).as_deref() != Some("0")
-    };
-    if enabled {
+    if alert_on(app, kind) {
         if let Some(w) = app.get_webview_window(LABEL) {
             raise(&w);
         }

@@ -327,6 +327,8 @@ pub fn run() {
             launcher::start_hotkey(app.handle());
             bg::start(app.handle());
             hang::start(app.handle().clone());
+            system::levels::start(app.handle());
+            system::devices::start(app.handle());
             news::start(app.handle());
             tools::start(app.handle());
             agents::start(app.handle());
@@ -456,6 +458,7 @@ pub fn run() {
             commands::startup_app_set,
             commands::startup_apps_settings,
             commands::claude_stats,
+            commands::bluetooth_devices,
             commands::audio_mixer,
             commands::audio_set_master,
             commands::audio_set_master_mute,

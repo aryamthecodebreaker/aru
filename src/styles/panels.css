@@ -716,6 +716,22 @@ button.dropzone:hover {
 .stat .led {
   height: 30px;
 }
+.bt-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  gap: 8px;
+}
+.bt-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px 36px;
+  align-items: center;
+  gap: 12px;
+}
+.bt-list .num {
+  text-align: right;
+}
 .stat.wide {
   grid-column: 1 / -1;
 }

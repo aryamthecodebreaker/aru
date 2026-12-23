@@ -243,6 +243,27 @@ await scenario("update-status", "w=notch&fixture=update-status", async (page) =>
   return "";
 });
 
+// A volume or brightness change shows on the closed pill for a moment, without
+// growing it or losing the ticker's place, then the readings come back.
+await scenario("levels", "w=notch", async (page) => {
+  const face = page.locator(".pill-face.level-face");
+  const send = (l) => page.evaluate((x) => window.__aruEmit("notch:level", x), l);
+  await send({ kind: "volume", value: 62, muted: false });
+  await face.waitFor({ timeout: 2500 });
+  if ((await page.getByRole("meter", { name: "Volume" }).getAttribute("aria-valuenow")) !== "62") return "wrong volume";
+  if ((await page.locator(".shell").getAttribute("class")).includes("peek")) return "the pill grew";
+  await page.screenshot({ path: `${OUT}/level-volume.png` });
+  await page.clock.runFor(1000);
+  await send({ kind: "brightness", value: 40, muted: false });
+  await page.getByRole("meter", { name: "Screen brightness" }).waitFor({ timeout: 2500 });
+  await page.clock.runFor(1000);
+  if (!(await face.count())) return "a new change didn't keep it up";
+  await page.clock.runFor(1000);
+  await face.waitFor({ state: "detached", timeout: 2500 });
+  await page.locator(".pill-led").waitFor({ timeout: 2500 });
+  return "";
+});
+
 // The mock consumes the package on install failure, just like the native updater.
 await scenario("update-retry", "w=notch&fixture=update-retry", async (page) => {
   await openBoard(page);

@@ -214,6 +214,10 @@ export type ProcGroup = {
 export type ProcSnapshot = { groups: ProcGroup[]; processes: number; cpu_name: string; cores: { usage: number; mhz: number }[]; physical_cores: number };
 export type StartupItem = { id: string; name: string; command: string; exe: string | null; scope: string; enabled: boolean; can_change: boolean };
 export type AppVolume = { pid: number; name: string; volume: number; muted: boolean; active: boolean };
+/** A connected Bluetooth device; `battery` is 0 to 100. */
+export type BluetoothDevice = { id: string; name: string; battery: number; parts: string | null };
+/** A volume or brightness that just changed (event `notch:level`), in percent. */
+export type Level = { kind: "volume" | "brightness"; value: number; muted: boolean };
 export type Mixer = { volume: number; muted: boolean; mic_muted: boolean | null; apps: AppVolume[] };
 export type Download = { name: string; path: string; size: number; modified: number /* ms */; is_dir: boolean };
 export type Converted = { src: string; out: string | null; error: string | null };
@@ -457,6 +461,7 @@ export const api = {
   startupApps: () => call<StartupItem[]>("startup_apps_list"),
   startupAppSet: (id: string, enabled: boolean) => call<void>("startup_app_set", { id, enabled }),
   startupAppsSettings: () => call<void>("startup_apps_settings"),
+  bluetoothDevices: () => call<BluetoothDevice[]>("bluetooth_devices"),
   mixer: () => call<Mixer>("audio_mixer"),
   setMaster: (volume: number) => call<void>("audio_set_master", { volume }),
   setMasterMute: (on: boolean) => call<void>("audio_set_master_mute", { on }),
