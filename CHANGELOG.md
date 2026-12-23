@@ -4,6 +4,14 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Always allow** is no longer offered for rules that would let Claude run anything, such as every command that starts with `uv run`, `npm exec`, `docker exec` or `ssh` and a computer's name. Allow once still works for those. A rule you already agreed to stays until you remove it with `/permissions`.
+- A headset connecting or a new song no longer covers a meeting alert, a finished timer or an agent waiting for you. When two devices are low at once, the notch tells you about both.
+- On Windows, two Bluetooth devices of the same model are both listed.
+- Codex stays in Agents through a long turn, instead of disappearing partway.
+- Switching off "start with the computer" in Aru's first seconds is no longer undone.
+- Lyrics never come from another artist whose name merely contains the right one.
+- A section of the main window can no longer stay empty when it loads at the very moment it opens. Typing "alerts" or "toasts" in the command bar finds Notifications.
+
 ## [0.3.23](docs/releases/v0.3.23.md)
 
 - **Windows notifications on the notch.** Turn them on in the new Notifications panel or in Settings, and pick which apps may show. Aru stays quiet while Do not disturb is on or an app is full screen, and never saves what a notification says. Needs an up-to-date Windows 11.
