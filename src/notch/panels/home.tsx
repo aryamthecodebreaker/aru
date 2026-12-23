@@ -18,6 +18,7 @@ import { IS_LINUX, IS_MAC } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
 import { CLICK_OPEN_KEY, WAVE_KEY } from "../look";
 import { useFeatures } from "../../lib/features";
+import { ShareAsk, useShareAsk } from "../../ui/ShareAsk";
 
 /** Glance at everything live, then jump in. */
 export function HomePanel({ go }: PanelProps) {
@@ -28,6 +29,7 @@ export function HomePanel({ go }: PanelProps) {
   const next = nowOrNext(d.events, now);
   const ongoing = next && !next.all_day && next.start * 1000 <= now;
   const calls = joinableCalls(d.events, now);
+  const askShare = useShareAsk(calls.length);
   const mail = mailCopy(d.mail, time);
   const newest = d.latestMail.messages?.[0];
   // The whole local day from the database, refreshed when money changes,
@@ -173,18 +175,22 @@ export function HomePanel({ go }: PanelProps) {
           {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id)).length} small tools for your desktop
         </p>
       </button>
-      <div className="home-look" role="group" aria-label="Notch style">
-        <label>
-          <Switch on={settings[CLICK_OPEN_KEY] === "1"} onChange={(v) => void setSetting(CLICK_OPEN_KEY, v ? "1" : "0")} label="Open on click" />
-          <span>Open on click</span>
-          <span className="faint">hover just wiggles</span>
-        </label>
-        <label>
-          <Switch on={settings[WAVE_KEY] === "1"} onChange={(v) => void setSetting(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
-          <span>Colour wave</span>
-          <span className="faint">colour round the rim</span>
-        </label>
-      </div>
+      {askShare ? (
+        <ShareAsk />
+      ) : (
+        <div className="home-look" role="group" aria-label="Notch style">
+          <label>
+            <Switch on={settings[CLICK_OPEN_KEY] === "1"} onChange={(v) => void setSetting(CLICK_OPEN_KEY, v ? "1" : "0")} label="Open on click" />
+            <span>Open on click</span>
+            <span className="faint">hover just wiggles</span>
+          </label>
+          <label>
+            <Switch on={settings[WAVE_KEY] === "1"} onChange={(v) => void setSetting(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
+            <span>Colour wave</span>
+            <span className="faint">colour round the rim</span>
+          </label>
+        </div>
+      )}
     </div>
   );
 }

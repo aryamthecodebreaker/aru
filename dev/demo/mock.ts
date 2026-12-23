@@ -195,7 +195,7 @@ const TIMERS: any[] = [
 let judge = { mode: "manual", session: null, cwd: null, history: [] };
 const AGENTS: any[] = [
   { id: "a1", tool: "claude", project: "website", cwd: "C:/code/website", state: "waiting", prompt: "Make the hero load faster", note: "Allow Bash?", started: S - 900, since: S - 8, updated: S - 8,
-    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", full: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, until: S + 600, can_answer: true, kind: "tool", questions: [] }, place: "terminal" },
+    ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", full: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, until: S + 600, can_answer: true, kind: "tool", questions: [], always: { scope: "project", rules: [{ what: "Any command that starts with", value: "npm run" }, { what: "Any command that starts with", value: "npx lighthouse" }] } }, place: "terminal" },
   { id: "a2", tool: "claude", project: "aru", cwd: "C:/code/aru", state: "working", prompt: "Write tests for the money parser", note: null, started: S - 2400, since: S - 252, updated: S - 3, ask: null, place: "terminal" },
   { id: "a3", tool: "codex", project: "api", cwd: "C:/code/api", state: "working", prompt: null, note: null, started: S - 600, since: S - 95, updated: S - 5, ask: null, place: "window" },
   { id: "a4", tool: "claude", project: "notes", cwd: "C:/code/notes", state: "done", prompt: "Summarise this week's meetings", note: null, started: S - 4000, since: S - 1260, updated: S - 1260, ask: null, place: "app" },
@@ -283,6 +283,7 @@ const responses: Record<string, (a: any) => unknown> = {
     agentsChanged();
     return true;
   },
+  agents_always: (a) => { w.__aruAnswered = { ...a, always: true }; return demoAnswered(a.id, "working"); },
   agents_answer: (a) => { w.__aruAnswered = a; return demoAnswered(a.id, "working"); },
   agents_answer_plan: (a) => { w.__aruAnswered = a; return demoAnswered(a.id, "working"); },
   agents_show: (a) => { w.__aruShown = a.id; return null; },
@@ -318,6 +319,15 @@ const responses: Record<string, (a: any) => unknown> = {
   update_status: () => ({ current: version, ready: null, manual: null }),
   settings_all: () => SETTINGS,
   settings_set: (a) => { SETTINGS[a.key] = a.value; void emit("settings:changed", [a.key, a.value]); return null; },
+  screens_info: () => ({
+    screens: [
+      { id: "built-in", name: "Built-in screen", main: true },
+      { id: "desk", name: "DELL U2720Q", main: false },
+    ],
+    current: SETTINGS["notch.screen"] === "desk" ? "desk" : "built-in",
+    follow_mouse: true,
+    can_hide: true,
+  }),
   autostart_get: () => true,
   google_client_ready: () => !FRESH && !(window as any).__aruNoGoogleKey,
   google_client_find: () => !!(window as any).__aruKeyDownloaded,
@@ -478,6 +488,11 @@ const responses: Record<string, (a: any) => unknown> = {
   vault_read: () => NOTE,
   vault_search: (a) => NOTE.split("\n").filter((line) => line.toLowerCase().includes(String(a.q).toLowerCase())).map((line) => ({ rel: "Projects/Launch plan.md", line })),
   stats_now: () => ({ cpu: 14 + Math.random() * 8, mem_used: 9.6e9, mem_total: 16e9, disk_used: 312e9, disk_total: 512e9, battery: 86, charging: false, net_down: 2.4e6 * (0.5 + Math.random()), net_up: 3.1e5 * (0.5 + Math.random()), uptime_secs: 5 * H + 1320 }),
+  bluetooth_devices: () => [
+    { id: "a", name: "Studio Headphones", battery: 80, parts: null },
+    { id: "b", name: "Travel Buds", battery: 62, parts: "Left 62%, right 70%, case 45%" },
+    { id: "c", name: "Desk Mouse", battery: 12, parts: null },
+  ],
   audio_mixer: () => ({ volume: 0.62, muted: false, mic_muted: false, apps: [
     { pid: 1, name: "Spotify", volume: 0.8, muted: false, active: true },
     { pid: 2, name: "Browser", volume: 0.55, muted: false, active: true },
@@ -595,7 +610,7 @@ Object.assign(responses, {
   update_check: () => responses.update_status!(null),
 });
 // Window and OS plumbing with nothing to show in a browser: deliberately null.
-for (const c of ["notch_set_hit", "notch_hover_ack", "notch_panel", "notch_drag_start", "notch_typing", "open_main", "app_quit", "lock_pc", "file_open", "show_in_folder", "startup_apps_settings", "color_pick", "update_install"])
+for (const c of ["notch_set_hit", "notch_hover_ack", "notch_drawn", "notch_panel", "notch_drag_start", "notch_typing", "open_main", "app_quit", "lock_pc", "file_open", "show_in_folder", "startup_apps_settings", "color_pick", "update_install"])
   responses[c] = () => null;
 
 const MINE: any[] = [];

@@ -18,8 +18,8 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { canDraw } from "../../lib/emoji";
+import { useMemo, useRef, useState } from "react";
+import { canDraw, useEmoji } from "../../lib/emoji";
 import { api, errText, type Clip, type Converted, type FontInfo } from "../../lib/api";
 import { fontCss, fontDetail, fontStyle } from "../../lib/font";
 import { isUrl, plural, relative, textMeta } from "../../lib/format";
@@ -495,7 +495,6 @@ export function FontPanel({ pickFont }: PanelProps) {
 
 // -------------------------------------------------------------------- emoji
 
-type Emoji = { unicode: string; label: string; tags?: string[]; group?: number };
 const GROUPS = [
   { id: 0, label: "😀", name: "Smileys" },
   { id: 1, label: "👋", name: "People" },
@@ -509,14 +508,13 @@ const GROUPS = [
 ];
 
 export function EmojiPanel() {
-  const [all, setAll] = useState<Emoji[] | null>(null);
+  const loaded = useEmoji();
+  // Without the single letters and skin tones, which aren't emoji to pick.
+  const all = useMemo(() => loaded?.filter((e) => e.group != null && e.group !== 2) ?? null, [loaded]);
   const [q, setQ] = useState("");
   const [group, setGroup] = useState(0);
   const [recent, setRecent] = useJsonSetting<string[]>("emoji.recent", []);
   const { copied, copy, error } = useCopyFeedback();
-  useEffect(() => {
-    void import("emojibase-data/en/compact.json").then((m) => setAll((m.default as Emoji[]).filter((e) => e.group != null && e.group !== 2)));
-  }, []);
   const shown = useMemo(() => {
     if (!all) return [];
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
