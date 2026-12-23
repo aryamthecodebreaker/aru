@@ -1,0 +1,57 @@
+# How long Aru takes to start on Windows, opened by hand and at sign-in, with
+# and without everything already in memory: this version and the latest
+# release, taking turns on the same machine. Printed, not judged: a shared
+# runner is too uneven for a limit. See docs/TESTING.md, "Start time".
+name: Start time
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - .github/workflows/start-time.yml
+      - scripts/start-check.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  # Runs started by hand are for comparing, so they don't replace each other.
+  group: start-time-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Start time on Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build this version
+        run: npx tauri build --no-bundle
+
+      - run: npm install --no-save playwright-core@1
+
+      - name: Latest release (for comparison)
+        shell: powershell
+        run: |
+          powershell -c "irm https://tryaru.app/install.ps1|iex"
+          Start-Sleep 8
+          "RELEASE_EXE=$((Get-Process -Name Aru | Select-Object -First 1).Path)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Time both
+        run: node scripts/start-check.mjs "release=$env:RELEASE_EXE" "this build=src-tauri/target/release/aru.exe"

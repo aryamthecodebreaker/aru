@@ -299,7 +299,7 @@ fn after_start(app: tauri::AppHandle) {
 pub fn run() {
     start::begin();
     life::install_panic_log();
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // A second launch shows the window, unless it's a background start
         // (login, or the watchdog) finding Aru already running.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -329,6 +329,7 @@ pub fn run() {
                 system::macos::keep_running_on_quit(app.handle());
             }
             let state = init_state(app)?;
+            start::mark("settings");
             let after_update = updater::take_quiet_relaunch(&state.data_dir);
             commands::apply_snippets(&state);
             repair_startup(app.handle(), &state);
@@ -337,9 +338,11 @@ pub fn run() {
             if let Err(e) = notch::place(app.handle()) {
                 eprintln!("notch: {e}");
             }
+            start::mark("place notch");
             if let Err(e) = build_tray(app) {
                 eprintln!("tray unavailable: {e}");
             }
+            start::mark("tray");
             notch::start_hover_loop(app.handle().clone());
             launcher::start_hotkey(app.handle());
             bg::start(app.handle());
@@ -351,11 +354,12 @@ pub fn run() {
             agents::start(app.handle());
             after_start(app.handle().clone());
             updater::start(app.handle());
+            start::mark("background work");
             let background = std::env::args().any(|a| a == "--background" || a == "--command-bar") || startup::launched_at_startup() || after_update;
             if !background {
                 show_main(app.handle());
+                start::mark("main window");
             }
-            start::mark("setup");
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -503,14 +507,15 @@ pub fn run() {
             news::news_refresh,
         ])
         .build(tauri::generate_context!())
-        .expect("error while running Aru")
-        .run(|_app, _event| {
-            // Opening Aru again from Finder, Launchpad, Spotlight or the Dock
-            // while it runs doesn't start a second copy on a Mac; AppKit sends
-            // the running one a reopen instead. Show the window for it.
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = _event {
-                show_main(_app);
-            }
-        });
+        .expect("error while running Aru");
+    start::mark("plugins");
+    app.run(|_app, _event| {
+        // Opening Aru again from Finder, Launchpad, Spotlight or the Dock
+        // while it runs doesn't start a second copy on a Mac; AppKit sends
+        // the running one a reopen instead. Show the window for it.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = _event {
+            show_main(_app);
+        }
+    });
 }
