@@ -181,7 +181,7 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
         <span className="grow" />
         <div className="cal-accts" role="group" aria-label="Show calendars">
           <button
-            className={`cal-acct ${mineOn ? "on" : ""}`}
+            className={`cal-acct short ${mineOn ? "on" : ""}`}
             aria-pressed={mineOn}
             onClick={() => void setHidden(mineOn ? [...hidden, MY_EVENTS] : hidden.filter((h) => h !== MY_EVENTS))}
             title="Events you add in Aru, kept on this computer"
@@ -207,7 +207,7 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
           })}
           {hasHolidays && (
             <button
-              className={`cal-acct ${holidays ? "on" : ""}`}
+              className={`cal-acct short ${holidays ? "on" : ""}`}
               aria-pressed={holidays}
               onClick={() => void setHolidays(!holidays)}
               title={holidays ? "Hide public holidays" : "Show public holidays from Google Calendar"}
