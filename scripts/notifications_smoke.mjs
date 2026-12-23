@@ -8,8 +8,11 @@
 // administrator, as open_main_smoke.mjs does. Switches Do not disturb: don't
 // run it on a computer in use.
 import { execFileSync, spawn } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const { chromium } = await import("playwright-core").catch(() => createRequire(import.meta.url)("playwright-core"));
@@ -39,6 +42,50 @@ const say = (ok, what) => {
   if (!ok) failed++;
   console.log(`${ok ? "PASS" : "FAIL"}  ${what}`);
 };
+
+/** Windows' own record of who sent something, and when. */
+const senders = () => execFileSync("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings", "/s", "/v", "LastNotificationAddedTime"], { encoding: "utf8" });
+
+/** A website's notification, through Edge started the ordinary way: started
+ *  by Playwright it keeps notifications to itself. */
+async function website(alerts) {
+  const body = `${MARK} website`;
+  const server = createServer((_, res) => res.end("<!doctype html><title>Chat</title>")).listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const profile = mkdtempSync(join(tmpdir(), "aru-edge-"));
+  const path = ["ProgramFiles(x86)", "ProgramFiles"].map((v) => join(process.env[v] ?? "", "Microsoft\\Edge\\Application\\msedge.exe")).find(existsSync);
+  const edge = spawn(path, [`--user-data-dir=${profile}`, "--remote-debugging-port=9444", "--no-first-run", url], { stdio: "ignore" });
+  let cdp;
+  try {
+    cdp = await until(30_000, "Edge", () => chromium.connectOverCDP("http://127.0.0.1:9444"));
+    const context = cdp.contexts()[0];
+    await context.grantPermissions(["notifications"], { origin: url });
+    const page = await until(10_000, "the page", () => context.pages().find((p) => p.url().startsWith(url)));
+    const before = senders();
+    const outcome = await page.evaluate(
+      (text) =>
+        new Promise((done) => {
+          const n = new Notification("Maya", { body: text });
+          n.onshow = () => done("shown");
+          n.onerror = () => done("refused");
+          setTimeout(() => done("no answer"), 5000);
+        }),
+      body,
+    );
+    const hit = await until(8000, "website", async () => (await alerts(body))[0]).catch(() => null);
+    const viaWindows = senders() !== before;
+    console.log(`      Edge says: ${outcome}; Windows was given it: ${viaWindows}; from ${JSON.stringify(hit?.from)}, icon ${hit?.art ? "yes" : "no"}`);
+    if (!viaWindows) console.log("SKIP  a website's notification: Edge drew it itself, so there was nothing for Aru to see");
+    else say(hit, "a website's notification shows");
+  } finally {
+    await Promise.race([cdp?.close(), sleep(3000)]).catch(() => {});
+    try {
+      execFileSync("taskkill", ["/PID", String(edge.pid), "/T", "/F"], { stdio: "ignore" });
+    } catch {}
+    server.close();
+  }
+}
 
 execFileSync("reg", ["add", POLICY, "/v", "aru.exe", "/t", "REG_SZ", "/d", `--remote-debugging-port=${PORT}`, "/f"], { stdio: "ignore" });
 const app = spawn(exe, ["--background"], { stdio: "ignore" });
@@ -92,19 +139,7 @@ try {
   // An app Windows was never told about. Windows may refuse it altogether.
   ps("-Title", "Maya", "-Body", `${MARK} stranger`, "-App", "Aru.Test.Stranger");
   console.log(`      an app Windows doesn't know: ${(await told("stranger")) ? "shown" : "not shown"}`);
-  // A website's notification, through a real browser.
-  const edge = await chromium.launch({ channel: "msedge", headless: false });
-  try {
-    const web = await edge.newContext({ permissions: ["notifications"] });
-    const page = await web.newPage();
-    await page.route("http://localhost/", (r) => r.fulfill({ contentType: "text/html", body: "<title>Chat</title>" }));
-    await page.goto("http://localhost/");
-    await page.evaluate((body) => void new Notification("Maya", { body }), `${MARK} website`);
-    say(await told("website", 8000), "a website's notification shows");
-    console.log(`      from ${JSON.stringify((await alerts("website"))[0]?.from)}, icon ${(await alerts("website"))[0]?.art ? "yes" : "no"}`);
-  } finally {
-    await edge.close();
-  }
+  await website(alerts);
   const system = (await call("notifs_state")).apps.filter((a) => a.system);
   say(system.every((a) => !a.shown), `Windows' own notices start hidden (${system.map((a) => a.name).join(", ") || "none here"})`);
 
