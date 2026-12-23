@@ -12,6 +12,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - **"What's new" stays out of the way.** Aru no longer pops up after an update or swaps the version for a link. Point at the version on the notch and **What's new** appears beside it; clicking the version always checks for updates.
 - Aru looks for a new version every half hour instead of every two, so you don't have to check by hand.
 - The colour wave takes less than half the graphics work while the notch is open or showing an alert. It also carries on from where it was when the notch opens, instead of jumping.
+- Following Codex takes less work: Aru reads a session log again only when it has changed, instead of every few seconds.
 
 ## [0.3.22](docs/releases/v0.3.22.md)
 
