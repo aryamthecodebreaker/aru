@@ -127,15 +127,13 @@ jobs:
         with:
           workspaces: src-tauri
       - run: cargo test --locked --lib --no-run --manifest-path src-tauri/Cargo.toml
-      - run: npm install -g @openai/codex @github/copilot
-      - name: Codex and Copilot ask, Aru answers
+      - run: npm install -g @openai/codex
+      - name: Codex asks, Aru answers
         run: |
           cargo build --locked --manifest-path src-tauri/Cargo.toml
           export ARU_SMOKE_EXE="$PWD/src-tauri/target/debug/aru"
-          for tool in codex copilot; do
-            ARU_SMOKE_OUT=/tmp/$tool.json cargo test --locked --lib --manifest-path src-tauri/Cargo.toml prints_${tool}_hook -- --ignored
-            for a in allow deny; do node scripts/agents-smoke/$tool.mjs /tmp/$tool.json /tmp/$tool-lab $a; done
-          done
+          ARU_SMOKE_OUT=/tmp/codex.json cargo test --locked --lib --manifest-path src-tauri/Cargo.toml prints_codex_hook -- --ignored
+          for a in allow deny; do node scripts/agents-smoke/codex.mjs /tmp/codex.json /tmp/codex-lab $a; done
       - name: Show the right Terminal window
         if: always()
         run: |
@@ -160,3 +158,28 @@ jobs:
             if [ "$app" = com.apple.Terminal ] && [ "$tab" = "$(cat $n.tty)" ]; then echo "PASS $n"; else echo "FAIL $n: $app $tab, wanted $(cat $n.tty)"; fail=1; fi
           done
           exit $fail
+
+  # On its own on an Apple chip: Copilot CLI's program for Intel Macs doesn't
+  # start there ("unsupported thread-local, larger than 4GB", Dec 2026).
+  mac-copilot:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm install -g @github/copilot
+      - name: Copilot asks, Aru answers
+        run: |
+          export ARU_SMOKE_EXE="$PWD/src-tauri/target/debug/aru" ARU_SMOKE_OUT=/tmp/copilot.json
+          cargo test --locked --lib --manifest-path src-tauri/Cargo.toml prints_copilot_hook -- --ignored
+          for a in allow deny; do node scripts/agents-smoke/copilot.mjs /tmp/copilot.json /tmp/copilot-lab $a; done
