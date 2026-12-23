@@ -192,7 +192,7 @@ const TIMERS: any[] = [
 ];
 
 // Coding agents: mutable so the demo can play a permission request.
-let judge = { mode: "manual", session: null, cwd: null, history: [] };
+let judge = { mode: "manual", assist: false, session: null, cwd: null, history: [] };
 const AGENTS: any[] = [
   { id: "a1", tool: "claude", project: "website", cwd: "C:/code/website", state: "waiting", prompt: "Make the hero load faster", note: "Allow Bash?", started: S - 900, since: S - 8, updated: S - 8,
     ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", full: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, until: S + 600, can_answer: true, kind: "tool", questions: [], always: { scope: "project", rules: [{ what: "Any command that starts with", value: "npm run" }, { what: "Any command that starts with", value: "npx lighthouse" }] } }, place: "terminal" },
@@ -272,7 +272,7 @@ const responses: Record<string, (a: any) => unknown> = {
   judge_status: () => judge,
   judge_clear: () => { judge.history = []; return null; },
   judge_configure: (a) => {
-    judge = { ...judge, mode: a.mode, session: a.session, cwd: a.cwd };
+    judge = { ...judge, mode: a.mode, assist: a.mode === "auto" ? judge.assist : a.mode === "assisted", session: a.session, cwd: a.cwd };
     return null;
   },
   agents_list: () => AGENTS.map((a) => ({ ...a })),

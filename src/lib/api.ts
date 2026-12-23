@@ -232,6 +232,8 @@ export type JudgeMode = "manual" | "assisted" | "auto";
 export type JudgeDecision = { verdict: "Allow" | "Ask" | "Block"; rule_id: string; reason: string };
 export type JudgeStatus = {
   mode: JudgeMode;
+  /** Suggestions are on, also for when Auto ends. */
+  assist: boolean;
   session: string | null;
   cwd: string | null;
   history: { at: number; decision: JudgeDecision; outcome: string }[];

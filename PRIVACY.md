@@ -43,7 +43,7 @@ You can turn each one off: remove the account in Settings, switch weather off, s
 - **Approve Codex from the notch (only if you turn it on):** adds Aru's hooks to `~/.codex/hooks.json`, after a copy, leaving other hooks alone. Codex asks you to trust them before it runs them. Switching it off removes them.
 - **Show terminal:** looks up which program an agent runs in and brings its window to the front. Aru doesn't read or type into the terminal. On a Mac, macOS asks once before Aru may pick a tab in Terminal or iTerm2.
 
-- **Aru Judge (optional):** evaluates supported Claude Code permission prompts locally using Rust rules and filesystem metadata. No model, account, telemetry or external service is involved. Auto holds the selected session and project in memory. Judge keeps up to 32 evaluations in memory with time, rule, verdict, reason and routing outcome. The history excludes paths, commands and prompts. Clear it in Agents or quit Aru. Files approved for Claude Code are then handled by Claude Code under its own settings.
+- **Aru Judge (optional):** evaluates supported Claude Code permission prompts locally using Rust rules and filesystem metadata. No model, account, telemetry or external service is involved. Whether suggestions are on is kept in Aru's settings; Auto holds the selected session and project in memory only. Judge keeps up to 32 evaluations in memory with time, rule, verdict, reason and routing outcome. The history excludes paths, commands and prompts. Clear it in Agents or quit Aru. Files approved for Claude Code are then handled by Claude Code under its own settings.
 
 ## Uninstalling
 

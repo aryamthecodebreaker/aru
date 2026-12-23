@@ -4,6 +4,11 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Aru Judge (Experimental) does its job now.** Auto could only allow file reads that Claude Code never asks about. It now allows source file changes in the project you pick, and plain test, build and lint commands such as `npm test`. Everything else still asks you.
+- Judge no longer blocks `npm run format`, a commit message with the word "token" or a file called `tokenizer.rs`. It now catches a downloaded script that is saved and then run, force pushes from another folder, and risks inside `bash -c "…"`.
+- Judge's suggestions say what a command does when it can tell: installs packages, sends commits, throws away changes.
+- Assisted stays on when Aru restarts. Auto no longer stops when Claude moves into a folder of the project or compacts its history, and works for sessions in the Claude app too. When Auto blocks something, Claude is told to ask you before trying another way.
+
 ## [0.3.23](docs/releases/v0.3.23.md)
 
 - **Windows notifications on the notch.** Turn them on in the new Notifications panel or in Settings, and pick which apps may show. Aru stays quiet while Do not disturb is on or an app is full screen, and never saves what a notification says. Needs an up-to-date Windows 11.

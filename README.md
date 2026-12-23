@@ -37,7 +37,7 @@ Run Claude Code or Codex in a few terminals and stop alt-tabbing to check on the
 
 It runs on your PC only: Claude Code's hooks hand each event to Aru on `127.0.0.1`, and if Aru isn't running Claude Code doesn't notice. Turn it on with **Connect Claude Code** in Settings. Codex sessions show up by themselves; turn on **Approve Codex from the notch** to Allow or Deny its requests too.
 
-**[Aru Judge](docs/ARU_JUDGE.md)** is experimental and optional. With **Approve from the notch** enabled, open **Agents** and choose **Assisted** for local rule suggestions or **Auto** for one trusted Claude Code CLI session. Auto can approve verified project source reads and deny recognized risks. Other requests need your review. Judge starts in Manual, uses no model or external service, and is a permission helper, not a sandbox.
+**[Aru Judge](docs/ARU_JUDGE.md)** is experimental and optional. With **Approve from the notch** enabled, open **Agents** and choose **Assisted** for a suggestion on each request, or **Auto** for one Claude Code session in a project you trust. Auto allows source file changes in that project and its plain test, build and lint commands, and denies known risks. Everything else still asks you. Judge is off until you pick one, follows fixed rules with no AI model or external service, and is a permission helper, not a sandbox.
 
 | Agent | On the notch | Allow or Deny there | Usage |
 | --- | --- | --- | --- |
