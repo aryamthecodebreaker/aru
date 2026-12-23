@@ -155,11 +155,28 @@ Checks:
   opening the board, every panel twice and the main window, and measures
   memory again after all that use. These are printed, not judged. Compare
   only numbers from one run: runners differ.
-- `aru.log` has a "started in" line for each start, with the time every step
-  took (`src-tauri/src/start.rs`), so a slow start on a real PC can be read
-  afterwards.
 - `P01-board-memory` and `P01-main-memory` in `scripts/demo-check.mjs` open
   and close the board through every panel, and switch every main section,
   many times over: after garbage collection the JS heap, DOM nodes and
   listeners must come back to where they were, and each window's settled
   heap must stay under its budget.
+
+## Start time
+
+Opened by hand, Aru makes its main window first and then the notch; at
+sign-in, only the notch. What nothing on screen waits for (tools, agents,
+volume, Bluetooth, news, updates) starts on another thread (`after_start` in
+`src-tauri/src/lib.rs`), because no page can draw while the main thread is
+busy. Put new start-up work there unless it has to be on the main thread.
+
+- `aru.log` has a "started in" line for each start, with the time every step
+  took (`src-tauri/src/start.rs`), so a slow start on a real PC can be read
+  afterwards. It ends when the pill is drawn.
+- `.github/workflows/start-time.yml` (by hand) times this version and the
+  latest release on one Windows machine, taking turns
+  (`scripts/start-check.mjs`): opened by hand and at sign-in, with and
+  without everything already in memory. A runner's disk is slow, so the runs
+  with nothing in memory show the order of things, not what a PC would take.
+- Most of a start is WebView2 itself. Browser switches (no background
+  network, no proxy lookup, no GPU, a spare page) made no difference worth
+  having when tried on 23 December 2026.

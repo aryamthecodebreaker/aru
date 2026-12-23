@@ -71,6 +71,34 @@ public static class Cache {
 [Cache]::Forget()`;
 const forget = () => execFileSync("powershell", ["-NoProfile", "-Command", FORGET], { stdio: ["ignore", "ignore", "inherit"] });
 
+// Says when the main window, drawn or still empty, comes on the screen. A
+// process of its own, up before Aru is started, as nothing in Aru can tell.
+const WATCH = `
+Add-Type @'
+using System; using System.Text; using System.Threading; using System.Runtime.InteropServices;
+public static class Watch {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  public static long Main() {
+    for (int i = 0; i < 12000; i++) {
+      IntPtr h = FindWindow(null, "Aru");
+      if (h != IntPtr.Zero && IsWindowVisible(h)) return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+      Thread.Sleep(5);
+    }
+    return 0;
+  }
+}
+'@
+"ready"
+[Watch]::Main()`;
+async function watchWindow() {
+  const ps = spawn("powershell", ["-NoProfile", "-Command", WATCH], { stdio: ["ignore", "pipe", "inherit"] });
+  let said = "";
+  ps.stdout.on("data", (d) => (said += d));
+  await until(30_000, "window watcher", () => said.includes("ready"));
+  return () => until(60_000, "main window", () => Number(said.match(/\d{13}/)?.[0]));
+}
+
 /** When the page first drew something, on the wall clock. */
 const firstPaint = (page) =>
   page.evaluate(() => {
@@ -81,6 +109,8 @@ const firstPaint = (page) =>
 async function start(exe, { args, cold }) {
   stop();
   await sleep(2000);
+  const byHand = !args.length;
+  const shown = byHand && (await watchWindow());
   if (cold) forget();
   const began = Date.now();
   spawn(exe, args, { stdio: "ignore", detached: true }).unref();
@@ -90,10 +120,12 @@ async function start(exe, { args, cold }) {
   try {
     const page = (what, is) => until(30_000, what, () => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes("tauri.localhost") && is(p.url())));
     const notch = await page("notch page", (u) => u.includes("w=notch"));
-    const out = { pill: (await until(20_000, "pill", () => firstPaint(notch))) - began };
-    if (!args.length) {
+    const out = { "pill drawn": (await until(20_000, "pill", () => firstPaint(notch))) - began };
+    if (byHand) {
       const main = await page("main window", (u) => !u.includes("w="));
-      out["main window"] = (await until(20_000, "main window", () => firstPaint(main))) - began;
+      out["window shown"] = (await shown()) - began;
+      if (!(await main.evaluate(() => document.hasFocus()))) console.log("the main window's page doesn't have the keyboard");
+      out["window drawn"] = (await until(20_000, "main window", () => firstPaint(main))) - began;
     }
     return out;
   } finally {
@@ -114,7 +146,7 @@ try {
         const r = await start(exe, kind);
         console.log(`${kind.name} | ${label} | ${Object.entries(r).map(([k, v]) => `${k} ${v.toFixed(0)}`).join(", ")} | ${steps()}`);
         for (const [what, ms] of Object.entries(r)) {
-          const key = `${kind.name}: ${what} drawn`;
+          const key = `${kind.name}: ${what}`;
           if (!results.has(key)) results.set(key, {});
           (results.get(key)[label] ??= []).push(ms);
         }
