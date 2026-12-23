@@ -28,7 +28,7 @@ public static class W {
 "@
 
 function Tree([int]$root) {
-  $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name
+  $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine
   $ids = @($root)
   $grew = $true
   while ($grew) {
@@ -50,8 +50,10 @@ function Get-Mem([string]$phase) {
     $gp = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
     # Gone, or started since the counters were read.
     if (-not $gp -or -not $pws.ContainsKey([int]$p.ProcessId)) { continue }
+    # What a WebView2 process is for: gpu-process, renderer, network, ...
+    $role = if ($p.CommandLine -match "--utility-sub-type=(\S+)") { $Matches[1] } elseif ($p.CommandLine -match "--type=(\S+)") { $Matches[1] } elseif ($p.CommandLine -match "--watchdog") { "watchdog" } else { "" }
     [pscustomobject]@{
-      Name = $p.Name; Id = $p.ProcessId
+      Name = $p.Name; Role = $role; Id = $p.ProcessId
       PrivateMB = [math]::Round($pws[[int]$p.ProcessId] / 1MB, 1)
       CommitMB = [math]::Round($gp.PrivateMemorySize64 / 1MB, 1)
     }
