@@ -1750,6 +1750,31 @@ button.dropzone:hover {
   align-items: center;
   gap: 8px;
 }
+.ask-always {
+  display: grid;
+  gap: 7px;
+}
+.ask-always ul {
+  display: grid;
+  gap: 5px;
+  max-height: 120px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.ask-always p {
+  margin: 0;
+}
+.ask-always code {
+  padding: 1px 6px;
+  border-radius: var(--r-1);
+  background: var(--housing);
+  color: var(--ink);
+  font: 12px/1.5 "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .agents-row > .btn {
   justify-self: end;
   margin: -4px 0;

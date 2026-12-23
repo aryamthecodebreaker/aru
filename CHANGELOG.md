@@ -7,6 +7,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - **On Linux, the AppImage no longer puts a dark block over the top of the screen.** On most starts everything behind the notch's see-through window was hidden until you quit Aru.
 - The tour lets you put the notch on the left, in the centre or on the right straight away. Agents shows Aru Judge only once Claude Code is connected, so the first thing you see there is how to connect it.
 - The version on the notch is easier to read, the category picker in Money shows when the keyboard is on it, and screen readers read the task manager's headings and list correctly.
+- **Always allow, from the notch.** When Claude Code asks to run a command, **Always allow…** shows what that would cover in plain words ("Any command that starts with `npm run`", in this project) before you agree. Claude Code keeps the rule in its own settings, and `/permissions` takes it back. It isn't offered for `sudo`, a bare shell or anything else that would allow everything.
 
 ## [0.3.21](docs/releases/v0.3.21.md)
 

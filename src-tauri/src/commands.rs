@@ -692,6 +692,12 @@ pub fn agents_decide(app: AppHandle, id: u64, allow: bool) -> bool {
     crate::agents::decide(&app, id, allow)
 }
 
+/// Allow this request and keep the rule shown with it.
+#[tauri::command(async)]
+pub fn agents_always(app: AppHandle, id: u64) -> R<bool> {
+    crate::agents::decide_always(&app, id)
+}
+
 #[tauri::command]
 pub fn agents_hand_off(app: AppHandle, id: u64) {
     crate::agents::hand_off(&app, id)

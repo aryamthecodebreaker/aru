@@ -13,6 +13,8 @@
 //!   SDK hosts the hook runs alongside the host's own prompt and whichever
 //!   answers first applies (code.claude.com/docs/en/hooks, PermissionRequest),
 //!   so the notch offers Allow there too.
+//! - "Always allow" hands Claude Code's own suggested rule back with the
+//!   answer (`always`), after showing what the rule covers.
 //! - Claude's own questions (`AskUserQuestion`) and plans (`ExitPlanMode`)
 //!   come through the same hook. They are answered by handing back the tool's
 //!   input with the answers filled in; a plain "allow" is ignored for them.
@@ -39,6 +41,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::always::{self, Always};
 use crate::notch::alert;
 use crate::judge::{self, Mode, Policy};
 use crate::terminal::{self, Host};
@@ -81,6 +84,8 @@ pub struct Ask {
     pub kind: Kind,
     /// Claude's questions, for "question".
     pub questions: Vec<Question>,
+    /// What "Always allow" would cover. None when it isn't offered.
+    pub always: Option<Always>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
@@ -142,6 +147,9 @@ struct Waiting {
     kind: Kind,
     /// The tool's input as it came, to hand back with the answers in it.
     input: Value,
+    /// The rule to hand back for "Always allow", as Claude Code sent it.
+    /// Only there when the user was shown what it covers.
+    rule: Option<Value>,
 }
 
 #[derive(Default)]
@@ -551,6 +559,17 @@ pub fn decide(app: &AppHandle, id: u64, allow: bool) -> bool {
     deliver(app, id, take(id, &[Kind::Tool]), decision_json(allow))
 }
 
+/// The user read what "Always allow" covers and clicked it: allow this
+/// request and have Claude Code keep the rule.
+pub fn decide_always(app: &AppHandle, id: u64) -> Result<bool, String> {
+    let rule = match lock(&hub().waiting).get(&id) {
+        Some(w) => Some(w.rule.clone().ok_or("This request can only be allowed once.")?),
+        None => None,
+    };
+    let body = rule.map(always_json).unwrap_or_default();
+    Ok(deliver(app, id, take(id, &[Kind::Tool]), body))
+}
+
 /// The user answered Claude's questions: the chosen labels, or their own
 /// words, for each question. An answer that is missing is an error, and the
 /// request keeps waiting.
@@ -792,7 +811,13 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
     }
     let hold = if kind == Kind::Tool { hold_secs(app) } else { hold_secs(app).max(READING_HOLD) };
     let (tx, rx) = mpsc::channel();
-    lock(&hub().waiting).insert(id, Waiting { tx, kind, input: input.clone() });
+    // Codex has no such rules, and what the Judge would block isn't offered.
+    let suggested = ev.get("permission_suggestions").filter(|_| {
+        who == Who::Claude && kind == Kind::Tool && advice.is_none_or(|d| d.verdict != judge::Verdict::Block)
+    });
+    let always = always::read(suggested);
+    let rule = always.as_ref().and(suggested).cloned();
+    lock(&hub().waiting).insert(id, Waiting { tx, kind, input: input.clone(), rule });
     let project = {
         let mut m = lock(who.map());
         apply_for(&mut m, &who.name().to_lowercase(), &serde_json::json!({ "session_id": sid, "hook_event_name": "PreToolUse", "cwd": ev.get("cwd") }), at);
@@ -817,6 +842,7 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
             judge: advice,
             kind,
             questions,
+            always,
         });
         a.project.clone()
     };
@@ -916,6 +942,10 @@ fn decision_message(allow: bool, reason: &str) -> String {
         serde_json::json!({ "behavior": "deny", "message": reason })
     };
     serde_json::json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } }).to_string()
+}
+
+fn always_json(rule: Value) -> String {
+    serde_json::json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": { "behavior": "allow", "updatedPermissions": rule } } }).to_string()
 }
 
 fn allow_with(input: Value, permissions: Option<Value>) -> String {
@@ -1632,6 +1662,13 @@ mod tests {
     }
 
     #[test]
+    fn always_allow_hands_back_the_rule_as_it_came() {
+        let rule = serde_json::json!([{ "type": "addRules", "rules": [{ "toolName": "Bash", "ruleContent": "npm test *" }], "behavior": "allow", "destination": "localSettings" }]);
+        let v: Value = serde_json::from_str(&always_json(rule.clone())).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["decision"], serde_json::json!({ "behavior": "allow", "updatedPermissions": rule }));
+    }
+
+    #[test]
     fn no_ack_means_not_delivered() {
         // The hook was killed (Claude Code gave up): nothing comes back.
         let (mut srv, cli) = pair();
@@ -1745,7 +1782,7 @@ mod tests {
         // A request shows as "needs you" until Codex's turn ends after it.
         let a = hooked.get_mut("c1").unwrap();
         a.state = "waiting".into();
-        a.ask = Some(Ask { id: 1, tool: "Bash".into(), detail: "ls".into(), at: 110, full: "ls".into(), until: 155, can_answer: true, why: None, judge: None, kind: Kind::Tool, questions: vec![] });
+        a.ask = Some(Ask { id: 1, tool: "Bash".into(), detail: "ls".into(), at: 110, full: "ls".into(), until: 155, can_answer: true, why: None, judge: None, kind: Kind::Tool, questions: vec![], always: None });
         assert_eq!(row(&log, &hooked)[0].state, "waiting");
         log.state = "done".into();
         log.since = 105;
