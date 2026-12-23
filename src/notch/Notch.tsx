@@ -50,7 +50,7 @@ import { statsPace } from "./pace";
 import { soundState } from "./sounds";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
-import { CLICK_OPEN_KEY, WAVE_KEY } from "./look";
+import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, WAVE_KEY } from "./look";
 import { useFeatures } from "../lib/features";
 
 type Mode = "pill" | "peek" | "open";
@@ -160,9 +160,11 @@ function Notch() {
   // A full-screen app (a game, a video, a presentation) is in front on the
   // notch's screen: the pill tucks away above the edge, like the taskbar.
   // Alerts still drop down; the shortcut still opens the command bar.
+  // With "Stay on top of full screen" on, the pill stays, but holds still.
   const [fullscreen, setFullscreen] = useState(false);
   useEvent<boolean>("notch:fullscreen", setFullscreen);
-  const away = fullscreen && mode === "pill";
+  const behind = fullscreen && mode === "pill";
+  const away = behind && s[OVER_FULLSCREEN_KEY] !== "1";
   // Nobody has touched the computer for a minute: hold the pill still.
   const [resting, setResting] = useState(false);
   useEvent<boolean>("notch:resting", setResting);
@@ -170,7 +172,9 @@ function Notch() {
   // board; Rust says when the pointer is on it and the pill wiggles and glows.
   const [nudge, setNudge] = useState(false);
   useEvent<boolean>("notch:nudge", setNudge);
-  const nudging = nudge && mode === "pill" && s[CLICK_OPEN_KEY] === "1";
+  // Over a full-screen app it needs a click too, whatever that setting says.
+  const byClick = s[CLICK_OPEN_KEY] === "1" || behind;
+  const nudging = nudge && mode === "pill" && byClick;
   // Colour wave: rivers of colour flowing round the inside rim of the housing,
   // under the board. They flow smoothly while the notch is in use (open, an
   // alert, a nudge) and drift slowly, in steps, the rest of the time.
@@ -197,7 +201,7 @@ function Notch() {
   const waveLive = (mode !== "pill" && !stillWave) || nudging;
   const waveRef = useRef<HTMLDivElement>(null);
   const turned = useRef([0, 0]);
-  useSteps(waveRef, wave && (waveLive || (!away && !resting)), waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS, (el) => {
+  useSteps(waveRef, wave && (waveLive || (!behind && !resting)), waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS, (el) => {
     // Degrees a second: one river each way, a turn in 16 s and 11 s in flow.
     const [a, b] = waveLive ? [22.5, 32.7] : [6, 8];
     const secs = (waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS) / 1000;
@@ -485,7 +489,7 @@ function Notch() {
         className={`shell ${mode} ${beside ? `beside beside-${side}` : ""} ${beside && edge.current ? "edge" : ""}`}
         style={{ width: sizeOf(mode, beside).w, height: sizeOf(mode, beside).h, ...faceVars(mode) }}
         onClickCapture={ringing ? () => stopRing() : undefined}
-        title={mode === "pill" ? `${s[CLICK_OPEN_KEY] === "1" ? "Click to open · " : ""}Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
+        title={mode === "pill" ? `${byClick ? "Click to open · " : ""}Drag along the top edge to move · ${IS_MAC ? "pinch" : "Ctrl+scroll"} to resize` : undefined}
       >
         {/* First child, so the board's faces all paint over it. */}
         {wave && <div ref={waveRef} className={`wave ${waveLive ? "live" : ""} ${burst ? "burst" : ""} ${resizing ? "resizing" : ""}`} aria-hidden />}
@@ -494,7 +498,7 @@ function Notch() {
             <Pill level={level} />
           </div>
         )}
-        {mode === "pill" && <Pill frozen={away || resting} level={level} />}
+        {mode === "pill" && <Pill frozen={behind || resting} level={level} />}
         {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : fontPick ? <FontPeek f={fontPick.f} /> : peek && <Peek a={peek} onOpen={() => void api.notchOpen().catch(() => {})} />)}
         {mode === "open" && command && !cmdPanel && (
           <CommandBar
@@ -540,7 +544,8 @@ function Notch() {
 
 // ---------------------------------------------------------------------- pill
 
-/** `frozen`: nobody can see the text move, so it doesn't. */
+/** `frozen`: nobody is looking, or they're watching something full screen,
+ *  so the text doesn't move. */
 function Pill({ frozen = false, level }: { frozen?: boolean; level: Level | null }) {
   const d = useNotch();
   const { s } = useSettings();

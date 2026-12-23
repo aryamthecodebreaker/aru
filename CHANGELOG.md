@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Keep the notch in sight over full screen.** Switch on **Stay on top of full screen** on Home (or in Settings › Notch) and the small notch stays put over videos, games and presentations instead of tucking away. It holds still there, and opens on a click, so reaching for the player's own buttons doesn't drop the board on your film. Off until you turn it on. Windows; a Mac already shows it, and games that take over the whole display still hide it.
+
 ## [0.3.23](docs/releases/v0.3.23.md)
 
 - **Windows notifications on the notch.** Turn them on in the new Notifications panel or in Settings, and pick which apps may show. Aru stays quiet while Do not disturb is on or an app is full screen, and never saves what a notification says. Needs an up-to-date Windows 11.
