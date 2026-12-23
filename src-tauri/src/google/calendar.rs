@@ -69,6 +69,22 @@ pub struct Event {
     pub all_day: bool,
     pub link: String,
     pub meet: String,
+    /// From one of Google's public holiday calendars.
+    #[serde(skip)]
+    pub holiday: bool,
+}
+
+/// Google adds a public holiday calendar to every account by itself
+/// ("en.indian#holiday@group.v.calendar.google.com"). A calendar someone made
+/// and happens to call "Holidays" has an ordinary id and isn't one.
+fn is_holiday_calendar(id: &str) -> bool {
+    id.ends_with("#holiday@group.v.calendar.google.com")
+}
+
+/// Every account brings its own copy of the same holidays: keep the first.
+pub fn one_of_each_holiday(events: &mut Vec<Event>) {
+    let mut seen = std::collections::HashSet::new();
+    events.retain(|e| !e.holiday || seen.insert((e.start, e.title.clone())));
 }
 
 fn enc(s: &str) -> String {
@@ -124,10 +140,15 @@ async fn all_events(state: &AppState, email: &str, url: &str) -> Result<Vec<RawE
     Ok(out)
 }
 
-/// Events in [from, to) for one account across its visible calendars.
-pub async fn events(state: &AppState, email: &str, account_color: &str, from: i64, to: i64) -> Result<Vec<Event>, String> {
+/// Events in [from, to) for one account across its visible calendars, with
+/// public holidays only when asked for.
+pub async fn events(state: &AppState, email: &str, account_color: &str, holidays: bool, from: i64, to: i64) -> Result<Vec<Event>, String> {
     let mut out = vec![];
     for cal in calendars(state, email).await? {
+        let holiday = is_holiday_calendar(&cal.id);
+        if holiday && !holidays {
+            continue;
+        }
         let url = format!(
             "{BASE}/calendars/{}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin={}&timeMax={}",
             enc(&cal.id),
@@ -162,6 +183,7 @@ pub async fn events(state: &AppState, email: &str, account_color: &str, from: i6
                 all_day,
                 link: e.html_link.unwrap_or_default(),
                 meet: e.hangout_link.unwrap_or_default(),
+                holiday,
             });
         }
     }
@@ -272,6 +294,45 @@ mod tests {
         let d = When { date_time: None, date: Some("2026-12-03".into()) };
         assert!(to_epoch(&d).unwrap().1);
         assert_eq!(to_epoch(&When { date_time: None, date: None }), None);
+    }
+
+    #[test]
+    fn only_googles_own_holiday_calendars_count() {
+        assert!(is_holiday_calendar("en.indian#holiday@group.v.calendar.google.com"));
+        assert!(is_holiday_calendar("en.indian.official#holiday@group.v.calendar.google.com"));
+        for id in ["me@gmail.com", "abc123@group.calendar.google.com", "addressbook#contacts@group.v.calendar.google.com", "holiday@example.com"] {
+            assert!(!is_holiday_calendar(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn the_same_holiday_from_two_accounts_shows_once() {
+        let ev = |account: &str, title: &str, start: i64, holiday: bool| Event {
+            account: account.into(),
+            calendar: String::new(),
+            color: String::new(),
+            id: "x".into(),
+            title: title.into(),
+            location: String::new(),
+            description: String::new(),
+            start,
+            end: start + 86_400,
+            all_day: true,
+            link: String::new(),
+            meet: String::new(),
+            holiday,
+        };
+        let mut v = vec![
+            ev("a", "Christmas", 0, true),
+            ev("b", "Christmas", 0, true),
+            ev("b", "Boxing Day", 86_400, true),
+            // Real events are never merged, even when they look alike.
+            ev("a", "Trip", 0, false),
+            ev("b", "Trip", 0, false),
+        ];
+        one_of_each_holiday(&mut v);
+        let left: Vec<_> = v.iter().map(|e| (e.account.as_str(), e.title.as_str())).collect();
+        assert_eq!(left, [("a", "Christmas"), ("b", "Boxing Day"), ("a", "Trip"), ("b", "Trip")]);
     }
 
     #[test]
