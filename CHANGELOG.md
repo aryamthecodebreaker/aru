@@ -4,6 +4,20 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Opening Aru answers your click at once.** On Windows its window is on the screen straight away and fills in first, before the notch, instead of appearing only once everything else was ready.
+- The notch comes up sooner after the PC was switched on: tools, agents, volume, Bluetooth and the rest now start beside it instead of ahead of it.
+
+## [0.3.23](docs/releases/v0.3.23.md)
+
+- **Windows notifications on the notch.** Turn them on in the new Notifications panel or in Settings, and pick which apps may show. Aru stays quiet while Do not disturb is on or an app is full screen, and never saves what a notification says. Needs an up-to-date Windows 11.
+- **Lyrics that follow the song.** Switch on **Show lyrics** in Now playing and the words scroll along beside the player. They come from LRCLIB, a free public lyrics site. It's off until you turn it on, because Aru then sends LRCLIB the title, artist and length of what's playing while that panel is open.
+- The time in Now playing is right when you open the panel partway through a song, and follows songs played faster or slower on Windows.
+- **"What's new" stays out of the way.** Aru no longer pops up after an update or swaps the version for a link. Point at the version on the notch and **What's new** appears beside it; clicking the version always checks for updates.
+- Aru looks for a new version every half hour instead of every two, so you don't have to check by hand.
+- The colour wave takes less than half the graphics work while the notch is open or showing an alert. It also carries on from where it was when the notch opens, instead of jumping.
+- Dragging the notch keeps it under your pointer from where you pressed, also while the PC is slow.
+- Following Codex takes less work: Aru reads a session log again only when it has changed, instead of every few seconds.
+
 ## [0.3.22](docs/releases/v0.3.22.md)
 
 - **On Linux, the AppImage no longer puts a dark block over the top of the screen.** On most starts everything behind the notch's see-through window was hidden until you quit Aru.

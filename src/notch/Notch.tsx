@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Bell,
+  BellRing,
   Bluetooth,
   CalendarDays,
   Droplet,
@@ -40,7 +41,6 @@ import { Led, type LedEffect } from "../ui/Led";
 import { BackToSearch, CommandBar, prettyHotkey } from "./command";
 import { NotchDataProvider, useNotch } from "./data";
 import { useHang } from "./hang";
-import { createStore } from "../lib/store";
 import { PANELS, panelById } from "./panels";
 import { COMPACT, DOCK_KEY, dockIds, togglePin } from "./dock";
 import { droppedFiles } from "./panels/tools";
@@ -90,20 +90,21 @@ const ALERT_ICON: Record<string, LucideIcon> = {
   tour: Sparkles,
   command: Search,
   news: Newspaper,
+  notif: BellRing,
   device: Bluetooth,
 };
 
-/** The version Aru last ran, to notice an auto-update. */
-const VERSION_SEEN = "version.seen";
 /** How long the colour wave keeps moving with nobody pointing at the notch. */
 const WAVE_IDLE_MS = 60_000;
+/** Between two steps of the colour wave: in use, and at rest. Its colours are
+ *  soft, so 20 a second looks smooth and takes less than half the graphics work of 60. */
+const WAVE_FLOW_MS = 50;
+const WAVE_DRIFT_MS = 500;
 /** The housing's open/fold transition (320 ms in notch.css), plus a frame. */
 const RESIZE_MS = 340;
 /** How long a new volume or brightness stays on the pill. */
 const LEVEL_MS = 1600;
 const RELEASES = "https://github.com/aryamthecodebreaker/aru/releases";
-/** Set to the new version for this run after an auto-update. */
-const justUpdated = createStore<string | null>(null);
 
 /**
  * A slow idle movement, one small step at a time. A CSS animation, even one
@@ -195,9 +196,14 @@ function Notch() {
   }, [wave, mode]);
   const waveLive = (mode !== "pill" && !stillWave) || nudging;
   const waveRef = useRef<HTMLDivElement>(null);
-  useSteps(waveRef, wave && !waveLive && !away && !resting, 500, (el, n) => {
-    el.style.setProperty("--turn", `${(n * 3) % 360}deg`);
-    el.style.setProperty("--turn-back", `${-((n * 4) % 360)}deg`);
+  const turned = useRef([0, 0]);
+  useSteps(waveRef, wave && (waveLive || (!away && !resting)), waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS, (el) => {
+    // Degrees a second: one river each way, a turn in 16 s and 11 s in flow.
+    const [a, b] = waveLive ? [22.5, 32.7] : [6, 8];
+    const secs = (waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS) / 1000;
+    turned.current = [(turned.current[0] + a * secs) % 360, (turned.current[1] + b * secs) % 360];
+    el.style.setProperty("--turn", `${turned.current[0].toFixed(2)}deg`);
+    el.style.setProperty("--turn-back", `${-turned.current[1].toFixed(2)}deg`);
   });
   // While the housing grows or folds, its rim moves through the board; the
   // rivers fade out for the resize, and opening brightens them once the board
@@ -306,36 +312,12 @@ function Notch() {
     if (h && peek?.kind === "meeting") setOverride("calendar");
     // A news pop-up opens to the story list.
     if (h && peek?.kind === "news") setOverride("news");
+    if (h && peek?.kind === "notif") setOverride("notifs");
     if (!h) {
       setApps(false);
       setOverride(null);
     }
   });
-
-  // After an auto-update, say so once: updates install quietly, so people
-  // otherwise never learn what changed. First installs say nothing.
-  useEffect(() => {
-    let disposed = false;
-    let reveal = 0;
-    void Promise.all([api.updateStatus(), api.settingsAll()])
-      .then(([st, all]) => {
-        const seen = all[VERSION_SEEN];
-        if (seen === st.current) return;
-        void api.settingsSet(VERSION_SEEN, st.current);
-        if (!seen || disposed) return;
-        justUpdated.set(st.current);
-        reveal = window.setTimeout(() => {
-          setPeek({ kind: "update", title: `UPDATED TO V${st.current}`, body: "Hover me and click the version to see what's new", art: null });
-          window.clearTimeout(peekTimer.current);
-          peekTimer.current = window.setTimeout(() => setPeek(null), 8000);
-        }, 3000);
-      })
-      .catch(() => {});
-    return () => {
-      disposed = true;
-      window.clearTimeout(reveal);
-    };
-  }, []);
 
   // Alerts: show for a few seconds, newest wins.
   const peekTimer = useRef<number>(0);
@@ -353,8 +335,9 @@ function Notch() {
   // True from a new "needs you" until the board has been opened on it.
   const askUnseen = useRef(false);
   useEvent<Alert>("notch:alert", (a) => {
-    // A new track isn't worth dropping over a film or a game.
-    if (fullscreenRef.current && a.kind === "media") return;
+    // A new track isn't worth dropping over a film or a game, and another
+    // app's message has no business on top of a presentation.
+    if (fullscreenRef.current && (a.kind === "media" || a.kind === "notif")) return;
     if (a.kind === "agent-ask") askUnseen.current = true;
     // A song doesn't push a waiting question off the notch.
     if (admitAlert(peekRef.current, a, waitingRef.current) !== a) return;
@@ -811,10 +794,10 @@ function Board(props: {
 
 /** The running version, quietly. When a newer one is downloaded it turns
  *  amber and installs on click (it also installs by itself when the PC has
- *  been idle for a while). */
+ *  been idle for a while). Otherwise a click looks for a newer one. "What's
+ *  new" stays out of sight until the pointer or keyboard is on the version. */
 function Version() {
   const [st, setSt] = useState<UpdateStatus | null>(null);
-  const fresh = justUpdated.use();
   const [busy, setBusy] = useState<"Checking…" | "Updating…" | "Opening…" | null>(null);
   const [failure, setFailure] = useState<{ label: string; detail: string } | null>(null);
   const [upToDate, setUpToDate] = useState(false);
@@ -844,15 +827,15 @@ function Version() {
   }, [upToDate]);
 
   if (!st && !failure && !busy) return null;
-  const notes = st && !st.ready && !st.manual && fresh === st.current ? st.current : null;
-  const url = st?.manual?.url ?? (notes ? `${RELEASES}/tag/v${notes}` : null);
+  const url = st?.manual?.url;
+  // The release notes worth reading: the update on offer, else this version.
+  const notes = st && (st.ready ?? st.manual?.version ?? st.current);
   const label = st?.ready ? `Update to v${st.ready}`
     : st?.manual ? `v${st.manual.version} available`
-    : notes ? `v${notes} · what's new`
     : upToDate ? "Up to date" : st ? `v${st.current}` : "Retry status";
   const hint = st?.ready ? "Restart Aru to install the downloaded update"
     : st?.manual ? "Open the release page to download this update"
-    : notes ? "See what’s new" : "Check for updates";
+    : "Check for updates";
 
   const act = async () => {
     if (busy) return;
@@ -870,7 +853,6 @@ function Version() {
       } else if (url) {
         setBusy("Opening…");
         await openUrl(url);
-        if (notes) justUpdated.set(null);
       } else {
         setBusy("Checking…");
         const next = await api.updateCheck();
@@ -883,7 +865,6 @@ function Version() {
       if (st?.ready) {
         // A failed installer may have consumed the download. Even if the
         // status read fails, never keep offering the old installer.
-        justUpdated.set(null);
         const refresh = revision.current;
         const next = await api.updateStatus().catch(() => null);
         if (revision.current !== refresh) return;
@@ -897,15 +878,25 @@ function Version() {
     }
   };
 
+  const openNotes = () =>
+    openUrl(`${RELEASES}/tag/v${notes}`).catch((e) => setFailure({ label: "Couldn’t open notes", detail: errText(e) }));
+
   return (
-    <button
-      className={`ver${st?.ready || url || failure ? " ready" : ""}`}
-      disabled={!!busy}
-      title={failure ? `${failure.detail} · ${st ? hint : "Retry status"}` : st ? `Aru v${st.current}. ${hint}` : "Read update status"}
-      onClick={() => void act()}
-    >
-      <span aria-live="polite">{busy ?? failure?.label ?? label}</span>
-    </button>
+    <span className="ver-group">
+      {notes && (
+        <button className="ver-notes" aria-label={`What’s new in v${notes}`} onClick={() => void openNotes()}>
+          What’s new
+        </button>
+      )}
+      <button
+        className={`ver${st?.ready || url || failure ? " ready" : ""}`}
+        disabled={!!busy}
+        title={failure ? `${failure.detail} · ${st ? hint : "Retry status"}` : st ? `Aru v${st.current}. ${hint}` : "Read update status"}
+        onClick={() => void act()}
+      >
+        <span aria-live="polite">{busy ?? failure?.label ?? label}</span>
+      </button>
+    </span>
   );
 }
 

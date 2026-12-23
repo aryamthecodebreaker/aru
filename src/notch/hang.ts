@@ -24,7 +24,7 @@ export function useHang(mode: string) {
   const ref = useRef<HTMLDivElement>(null);
   const [carried, setCarried] = useState(false);
   const [landed, setLanded] = useState(false);
-  const press = useRef<number | null>(null);
+  const press = useRef<{ screenX: number; x: number } | null>(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const m = useRef({ carried: false, tilt: 0, tv: 0, lift: 0, lv: 0, vx: 0, lastX: 0, lastT: 0, raf: 0, dragX: null as number | null });
@@ -100,17 +100,17 @@ export function useHang(mode: string) {
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
       const t = e.target as HTMLElement;
       if (e.button !== 0 || !t.closest(GRAB) || t.closest(NOT_GRAB)) return;
-      press.current = e.screenX;
+      press.current = { screenX: e.screenX, x: e.clientX };
       // Captured on the wrapper, which stays mounted when the board folds away.
       e.currentTarget.setPointerCapture(e.pointerId);
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
       if (press.current == null || m.current.carried) return;
-      if (Math.abs(e.screenX - press.current) < START_PX) return;
+      if (Math.abs(e.screenX - press.current.screenX) < START_PX) return;
       m.current.carried = true;
       setCarried(true);
       kick();
-      api.notchDragStart().catch(drop);
+      api.notchDragStart(press.current.x).catch(drop);
     },
     onPointerUp: () => {
       // A press on the pill that never moved is a click: open the board now.

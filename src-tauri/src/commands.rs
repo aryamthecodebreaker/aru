@@ -1102,8 +1102,8 @@ pub fn open_main(app: AppHandle, view: Option<String>) -> R<()> {
 }
 
 #[tauri::command]
-pub fn notch_drag_start(app: AppHandle) -> R<()> {
-    notch::drag_start(&app)
+pub fn notch_drag_start(app: AppHandle, x: f64) -> R<()> {
+    notch::drag_start(&app, x)
 }
 
 #[tauri::command]

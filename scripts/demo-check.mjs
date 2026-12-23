@@ -114,6 +114,36 @@ async function openBoard(page, panel) {
   }
 }
 
+// ---- lyrics: nothing is asked for before "Turn on lyrics", then the words
+// follow the song.
+await check(
+  "lyrics",
+  async (page) => {
+    await openBoard(page, "Now playing");
+    await page.getByRole("switch", { name: "Show lyrics" }).click();
+    if (await page.locator(".lyr-lines").count()) return "lyrics came on without asking";
+    if (!/LRCLIB/.test(await page.locator(".lyr-note").innerText())) return "doesn't say where song names go";
+    await page.screenshot({ path: `${OUT}/lyrics-ask.png` });
+    await page.getByRole("button", { name: "Turn on lyrics" }).click();
+    await page.clock.runFor(1000);
+    const now = page.locator(".lyr-lines .now");
+    const first = await now.innerText();
+    const redraws = await page.evaluate(() => {
+      window.__lyr = 0;
+      new MutationObserver((m) => (window.__lyr += m.length)).observe(document.querySelector(".lyr"), { subtree: true, childList: true, attributes: true, characterData: true });
+      return window.__lyr;
+    });
+    await page.clock.runFor(5000);
+    if ((await now.count()) !== 1 || (await now.innerText()) === first) return `stuck on "${first}"`;
+    const n = (await page.evaluate(() => window.__lyr)) - redraws;
+    if (n > 6) return `${n} changes to the page for one new line`;
+    const over = await page.locator(".np").evaluate((e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1);
+    await page.screenshot({ path: `${OUT}/lyrics.png` });
+    return over ? "the player doesn't fit beside the lyrics" : "";
+  },
+  "w=notch",
+);
+
 // ---- Tools: every tool, as each system lists them
 const SYSTEMS = {
   windows: { platform: "Win32", agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140" },
@@ -283,10 +313,18 @@ await scenario("update-retry", "w=notch&fixture=update-retry", async (page) => {
   return "";
 });
 
-await scenario("update-notes", "w=notch&updated", async (page) => {
+await scenario("update-notes", "w=notch", async (page) => {
   await openBoard(page);
   const version = page.locator("button.ver");
-  await version.filter({ hasText: "what's new" }).click({ timeout: 2500 });
+  const notes = page.locator("button.ver-notes");
+  const opacity = () => notes.evaluate((el) => getComputedStyle(el).opacity);
+  if ((await opacity()) !== "0") return "What's new shows before the version is pointed at";
+  await version.hover();
+  await page.waitForTimeout(300);
+  if ((await opacity()) !== "1") return "What's new doesn't appear beside the version";
+  await page.screenshot({ path: `${OUT}/update-notes.png` });
+  await notes.click({ timeout: 2500 });
+  // Reading the notes never gets in the way of checking for updates.
   await version.filter({ hasText: /^v\d+\.\d+\.\d+$/ }).click({ timeout: 2500 });
   await version.filter({ hasText: "Up to date" }).waitFor({ timeout: 2500 });
   return "";
@@ -790,6 +828,46 @@ await scenario("N01-news-opt-in", "w=notch&fresh", async (page) => {
   await page.waitForTimeout(200);
   return (await page.getByRole("heading", { name: "Local" }).count()) ? "" : "expected the Local list after Done";
 });
+
+// W01: Windows notifications are off on a fresh install; an alert opens the
+// list; an app can be switched off; and one never covers a waiting agent.
+await check("W01-notifications-opt-in", async (page) => {
+  await openBoard(page, "Notifications");
+  if (!(await page.getByText("Notifications are off").count())) return "Notifications should start off";
+  await page.getByRole("button", { name: "Turn on notifications" }).click();
+  await page.waitForTimeout(200);
+  return (await page.locator(".notif").count()) === 3 ? "" : "expected the three waiting notifications";
+}, "w=notch&fresh", undefined, SYSTEMS.windows);
+await check("W01-notifications", async (page) => {
+  const notif = { kind: "notif", title: "Chatter", body: "Maya: Are we still on for eight?", art: null };
+  const alert = (a) => page.evaluate((x) => window.__aruEmit("notch:alert", x), a);
+  await alert({ kind: "meeting", title: "Standup", body: "In 5 minutes", art: null });
+  await alert(notif);
+  await page.waitForTimeout(300);
+  if (!(await page.locator(".peek-body", { hasText: "In 5 minutes" }).count())) return "a notification covered the meeting alert";
+  await page.waitForTimeout(6200);
+  await page.evaluate(() => window.__aruEmit("notch:fullscreen", true));
+  await alert(notif);
+  await page.waitForTimeout(300);
+  if (await page.locator(".peek-face").count()) return "a notification dropped over a full-screen app";
+  await page.evaluate(() => window.__aruEmit("notch:fullscreen", false));
+  await alert(notif);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${OUT}/notification-alert.png` });
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.waitForTimeout(500);
+  if ((await page.locator(".notif").count()) !== 3) return "hovering the alert should open the list";
+  await page.screenshot({ path: `${OUT}/notifications.png` });
+  await page.getByRole("button", { name: "Dismiss Maya" }).click();
+  await page.waitForTimeout(200);
+  if ((await page.locator(".notif").count()) !== 2) return "dismissing one should leave two";
+  await page.getByRole("button", { name: "Choose apps" }).click();
+  await page.getByRole("button", { name: "Chatter", exact: true }).click();
+  await page.screenshot({ path: `${OUT}/notification-apps.png` });
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.waitForTimeout(200);
+  return (await page.locator(".notif").count()) === 1 ? "" : "an app switched off should leave the list";
+}, "w=notch", undefined, SYSTEMS.windows);
 
 // C01: World clock. Ten countries to start, add one by typing its name,
 // type a time to convert it, click a clock to convert from there.

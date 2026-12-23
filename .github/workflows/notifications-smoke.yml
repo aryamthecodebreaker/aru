@@ -1,0 +1,61 @@
+# Real notifications on the notch, on Windows 11: the only free machine with
+# it is an Arm one, which runs the ordinary aru.exe. See
+# scripts/notifications_smoke.mjs.
+name: Notifications smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/notifications-smoke.yml
+      - scripts/notifications_smoke.mjs
+      - scripts/toast.ps1
+      - src-tauri/src/notifs.rs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notifications-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build aru.exe (debug, bundled interface)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aru-debug
+          path: src-tauri/target/debug/aru.exe
+          retention-days: 1
+
+  windows-11:
+    name: Notifications on Windows 11
+    needs: build
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts playwright-core@1
+      - uses: actions/download-artifact@v7
+        with:
+          name: aru-debug
+          path: aru-debug
+      - run: node scripts/notifications_smoke.mjs aru-debug/aru.exe

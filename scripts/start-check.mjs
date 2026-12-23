@@ -79,7 +79,7 @@ using System; using System.Text; using System.Threading; using System.Runtime.In
 public static class Watch {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-  public static long Main() {
+  public static long Wait() {
     for (int i = 0; i < 12000; i++) {
       IntPtr h = FindWindow(null, "Aru");
       if (h != IntPtr.Zero && IsWindowVisible(h)) return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -90,7 +90,7 @@ public static class Watch {
 }
 '@
 "ready"
-[Watch]::Main()`;
+[Watch]::Wait()`;
 async function watchWindow() {
   const ps = spawn("powershell", ["-NoProfile", "-Command", WATCH], { stdio: ["ignore", "pipe", "inherit"] });
   let said = "";
