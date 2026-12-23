@@ -1,6 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { CalendarDays, Copy, Gauge, IndianRupee, Inbox as InboxIcon, Minus, NotebookPen, Settings as SettingsIcon, Square, X, type LucideIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { CalendarDays, Copy, Gauge, IndianRupee, Inbox as InboxIcon, Minus, NotebookPen, Settings as SettingsIcon, Square, Star, X, type LucideIcon } from "lucide-react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { api, type Unread } from "../lib/api";
 import { useEvent, usePoll, useSettings } from "../lib/hooks";
 import { unreadTotal } from "../lib/unread";
@@ -15,6 +16,7 @@ import { UsageView } from "./Usage";
 import { VaultView } from "./Vault";
 import { DOCK_KEY, STARTER } from "../notch/dock";
 import { IS_MAC } from "../lib/platform";
+import { REPO_URL, STAR_DONE, STAR_SINCE, starStep } from "../lib/star";
 
 // Shown once, and it knows every notch panel: not worth loading each time.
 const Tour = lazy(() => import("./Tour").then((m) => ({ default: m.Tour })));
@@ -57,11 +59,17 @@ export function App() {
   // straight from Rust so it never flashes open before settings load.
   const { set } = useSettings();
   const tour = tourOpen.use();
+  const [askStar, setAskStar] = useState(false);
   useEffect(() => {
     api
       .settingsAll()
       .then((all) => {
-        if (all[TOUR_DONE] === "1") return;
+        if (all[TOUR_DONE] === "1") {
+          const step = starStep(all, Date.now());
+          if (step === "start") void set(STAR_SINCE, String(Date.now()));
+          setAskStar(step === "ask");
+          return;
+        }
         tourOpen.set(true);
         if (!all[DOCK_KEY]) void set(DOCK_KEY, JSON.stringify({ v: 1, ids: STARTER }));
       })
@@ -93,24 +101,32 @@ export function App() {
       .catch(() => setupOpen.set(true));
   };
 
+  const answerStar = (open: boolean) => {
+    setAskStar(false);
+    void set(STAR_DONE, "1");
+    if (open) void openUrl(REPO_URL);
+  };
+
   return (
     <div className="app">
       <TitleBar />
       <nav className="rail" aria-label="Sections" inert={tour || setup}>
         {NAV.map((n, i) => (
-          <button
-            key={n.id}
-            className={`rail-btn ${section === n.id ? "on" : ""}`}
-            aria-current={section === n.id ? "page" : undefined}
-            aria-label={n.id === "inbox" && total > 0 ? `${n.label}, ${total} unread` : n.label}
-            title={`${n.label} (${IS_MAC ? "⌘" : "Ctrl+"}${i + 1})`}
-            data-tip-side="right"
-            onClick={() => setRoute(routeFor(n.id))}
-          >
-            <n.icon aria-hidden />
-            <span className="grow">{n.label}</span>
-            {n.id === "inbox" && total > 0 && <span className="rail-count num">{total > 999 ? "999+" : total}</span>}
-          </button>
+          <Fragment key={n.id}>
+            {n.id === "settings" && askStar && <StarLine onAnswer={answerStar} />}
+            <button
+              className={`rail-btn ${section === n.id ? "on" : ""}`}
+              aria-current={section === n.id ? "page" : undefined}
+              aria-label={n.id === "inbox" && total > 0 ? `${n.label}, ${total} unread` : n.label}
+              title={`${n.label} (${IS_MAC ? "⌘" : "Ctrl+"}${i + 1})`}
+              data-tip-side="right"
+              onClick={() => setRoute(routeFor(n.id))}
+            >
+              <n.icon aria-hidden />
+              <span className="grow">{n.label}</span>
+              {n.id === "inbox" && total > 0 && <span className="rail-count num">{total > 999 ? "999+" : total}</span>}
+            </button>
+          </Fragment>
         ))}
       </nav>
       <main className="view" inert={tour || setup} aria-label={NAV.find((item) => item.id === section)?.label}>
@@ -127,6 +143,21 @@ export function App() {
         </Suspense>
       )}
       {setup && !tour && <EmailSetup onClose={() => setupOpen.set(false)} goInbox={() => setRoute("inbox:all")} />}
+    </div>
+  );
+}
+
+/** Shown once, a few days in. Both buttons end it for good. */
+function StarLine({ onAnswer }: { onAnswer: (open: boolean) => void }) {
+  return (
+    <div className="rail-star">
+      <button className="rail-star-go" onClick={() => onAnswer(true)}>
+        <Star aria-hidden />
+        <span className="grow">Like Aru? Star it on GitHub</span>
+      </button>
+      <button className="rail-star-x" aria-label="Don't show this again" title="Don't show this again" onClick={() => onAnswer(false)}>
+        <X aria-hidden />
+      </button>
     </div>
   );
 }
