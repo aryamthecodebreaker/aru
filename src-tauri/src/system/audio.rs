@@ -21,6 +21,8 @@ pub struct Mixer {
     pub apps: Vec<AppVolume>,
 }
 
+#[cfg(target_os = "linux")]
+pub use imp::speaker;
 pub use imp::{mixer, set_app_mute, set_app_volume, set_master, set_master_mute, set_mic_mute};
 
 #[cfg(windows)]
@@ -220,6 +222,13 @@ mod imp {
         let mic_muted = pactl(&["get-source-mute", "@DEFAULT_SOURCE@"]).ok().map(|o| parse_yes(&o));
         let apps = pactl(&["-f", "json", "list", "sink-inputs"]).ok().map(|j| parse_sink_inputs(&j)).unwrap_or_default();
         Ok(Mixer { volume, muted, mic_muted, apps: one_per_app(apps.into_iter().map(|(_, a)| a)) })
+    }
+    /// The default speaker's name, volume (percent) and mute, for `levels`.
+    pub fn speaker() -> Result<(String, i32, bool), String> {
+        let name = pactl(&["get-default-sink"])?.trim().to_string();
+        let volume = parse_percent(&pactl(&["get-sink-volume", &name])?).ok_or("unreadable volume")?;
+        let muted = parse_yes(&pactl(&["get-sink-mute", &name])?);
+        Ok((name, (volume * 100.0).round() as i32, muted))
     }
     pub fn set_master(v: f32) -> Result<(), String> {
         let pct = (v.clamp(0.0, 1.0) * 100.0).round() as u32;

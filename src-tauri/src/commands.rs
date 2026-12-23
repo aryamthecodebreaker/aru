@@ -9,7 +9,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::google::{calendar, gmail, oauth};
 use crate::notch::{self, NotchState, Rect};
-use crate::system::{audio, clipboard, color, controls, convert, font, fx, media, procs, screentime, startup_apps, stats, weather};
+use crate::system::{audio, clipboard, color, controls, convert, devices, font, fx, media, procs, screentime, startup_apps, stats, weather};
 use crate::{claude_stats, db, mail, money, mycal, timers::Timer, usage, vault, AppState};
 
 type R<T> = Result<T, String>;
@@ -1251,6 +1251,12 @@ pub fn startup_apps_settings() -> R<()> {
 pub async fn claude_stats(state: State<'_, AppState>) -> R<claude_stats::ClaudeStats> {
     let db = state.db.lock().map_err(|_| "database busy")?;
     sql(claude_stats::stats(&db, chrono::Local::now().date_naive()))
+}
+
+/// Connected Bluetooth devices that report a battery level.
+#[tauri::command]
+pub async fn bluetooth_devices() -> R<Vec<devices::Device>> {
+    blocking(|| devices::scan().found).await
 }
 
 // --------------------------------------------------------------------- audio

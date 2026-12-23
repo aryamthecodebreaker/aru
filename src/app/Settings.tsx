@@ -34,6 +34,10 @@ const ALERTS: { kind: string; label: string; hint: string }[] = [
   { kind: "timer", label: "Timers", hint: "When a countdown or focus block ends" },
   { kind: "hydration", label: "Water", hint: "At the interval you set in Timers" },
   { kind: "news", label: "News", hint: "Breaking or cool stories from your own sources, if you turned News on" },
+  { kind: "volume", label: "Volume", hint: "The pill shows the new volume for a moment when you change it" },
+  // macOS doesn't tell apps when its own screen gets brighter or darker.
+  ...(IS_MAC ? [] : [{ kind: "brightness", label: "Screen brightness", hint: "The same for a laptop's own screen" }]),
+  { kind: "device", label: "Bluetooth battery", hint: "When headphones, a mouse or a keyboard connects, and once when it runs low" },
 ];
 
 /** The groups, in page order: the list down the side jumps to each. */
@@ -163,7 +167,7 @@ export function SettingsView() {
 
         <FeaturesSection />
 
-        <Group title="Alerts" note="Which events may grow the pill.">
+        <Group title="Alerts" note="Which events may show on the pill.">
           {ALERTS.map((a) => (
             <Row key={a.kind} label={a.label} hint={a.hint}>
               <Switch on={flag(`alert.${a.kind}`, true)} onChange={toggle(`alert.${a.kind}`)} label={`${a.label} alerts`} />

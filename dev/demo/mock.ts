@@ -448,6 +448,11 @@ const responses: Record<string, (a: any) => unknown> = {
   vault_read: () => NOTE,
   vault_search: (a) => NOTE.split("\n").filter((line) => line.toLowerCase().includes(String(a.q).toLowerCase())).map((line) => ({ rel: "Projects/Launch plan.md", line })),
   stats_now: () => ({ cpu: 14 + Math.random() * 8, mem_used: 9.6e9, mem_total: 16e9, disk_used: 312e9, disk_total: 512e9, battery: 86, charging: false, net_down: 2.4e6 * (0.5 + Math.random()), net_up: 3.1e5 * (0.5 + Math.random()), uptime_secs: 5 * H + 1320 }),
+  bluetooth_devices: () => [
+    { id: "a", name: "Studio Headphones", battery: 80, parts: null },
+    { id: "b", name: "Travel Buds", battery: 62, parts: "Left 62%, right 70%, case 45%" },
+    { id: "c", name: "Desk Mouse", battery: 12, parts: null },
+  ],
   audio_mixer: () => ({ volume: 0.62, muted: false, mic_muted: false, apps: [
     { pid: 1, name: "Spotify", volume: 0.8, muted: false, active: true },
     { pid: 2, name: "Browser", volume: 0.55, muted: false, active: true },

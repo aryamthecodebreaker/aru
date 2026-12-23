@@ -118,7 +118,7 @@ const PANEL_WORDS: Record<string, string[]> = {
   // Not "lock", "awake" or "dark mode": typing those should run the
   // command (Lock PC, Keep awake, Dark mode), not open this panel.
   controls: ["quick settings", "toggles", "system controls"],
-  stats: ["stats", "cpu", "memory", "ram", "battery", "network", "task manager", "running processes", "startup apps"],
+  stats: ["stats", "cpu", "memory", "ram", "battery", "bluetooth battery", "network", "task manager", "running processes", "startup apps"],
   screentime: ["usage", "apps today", "app activity"],
   converter: ["png", "jpg", "webp", "resize", "convert images"],
   color: ["colour", "eyedropper", "hex", "rgb"],

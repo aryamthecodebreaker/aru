@@ -19,6 +19,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   api,
   errText,
+  type BluetoothDevice,
   type Place,
   type ProcGroup,
   type ProcSnapshot,
@@ -390,6 +391,32 @@ function CoreBars({ snap }: { snap: ProcSnapshot }) {
   );
 }
 
+/** Connected Bluetooth devices that say how full they are; nothing without any. */
+function BluetoothBatteries() {
+  const [devices, setDevices] = useState<BluetoothDevice[]>([]);
+  useEffect(() => {
+    const load = () => void api.bluetoothDevices().then(setDevices).catch(() => {});
+    load();
+    const id = window.setInterval(load, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  if (!devices.length) return null;
+  return (
+    <div className="stat wide">
+      <h2 className="bay-h">Bluetooth</h2>
+      <ul className="bt-list">
+        {devices.map((d) => (
+          <li key={d.id} title={d.parts ?? undefined}>
+            <span className="truncate">{d.name}</span>
+            <Meter value={d.battery} label={`${d.name} battery`} hot={101} />
+            <span className="num faint">{d.battery}%</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function PerformanceView() {
   const { stats: s, net } = useNotch();
   const { snap } = useProcs(2000);
@@ -434,6 +461,7 @@ function PerformanceView() {
           <p className="muted">No battery. Running on mains.</p>
         )}
       </div>
+      <BluetoothBatteries />
       {snap && <CoreBars snap={snap} />}
       <div className="stat wide">
         <div className="row">
