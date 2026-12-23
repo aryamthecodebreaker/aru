@@ -233,7 +233,27 @@ const NEWS = {
 };
 const newsNow = () => ({ ...NEWS, sources: NEWS.sources.map((x) => ({ ...x })), stories: [...NEWS.stories] });
 
+// Windows notifications: made-up apps and messages.
+const chatApp = { id: "Demo.Chat", name: "Chatter" };
+const filesApp = { id: "Demo.Files", name: "Cloud Files" };
+const NOTIFS = {
+  support: "ok",
+  on: !FRESH,
+  quiet: false,
+  items: [
+    { id: 3, app: chatApp, title: "Maya", body: "Are we still on for eight? I can bring the projector if you book the room.", at: S - 40 },
+    { id: 2, app: filesApp, title: "Upload finished", body: "12 files are now in Holiday photos", at: S - 900 },
+    { id: 1, app: chatApp, title: "Design team", body: "Leo: new icons are up", at: S - 5400 },
+  ],
+  apps: [{ ...chatApp, shown: true }, { ...filesApp, shown: true }],
+};
+const notifsNow = () => ({ ...NOTIFS, apps: NOTIFS.apps.map((x) => ({ ...x })), items: NOTIFS.on ? NOTIFS.items.filter((i) => NOTIFS.apps.find((x) => x.id === i.app.id)?.shown) : [] });
+
 const responses: Record<string, (a: any) => unknown> = {
+  notifs_state: () => notifsNow(),
+  notifs_set_on: (a: any) => { NOTIFS.on = !!a.on; return notifsNow(); },
+  notifs_set_app: (a: any) => { for (const x of NOTIFS.apps) if (x.id === a.id) x.shown = !!a.shown; return notifsNow(); },
+  notifs_dismiss: (a: any) => { NOTIFS.items = NOTIFS.items.filter((x) => !a.ids.includes(x.id)); return notifsNow(); },
   news_state: () => newsNow(),
   news_set_on: (a: any) => { NEWS.on = !!a.on; return newsNow(); },
   news_add_source: (a: any) => {

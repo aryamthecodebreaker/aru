@@ -1416,9 +1416,9 @@
 .srow.wide > .grow {
   flex-basis: 100%;
 }
-.srow.wide .chips {
-  justify-content: flex-start;
-  max-width: none;
+.srow:not(.wide) .chips {
+  justify-content: flex-end;
+  max-width: 460px;
 }
 .srow-l {
   font-weight: 500;
@@ -1429,34 +1429,6 @@
 }
 .row-full {
   padding: 4px 0 10px;
-}
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-  max-width: 460px;
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--rule-2);
-  border-radius: 13px;
-  background: transparent;
-  color: var(--ink-3);
-  font-size: 12px;
-}
-.chip svg {
-  width: 13px;
-  height: 13px;
-}
-.chip.on {
-  border-color: var(--ink-3);
-  background: var(--panel-3);
-  color: var(--ink);
 }
 .client-setup {
   display: grid;

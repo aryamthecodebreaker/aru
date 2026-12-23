@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Bell,
+  BellRing,
   Bluetooth,
   CalendarDays,
   Droplet,
@@ -90,6 +91,7 @@ const ALERT_ICON: Record<string, LucideIcon> = {
   tour: Sparkles,
   command: Search,
   news: Newspaper,
+  notif: BellRing,
   device: Bluetooth,
 };
 
@@ -306,6 +308,7 @@ function Notch() {
     if (h && peek?.kind === "meeting") setOverride("calendar");
     // A news pop-up opens to the story list.
     if (h && peek?.kind === "news") setOverride("news");
+    if (h && peek?.kind === "notif") setOverride("notifs");
     if (!h) {
       setApps(false);
       setOverride(null);
@@ -353,8 +356,9 @@ function Notch() {
   // True from a new "needs you" until the board has been opened on it.
   const askUnseen = useRef(false);
   useEvent<Alert>("notch:alert", (a) => {
-    // A new track isn't worth dropping over a film or a game.
-    if (fullscreenRef.current && a.kind === "media") return;
+    // A new track isn't worth dropping over a film or a game, and another
+    // app's message has no business on top of a presentation.
+    if (fullscreenRef.current && (a.kind === "media" || a.kind === "notif")) return;
     if (a.kind === "agent-ask") askUnseen.current = true;
     // A song doesn't push a waiting question off the notch.
     if (admitAlert(peekRef.current, a, waitingRef.current) !== a) return;
