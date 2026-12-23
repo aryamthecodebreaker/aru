@@ -5,6 +5,9 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [Unreleased]
 
 - **Windows notifications on the notch.** Turn them on in the new Notifications panel or in Settings, and pick which apps may show. Aru stays quiet while Do not disturb is on or an app is full screen, and never saves what a notification says. Needs an up-to-date Windows 11.
+- **On Linux, the AppImage no longer puts a dark block over the top of the screen.** On most starts everything behind the notch's see-through window was hidden until you quit Aru.
+- The tour lets you put the notch on the left, in the centre or on the right straight away. Agents shows Aru Judge only once Claude Code is connected, so the first thing you see there is how to connect it.
+- The version on the notch is easier to read, the category picker in Money shows when the keyboard is on it, and screen readers read the task manager's headings and list correctly.
 
 ## [0.3.21](docs/releases/v0.3.21.md)
 

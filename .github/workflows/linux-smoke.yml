@@ -17,6 +17,9 @@ on:
   pull_request:
     paths:
       - .github/workflows/linux-smoke.yml
+      - src/main.tsx
+      - src/styles/base.css
+      - src/styles/notch.css
       - src-tauri/src/system/**
       - src-tauri/src/notch.rs
       - src-tauri/src/launcher.rs
@@ -155,6 +158,12 @@ jobs:
           echo "pill centre x=$cx (screen 1440, want 360)"
           [ $cx -gt 340 ] && [ $cx -lt 380 ] || echo "::error::notch pill is not where it belongs (centre $cx)"
           shot 1-started
+          # Outside the pill the notch window is see-through. Seen in 0.3.20's
+          # AppImage: it stayed painted in the main window's colour, a dark
+          # block over the top of the screen. (50,300) is notch window only.
+          under=$(import -window root -crop 1x1+50+300 -depth 8 txt:- | grep -oi '#[0-9a-f]\{6\}' | tail -1)
+          echo "under the notch window: $under"
+          case "$under" in "#0B0B0C"|"#0b0b0c") echo "::error::the notch window isn't see-through"; exit 1 ;; "") echo "::error::couldn't read the screen"; exit 1 ;; esac
           # Close the first-run tour in the main window if it's up.
           xdotool key Escape || true
           # Hover the pill: the board opens.

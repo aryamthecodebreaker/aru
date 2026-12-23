@@ -19,5 +19,6 @@ if (which === "overlay") {
     root.render(<m.NotchApp />);
   });
 } else {
+  document.documentElement.classList.add("main");
   void Promise.all([import("./app/App"), import("./styles/panels.css"), import("./styles/main.css")]).then(([m]) => root.render(<m.App />));
 }

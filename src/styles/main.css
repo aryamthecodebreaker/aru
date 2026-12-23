@@ -1015,6 +1015,9 @@
   border-color: var(--rule-2);
   background: var(--housing);
 }
+.t-cat .field:focus-visible {
+  border-color: var(--focus);
+}
 .t-amt {
   width: 120px;
   text-align: right;

@@ -2,12 +2,13 @@ import { emit } from "@tauri-apps/api/event";
 import { ArrowUp, Bot, Check, Inbox, LayoutGrid, Pin, Search, Timer } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
-import { useEvent } from "../lib/hooks";
-import { IS_LINUX, THIS_COMPUTER } from "../lib/platform";
+import { useEvent, useSettings } from "../lib/hooks";
+import { IS_LINUX, IS_MAC, THIS_COMPUTER } from "../lib/platform";
 import { prettyHotkey } from "../notch/command";
 import { PANELS, panelById } from "../notch/panels";
 import { ConnectClaude } from "../notch/panels/ai";
 import { Led } from "../ui/Led";
+import { Seg } from "../ui/controls";
 
 const mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent);
 const TRAY = mac ? "menu bar icon" : "tray icon";
@@ -36,6 +37,7 @@ const FIRST: [id: string, what: string][] = [
  * and Esc just close it; email setup opens only when asked for.
  */
 export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
+  const { s, set } = useSettings();
   const [i, setI] = useState(0);
   const [opened, setOpened] = useState(false);
   // The id of the timer started from the last step, so it can be cancelled.
@@ -78,7 +80,19 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
             <ArrowUp aria-hidden /> See the black pill waving at you? That's the notch. It shows the time, weather, what's playing and what's next on its own.
           </p>
           <ul className="tour-tips">
-            <li>Drag it along the top edge to move it.</li>
+            <li>
+              <span className="grow">Drag it along the top edge, or pick a spot.</span>
+              <Seg
+                label="Notch position"
+                value={s["notch.position"] || (IS_MAC ? "center" : "left")}
+                onChange={(v) => void set("notch.position", v)}
+                options={[
+                  { value: "left", label: "Left" },
+                  { value: "center", label: "Centre" },
+                  { value: "right", label: "Right" },
+                ]}
+              />
+            </li>
             <li>{RESIZE} over it to resize it.</li>
             <li>Hide or show it from the Aru {TRAY}.</li>
           </ul>
