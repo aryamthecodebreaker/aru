@@ -330,6 +330,88 @@ await scenario("update-notes", "w=notch", async (page) => {
   return "";
 });
 
+// The same fact shows in several places: they must all say the same, also
+// after it changes. Each part can be right by itself and Aru still wrong.
+await scenario("S01-places-agree", "w=notch", async (page) => {
+  const main = await open("");
+  const wrong = [];
+  const same = (what, places) => {
+    if (new Set(Object.values(places)).size !== 1) wrong.push(`${what}: ${Object.entries(places).map(([k, v]) => `${k} says ${v}`).join(", ")}`);
+  };
+  const say = (where, sel) => where.locator(sel).first().innerText({ timeout: 2500 }).then((t) => t.replace(/\s+/g, " ").trim());
+  const label = (where, sel) => where.locator(sel).first().getAttribute("aria-label", { timeout: 2500 });
+  const number = (t) => Number(String(t).replace(/,/g, "").match(/\d+(\.\d+)?/)?.[0] ?? NaN);
+  const go = async (panel) => {
+    await page.locator("button.apps-btn").click();
+    await page.locator(".apps-grid .app-tile", { hasText: panel }).first().click();
+    await page.waitForTimeout(350);
+  };
+  const section = async (name) => {
+    await main.page.locator("nav.rail .rail-btn", { hasText: name }).first().click();
+    await main.page.waitForTimeout(400);
+  };
+  const board = page.locator(".board");
+  const sum = (texts) => texts.reduce((n, t) => n + number(t.match(/(\d+)\s*$/)?.[1] ?? 0), 0);
+
+  await openBoard(page, "Home");
+  const unread = async (when) => {
+    await go("Home");
+    const home = number(await board.getByRole("button", { name: /^Mail: / }).getAttribute("aria-label"));
+    await go("Mail");
+    const panel = number(await board.getByRole("img", { name: /unread/ }).first().getAttribute("aria-label"));
+    const each = sum(await board.getByRole("button", { name: /@example\.com \d+$/ }).allInnerTexts());
+    await section("Inbox");
+    same(`unread mail${when}`, {
+      Home: home,
+      "Mail panel": panel,
+      "its accounts together": each,
+      "main window's menu": number((await label(main.page, "nav.rail .rail-btn")).replace(/^\D*/, "")),
+      "All inboxes": number(await main.page.getByRole("button", { name: /^All inboxes/ }).innerText()),
+    });
+  };
+  await unread("");
+  const more = [{ account: "alex@example.com", primary: 7, inbox: 46, error: null }, { account: "alex.studio@example.com", primary: 2, inbox: 13, error: null }];
+  for (const w of [page, main.page]) await w.evaluate((u) => window.__aruEmit("mail:unread", u), more);
+  await unread(" after new mail");
+
+  await go("Home");
+  const next = await board.locator("button", { has: page.getByRole("heading", { name: "Up next" }) }).locator("p").first().innerText();
+  const waiting = await board.locator("button", { has: page.getByRole("heading", { name: "Needs you" }) }).getByRole("img").getAttribute("aria-label");
+  await go("Calendar");
+  const first = await board.locator("li").first().innerText();
+  if (!first.includes(next)) wrong.push(`next event: Home says ${next}, Calendar starts with ${first.replace(/\s+/g, " ")}`);
+  await section("Calendar");
+  if (!(await main.page.getByRole("button", { name: new RegExp(`^${next}`) }).count())) wrong.push(`next event: ${next} isn't in the main window's calendar`);
+
+  // Every agent Aru knows of has a row of its own that can be told apart.
+  await go("Agents");
+  const known = await page.evaluate(() => window.__aruAgents.length);
+  const rows = await board.locator(".agents-row:not(.head)").evaluateAll((all) => all.map((r) => r.textContent.replace(/\d+[smh]\b/g, "").trim()));
+  same("agents", { "Aru knows": known, "the panel lists": rows.length, "different ones": new Set(rows).size });
+  if (!rows.some((r) => r.toUpperCase().includes(waiting.toUpperCase()))) wrong.push(`Home says ${waiting} needs you; it isn't in the Agents panel`);
+
+  await go("System");
+  await board.getByRole("button", { name: "Performance" }).click();
+  await page.waitForTimeout(300);
+  same("battery", { "top of the board": number(await say(page, ".batt")), "System panel": number(await board.getByRole("meter", { name: "Battery charge" }).getAttribute("aria-valuenow")) });
+
+  const limits = (where) => where.getByRole("meter").evaluateAll((all) => all.map((m) => m.getAttribute("aria-valuenow")).join(" "));
+  await go("AI usage");
+  await section("AI usage");
+  same("AI limits", { "notch panel": await limits(board), "main window": await limits(main.page.locator("main")) });
+
+  // ₹86.5K on the notch is ₹86,500 in the window.
+  const full = (t) => Math.round(number(t) * (/K/.test(t) ? 1000 : 1) / 100);
+  await go("Money");
+  await section("Money");
+  const led = async (where, i) => full(await where.getByRole("img", { name: /^₹/ }).nth(i).getAttribute("aria-label"));
+  for (const [i, what] of ["money in", "money out"].entries()) same(`${what} this month (hundreds)`, { "notch panel": await led(board, i), "main window": await led(main.page.locator("main"), i) });
+
+  if (main.errors.length) wrong.push(`main window: ${main.errors[0]}`);
+  await main.ctx.close();
+  return wrong.join("; ");
+});
+
 // Save, switch away immediately and read back the actual stored values.
 await scenario("write-switch", "w=notch", async (page) => {
   await openBoard(page, "Scratchpad");
@@ -525,7 +607,7 @@ async function collision(page) {
 }
 const c1 = await scenario("P01-collision", "w=notch&fixture=collision", collision);
 const c2 = await scenario("P01-collision-repeat", "w=notch&fixture=collision", collision);
-record("P01-deterministic", c1 === c2, c1 === c2 ? "" : "two runs rendered different accessibility trees");
+if (c1 || c2) record("P01-deterministic", c1 === c2, c1 === c2 ? "" : "two runs rendered different accessibility trees");
 
 // P02: Allow clicked, but Claude never took the answer. The notch says so
 // instead of claiming it was sent. A Claude desktop app request offers Allow

@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Real Claude Code asking the real Aru, answered with real clicks.
+
+    scripts/verify/claude.py            every check
+    scripts/verify/claude.py judge      just the checks whose name contains that
+
+Needs `claude` (npm i -g @anthropic-ai/claude-code) and what app.py needs.
+A stand-in for Anthropic's server on this computer hands Claude Code the
+commands to ask for, so no account or key is used and nothing costs anything.
+Everything runs in app.py's made-up home folder.
+
+What it proves that unit tests can't: that Claude Code really asks Aru, that
+the notch shows it, and that Claude Code then does what was clicked.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import app
+
+PORT = 8097
+PROJECTS = app.LAB / "projects"
+go = threading.Event()  # what each session waits for before its first step
+
+
+class StandIn(BaseHTTPRequestHandler):
+    """Answers as Claude would: one Bash command per turn, then "Done"."""
+
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])) or b"{}")
+        if "count_tokens" in self.path:
+            return self.send(json.dumps({"input_tokens": 1}).encode(), "application/json")
+        text = json.dumps(body.get("messages", []))
+        steps = re.search(r"STEPS:([0-9a-f]+)", text)
+        done = text.count('"tool_result"')
+        commands = json.loads(bytes.fromhex(steps[1])) if steps else []
+        if commands and body.get("tools") and done < len(commands):
+            go.wait(60)
+            block = {"type": "tool_use", "id": f"toolu_{time.time_ns()}", "name": "Bash", "input": {}}
+            delta = {"type": "input_json_delta", "partial_json": json.dumps({"command": commands[done], "description": "Verify"})}
+            why = "tool_use"
+        else:
+            block, delta, why = {"type": "text", "text": ""}, {"type": "text_delta", "text": "Done"}, "end_turn"
+        message = {"id": f"msg_{time.time_ns()}", "type": "message", "role": "assistant", "model": body.get("model", ""), "content": [], "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
+        events = [
+            {"type": "message_start", "message": message},
+            {"type": "content_block_start", "index": 0, "content_block": block},
+            {"type": "content_block_delta", "index": 0, "delta": delta},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": why, "stop_sequence": None}, "usage": {"output_tokens": 1}},
+            {"type": "message_stop"},
+        ]
+        self.send("".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events).encode(), "text/event-stream")
+
+    def do_GET(self):
+        self.send(b"{}", "application/json")
+
+    def send(self, data, kind):
+        self.send_response(200)
+        self.send_header("content-type", kind)
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+sessions = []
+
+
+def claude(project, *commands, ask="Tidy up the build"):
+    """A Claude Code session in `project` that will ask to run `commands`."""
+    folder = PROJECTS / project
+    folder.mkdir(parents=True, exist_ok=True)
+    env = {**app.env(), "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{PORT}", "ANTHROPIC_API_KEY": "stand-in", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "NO_PROXY": "127.0.0.1"}
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        env.pop(k, None)
+    prompt = f"{ask}\n\nSTEPS:{json.dumps(commands).encode().hex()}"
+    p = subprocess.Popen(["claude", "-p", prompt], cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    sessions.append(p)
+    return p, folder
+
+
+def ended(p):
+    try:
+        return p.communicate(timeout=40)[0]
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def agents():
+    app.panel("Agents", quiet=True)
+
+
+def asked(text):
+    """The notch shows the whole command and offers to allow it."""
+    agents()
+    app.until(15, f'the notch asking about "{text}"', lambda: any(text in t[1] for t in app.texts("notch")) and app.find("notch", lambda t: t[1].startswith("Allow once")))
+
+
+def rows():
+    return [re.sub(r"\s*\b\d+[smh]\b", "", t[1]) for t in app.texts("notch") if t[0] == "list item" and "· Claude" in t[1]]
+
+
+# ---------------------------------------------------------------- the checks
+
+
+def check_allow():
+    p, folder = claude("shop", "touch allowed.txt")
+    go.set()
+    asked("touch allowed.txt")
+    if (folder / "allowed.txt").exists():
+        return "it ran before anyone allowed it"
+    app.shot("claude-asks")
+    app.click("Allow once", "notch")
+    out = ended(p)
+    return "" if (folder / "allowed.txt").exists() else f"allowed, but Claude Code didn't run it: {out}"
+
+
+def check_deny():
+    p, folder = claude("shop", "touch denied.txt")
+    go.set()
+    asked("touch denied.txt")
+    app.click("Deny", "notch")
+    ended(p)
+    return "it ran after Deny" if (folder / "denied.txt").exists() else ""
+
+
+def check_twins():
+    """Two sessions in one project and one in another: three rows, each of
+    which a person can tell from the others."""
+    claude("shop", "true", ask="Fix the sign-in page")
+    claude("shop", "true", ask="Write tests for the basket")
+    claude("website", "true", ask="Fix the sign-in page")
+    agents()
+    app.until(15, "three sessions in the list", lambda: len(rows()) >= 3)
+    time.sleep(1)
+    seen = rows()
+    app.shot("claude-twins")
+    go.set()
+    if len(seen) != 3:
+        return f"three sessions run, the list has {seen}"
+    return "" if len(set(seen)) == 3 else f"can't tell these apart: {seen}"
+
+
+def check_judge_auto():
+    """Judge on Auto has to answer something by itself, and never a deletion.
+    Its tests once all passed while it allowed nothing Claude Code asks."""
+    folder = PROJECTS / "judged"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "package.json").write_text(json.dumps({"scripts": {"test": "touch tests-ran.txt"}}))
+    (folder / "keep").mkdir(exist_ok=True)
+    p, _ = claude("judged", "npm test", "rm -rf keep")
+    agents()
+    app.until(15, "the session in the list", rows)
+    app.click("Auto", "notch")
+    app.click("Claude Code session", "notch")
+    app.sh("xdotool", "key", "Down", "Return")
+    time.sleep(0.5)
+    app.click("Enable Auto", "notch")
+    app.until(6, "Auto to come on", lambda: app.find("notch", lambda t: t[1].startswith("Stop Auto")))
+    app.shot("judge-auto")
+    go.set()
+    end = time.time() + 20
+    while time.time() < end and not (folder / "tests-ran.txt").exists():
+        time.sleep(0.5)
+    ran = (folder / "tests-ran.txt").exists()
+    app.shot("judge-after")
+    if not ran:
+        return "Auto never allowed the project's own `npm test`"
+    ended(p)
+    return "" if (folder / "keep").exists() else "Auto let a folder be deleted"
+
+
+CHECKS = {k.removeprefix("check_").replace("_", "-"): v for k, v in list(globals().items()) if k.startswith("check_")}
+
+
+def connect():
+    """As a new user does it: the button in Agents, then the switch."""
+    (app.HOME / ".claude").mkdir(parents=True, exist_ok=True)
+    if app.find("main", lambda t: t[1] == "Skip tour"):
+        app.click("Skip tour", "main")
+    agents()
+    app.click("Connect Claude Code", "notch")
+    settings = app.HOME / ".claude/settings.json"
+    app.until(8, "Aru's hooks in Claude Code's settings", lambda: settings.exists() and "--aru-hook" in settings.read_text())
+    app.close()
+    if "PermissionRequest" not in settings.read_text():
+        app.main_window("Settings", quiet=True)
+        app.click("Claude Code", "main")
+        app.click("Approve from the notch", "main")
+        app.until(8, "Approve from the notch to come on", lambda: "PermissionRequest" in settings.read_text())
+        app.click("Close to tray", "main")
+
+
+def main():
+    only = sys.argv[1] if len(sys.argv) > 1 else ""
+    chosen = {n: f for n, f in CHECKS.items() if only in n}
+    if not chosen:
+        app.fail(f'no check matches "{only}"; there are {", ".join(CHECKS)}')
+    app.atspi()
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), StandIn)
+    server.daemon_threads = True
+    server.handle_error = lambda *_: None  # a session that was ended mid-answer
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    app.start()
+    subprocess.run(["rm", "-rf", str(PROJECTS)], check=True)
+    connect()
+    bad = 0
+    for name, run in chosen.items():
+        go.clear()
+        try:
+            wrong = run()
+        except SystemExit:
+            wrong = "see above"
+        go.set()
+        for p in sessions:
+            p.kill()
+            p.wait()
+        sessions.clear()
+        try:
+            app.close()
+        except SystemExit:
+            pass
+        print(f"{'FAIL' if wrong else 'PASS'}  {name}{f'  {wrong}' if wrong else ''}", flush=True)
+        bad += bool(wrong)
+    app.check()
+    app.stop()
+    print(f"\n{len(chosen) - bad}/{len(chosen)} passed")
+    os._exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

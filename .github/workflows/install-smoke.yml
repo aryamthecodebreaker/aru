@@ -48,6 +48,16 @@ jobs:
           $v = (Get-Item $p.Path).VersionInfo.ProductVersion
           Write-Host "latest $tag, installed $v"
           if (-not $v.StartsWith($tag)) { throw "installed $v, expected $tag" }
+      # Then use it as its owner would: open the notch, read each panel, see
+      # that they agree. The same script runs on a real PC after a release.
+      - uses: actions/checkout@v7
+      - name: Use the installed Aru
+        shell: powershell
+        run: |
+          scripts/verify/installed.ps1 -Words -Pictures $env:RUNNER_TEMP/panels
+          $code = $LASTEXITCODE
+          Get-ChildItem $env:RUNNER_TEMP/panels -Filter *.png -ErrorAction SilentlyContinue | ForEach-Object { "=====BEGIN $($_.BaseName)"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)); "=====END $($_.BaseName)" }
+          exit $code
 
   windows-over-running:
     # Reinstalling or upgrading over a running Aru (18 Dec 2026: the line
