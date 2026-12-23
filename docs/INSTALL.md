@@ -48,4 +48,4 @@ What's different on Linux:
 - **Startup apps** lists and switches your XDG autostart entries. **Screen time** reads the window in front (X11 apps only on Wayland, where GNOME also reports idle time).
 - **Not on Linux yet:** the colour picker, font finder, Snippets and 20 of the 33 tools (the ones that hook into Windows or macOS). They're left out of the Tools panel rather than shown greyed out.
 
-Code signing: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) (applied for, see [Code signing policy](../CODE_SIGNING.md)).
+Releases are not code-signed yet. See the [code signing policy](../CODE_SIGNING.md).

@@ -5,7 +5,7 @@ Aru has no Aru account and no telemetry. Your working data is stored on this dev
 ## What stays on your computer
 
 - Mail, calendar events, money entries, notes, clipboard history, screen time, timers and settings live in a local SQLite file in `%APPDATA%\dev.aru.app` (on a Mac, `~/Library/Application Support/dev.aru.app`).
-- App passwords, calendar links and sign-in tokens live in Windows Credential Manager (on a Mac, the login Keychain).
+- App passwords, calendar links and sign-in tokens live in Windows Credential Manager (on a Mac, the login Keychain; on Linux, GNOME Keyring or KWallet).
 - **Clipboard history:** while it's on, Aru checks the clipboard every 0.6 seconds and keeps text you copy (up to 200 unpinned items; known app-password shapes and copies other apps mark as private are skipped). Copied passwords can still be saved. **Pause for 15 minutes** or **Off** (Clipboard panel, or Settings > Privacy) stops Aru reading the clipboard at all, link cleaning included; nothing copied during a pause is picked up later. Pinned items stay until you delete them; **Clear unpinned** removes the rest.
 - **Screen time:** while it's on, Aru adds up seconds per app in front, per day, and pauses after two minutes without input. Pause or turn it off on its own in Settings > Privacy or the Screen time panel; **Clear history** there deletes all of it. Timers, search and everything else work with both off.
 - Text snippets: the keyboard hook keeps only the last 64 typed characters, in memory, and clears them when you switch windows. It only runs while snippets are switched on.

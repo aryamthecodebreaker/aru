@@ -19,4 +19,4 @@ body:
     attributes:
       label: Fits Aru's rules
       options:
-        - label: It works without an Aru account, server or API key, and keeps data on the PC.
+        - label: It works without an Aru account, server or API key, and keeps data on the computer.

@@ -25,17 +25,19 @@ body:
     id: version
     attributes:
       label: Aru version
-      description: Hover the notch; the version is at the top right of the board (for example v0.2.4).
+      description: Hover the notch; the version is at the top right of the board (for example v0.3.20).
     validations:
       required: true
   - type: input
-    id: windows
+    id: system
     attributes:
-      label: Windows version and display scale
-      placeholder: Windows 11 24H2, 150%
+      label: Your system and display scale
+      placeholder: Windows 11 24H2 at 150%, macOS 15 on Apple silicon, or Ubuntu 24.04 with GNOME on Wayland
+    validations:
+      required: true
   - type: textarea
     id: log
     attributes:
       label: Log (optional)
-      description: The last lines of `%APPDATA%\dev.aru.app\aru.log`, if Aru crashed or didn't start. Check it for anything personal before pasting.
+      description: The last lines of `aru.log`, if Aru crashed or didn't start. It's in `%APPDATA%\dev.aru.app` on Windows, `~/Library/Application Support/dev.aru.app` on a Mac and `~/.local/share/dev.aru.app` on Linux. Check it for anything personal before pasting.
       render: text
