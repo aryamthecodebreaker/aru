@@ -31,6 +31,10 @@ pub struct Scan {
     /// Something is connected that hasn't said its level. Most need a few
     /// seconds after connecting; some never do.
     pub silent: bool,
+    /// Windows only: the last level of each device that is off now, by id.
+    /// Windows keeps showing it after the device is back, until the device
+    /// says a new one.
+    pub leftover: Vec<(String, u8)>,
 }
 
 /// At or under this, a device gets its one warning.
@@ -40,31 +44,71 @@ const CHARGED: u8 = 30;
 /// Mice drop off when they sleep and come back at a touch: that isn't news
 /// each time.
 const QUIET: Duration = Duration::from_secs(3 * 3600);
+/// How long a device that just connected may take to say a new level, where
+/// the first one read can be left over from last time.
+const PATIENCE: Duration = Duration::from_secs(if cfg!(windows) { 15 } else { 0 });
 
 #[derive(Default)]
 struct Known {
     connected: bool,
     warned: bool,
     announced: Option<Instant>,
+    /// Its level when it was last seen switched off.
+    leftover: Option<u8>,
+    /// Just connected: since when, and the level at the last look.
+    arriving: Option<(Instant, Option<u8>)>,
 }
 
 /// Decides what is worth a word: (title, body).
-#[derive(Default)]
 pub struct Tracker {
     known: HashMap<String, Known>,
+    patience: Duration,
 }
 
 impl Tracker {
+    pub fn new(patience: Duration) -> Self {
+        Tracker { known: HashMap::new(), patience }
+    }
+
+    /// A device just connected and its level can't be trusted yet: look again soon.
+    pub fn waiting(&self) -> bool {
+        self.known.values().any(|k| k.arriving.is_some())
+    }
+
+    pub fn stop_waiting(&mut self) {
+        self.known.values_mut().for_each(|k| k.arriving = None);
+    }
+
     /// `starting`: Aru is still finding out what was connected before it ran,
     /// which isn't news.
-    pub fn step(&mut self, found: &[Device], now: Instant, starting: bool) -> Vec<(String, String)> {
+    pub fn step(&mut self, scan: &Scan, now: Instant, starting: bool) -> Vec<(String, String)> {
         for (id, k) in self.known.iter_mut() {
-            k.connected &= found.iter().any(|d| d.id == *id);
+            if !scan.found.iter().any(|d| d.id == *id) {
+                k.connected = false;
+                k.arriving = None;
+            }
+        }
+        for (id, level) in &scan.leftover {
+            self.known.entry(id.clone()).or_default().leftover = Some(*level);
         }
         let mut out = vec![];
-        for d in found {
+        for d in &scan.found {
             let k = self.known.entry(d.id.clone()).or_default();
-            let arrived = !std::mem::replace(&mut k.connected, true);
+            let mut arrived = !std::mem::replace(&mut k.connected, true);
+            if arrived && !starting && !self.patience.is_zero() {
+                k.arriving = Some((now, None));
+            }
+            if let Some((since, last)) = k.arriving {
+                // Believe a level once it isn't the old one and has held for
+                // two looks. One that never moves is right after all.
+                let settled = last == Some(d.battery) && k.leftover != Some(d.battery);
+                if !settled && now.saturating_duration_since(since) < self.patience {
+                    k.arriving = Some((since, Some(d.battery)));
+                    continue;
+                }
+                k.arriving = None;
+                arrived = true;
+            }
             if d.battery >= CHARGED {
                 k.warned = false;
             }
@@ -94,14 +138,14 @@ pub fn start(app: &AppHandle) {
     let spawned = std::thread::Builder::new().name("aru-devices".into()).spawn(move || {
         let (tx, rx) = channel::<()>();
         imp::watch(tx.clone());
-        let mut tracker = Tracker::default();
+        let mut tracker = Tracker::new(PATIENCE);
         let mut connected = false;
         // Looks left at a device that hasn't said its level yet.
         let mut asks = 2;
         let mut starting = true;
         loop {
             // `tx` lives here too, so the channel never closes.
-            let woke = match if asks > 0 { Some(SETTLE * 2) } else if connected { RECHECK } else { None } {
+            let woke = match if tracker.waiting() { Some(SETTLE) } else if asks > 0 { Some(SETTLE * 2) } else if connected { RECHECK } else { None } {
                 Some(d) => rx.recv_timeout(d) != Err(RecvTimeoutError::Timeout),
                 None => rx.recv().is_ok(),
             };
@@ -115,6 +159,7 @@ pub fn start(app: &AppHandle) {
                 // Switched off: don't look at all.
                 if !crate::notch::alert_on(&app, "device") {
                     asks = 0;
+                    tracker.stop_waiting();
                     return;
                 }
                 let scan = scan();
@@ -122,7 +167,7 @@ pub fn start(app: &AppHandle) {
                 if !scan.silent {
                     asks = 0;
                 }
-                for (title, body) in tracker.step(&scan.found, Instant::now(), starting) {
+                for (title, body) in tracker.step(&scan, Instant::now(), starting) {
                     crate::notch::alert(&app, "device", title, body, None);
                 }
                 starting &= asks > 0;
@@ -173,12 +218,21 @@ fn address(instance: &str) -> Option<String> {
 #[cfg_attr(not(windows), allow(dead_code))]
 fn from_nodes(nodes: &[Node]) -> Scan {
     let mut out = Scan::default();
+    let level = |d: &Node, id: &String| {
+        let own = d.battery.or_else(|| nodes.iter().filter(|n| address(&n.instance).as_ref() == Some(id)).find_map(|n| n.battery));
+        own.filter(|b| *b <= 100)
+    };
+    for d in nodes.iter().filter(|n| n.instance.contains("\\DEV_") && n.connected != Some(true)) {
+        let Some(id) = address(&d.instance) else { continue };
+        if let Some(battery) = level(d, &id) {
+            out.leftover.push((id, battery));
+        }
+    }
     let low_energy = |n: &Node| n.instance.starts_with("BTHLE");
     let mut seen: Vec<&Node> = vec![];
     for d in nodes.iter().filter(|n| n.instance.contains("\\DEV_") && n.connected == Some(true)) {
         let Some(id) = address(&d.instance) else { continue };
-        let battery = d.battery.or_else(|| nodes.iter().filter(|n| address(&n.instance).as_ref() == Some(&id)).find_map(|n| n.battery));
-        match battery.filter(|b| *b <= 100) {
+        match level(d, &id) {
             // Some headsets show up twice, as a classic and a low-energy
             // device. Two of the same kind are two devices.
             Some(_) if seen.iter().any(|x| x.name == d.name && low_energy(x) != low_energy(d)) => {}
@@ -445,31 +499,66 @@ mod tests {
         Device { id: name.into(), name: name.into(), battery, parts: None }
     }
 
+    fn on(found: &[Device]) -> Scan {
+        Scan { found: found.to_vec(), ..Scan::default() }
+    }
+
+    #[test]
+    fn waits_for_the_level_of_today() {
+        let look = |t: &mut Tracker, level, now| t.step(&on(&[dev("Buds", level)]), now, false);
+        let after = |s| Instant::now() + Duration::from_secs(s);
+        let off = Scan { leftover: vec![("Buds".into(), 50)], ..Scan::default() };
+        let mut t = Tracker::new(Duration::from_secs(15));
+        t.step(&off, after(0), true);
+        assert!(!t.waiting());
+        // Windows still says 50% from yesterday; the buds then say 40%.
+        assert!(look(&mut t, 50, after(3)).is_empty());
+        assert!(look(&mut t, 50, after(6)).is_empty());
+        assert!(t.waiting());
+        assert!(look(&mut t, 40, after(9)).is_empty(), "one look isn't enough");
+        assert_eq!(look(&mut t, 40, after(12)), [("Buds".to_string(), "Connected, 40% battery".to_string())]);
+        assert!(!t.waiting());
+        assert!(look(&mut t, 40, after(15)).is_empty());
+
+        // Still at the old level when time is up: it was right.
+        let mut t = Tracker::new(Duration::from_secs(15));
+        t.step(&off, after(0), true);
+        assert!(look(&mut t, 50, after(3)).is_empty());
+        assert_eq!(look(&mut t, 50, after(19)), [("Buds".to_string(), "Connected, 50% battery".to_string())]);
+
+        // A low level from last time is no reason to warn, and leaving ends the wait.
+        let mut t = Tracker::new(Duration::from_secs(15));
+        t.step(&Scan { leftover: vec![("Buds".into(), 5)], ..Scan::default() }, after(0), true);
+        assert!(look(&mut t, 5, after(3)).is_empty());
+        assert!(t.step(&off, after(6), false).is_empty());
+        assert!(!t.waiting());
+    }
+
     #[test]
     fn says_it_once_when_a_device_connects() {
-        let mut t = Tracker::default();
+        let mut t = Tracker::new(Duration::ZERO);
         let t0 = Instant::now();
-        assert!(t.step(&[dev("Mouse", 60)], t0, true).is_empty(), "already there at the start");
-        assert_eq!(t.step(&[dev("Mouse", 60), dev("Buds", 80)], t0, false), [("Buds".to_string(), "Connected, 80% battery".to_string())]);
-        assert!(t.step(&[dev("Mouse", 59), dev("Buds", 79)], t0, false).is_empty());
+        assert!(t.step(&on(&[dev("Mouse", 60)]), t0, true).is_empty(), "already there at the start");
+        assert_eq!(t.step(&on(&[dev("Mouse", 60), dev("Buds", 80)]), t0, false), [("Buds".to_string(), "Connected, 80% battery".to_string())]);
+        assert!(t.step(&on(&[dev("Mouse", 59), dev("Buds", 79)]), t0, false).is_empty());
         // A mouse that sleeps and wakes up all day.
-        assert!(t.step(&[], t0 + Duration::from_secs(60), false).is_empty());
-        assert!(t.step(&[dev("Buds", 79)], t0 + Duration::from_secs(90), false).is_empty());
-        assert!(t.step(&[], t0 + Duration::from_secs(120), false).is_empty());
-        assert_eq!(t.step(&[dev("Buds", 70)], t0 + QUIET + Duration::from_secs(120), false).len(), 1, "the next day it is news again");
+        assert!(t.step(&on(&[]), t0 + Duration::from_secs(60), false).is_empty());
+        assert!(t.step(&on(&[dev("Buds", 79)]), t0 + Duration::from_secs(90), false).is_empty());
+        assert!(t.step(&on(&[]), t0 + Duration::from_secs(120), false).is_empty());
+        assert_eq!(t.step(&on(&[dev("Buds", 70)]), t0 + QUIET + Duration::from_secs(120), false).len(), 1, "the next day it is news again");
     }
 
     #[test]
     fn warns_once_when_low() {
-        let mut t = Tracker::default();
+        let mut t = Tracker::new(Duration::ZERO);
         let now = Instant::now();
-        t.step(&[dev("Buds", 20)], now, false);
-        assert_eq!(t.step(&[dev("Buds", 15)], now, false), [("Buds".to_string(), "Battery low: 15% left".to_string())]);
-        assert!(t.step(&[dev("Buds", 10)], now, false).is_empty());
-        assert!(t.step(&[dev("Buds", 20)], now, false).is_empty());
-        assert!(t.step(&[dev("Buds", 14)], now, false).is_empty(), "hovering around the limit");
-        assert!(t.step(&[dev("Buds", 90)], now, false).is_empty());
-        assert_eq!(t.step(&[dev("Buds", 12)], now, false).len(), 1, "charged since: warn again");
+        t.step(&on(&[dev("Buds", 20)]), now, false);
+        assert_eq!(t.step(&on(&[dev("Buds", 15)]), now, false), [("Buds".to_string(), "Battery low: 15% left".to_string())]);
+        assert!(t.step(&on(&[dev("Buds", 10)]), now, false).is_empty());
+        assert!(t.step(&on(&[dev("Buds", 20)]), now, false).is_empty());
+        assert!(t.step(&on(&[dev("Buds", 14)]), now, false).is_empty(), "hovering around the limit");
+        assert!(t.step(&on(&[dev("Buds", 90)]), now, false).is_empty());
+        assert_eq!(t.step(&on(&[dev("Buds", 12)]), now, false).len(), 1, "charged since: warn again");
     }
 
     #[test]
@@ -487,6 +576,7 @@ mod tests {
         let s = from_nodes(&nodes);
         assert_eq!(s.found.iter().map(|d| (d.name.as_str(), d.battery)).collect::<Vec<_>>(), [("WH-1000XM4", 80), ("MX Master 3", 55)]);
         assert!(s.silent, "the phone says nothing");
+        assert_eq!(s.leftover, [("001122334455".to_string(), 40)]);
         // One headset seen as both kinds is one device; two mice of a kind are two.
         let twins = [
             node(r"BTHENUM\DEV_000000000001\1", "Headset", Some(true), Some(70)),

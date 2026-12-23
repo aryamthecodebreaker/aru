@@ -7,6 +7,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Always allow** is no longer offered for rules that would let Claude run anything, such as every command that starts with `uv run`, `npm exec`, `docker exec` or `ssh` and a computer's name. Allow once still works for those. A rule you already agreed to stays until you remove it with `/permissions`.
 - A headset connecting or a new song no longer covers a meeting alert, a finished timer or an agent waiting for you. When two devices are low at once, the notch tells you about both.
 - On Windows, two Bluetooth devices of the same model are both listed.
+- When headphones connect on Windows, the notch no longer shows the battery level from last time. It waits for them to say today's, up to about 15 seconds.
 - Codex stays in Agents through a long turn, instead of disappearing partway.
 - Switching off "start with the computer" in Aru's first seconds is no longer undone.
 - Lyrics never come from another artist whose name merely contains the right one.
