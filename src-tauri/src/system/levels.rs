@@ -588,6 +588,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&class);
     }
 
+    /// Prints what this computer reports for 25 seconds, to try its keys.
+    /// `cargo test --lib prints_what -- --ignored --nocapture`
+    #[test]
+    #[ignore = "waits for you to change the volume or brightness"]
+    fn prints_what_the_system_reports() {
+        let (tx, rx) = channel();
+        imp::watch(tx);
+        let began = std::time::Instant::now();
+        while let Some(left) = Duration::from_secs(25).checked_sub(began.elapsed()) {
+            if let Ok(r) = rx.recv_timeout(left) {
+                println!("{:>5} ms {r:?}", began.elapsed().as_millis());
+            }
+        }
+    }
+
     /// Changes the real volume a little and back, and waits to be told.
     /// `cargo test --lib levels -- --ignored --nocapture`
     #[test]
