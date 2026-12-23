@@ -1080,6 +1080,12 @@ pub fn notch_hover_ack(app: AppHandle) {
     crate::notch::hover_ack(&app);
 }
 
+/// The notch page has drawn its first picture (see start.rs).
+#[tauri::command]
+pub fn notch_drawn() {
+    crate::start::finish("page drawn");
+}
+
 #[tauri::command]
 pub fn notch_panel(app: AppHandle, id: String) {
     crate::notch::set_panel(&app, id);

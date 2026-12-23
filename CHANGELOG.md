@@ -16,6 +16,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - When Claude Code runs several agents that ask at once, their requests wait in line, so you can answer every one from the notch. Before, the last one replaced the others, and news of an earlier command could take a request away.
 - Money counts two equal payments as two, even with only one receipt, and shops such as "Hanuman Stores" are no longer filed under AI & software. Rows already saved are put right.
 - Bulk rename understands `$1_copy` and `$1{n}` in a pattern's replacement. With nothing typed, the command bar also lists the tools you use most, and it says why when a link can't open.
+- **The main window opens faster.** It reads only the section you open, not every section and notch panel. Aru also lets go of the emoji list a minute after you've used it, and writes in its log how long each start took.
 
 ## [0.3.21](docs/releases/v0.3.21.md)
 

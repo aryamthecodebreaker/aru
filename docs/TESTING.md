@@ -139,6 +139,9 @@ it that way:
   memory target) after 30 s with nobody near it, and goes back to normal as
   the pointer comes within reach, before the board opens
   (`webview_memory_low` in `src-tauri/src/notch.rs`).
+- Parts of a window that aren't on screen when it opens are read when they're
+  first shown (`later` in `src/ui/later.tsx`). Big data is fetched, not
+  imported, so it can be let go again (`useEmoji` in `src/lib/emoji.ts`).
 
 Checks:
 
@@ -148,6 +151,13 @@ Checks:
   (`scripts/mem-check.ps1`). It fails a change that goes over
   `scripts/memory-budget.json`, and measures the latest release beside it
   for comparison. If a change needs a higher budget, say why in the PR.
+- The same workflow then times both (`scripts/speed-check.mjs`): starting,
+  opening the board, every panel twice and the main window, and measures
+  memory again after all that use. These are printed, not judged. Compare
+  only numbers from one run: runners differ.
+- `aru.log` has a "started in" line for each start, with the time every step
+  took (`src-tauri/src/start.rs`), so a slow start on a real PC can be read
+  afterwards.
 - `P01-board-memory` and `P01-main-memory` in `scripts/demo-check.mjs` open
   and close the board through every panel, and switch every main section,
   many times over: after garbage collection the JS heap, DOM nodes and
