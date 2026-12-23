@@ -70,7 +70,7 @@ const ALL_PANELS: PanelDef[] = [
   { id: "home", title: "Home", icon: House, Comp: HomePanel, guide: short },
   // Next to Home on purpose: News is opt-in, and this is where it's found.
   { id: "news", title: "News", icon: Newspaper, Comp: NewsPanel, guide: () => "Your own sources" },
-  { id: "notifs", title: "Notifications", icon: BellRing, Comp: NotifsPanel, windowsOnly: true },
+  { id: "notifs", title: "App notifications", icon: BellRing, Comp: NotifsPanel, windowsOnly: true },
   { id: "agents", title: "Agents", icon: Bot, Comp: AgentsPanel, guide: () => "Live sessions" },
   { id: "media", title: "Now playing", icon: Music, Comp: MediaPanel },
   { id: "volume", title: "Volume", icon: Volume2, Comp: VolumePanel },

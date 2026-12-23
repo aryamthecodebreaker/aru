@@ -19,9 +19,12 @@ export const NOTIF_TEXT_KEY = "notifs.text";
 /** Why it can't be turned on, in plain words. */
 export const NOTIF_WHY: Record<NotifState["support"], string | null> = {
   ok: null,
-  old: "This needs an up-to-date Windows 11. Older versions don't tell Aru when Do not disturb is on, and Aru won't talk over it.",
-  blocked: "Windows isn't letting Aru read notifications. Allow it in Windows Settings > Privacy & security > Notifications, then turn this on.",
+  old: "This only works on an up-to-date Windows 11, so it can't be turned on here yet. To look for updates, open Windows Settings > Windows Update.",
+  blocked: "Windows is blocking this. Open Windows Settings > Privacy & security > Notifications, let apps read your notifications, then try again.",
 };
+
+export const NOTIF_TWICE =
+  "Seeing everything twice? Windows still shows its own pop-ups in the corner. To stop them for one app, open Windows Settings > System > Notifications, click the app and turn off its banners. It still shows on the notch.";
 
 /** The state, kept current, and a way to run a command that changes it. */
 export function useNotifs() {

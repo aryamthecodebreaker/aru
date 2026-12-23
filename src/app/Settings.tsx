@@ -19,7 +19,7 @@ import { PANELS } from "../notch/panels";
 import { TOOLS } from "../notch/tools";
 import { listedHere } from "../notch/tools/types";
 import { NotifApps } from "../ui/NotifApps";
-import { NOTIF_TEXT_KEY, NOTIF_WHY, useNotifs } from "../lib/notifs";
+import { NOTIF_TEXT_KEY, NOTIF_TWICE, NOTIF_WHY, useNotifs } from "../lib/notifs";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
 import { friendlyGoogleSignInError } from "../lib/syncerror";
@@ -45,10 +45,10 @@ const ALERTS: { kind: string; label: string; hint: string }[] = [
 ];
 
 /** The groups, in page order: the list down the side jumps to each. */
-const ALL_SECTIONS = ["Email accounts", "Notch", "Command bar", "Features", "Alerts", "Notifications", "Claude Code", "Codex", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
+const ALL_SECTIONS = ["Email accounts", "Notch", "Command bar", "Features", "Alerts", "App notifications", "Claude Code", "Codex", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
 type Section = (typeof ALL_SECTIONS)[number];
 /** Only Windows lets Aru read other apps' notifications. */
-const SECTIONS = ALL_SECTIONS.filter((x) => x !== "Notifications" || !(IS_MAC || IS_LINUX));
+const SECTIONS = ALL_SECTIONS.filter((x) => x !== "App notifications" || !(IS_MAC || IS_LINUX));
 const sectionId = (s: Section) => `set-${s.toLowerCase().replace(/ /g, "-")}`;
 
 /** Which group the page is scrolled to: the last one whose top has passed. */
@@ -182,7 +182,7 @@ export function SettingsView() {
           ))}
         </Group>
 
-        {SECTIONS.includes("Notifications") && <NotificationsSection />}
+        {SECTIONS.includes("App notifications") && <NotificationsSection />}
 
         <Group title="Claude Code" note={`Aru reads your Claude limits from Claude Code's status line, activity from its local logs, and live sessions from small hooks that talk only to Aru on ${THIS_COMPUTER}. Nothing leaves ${THIS_COMPUTER}.`}>
           <Row label={usage.data?.claude_connected ? "Connected" : "Not connected"} hint={usage.data?.claude_connected ? `Plan: ${usage.data.claude_plan ?? "unknown"}` : "Adds a small status-line command and a few hooks to Claude Code's settings, after a backup. Your current status line is put back if you disconnect."}>
@@ -431,16 +431,16 @@ function NotificationsSection() {
   const { s, set } = useSettings();
   const { st, err, run } = useNotifs();
   return (
-    <Group title="Notifications" note="What your other apps tell you, on the notch. Aru stays quiet while Do not disturb is on or an app is full screen. What they say is never saved and never leaves this computer.">
-      <Row label="Show Windows notifications" hint={err ?? (st && NOTIF_WHY[st.support]) ?? "Windows still shows its own pop-ups. To see an app only on the notch, turn off its banners in Windows Settings > System > Notifications."}>
-        {!st ? !err && <Spinner /> : (st.on || st.support !== "old") && <Switch on={st.on} onChange={(v) => run(api.notifsSetOn(v))} label="Show Windows notifications" />}
+    <Group title="App notifications" note="When an app like WhatsApp or Discord sends you a notification, see it on the notch too. It stays quiet while Do not disturb is on or an app is full screen. Your messages stay on this computer and are never saved by Aru.">
+      <Row label="Show app notifications on the notch" hint={err ?? (st && NOTIF_WHY[st.support]) ?? (st?.on ? NOTIF_TWICE : "Point at the notch to read the ones you missed")}>
+        {!st ? !err && <Spinner /> : (st.on || st.support !== "old") && <Switch on={st.on} onChange={(v) => run(api.notifsSetOn(v))} label="Show app notifications on the notch" />}
       </Row>
       {st?.on && (
         <>
-          <Row label="Show what they say" hint="Off: the pill only names the app. The Notifications panel still shows everything.">
-            <Switch on={s[NOTIF_TEXT_KEY] !== "0"} onChange={(v) => void set(NOTIF_TEXT_KEY, v ? "1" : "0")} label="Show what they say" />
+          <Row label="Show the message" hint="Switch this off to see only the app's name when one pops up, for example when others can see your screen. You can still read it in the App notifications panel.">
+            <Switch on={s[NOTIF_TEXT_KEY] !== "0"} onChange={(v) => void set(NOTIF_TEXT_KEY, v ? "1" : "0")} label="Show the message" />
           </Row>
-          <Row wide label="Apps" hint="New apps show until you switch them off">
+          <Row wide label="Apps" hint="Click an app to show or hide its notifications. New apps show until you hide them.">
             <NotifApps apps={st.apps} run={run} />
           </Row>
         </>
