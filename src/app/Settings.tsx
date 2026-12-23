@@ -21,6 +21,7 @@ import { listedHere } from "../notch/tools/types";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
 import { friendlyGoogleSignInError } from "../lib/syncerror";
+import { REPO_URL } from "../lib/star";
 import { IS_LINUX, IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, RING_OPTIONS, ringSecondsOf, volumeOf, type ChimeSetting } from "../lib/chime";
 
@@ -239,7 +240,7 @@ export function SettingsView() {
 
         <Group title="Privacy">
           <Row label="What Aru sends where" hint="No Aru account, no telemetry. Your data stays on this computer; connected features talk straight to their own provider.">
-            <button className="btn ghost" onClick={() => void openUrl("https://github.com/aryamthecodebreaker/aru/blob/main/PRIVACY.md")}>
+            <button className="btn ghost" onClick={() => void openUrl(`${REPO_URL}/blob/main/PRIVACY.md`)}>
               Read the list
             </button>
           </Row>
@@ -284,6 +285,14 @@ export function SettingsView() {
           <Row label={IS_MAC || IS_LINUX ? "Open at login" : "Start with Windows"} hint={IS_MAC ? "The notch is there after you log in. Move Aru to Applications first." : IS_LINUX ? "The notch is there after you log in" : "The notch is there after you sign in"}>
             {startErr && <span className="err">{startErr}</span>}
             {autostart.data == null ? <Spinner /> : <Switch on={autostart.data} onChange={(v) => void api.autostartSet(v).then(() => (setStartErr(null), autostart.set(v)), (e) => setStartErr(errText(e)))} label={IS_MAC || IS_LINUX ? "Open at login" : "Start with Windows"} />}
+          </Row>
+          <Row label="Aru on GitHub" hint="Free and open source. A star helps other people find it.">
+            <button className="btn ghost" onClick={() => void openUrl(`${REPO_URL}/issues`)}>
+              Report a problem
+            </button>
+            <button className="btn" onClick={() => void openUrl(REPO_URL)}>
+              Star Aru
+            </button>
           </Row>
           <Row label="Quit" hint="Closes the notch and stops background checks.">
             <button className="btn danger" onClick={() => void api.quit()}>
