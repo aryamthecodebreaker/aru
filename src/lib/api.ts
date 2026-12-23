@@ -390,6 +390,11 @@ export const api = {
   newsSetLocal: (url: string, local: boolean) => call<import("./news").NewsState>("news_set_local", { url, local }),
   newsRefresh: () => call<import("./news").NewsState>("news_refresh"),
 
+  notifs: () => call<import("./notifs").NotifState>("notifs_state"),
+  notifsSetOn: (on: boolean) => call<import("./notifs").NotifState>("notifs_set_on", { on }),
+  notifsSetApp: (id: string, shown: boolean) => call<import("./notifs").NotifState>("notifs_set_app", { id, shown }),
+  notifsDismiss: (ids: number[]) => call<import("./notifs").NotifState>("notifs_dismiss", { ids }),
+
   notes: () => call<Note[]>("notes_list"),
   noteSave: (id: number | null, body: string, pinned: boolean) => call<number>("note_save", { id, body, pinned }),
   noteDelete: (id: number) => call<void>("note_delete", { id }),

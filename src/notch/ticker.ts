@@ -132,8 +132,10 @@ type Peekable = { kind: string };
 /** Which alert the notch should show when `incoming` arrives while `current`
  *  is up. A question from an agent outranks a passing announcement such as a
  *  new track: the track still updates the player, it just doesn't take the
- *  question's place while someone is waiting. */
+ *  question's place while someone is waiting. Another app's notification
+ *  doesn't cover a meeting or a timer either. */
 export function admitAlert<A extends Peekable>(current: A | null, incoming: A, agentsWaiting: number): A | null {
-  if (current?.kind === "agent-ask" && agentsWaiting > 0 && incoming.kind === "media") return current;
+  if (current?.kind === "agent-ask" && agentsWaiting > 0 && (incoming.kind === "media" || incoming.kind === "notif")) return current;
+  if (incoming.kind === "notif" && (current?.kind === "meeting" || current?.kind === "timer")) return current;
   return incoming;
 }

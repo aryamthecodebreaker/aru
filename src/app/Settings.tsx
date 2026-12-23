@@ -18,6 +18,8 @@ import { TRACKERS, panelId, toolId, useFeatures } from "../lib/features";
 import { PANELS } from "../notch/panels";
 import { TOOLS } from "../notch/tools";
 import { listedHere } from "../notch/tools/types";
+import { NotifApps } from "../ui/NotifApps";
+import { NOTIF_TEXT_KEY, NOTIF_WHY, useNotifs } from "../lib/notifs";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
 import { friendlyGoogleSignInError } from "../lib/syncerror";
@@ -37,8 +39,10 @@ const ALERTS: { kind: string; label: string; hint: string }[] = [
 ];
 
 /** The groups, in page order: the list down the side jumps to each. */
-const SECTIONS = ["Email accounts", "Notch", "Command bar", "Features", "Alerts", "Claude Code", "Codex", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
-type Section = (typeof SECTIONS)[number];
+const ALL_SECTIONS = ["Email accounts", "Notch", "Command bar", "Features", "Alerts", "Notifications", "Claude Code", "Codex", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
+type Section = (typeof ALL_SECTIONS)[number];
+/** Only Windows lets Aru read other apps' notifications. */
+const SECTIONS = ALL_SECTIONS.filter((x) => x !== "Notifications" || !(IS_MAC || IS_LINUX));
 const sectionId = (s: Section) => `set-${s.toLowerCase().replace(/ /g, "-")}`;
 
 /** Which group the page is scrolled to: the last one whose top has passed. */
@@ -170,6 +174,8 @@ export function SettingsView() {
             </Row>
           ))}
         </Group>
+
+        {SECTIONS.includes("Notifications") && <NotificationsSection />}
 
         <Group title="Claude Code" note={`Aru reads your Claude limits from Claude Code's status line, activity from its local logs, and live sessions from small hooks that talk only to Aru on ${THIS_COMPUTER}. Nothing leaves ${THIS_COMPUTER}.`}>
           <Row label={usage.data?.claude_connected ? "Connected" : "Not connected"} hint={usage.data?.claude_connected ? `Plan: ${usage.data.claude_plan ?? "unknown"}` : "Adds a small status-line command and a few hooks to Claude Code's settings, after a backup. Your current status line is put back if you disconnect."}>
@@ -346,6 +352,28 @@ function CommandSection() {
           ]}
         />
       </Row>
+    </Group>
+  );
+}
+
+function NotificationsSection() {
+  const { s, set } = useSettings();
+  const { st, err, run } = useNotifs();
+  return (
+    <Group title="Notifications" note="What your other apps tell you, on the notch. Aru stays quiet while Do not disturb is on or an app is full screen. What they say is never saved and never leaves this computer.">
+      <Row label="Show Windows notifications" hint={err ?? (st && NOTIF_WHY[st.support]) ?? "Windows still shows its own pop-ups. To see an app only on the notch, turn off its banners in Windows Settings > System > Notifications."}>
+        {!st ? !err && <Spinner /> : (st.on || st.support !== "old") && <Switch on={st.on} onChange={(v) => run(api.notifsSetOn(v))} label="Show Windows notifications" />}
+      </Row>
+      {st?.on && (
+        <>
+          <Row label="Show what they say" hint="Off: the pill only names the app. The Notifications panel still shows everything.">
+            <Switch on={s[NOTIF_TEXT_KEY] !== "0"} onChange={(v) => void set(NOTIF_TEXT_KEY, v ? "1" : "0")} label="Show what they say" />
+          </Row>
+          <Row wide label="Apps" hint="New apps show until you switch them off">
+            <NotifApps apps={st.apps} run={run} />
+          </Row>
+        </>
+      )}
     </Group>
   );
 }

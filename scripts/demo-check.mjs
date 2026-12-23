@@ -745,6 +745,46 @@ await scenario("N01-news-opt-in", "w=notch&fresh", async (page) => {
   return (await page.getByRole("heading", { name: "Local" }).count()) ? "" : "expected the Local list after Done";
 });
 
+// W01: Windows notifications are off on a fresh install; an alert opens the
+// list; an app can be switched off; and one never covers a waiting agent.
+await check("W01-notifications-opt-in", async (page) => {
+  await openBoard(page, "Notifications");
+  if (!(await page.getByText("Notifications are off").count())) return "Notifications should start off";
+  await page.getByRole("button", { name: "Turn on notifications" }).click();
+  await page.waitForTimeout(200);
+  return (await page.locator(".notif").count()) === 3 ? "" : "expected the three waiting notifications";
+}, "w=notch&fresh", undefined, SYSTEMS.windows);
+await check("W01-notifications", async (page) => {
+  const notif = { kind: "notif", title: "Chatter", body: "Maya: Are we still on for eight?", art: null };
+  const alert = (a) => page.evaluate((x) => window.__aruEmit("notch:alert", x), a);
+  await alert({ kind: "meeting", title: "Standup", body: "In 5 minutes", art: null });
+  await alert(notif);
+  await page.waitForTimeout(300);
+  if (!(await page.locator(".peek-body", { hasText: "In 5 minutes" }).count())) return "a notification covered the meeting alert";
+  await page.waitForTimeout(6200);
+  await page.evaluate(() => window.__aruEmit("notch:fullscreen", true));
+  await alert(notif);
+  await page.waitForTimeout(300);
+  if (await page.locator(".peek-face").count()) return "a notification dropped over a full-screen app";
+  await page.evaluate(() => window.__aruEmit("notch:fullscreen", false));
+  await alert(notif);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${OUT}/notification-alert.png` });
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.waitForTimeout(500);
+  if ((await page.locator(".notif").count()) !== 3) return "hovering the alert should open the list";
+  await page.screenshot({ path: `${OUT}/notifications.png` });
+  await page.getByRole("button", { name: "Dismiss Maya" }).click();
+  await page.waitForTimeout(200);
+  if ((await page.locator(".notif").count()) !== 2) return "dismissing one should leave two";
+  await page.getByRole("button", { name: "Choose apps" }).click();
+  await page.getByRole("button", { name: "Chatter", exact: true }).click();
+  await page.screenshot({ path: `${OUT}/notification-apps.png` });
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.waitForTimeout(200);
+  return (await page.locator(".notif").count()) === 1 ? "" : "an app switched off should leave the list";
+}, "w=notch", undefined, SYSTEMS.windows);
+
 // C01: World clock. Ten countries to start, add one by typing its name,
 // type a time to convert it, click a clock to convert from there.
 await scenario("C01-world-clock", "w=notch", async (page) => {

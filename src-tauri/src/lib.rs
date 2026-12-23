@@ -21,6 +21,7 @@ mod money;
 mod mycal;
 mod news;
 mod notch;
+mod notifs;
 mod secrets;
 pub mod soak;
 mod snippets;
@@ -323,6 +324,7 @@ pub fn run() {
             bg::start(app.handle());
             hang::start(app.handle().clone());
             news::start(app.handle());
+            notifs::start(app.handle());
             tools::start(app.handle());
             agents::start(app.handle());
             commands::refresh_claude_hooks(app.handle());
@@ -473,6 +475,10 @@ pub fn run() {
             news::news_remove_source,
             news::news_set_local,
             news::news_refresh,
+            notifs::notifs_state,
+            notifs::notifs_set_on,
+            notifs::notifs_set_app,
+            notifs::notifs_dismiss,
         ])
         .build(tauri::generate_context!())
         .expect("error while running Aru")

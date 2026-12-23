@@ -376,6 +376,47 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 /* Empty / notice states */
+.chips {
+  justify-content: flex-start;
+  max-width: none;
+}
+.srow-l {
+  font-weight: 500;
+}
+.srow-h {
+  margin-top: 2px;
+  font-size: 12px;
+}
+.row-full {
+  padding: 4px 0 10px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--rule-2);
+  border-radius: 13px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.chip svg {
+  width: 13px;
+  height: 13px;
+}
+.chip.on {
+  border-color: var(--ink-3);
+  background: var(--panel-3);
+  color: var(--ink);
+}
+
 .empty {
   display: grid;
   place-items: center;
