@@ -619,7 +619,7 @@ await scenario("P05-copilot-and-opencode", "w=notch&fixture=more-agents", async 
 await scenario("P06-claude-without-setup", "w=notch&fixture=claude-files", async (page) => {
   await openBoard(page, "Agents");
   const board = page.getByRole("list", { name: "Coding agents" });
-  for (const words of [/Project thread/, /Claude in website/, /Plan the garden/, /shop · Claude/, /Waiting for your next message/]) if (!(await board.getByText(words).count())) return `not on the board: ${words}`;
+  for (const words of [/Project thread/, /Claude in website/, /Plan the garden/, /Claude chat/, /shop · Claude/, /Waiting for your next message/]) if (!(await board.getByText(words).count())) return `not on the board: ${words}`;
   if (/scratch/i.test(await board.innerText())) return "shows a made-up folder name";
   if (!(await page.getByRole("button", { name: "Connect Claude Code" }).count())) return "connecting isn't offered";
   if (!(await page.getByText(/Conversations in the cloud don't show here/).count())) return "doesn't say what it can't see";

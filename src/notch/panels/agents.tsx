@@ -76,7 +76,7 @@ export function AgentsPanel() {
               {agentLabel(a)}
               {a.title ? (
                 <small className="faint truncate">
-                  {AGENT_APP[a.tool] ?? a.tool} in {a.project}
+                  {a.project === "Chat" ? `${AGENT_APP[a.tool]} chat` : `${AGENT_APP[a.tool] ?? a.tool} in ${a.project}`}
                 </small>
               ) : (
                 <span className="faint"> · {AGENT_APP[a.tool] ?? a.tool}</span>
