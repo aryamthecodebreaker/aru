@@ -16,6 +16,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - Two agent sessions sharing one process no longer vanish from the board while they run.
 - **Opening Aru answers your click at once.** On Windows its window is on the screen straight away and fills in first, before the notch, instead of appearing only once everything else was ready.
 - The notch comes up sooner after the PC was switched on: tools, agents, volume, Bluetooth and the rest now start beside it instead of ahead of it.
+- **Resize, at the top of Settings.** Click **Resize** to make the notch bigger or smaller, from 80% to 130%, and watch it change as you do. **Reset** puts it back to 100%. Ctrl+scroll over the notch still works too.
 
 ## [0.3.23](docs/releases/v0.3.23.md)
 
