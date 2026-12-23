@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Two screens.** Drag the pill onto any screen and it stays there, or pick one under Settings › Notch › Screen. It can also follow your mouse from screen to screen. Unplug the screen it's on and it waits on the main one, then goes back when you plug it in again. The notch keeps the right size and spot on screens with different scaling.
+- **You choose whether people see Aru when you share your screen.** Aru asks once, beside a call you can join, and stays visible unless you pick Hide. Change it in Settings › Privacy or from the command bar. Works on Windows 10 (version 2004) and later, and on macOS before 15; newer macOS versions show every window, so Aru doesn't offer it there.
+
 ## [0.3.21](docs/releases/v0.3.21.md)
 
 - After a minute without mouse or keyboard, or behind a full-screen app, the notch's scrolling message and colour wave hold still, so Aru uses next to nothing while you're away. They carry on when you're back.

@@ -9,6 +9,8 @@ import {
   ArrowRightLeft,
   Calculator,
   Clock,
+  Eye,
+  EyeOff,
   Languages,
   ClipboardList,
   CornerDownLeft,
@@ -16,6 +18,7 @@ import {
   Lock,
   Mail,
   Mic,
+  Monitor,
   Moon,
   Pause,
   Pin,
@@ -38,7 +41,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, errText, type ChromeProfile, type Clip, type LauncherApp, type Note } from "../lib/api";
+import { api, errText, type ChromeProfile, type Clip, type LauncherApp, type Note, type ScreensInfo } from "../lib/api";
 import { INCOGNITO, openInChrome } from "./chrome";
 import { calc, formatCalc } from "../lib/calc";
 import { convert, homeCurrency, parseConvert, zoneAnswer, type Rates } from "../lib/convert";
@@ -58,6 +61,7 @@ import { toolScore } from "./tools/search";
 import { openTool, runsHere } from "./tools/types";
 import { pinFront } from "./tools/pin-on-top";
 import { grabText } from "./tools/text-grab";
+import { SHARE_HIDE_KEY } from "../lib/share";
 import { IS_LINUX, IS_MAC, THIS_COMPUTER } from "../lib/platform";
 
 export type CommandItem = {
@@ -208,12 +212,13 @@ export function CommandBar(props: {
   const [notes, setNotes] = useState<Note[]>([]);
   const [emoji, setEmoji] = useState<Emoji[] | null>(null);
   const [awake, setAwake] = useState(false);
+  const [screens, setScreens] = useState<ScreensInfo | null>(null);
   const [, setIconTick] = useState(0);
   const [snippets] = useJsonSetting<Snippet[]>("snippets.items", []);
   const [usage, setUsage] = useJsonSetting<Usage>("command.usage", {});
   const usageRef = useRef(usage);
   usageRef.current = usage;
-  const { s } = useSettings();
+  const { s, set } = useSettings();
   const features = useFeatures();
   const engine = s["command.engine"] || "google";
   const input = useRef<HTMLInputElement>(null);
@@ -224,6 +229,7 @@ export function CommandBar(props: {
     api.chromeProfiles().then((list) => setChrome((knownChrome = list))).catch(() => {});
     api.clipHistory().then(setClips).catch(() => {});
     api.notes().then(setNotes).catch(() => {});
+    api.screensInfo().then(setScreens).catch(() => {});
     api.awakeGet().then((mins) => setAwake(mins !== 0)).catch(() => {});
     const id = window.requestAnimationFrame(() => input.current?.focus());
     return () => window.cancelAnimationFrame(id);
@@ -471,7 +477,7 @@ export function CommandBar(props: {
     return dropGuesses(out).sort((a, b) => b.score - a.score).slice(0, 40);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, awake, rates, ratesErr, s, tick]);
+  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, awake, screens, rates, ratesErr, s, tick]);
 
   /** Open a tool: its screen in the Tools panel, its panel, or run it after the bar closes. */
   function runTool(id: string) {
@@ -513,6 +519,21 @@ export function CommandBar(props: {
       })),
       { id: "chrome:incognito", title: "Chrome: Incognito", words: ["incognito", "chrome incognito", "private window", "chrome"], icon: VenetianMask, run: go(INCOGNITO) },
     ];
+  }
+
+  /** Move the notch one screen along, for good (Settings can undo it). */
+  function nextScreen({ screens: all, current }: ScreensInfo) {
+    const to = all[(all.findIndex((x) => x.id === current) + 1) % all.length];
+    return {
+      id: "act:screen",
+      title: `Move the notch to ${to.name}`,
+      words: ["move notch", "other screen", "next screen", "second screen", "monitor", "display"],
+      icon: Monitor,
+      run: () => {
+        void set("notch.screen.name", to.main ? "" : to.name);
+        void set("notch.screen", to.main ? "" : to.id).then(() => done(), fail);
+      },
+    };
   }
 
   function actions(): { id: string; title: string; words: string[]; icon: LucideIcon; run: () => unknown }[] {
@@ -559,6 +580,14 @@ export function CommandBar(props: {
       { id: "act:micunmute", title: "Unmute microphone", words: ["mic on"], icon: Mic, run: () => quiet(api.setMicMute(false), "Mic on") },
       { id: "act:color", title: "Pick a colour from the screen", words: ["eyedropper", "colour picker", "color picker", "hex"], icon: Pipette, run: () => props.onPickColor() },
       { id: "act:font", title: "Find the font under the pointer", words: ["what font", "font finder", "typeface", "whatfont", "identify font"], icon: Type, run: () => props.onPickFont() },
+      ...(screens && screens.screens.length > 1 ? [nextScreen(screens)] : []),
+      ...(screens?.can_hide
+        ? [
+            s[SHARE_HIDE_KEY] === "1"
+              ? { id: "act:share", title: "Show Aru in screen sharing", words: ["screen share", "show aru", "recording", "present"], icon: Eye, run: () => quiet(set(SHARE_HIDE_KEY, "0"), "Shown in screen sharing") }
+              : { id: "act:share", title: "Hide Aru from screen sharing", words: ["screen share", "hide aru", "recording", "present", "private"], icon: EyeOff, run: () => quiet(set(SHARE_HIDE_KEY, "1"), "Hidden from screen sharing") },
+          ]
+        : []),
       { id: "act:inbox", title: "Open Inbox", words: ["mail", "email", "gmail"], icon: AppWindow, run: go("inbox") },
       { id: "act:calendar", title: "Open Calendar", words: ["meetings", "events", "week", "new event", "add calendar event"], icon: AppWindow, run: go("calendar") },
       { id: "act:money", title: "Open Money", words: ["spending", "income", "subscriptions"], icon: AppWindow, run: go("money") },

@@ -86,9 +86,11 @@ Windows publisher signing or Apple notarisation; neither is in place today
 (see `CODE_SIGNING.md`), so release notes keep the "Run anyway" and "Open
 Anyway" steps.
 
-On real displays, before calling a release done: move Aru between monitors
-with different scaling, drag near an edge, unplug a display, sleep and wake,
-and play a full-screen video (the pill tucks away). On a Mac also check a
+`two-screens-smoke.yml` adds a virtual second screen to a Windows machine and
+drags the notch across, unplugs and replugs the screen, follows the mouse,
+changes the scale, and checks that Aru is missing from a screen grab only
+when asked. On real displays, before calling a release done: drag near an
+edge, unplug a display, sleep and wake, and play a full-screen video (the pill tucks away). On a Mac also check a
 menu-bar-only session.
 
 ## Release gates

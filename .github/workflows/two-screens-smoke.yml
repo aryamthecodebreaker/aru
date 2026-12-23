@@ -1,0 +1,55 @@
+# Runs this commit's build on a Windows desktop with a virtual second screen:
+# drag across, unplug and plug in, follow the mouse, another scale, and hiding
+# from screen sharing. See scripts/two_screens_smoke.py.
+#
+# The second screen is Amyuni's signed USB display driver, from the copy
+# RustDesk publishes, pinned by hash. It only ever runs on the test machine.
+name: Two screens smoke test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/two-screens-smoke.yml
+      - scripts/two_screens_smoke.py
+      - scripts/set_scale.py
+      - src-tauri/src/notch.rs
+      - src-tauri/src/screens.rs
+      - src-tauri/src/share.rs
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Two screens on this commit
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build aru.exe (debug, bundled interface)
+        run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Add a second screen
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\usbmmidd.zip"
+          Invoke-WebRequest https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne "629B51E9944762BAE73948171C65D09A79595CF4C771A82EBC003FBBA5B24F51") { throw "the display driver isn't the file we checked" }
+          Expand-Archive $zip $env:RUNNER_TEMP
+          Set-Location "$env:RUNNER_TEMP\usbmmidd_v2"
+          ./deviceinstaller64 install usbmmidd.inf usbmmidd
+      - name: Try the notch on both
+        run: python scripts/two_screens_smoke.py src-tauri/target/debug/aru.exe "$env:RUNNER_TEMP\usbmmidd_v2\deviceinstaller64.exe"

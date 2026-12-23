@@ -56,8 +56,11 @@ pub fn settings_set(app: AppHandle, state: State<AppState>, key: String, value: 
         let _ = app.emit("settings:changed", ("notch.x", ""));
         notch::place(&app)?;
     }
-    if key == "notch.scale" {
+    if key == "notch.scale" || key == crate::screens::KEY {
         notch::place(&app)?;
+    }
+    if key == crate::share::KEY {
+        crate::share::apply(&app);
     }
     if key.starts_with("snippets.") {
         apply_snippets(&state);
@@ -67,6 +70,29 @@ pub fn settings_set(app: AppHandle, state: State<AppState>, key: String, value: 
     }
     let _ = app.emit("settings:changed", (&key, &value));
     Ok(())
+}
+
+/// What Settings offers for the notch's screen and for screen sharing.
+#[derive(Serialize)]
+pub struct ScreensInfo {
+    screens: Vec<crate::screens::Choice>,
+    /// The id of the one the notch is on.
+    current: Option<String>,
+    /// The notch can move to whichever screen the pointer is on.
+    follow_mouse: bool,
+    /// Aru can keep itself out of a shared screen on this system.
+    can_hide: bool,
+}
+
+#[tauri::command(async)]
+pub fn screens_info(app: AppHandle) -> R<ScreensInfo> {
+    let w = app.get_webview_window(notch::LABEL).ok_or("notch window missing")?;
+    Ok(ScreensInfo {
+        screens: crate::screens::choices(&crate::screens::list(&w)),
+        current: notch::current_screen(&app),
+        follow_mouse: crate::screens::can_follow_mouse(),
+        can_hide: crate::share::supported(),
+    })
 }
 
 /// Hand the saved snippets to the keyboard hook (starts or stops it).

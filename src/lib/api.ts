@@ -299,9 +299,19 @@ export type UpdateStatus = {
 
 const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
 
+export type ScreensInfo = {
+  /** Left to right. */
+  screens: { id: string; name: string; main: boolean }[];
+  /** The screen the notch is on. */
+  current: string | null;
+  follow_mouse: boolean;
+  can_hide: boolean;
+};
+
 export const api = {
   settingsAll: () => call<Record<string, string>>("settings_all"),
   settingsSet: (key: string, value: string) => call<void>("settings_set", { key, value }),
+  screensInfo: () => call<ScreensInfo>("screens_info"),
   autostartGet: () => call<boolean>("autostart_get"),
   autostartSet: (on: boolean) => call<void>("autostart_set", { on }),
   updateStatus: () => call<UpdateStatus>("update_status"),

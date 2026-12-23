@@ -298,6 +298,15 @@ const responses: Record<string, (a: any) => unknown> = {
   update_status: () => ({ current: version, ready: null, manual: null }),
   settings_all: () => SETTINGS,
   settings_set: (a) => { SETTINGS[a.key] = a.value; void emit("settings:changed", [a.key, a.value]); return null; },
+  screens_info: () => ({
+    screens: [
+      { id: "built-in", name: "Built-in screen", main: true },
+      { id: "desk", name: "DELL U2720Q", main: false },
+    ],
+    current: SETTINGS["notch.screen"] === "desk" ? "desk" : "built-in",
+    follow_mouse: true,
+    can_hide: true,
+  }),
   autostart_get: () => true,
   google_client_ready: () => !FRESH && !(window as any).__aruNoGoogleKey,
   google_client_find: () => !!(window as any).__aruKeyDownloaded,
