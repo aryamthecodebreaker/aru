@@ -59,10 +59,12 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
   const [week, setWeek] = useState(() => mondayOf(Date.now()));
   const accounts = useCached("accounts", () => api.accounts());
   const [hidden, setHidden] = useJsonSetting<string[]>("calendar.hidden", []);
+  // Google's public holidays, off until asked for (commands.rs, events_for).
+  const [holidays, setHolidays] = useJsonSetting<boolean>("calendar.holidays", false);
   const [enableLater, setEnableLater] = useJsonSetting<boolean>("calendar.enable_later", false);
   const mineOn = !hidden.includes(MY_EVENTS);
   const shown = [...(accounts.data ?? []).filter((a) => !hidden.includes(a.email)).map((a) => a.email), ...(mineOn ? [MY_EVENTS] : [])];
-  const page = useCached<EventsPage>(`calendar:${week}:${shown.join(",")}`, () =>
+  const page = useCached<EventsPage>(`calendar:${week}:${shown.join(",")}${holidays ? ":holidays" : ""}`, () =>
     shown.length ? api.calendarEvents(shown, week / 1000, addDays(week, 7) / 1000) : Promise.resolve({ events: [], errors: {} }),
   );
   useEvent("calendar:changed", () => void page.reload());
@@ -127,6 +129,8 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
   const label = `${dayMonthShort(week)} – ${dayMonthShort(addDays(week, 6), true)}`;
   const linkUnavailable = Object.values(page.data?.errors ?? {}).includes("CALENDAR_LINK_UNAVAILABLE");
   const linked = (accounts.data ?? []).some(hasCalendar);
+  // Only Google accounts come with a holiday calendar.
+  const hasHolidays = (accounts.data ?? []).some((a) => a.kind === "google" && !hidden.includes(a.email));
   const loaded = accounts.data !== undefined && accounts.data !== null;
 
   /** A new event at `startMs` (default: the next whole hour today, or 9 am on another week). */
@@ -177,7 +181,7 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
         <span className="grow" />
         <div className="cal-accts" role="group" aria-label="Show calendars">
           <button
-            className={`cal-acct ${mineOn ? "on" : ""}`}
+            className={`cal-acct short ${mineOn ? "on" : ""}`}
             aria-pressed={mineOn}
             onClick={() => void setHidden(mineOn ? [...hidden, MY_EVENTS] : hidden.filter((h) => h !== MY_EVENTS))}
             title="Events you add in Aru, kept on this computer"
@@ -201,6 +205,17 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
               </button>
             );
           })}
+          {hasHolidays && (
+            <button
+              className={`cal-acct short ${holidays ? "on" : ""}`}
+              aria-pressed={holidays}
+              onClick={() => void setHolidays(!holidays)}
+              title={holidays ? "Hide public holidays" : "Show public holidays from Google Calendar"}
+            >
+              <i style={{ background: holidays ? HOLIDAY_COLOR : "transparent", borderColor: HOLIDAY_COLOR }} />
+              <span className="truncate">Holidays</span>
+            </button>
+          )}
           {loaded && !linked && enableLater && (
             <button className="btn ghost sm" onClick={() => setEnabling(true)} title="Show your Google or iCloud calendar here">
               <CalendarPlus /> Connect calendar
@@ -335,6 +350,7 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
 }
 
 const MY_COLOR = "#f2a93b";
+const HOLIDAY_COLOR = "#5fd39a";
 const COLORS = ["#f2a93b", "#7c9cff", "#5fd39a", "#ff7eb6", "#b48cff", "#ff6b6b"];
 const REPEATS: { value: MyEvent["repeat"]; label: string }[] = [
   { value: "", label: "Doesn't repeat" },
