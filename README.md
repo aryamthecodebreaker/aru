@@ -6,6 +6,8 @@
 Answer Claude Code, approve Codex, and see your next meeting, mail, money and music<br>
 from the top of your screen. Free, open source, and your data stays on your computer.</p>
 
+<p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
+
 <p align="center">
   <a href="https://github.com/aryamthecodebreaker/aru/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/aryamthecodebreaker/aru?label=release&color=ffb23f&labelColor=141416"></a>
   <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-ececee">
@@ -17,6 +19,7 @@ from the top of your screen. Free, open source, and your data stays on your comp
 <p align="center">
   <a href="../../releases/latest"><b>Download</b></a> ·
   <a href="#install">Install with one line</a> ·
+  <a href="https://tryaru.app/try/">Try it in your browser</a> ·
   <a href="https://tryaru.app">Website</a> ·
   <a href="https://tryaru.app/assets/aru-launch.mp4?v=3">70-second film</a> ·
   <a href="docs/FEATURES.md">All features</a>
@@ -93,7 +96,7 @@ If Aru earns a spot on your screen, a star helps other people find it.
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Applied for; releases are not signed yet. Details are in [CODE_SIGNING.md](CODE_SIGNING.md).
+Releases are not code-signed yet. The plan is in [CODE_SIGNING.md](CODE_SIGNING.md).
 
 ## License
 

@@ -445,7 +445,7 @@ jobs:
             if [ "$SIGN" = "true" ]; then
               echo "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See [CODE_SIGNING.md]($repo/blob/main/CODE_SIGNING.md)."
             else
-              echo "The installer is not code-signed yet (applied for with [SignPath Foundation](https://signpath.org), see [CODE_SIGNING.md]($repo/blob/main/CODE_SIGNING.md)), so your browser may warn about it and Windows may say it doesn't know the publisher: choose More info, then Run anyway."
+              echo "The installer is not code-signed yet ([CODE_SIGNING.md]($repo/blob/main/CODE_SIGNING.md)), so your browser may warn about it and Windows may say it doesn't know the publisher: choose More info, then Run anyway."
             fi
             if [ "$MAC" = "true" ]; then
               echo
