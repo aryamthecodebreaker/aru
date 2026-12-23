@@ -3,7 +3,7 @@
 
 // A URL body is anything but space and quotes, or one level of balanced ( ),
 // so Wikipedia-style "Mercury_(planet)" stays whole while "(see https://a.com)" does not take the ")".
-const URL_RE = /(?:https?:\/\/|\bwww\.)(?:[^\s<>"'()\]’“”]|\([^\s<>"'()\]’“”]*\))+/gi;
+const URL_RE = /(?:https?:\/\/|\bwww\.(?=[^\s.]))(?:[^\s<>"'()\]’“”]|\([^\s<>"'()\]’“”]*\))+/gi;
 
 export type Part = { text: string; url?: string };
 

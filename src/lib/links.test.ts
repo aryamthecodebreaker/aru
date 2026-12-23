@@ -39,6 +39,10 @@ describe("links", () => {
     ]);
   });
 
+  it("leaves www without an address alone", () => {
+    for (const text of ["www...", "say www. then"]) expect(splitLinks(text)).toEqual([{ text }]);
+  });
+
   it("finds a meeting link in any field", () => {
     expect(meetingUrl({ meet: "", location: "https://us02web.zoom.us/j/123" })).toBe("https://us02web.zoom.us/j/123");
     expect(meetingUrl({ title: "Class https://meet.google.com/hzr-abcd-xyz" })).toBe("https://meet.google.com/hzr-abcd-xyz");

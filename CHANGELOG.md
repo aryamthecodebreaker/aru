@@ -11,6 +11,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - Switching off "start with the computer" in Aru's first seconds is no longer undone.
 - Lyrics never come from another artist whose name merely contains the right one.
 - A section of the main window can no longer stay empty when it loads at the very moment it opens. Typing "alerts" or "toasts" in the command bar finds Notifications.
+- Links in event text keep brackets that belong to them, as in Wikipedia addresses, and addresses that start with `www.` are links too. Thanks to jay23606.
 
 ## [0.3.23](docs/releases/v0.3.23.md)
 
