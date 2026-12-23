@@ -173,13 +173,19 @@ fn address(instance: &str) -> Option<String> {
 #[cfg_attr(not(windows), allow(dead_code))]
 fn from_nodes(nodes: &[Node]) -> Scan {
     let mut out = Scan::default();
+    let low_energy = |n: &Node| n.instance.starts_with("BTHLE");
+    let mut seen: Vec<&Node> = vec![];
     for d in nodes.iter().filter(|n| n.instance.contains("\\DEV_") && n.connected == Some(true)) {
         let Some(id) = address(&d.instance) else { continue };
         let battery = d.battery.or_else(|| nodes.iter().filter(|n| address(&n.instance).as_ref() == Some(&id)).find_map(|n| n.battery));
         match battery.filter(|b| *b <= 100) {
-            // Some headsets show up twice, as a classic and a low-energy device.
-            Some(_) if out.found.iter().any(|x| Some(&x.name) == d.name.as_ref()) => {}
-            Some(battery) => out.found.push(Device { id, name: d.name.clone().unwrap_or_else(|| "Bluetooth device".into()), battery, parts: None }),
+            // Some headsets show up twice, as a classic and a low-energy
+            // device. Two of the same kind are two devices.
+            Some(_) if seen.iter().any(|x| x.name == d.name && low_energy(x) != low_energy(d)) => {}
+            Some(battery) => {
+                seen.push(d);
+                out.found.push(Device { id, name: d.name.clone().unwrap_or_else(|| "Bluetooth device".into()), battery, parts: None });
+            }
             None => out.silent = true,
         }
     }
@@ -481,6 +487,14 @@ mod tests {
         let s = from_nodes(&nodes);
         assert_eq!(s.found.iter().map(|d| (d.name.as_str(), d.battery)).collect::<Vec<_>>(), [("WH-1000XM4", 80), ("MX Master 3", 55)]);
         assert!(s.silent, "the phone says nothing");
+        // One headset seen as both kinds is one device; two mice of a kind are two.
+        let twins = [
+            node(r"BTHENUM\DEV_000000000001\1", "Headset", Some(true), Some(70)),
+            node(r"BTHLE\DEV_000000000002\1", "Headset", Some(true), Some(70)),
+            node(r"BTHLE\DEV_000000000003\1", "Mouse", Some(true), Some(90)),
+            node(r"BTHLE\DEV_000000000004\1", "Mouse", Some(true), Some(9)),
+        ];
+        assert_eq!(from_nodes(&twins).found.iter().map(|d| (d.name.as_str(), d.battery)).collect::<Vec<_>>(), [("Headset", 70), ("Mouse", 90), ("Mouse", 9)]);
         assert_eq!(address(r"BTHENUM\BTHMODEM\1"), None);
         assert_eq!(address("BTHENUM"), None);
     }

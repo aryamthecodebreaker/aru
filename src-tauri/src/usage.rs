@@ -262,7 +262,9 @@ impl Logs {
                     {
                         self.reads += 1;
                     }
-                    let turn = last_codex_turn(&tail(&path, 512 * 1024));
+                    // A long turn's start can be further back than this reads;
+                    // then what was known still holds.
+                    let turn = last_codex_turn(&tail(&path, 512 * 1024)).or(known.as_ref().and_then(|l| l.turn));
                     // The first line never changes once it's there.
                     let (id, cwd) = match known {
                         Some(l) if l.id.is_some() => (l.id, l.cwd),
@@ -831,6 +833,12 @@ mod tests {
         let turn = |id: &str| l.iter().find(|x| x.id.as_deref() == Some(id)).and_then(|x| x.turn).map(|t| t.0);
         assert_eq!((turn("one"), turn("two")), (Some(Turn::Finished), Some(Turn::Running)));
         assert_eq!(logs.reads, 3);
+
+        // A long turn: its start is further back than is read each time.
+        let long = head("two") + &line("task_started", 3) + &"{\"payload\":{\"type\":\"other\"}}\n".repeat(30_000);
+        std::fs::write(log(23, "two"), long).unwrap();
+        let two = logs.refresh(&dir, day(23)).iter().find(|x| x.id.as_deref() == Some("two")).and_then(|x| x.turn);
+        assert_eq!(two.map(|t| t.0), Some(Turn::Running), "still working");
 
         std::fs::remove_file(log(22, "one")).unwrap();
         assert_eq!(logs.refresh(&dir, day(23)).len(), 1, "a deleted log is forgotten");

@@ -129,13 +129,20 @@ export function rotation(items: { key: TickerKey; text: string }[], agentsWaitin
 
 type Peekable = { kind: string };
 
+/** Announcements that can wait: a new track, another app's notification, a
+ *  device's battery. */
+const PASSING = ["media", "notif", "device"];
+
 /** Which alert the notch should show when `incoming` arrives while `current`
- *  is up. A question from an agent outranks a passing announcement such as a
- *  new track: the track still updates the player, it just doesn't take the
- *  question's place while someone is waiting. Another app's notification
- *  doesn't cover a meeting or a timer either. */
+ *  is up. A question from an agent (while someone is waiting), a meeting and a
+ *  timer outrank a passing announcement: the track still updates the player,
+ *  it just doesn't take their place. One device doesn't cover another. */
 export function admitAlert<A extends Peekable>(current: A | null, incoming: A, agentsWaiting: number): A | null {
-  if (current?.kind === "agent-ask" && agentsWaiting > 0 && (incoming.kind === "media" || incoming.kind === "notif")) return current;
-  if (incoming.kind === "notif" && (current?.kind === "meeting" || current?.kind === "timer")) return current;
-  return incoming;
+  if (!current || !PASSING.includes(incoming.kind)) return incoming;
+  const stays = current.kind === "agent-ask" ? agentsWaiting > 0 : ["meeting", "timer"].includes(current.kind) || (current.kind === "device" && incoming.kind === "device");
+  return stays ? current : incoming;
 }
+
+/** Turned away by admitAlert, is it told later? Songs and notifications wait
+ *  in their panels; a low battery is only said once. */
+export const waitsItsTurn = (a: Peekable) => a.kind === "device";

@@ -103,6 +103,7 @@ const PANEL_WORDS: Record<string, string[]> = {
   home: ["dashboard", "overview"],
   agents: ["coding agents", "agent sessions", "aru judge", "permissions"],
   news: ["rss", "headlines", "feeds"],
+  notifs: ["alerts", "toasts", "notification centre", "action center"],
   mail: ["unread mail", "email inbox"],
   calendar: ["agenda", "upcoming meetings"],
   money: ["receipts", "spending", "subscriptions"],
