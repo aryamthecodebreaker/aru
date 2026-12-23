@@ -12,6 +12,10 @@ Notable changes are summarized here. See the linked release notes for details.
 - **You choose whether people see Aru when you share your screen.** Aru asks once, beside a call you can join, and stays visible unless you pick Hide. Change it in Settings › Privacy or from the command bar. Works on Windows 10 (version 2004) and later, and on macOS before 15; newer macOS versions show every window, so Aru doesn't offer it there.
 - **Volume and brightness on the pill.** Change the volume, mute it or turn a laptop's screen brighter, and the pill shows the new level for a moment, without growing. Switching to other speakers says nothing. Windows, Mac and Linux; brightness on Windows and Linux laptops.
 - **Bluetooth batteries.** The notch says how full your headphones, mouse or keyboard are when they connect, and warns once at 15%. System > Performance lists every connected device that shares its level. Settings > Alerts switches each of these off.
+- **Agents say what's really going on.** Stopping Claude Code with Esc, an API error or limit, a failed command and a closed or crashed session all show in the notch now, instead of "working" for hours. Stopping Codex does too.
+- When Claude Code runs several agents that ask at once, their requests wait in line, so you can answer every one from the notch. Before, the last one replaced the others, and news of an earlier command could take a request away.
+- Money counts two equal payments as two, even with only one receipt, and shops such as "Hanuman Stores" are no longer filed under AI & software. Rows already saved are put right.
+- Bulk rename understands `$1_copy` and `$1{n}` in a pattern's replacement. With nothing typed, the command bar also lists the tools you use most, and it says why when a link can't open.
 
 ## [0.3.21](docs/releases/v0.3.21.md)
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AGENT_APP, api, errText, type Agent, type AgentAlways, type AgentAsk, type PlanChoice } from "../../lib/api";
 import { duration } from "../../lib/format";
 import { useNow, useSettings } from "../../lib/hooks";
@@ -117,10 +117,22 @@ function ShowButton({ a, className = "btn sm ghost", onError }: { a: Agent; clas
 
 const ASKS: Record<AgentAsk["kind"], string> = { tool: "asks for permission", question: "has a question", plan: "has a plan ready" };
 
+/** When the last answer was sent. The session's next request takes the same
+ *  place at once, and a double click must not answer that one too. */
+let answeredAt = 0;
+const SETTLE_MS = 700;
+
 function AskCard({ a }: { a: Agent }) {
   const ask = a.ask!;
   const now = useNow(1000);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(() => Date.now() - answeredAt < SETTLE_MS);
+  useEffect(() => {
+    if (!busy) return;
+    const t = window.setTimeout(() => setBusy(false), SETTLE_MS);
+    return () => window.clearTimeout(t);
+    // Only for how the card starts out.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   // Rust decides when the wait ends; this only counts down to it.
@@ -128,10 +140,14 @@ function AskCard({ a }: { a: Agent }) {
   const live = ask.can_answer && !err && left > 0;
   const send = (answer: Promise<boolean>) => {
     setBusy(true);
+    answeredAt = Date.now();
     answer
       .then((ok) => !ok && setErr(missed(a)))
       .catch((e) => setErr(errText(e)))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        answeredAt = Date.now();
+        setBusy(false);
+      });
   };
   // Leave without choosing: the agent asks where it runs, so go there too.
   const handOff = () => {

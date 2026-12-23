@@ -63,7 +63,7 @@ fn settle(w: Window, at: i64) -> Window {
     }
 }
 
-fn epoch_of(v: &Value) -> Option<i64> {
+pub(crate) fn epoch_of(v: &Value) -> Option<i64> {
     if let Some(n) = v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)) {
         // Some versions write milliseconds.
         return Some(if n > 10_000_000_000 { n / 1000 } else { n });
@@ -119,7 +119,7 @@ fn newest_files(dir: &Path, ext: &str, limit: usize) -> Vec<PathBuf> {
 }
 
 /// Read only the last `max` bytes of a file (session logs get large).
-fn tail(path: &Path, max: u64) -> String {
+pub(crate) fn tail(path: &Path, max: u64) -> String {
     let Ok(mut f) = fs::File::open(path) else { return String::new() };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
     if len > max {
@@ -172,22 +172,31 @@ fn codex_limits_in(dir: &Path) -> Option<Limits> {
 /// `task_complete` alone doesn't mean the work is done.
 pub const CODEX_SETTLE: i64 = 8;
 
-/// The last turn event in one Codex session log: `(finished, unix secs)`.
-pub fn last_codex_turn(text: &str) -> Option<(bool, i64)> {
+/// How a Codex turn stands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Turn {
+    Running,
+    Finished,
+    /// The user interrupted it.
+    Stopped,
+}
+
+/// The last turn event in one Codex session log, and when (unix secs).
+pub fn last_codex_turn(text: &str) -> Option<(Turn, i64)> {
     let mut last = None;
     for line in text.lines() {
-        let started = line.contains("\"task_started\"");
-        if !started && !line.contains("\"task_complete\"") {
+        if !["\"task_started\"", "\"task_complete\"", "\"turn_aborted\""].iter().any(|k| line.contains(k)) {
             continue;
         }
         let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
-        let finished = match v.pointer("/payload/type").and_then(Value::as_str) {
-            Some("task_complete") => true,
-            Some("task_started") => false,
+        let turn = match v.pointer("/payload/type").and_then(Value::as_str) {
+            Some("task_complete") => Turn::Finished,
+            Some("task_started") => Turn::Running,
+            Some("turn_aborted") => Turn::Stopped,
             _ => continue,
         };
         if let Some(t) = v.get("timestamp").and_then(epoch_of) {
-            last = Some((finished, t));
+            last = Some((turn, t));
         }
     }
     last
@@ -200,7 +209,7 @@ pub fn codex_completions_since(since: i64, now: i64) -> Vec<i64> {
     let mut out: Vec<i64> = newest_files(&h.join(".codex").join("sessions"), "jsonl", 3)
         .iter()
         .filter_map(|f| last_codex_turn(&tail(f, 512 * 1024)))
-        .filter(|&(finished, t)| finished && t > since && now - t >= CODEX_SETTLE)
+        .filter(|&(turn, t)| turn == Turn::Finished && t > since && now - t >= CODEX_SETTLE)
         .map(|(_, t)| t)
         .collect();
     out.sort_unstable_by(|a, b| b.cmp(a));
@@ -662,11 +671,15 @@ pub fn codex_live(at: i64) -> Vec<crate::agents::Agent> {
         .filter(|f| fs::metadata(f).and_then(|m| m.modified()).is_ok_and(|m| m >= cutoff))
         .filter_map(|f| {
             let text = tail(&f, 512 * 1024);
-            let (finished, t) = last_codex_turn(&text)?;
+            let (turn, t) = last_codex_turn(&text)?;
             let meta = head_line(&f);
             let cwd = meta.as_ref().and_then(|v| v.pointer("/payload/cwd")).and_then(Value::as_str).unwrap_or("").to_string();
             let id = meta.as_ref().and_then(|v| v.pointer("/payload/id")).and_then(Value::as_str).map(str::to_string);
-            let done = finished && at - t >= CODEX_SETTLE;
+            let state = match turn {
+                Turn::Finished if at - t >= CODEX_SETTLE => "done",
+                Turn::Stopped => "ready",
+                _ => "working",
+            };
             let mut project = crate::agents::project_of(&cwd);
             if cwd.is_empty() {
                 project = "Codex".into();
@@ -676,15 +689,11 @@ pub fn codex_live(at: i64) -> Vec<crate::agents::Agent> {
                 tool: "codex".into(),
                 project,
                 cwd,
-                state: if done { "done" } else { "working" }.into(),
-                prompt: None,
-                note: None,
+                state: state.into(),
                 started: t,
                 since: t,
                 updated: t,
-                ask: None,
-                place: None,
-                host: None,
+                ..Default::default()
             })
         })
         .collect()
@@ -738,11 +747,14 @@ mod tests {
         // Goal mode: a turn ends and the next starts in the same second.
         let running = [ev("14:24:40.100", "task_started"), ev("14:55:50.881", "task_complete"), ev("14:55:51.002", "task_started")].join("
 ");
-        assert_eq!(last_codex_turn(&running).map(|x| x.0), Some(false));
+        assert_eq!(last_codex_turn(&running).map(|x| x.0), Some(Turn::Running));
         let done = [ev("14:55:51.002", "task_started"), ev("15:25:45.073", "task_complete"), r#"{"type":"event_msg","payload":{"type":"token_count"}}"#.to_string()].join("
 ");
-        let (finished, t) = last_codex_turn(&done).unwrap();
-        assert!(finished);
+        let (turn, t) = last_codex_turn(&done).unwrap();
+        assert_eq!(turn, Turn::Finished);
+        // Interrupted with Esc: over, but not finished.
+        let stopped = [done.as_str(), &ev("15:26:00.000", "task_started"), &ev("15:26:05.000", "turn_aborted")].join("\n");
+        assert_eq!(last_codex_turn(&stopped).map(|x| x.0), Some(Turn::Stopped));
         assert_eq!(t, chrono::DateTime::parse_from_rfc3339("2026-12-05T15:25:45Z").unwrap().timestamp());
         assert!(last_codex_turn("no turns here").is_none());
     }

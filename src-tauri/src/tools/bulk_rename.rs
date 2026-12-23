@@ -114,11 +114,31 @@ pub fn name_problem(name: &str) -> Option<String> {
 }
 
 /// The new name for one file, or an error for a bad pattern.
+/// `$1_copy` as people mean it: group 1, then "_copy". The regex crate would
+/// look for a group called "1_copy" and put nothing. `$$` stays a plain `$`.
+fn group_refs(replace: &str) -> String {
+    let mut out = String::new();
+    let mut rest = replace;
+    while let Some(i) = rest.find('$') {
+        out.push_str(&rest[..=i]);
+        rest = &rest[i + 1..];
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if digits > 0 {
+            out.push_str(&format!("{{{}}}", &rest[..digits]));
+            rest = &rest[digits..];
+        } else if let Some(after) = rest.strip_prefix('$') {
+            out.push('$');
+            rest = after;
+        }
+    }
+    out + rest
+}
+
 pub fn new_name(name: &str, o: &Options, index: usize) -> Result<String, String> {
     let (stem, ext) = split_ext(name);
     let scope = if o.scope.is_empty() { "name" } else { o.scope.as_str() };
     let num = format!("{:0width$}", o.number_start as u64 + index as u64, width = o.number_pad.clamp(1, 20) as usize);
-    let replacement = o.replace.replace("{n}", &num);
+    let replacement = if o.regex { group_refs(&o.replace) } else { o.replace.clone() }.replace("{n}", &num);
 
     let transform = |s: &str| -> Result<String, String> {
         let mut out = if o.find.is_empty() {
@@ -392,6 +412,11 @@ mod tests {
         assert_eq!(new_name("12-34.txt", &opts, 0).unwrap(), "34-12.txt");
         let opts = Options { find: ".*".into(), replace: "Photo {n}".into(), regex: true, all: false, number_start: 1, number_pad: 3, ..Default::default() };
         assert_eq!(new_name("DSC8812.jpg", &opts, 4).unwrap(), "Photo 005.jpg");
+        // Text and the number may follow a group directly.
+        for (replace, want) in [("$1_copy", "DSC_copy.jpg"), ("$1{n}", "DSC007.jpg"), ("$$1 $2", "$1 8812.jpg"), ("${2}a", "8812a.jpg")] {
+            let opts = Options { find: r"([A-Z]+)(\d+)".into(), replace: replace.into(), regex: true, number_start: 7, number_pad: 3, ..o() };
+            assert_eq!(new_name("DSC8812.jpg", &opts, 0).unwrap(), want, "{replace}");
+        }
         assert!(new_name("x", &Options { find: "(".into(), regex: true, ..o() }, 0).is_err());
     }
 
