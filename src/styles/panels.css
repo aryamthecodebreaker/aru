@@ -1798,6 +1798,15 @@ button.dropzone:hover {
 .agents-proj {
   font-weight: 600;
 }
+.agents-proj small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+}
+.agents-local {
+  padding: 0 10px;
+  font-size: 12px;
+}
 .ask {
   display: grid;
   gap: 8px;

@@ -3,6 +3,7 @@
 
 pub mod agents;
 pub mod agent_apps;
+pub mod claude_sessions;
 mod always;
 pub mod judge;
 mod bg;

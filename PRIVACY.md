@@ -32,7 +32,8 @@ Every request goes straight from your computer to the service named here.
 | Currency conversion | You convert a currency in the command bar | api.frankfurter.dev (fallback api.frankfurter.app) | Nothing about you: Aru downloads the day's rates table and converts on your computer |
 | Updates | A minute after Aru starts, then every half hour | github.com and api.github.com (this project's releases) | A normal download request. Updates are signed and checked before they install. The Microsoft Store version is updated by the Store instead |
 | Share mouse and keyboard | You switch the tool on | The other computer you pair, on your own network (TCP port 47811; UDP port 47812 to find it) | Mouse moves, keys and, if you leave that on, copied text, encrypted with your pairing code. To be found, Aru also announces this computer's name to your network |
-| Coding agents | You click **Connect Claude Code** | Nothing leaves your computer | Claude Code's hooks hand events to Aru on 127.0.0.1 only |
+| Coding agents: the list | On from the start; switch each agent off in Settings › Features | Nothing leaves your computer | Aru reads the agents' own local files. For Claude Code: which sessions run (`~/.claude/sessions`), the last prompt from the end of their transcripts, and the names the Claude app gave them. It never uses your sign-in, so conversations in the cloud don't show |
+| Coding agents: answering Claude Code | You click **Connect Claude Code** | Nothing leaves your computer | Claude Code's hooks hand events to Aru on 127.0.0.1 only |
 | Codex requests | You turn on **Approve Codex from the notch** | Nothing leaves your computer | Codex's hooks hand events to Aru on 127.0.0.1 only |
 | Copilot and OpenCode requests | You turn on **Approve Copilot** or **Approve OpenCode from the notch** | Nothing leaves your computer | A hook or plugin hands requests to Aru on 127.0.0.1 only |
 

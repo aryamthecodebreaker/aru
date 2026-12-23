@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, errText, type Agent, type JudgeMode } from "../../lib/api";
+import { agentLabel, api, errText, type Agent, type JudgeMode } from "../../lib/api";
 import { useAsync, useEvent, useSettings } from "../../lib/hooks";
 import { Seg } from "../../ui/controls";
 
@@ -72,7 +72,7 @@ export function JudgeControls({ agents, connected }: { agents: Agent[]; connecte
           <p>Experimental Auto applies to one Claude Code CLI session. It can allow project source reads and deny recognized risks. Other requests still ask. Only trust a folder whose source files can be shared with Claude.</p>
           <select disabled={busy} aria-label="Claude Code session" value={selected ? choice : ""} onChange={(e) => setChoice(e.target.value)}>
             <option value="">{sessions.length ? "Choose a session…" : "Start a Claude Code session first"}</option>
-            {sessions.map((a) => <option key={key(a)} value={key(a)}>{a.project} · {a.id.slice(0, 8)} · {a.cwd}</option>)}
+            {sessions.map((a) => <option key={key(a)} value={key(a)}>{agentLabel(a)} · {a.id.slice(0, 8)} · {a.cwd}</option>)}
           </select>
           {selected && <code>{selected.cwd} · {selected.id}</code>}
           <div className="judge-row">

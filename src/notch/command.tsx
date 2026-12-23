@@ -41,7 +41,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, errText, type ChromeProfile, type Clip, type LauncherApp, type Note, type ScreensInfo } from "../lib/api";
+import { agentLabel, api, errText, type ChromeProfile, type Clip, type LauncherApp, type Note, type ScreensInfo } from "../lib/api";
 import { INCOGNITO, openInChrome } from "./chrome";
 import { calc, formatCalc } from "../lib/calc";
 import { convert, homeCurrency, parseConvert, zoneAnswer, type Rates } from "../lib/convert";
@@ -452,7 +452,7 @@ export function CommandBar(props: {
     if (!text) {
       // An agent waiting on you comes first.
       for (const a of agents.filter((x) => x.state === "waiting")) {
-        push({ id: `agent:${a.tool}:${a.id}`, title: `${a.project} needs you`, sub: a.ask?.detail || a.note || undefined, kind: "Agent", icon: Hand, score: 5000, run: () => props.onPanel("agents") });
+        push({ id: `agent:${a.tool}:${a.id}`, title: `${agentLabel(a)} needs you`, sub: a.ask?.detail || a.note || undefined, kind: "Agent", icon: Hand, score: 5000, run: () => props.onPanel("agents") });
       }
       // Nothing typed: the apps and commands used most, then starters.
       const recent = Object.entries(usage)

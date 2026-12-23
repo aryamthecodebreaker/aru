@@ -6,6 +6,10 @@ Notable changes are summarized here. See the linked release notes for details.
 
 - **GitHub Copilot CLI and OpenCode in Agents.** Their sessions show up by themselves: working, done or needs you, with an alert when one finishes or has a question. Switch on **Approve Copilot from the notch** or **Approve OpenCode from the notch** in Settings to Allow or Deny what they ask without leaving what you're doing. Works with OpenCode 1 and 2.
 - Two agent sessions sharing one process no longer vanish from the board while they run.
+- **Claude Code sessions show up by themselves.** Nothing to connect, and sessions that were open before Aru started are there too. Connecting Claude Code is only for answering it from the notch and for its limits.
+- **Agents are called what you call them.** The list and the pop-ups show the name a session has in the Claude app instead of its folder, a session opened by a Claude project says "Project thread", and one that finished and closed stays on the list as done for 20 minutes.
+- Codex sessions that had been open for hours could be missing from Agents on Windows. They show again.
+- Agents and AI usage say that they only know what runs or is saved on your computer, not conversations in the cloud.
 
 ## [0.3.23](docs/releases/v0.3.23.md)
 

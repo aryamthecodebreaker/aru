@@ -279,6 +279,8 @@ export type Agent = {
   tool: AgentTool;
   project: string;
   cwd: string;
+  /** What the session is called, when it has a name of its own. */
+  title?: string | null;
   state: "ready" | "working" | "waiting" | "done" | "failed";
   prompt: string | null;
   note: string | null;
@@ -289,6 +291,9 @@ export type Agent = {
   /** What Aru can bring forward for this session; none when it can't. */
   place?: "terminal" | "app" | "window" | null;
 };
+/** What to call a session everywhere: its own name, else its folder. The
+ *  alerts, which Rust writes, use the same. */
+export const agentLabel = (a: Pick<Agent, "title" | "project">): string => a.title || a.project;
 export type Alert = { kind: string; title: string; body: string; art: string | null };
 export type HitRect = { x: number; y: number; w: number; h: number };
 /** An app from the Start menu, for the command bar. */
