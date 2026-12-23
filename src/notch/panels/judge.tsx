@@ -59,24 +59,24 @@ export function JudgeControls({ agents, connected }: { agents: Agent[]; connecte
           <span className="muted">Enable “Approve from the notch” in Claude Code settings.</span>
         )}
       </div>
-      {enabled && state.mode === "manual" && !configuring && <small className="muted">You answer each prompt. Assisted adds a local rule and reason.</small>}
-      {enabled && state.mode === "assisted" && !configuring && <small className="muted">Judge suggests a decision for each new Claude Code prompt. You decide.</small>}
+      {enabled && state.mode === "manual" && !configuring && <small className="muted">You answer every request yourself. Assisted adds a suggestion and why.</small>}
+      {enabled && state.mode === "assisted" && !configuring && <small className="muted">Each new Claude Code request comes with a suggestion. You decide.</small>}
       {state.mode === "auto" && (
         <div className="judge-row">
           <span className="truncate" title={[state.cwd, state.session].filter(Boolean).join(" · ")}>Auto · {state.cwd} · {state.session?.slice(0, 8)}</span>
-          <button className="btn sm" disabled={busy} onClick={() => choose("manual")}>Stop Auto</button>
+          <button className="btn sm" disabled={busy} onClick={() => choose(state.assist ? "assisted" : "manual")}>Stop Auto</button>
         </div>
       )}
       {enabled && configuring && (
         <div className="judge-confirm">
-          <p>Experimental Auto applies to one Claude Code CLI session. It can allow project source reads and deny recognized risks. Other requests still ask. Only trust a folder whose source files can be shared with Claude.</p>
+          <p>In the session you pick, Auto allows changes to source files in its folder and plain test, build and lint commands like “npm test”. Those run the project's own code, so pick a project you trust. It denies known risks, like deleting folders. Everything else Claude Code asks about still comes to you.</p>
           <select disabled={busy} aria-label="Claude Code session" value={selected ? choice : ""} onChange={(e) => setChoice(e.target.value)}>
             <option value="">{sessions.length ? "Choose a session…" : "Start a Claude Code session first"}</option>
             {sessions.map((a) => <option key={key(a)} value={key(a)}>{a.project} · {a.id.slice(0, 8)} · {a.cwd}</option>)}
           </select>
           {selected && <code>{selected.cwd} · {selected.id}</code>}
           <div className="judge-row">
-            <small className="muted">Resets on restart. Only affects new prompts.</small>
+            <small className="muted">Ends with the session, or when Aru restarts.</small>
             <button className="btn sm ghost" disabled={busy} onClick={() => { setConfiguring(false); setChoice(""); setError(""); }}>Cancel</button>
             <button className="btn sm primary" disabled={!selected || busy} onClick={() => selected && void run(() => api.judgeConfigure("auto", selected))}>Enable Auto</button>
           </div>
@@ -87,7 +87,7 @@ export function JudgeControls({ agents, connected }: { agents: Agent[]; connecte
         <details>
           <summary>Recent decisions ({state.history.length})</summary>
           <div className="judge-row">
-            <small className="muted">Last 32 evaluations in memory. Cleared on quit.</small>
+            <small className="muted">The last 32, until Aru quits.</small>
             <button className="btn sm ghost" disabled={busy} onClick={() => void run(api.judgeClear)}>Clear history</button>
           </div>
           <ol className="judge-log">

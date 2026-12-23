@@ -206,7 +206,7 @@ export function SettingsView() {
             <>
               <Row
                 label="Approve from the notch"
-                hint={approve.err ?? "Answer Claude Code's permission requests, questions and plans on the notch. No answer in time, and it waits for you in the terminal. Try experimental Aru Judge in the Agents panel. Judge resets to Manual when Aru quits."}
+                hint={approve.err ?? "Answer Claude Code's permission requests, questions and plans on the notch. No answer in time, and it waits for you in the terminal. Aru Judge (experimental) in the Agents panel can suggest an answer."}
               >
                 <Switch on={approve.on} onChange={(v) => approve.set(v)} label="Approve from the notch" />
               </Row>

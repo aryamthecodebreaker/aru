@@ -483,7 +483,10 @@ await scenario("Judge-opt-in", "w=notch", async (page) => {
   if ((await sessions.innerText()).includes("C:/code/api")) return "Codex is selectable";
   await sessions.selectOption({ index: 1 });
   await button("Enable Auto").click();
+  // Suggestions were on before, so stopping Auto goes back to them.
   await button("Stop Auto").click();
+  await panel.locator('button[aria-pressed="true"]', { hasText: "Assisted" }).waitFor();
+  await button("Manual").click();
   await panel.locator('button[aria-pressed="true"]', { hasText: "Manual" }).waitFor();
   return "";
 });

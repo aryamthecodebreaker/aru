@@ -903,6 +903,8 @@ pub fn hold_secs(app: &AppHandle) -> u64 {
 #[derive(Serialize)]
 pub struct JudgeStatus {
     mode: Mode,
+    /// Suggestions are on, also for when Auto ends.
+    assist: bool,
     session: Option<String>,
     cwd: Option<String>,
     history: Vec<judge::Entry>,
@@ -911,9 +913,10 @@ pub struct JudgeStatus {
 pub fn judge_status() -> JudgeStatus {
     let state = lock(&hub().judge);
     JudgeStatus {
-        mode: state.policy.mode,
-        session: state.policy.scope.as_ref().map(|s| s.session.clone()),
-        cwd: state.policy.scope.as_ref().map(|s| s.cwd.clone()),
+        mode: state.policy.mode(),
+        assist: state.policy.assist,
+        session: state.policy.auto.as_ref().map(|s| s.session.clone()),
+        cwd: state.policy.auto.as_ref().map(|s| s.cwd.clone()),
         history: state.history.iter().cloned().collect(),
     }
 }
@@ -927,8 +930,22 @@ pub fn judge_clear(app: &AppHandle) {
     judge_changed(app);
 }
 
+/// Whether Judge suggests on every request. Kept between starts, since Aru
+/// restarts for each update; Auto never is.
+const JUDGE_ASSIST: &str = "agents.judge";
+
+fn keep_assist(app: &AppHandle, on: bool) {
+    let st = app.state::<AppState>();
+    let Ok(db) = st.db.lock() else { return };
+    if let Err(e) = crate::db::set_setting(&db, JUDGE_ASSIST, if on { "1" } else { "0" }) {
+        crate::life::log(&format!("judge: can't keep the setting: {e}"));
+    }
+}
+
+/// Back to Manual, for good.
 pub fn judge_reset(app: &AppHandle) {
     lock(&hub().judge).policy = Policy::default();
+    keep_assist(app, false);
     judge_changed(app);
 }
 
@@ -940,31 +957,50 @@ pub fn judge_configure(app: &AppHandle, mode: Mode, session: Option<String>, cwd
     if !approve_on(app) {
         return Err("Turn on Approve from the notch in Settings first.".into());
     }
-    let scope = if mode == Mode::Auto {
-        let session = session.filter(|s| !s.trim().is_empty()).ok_or("Select a Claude Code session.")?;
-        let cwd = cwd.ok_or("Missing project folder.")?;
-        let root = judge::root_for(&cwd).ok_or("Choose a session in a local project folder.")?;
-        Some(judge::Scope { session, cwd, root })
-    } else {
-        None
-    };
+    if mode == Mode::Assisted {
+        lock(&hub().judge).policy = Policy { assist: true, auto: None };
+        keep_assist(app, true);
+        judge_changed(app);
+        return Ok(());
+    }
+    let session = session.filter(|s| !s.trim().is_empty()).ok_or("Select a Claude Code session.")?;
+    let cwd = cwd.ok_or("Missing project folder.")?;
+    let root = judge::root_for(&cwd).ok_or("Auto needs a session in a project folder on this computer.")?;
     {
         let sessions = lock(&hub().claude);
-        if let Some(s) = &scope {
-            if !sessions.get(&s.session).is_some_and(|a| a.cwd == s.cwd && now() - a.updated < FORGET_AFTER) {
-                return Err("This session changed. Select it again.".into());
-            }
+        if !sessions.get(&session).is_some_and(|a| a.cwd == cwd && now() - a.updated < FORGET_AFTER) {
+            return Err("This session changed. Select it again.".into());
         }
-        lock(&hub().judge).policy = Policy { mode, scope };
+        // Suggestions stay as they were, for every other session and for
+        // when Auto ends.
+        lock(&hub().judge).policy.auto = Some(judge::Scope { session, cwd, root });
     }
     judge_changed(app);
     Ok(())
+}
+
+/// Auto ends with its session. True when it just did.
+fn end_auto(over: impl Fn(&judge::Scope) -> bool) -> bool {
+    lock(&hub().judge).policy.auto.take_if(|s| over(s)).is_some()
+}
+
+/// Whether this event means the session Auto was given to is over. Claude
+/// Code also "starts" a session when it only shortened its own history.
+fn ends_session(ev: &Value) -> bool {
+    match ev["hook_event_name"].as_str() {
+        Some("SessionEnd") => true,
+        Some("SessionStart") => ev["source"].as_str() != Some("compact"),
+        _ => false,
+    }
 }
 
 fn record_judge(app: &AppHandle, at: i64, decision: judge::Decision, outcome: &'static str) {
     lock(&hub().judge).record(judge::Entry { at, decision, outcome });
     judge_changed(app);
 }
+
+/// How long Judge's look at a file may take and still count.
+const JUDGE_WAIT: Duration = Duration::from_millis(500);
 
 /// How long the hook gets to confirm it received an answer.
 const ACK_WAIT: Duration = Duration::from_secs(4);
@@ -981,9 +1017,9 @@ fn gone(stream: &TcpStream) -> bool {
     }
 }
 
-fn still_selected(policy: &Policy, sid: &str, cwd: &str) -> bool {
+fn still_selected(policy: &Policy, sid: &str) -> bool {
     let sessions = lock(&hub().claude);
-    sessions.get(sid).is_some_and(|a| a.cwd == cwd && now() - a.updated < FORGET_AFTER)
+    sessions.get(sid).is_some_and(|a| now() - a.updated < FORGET_AFTER)
         && lock(&hub().judge).policy == *policy
 }
 
@@ -1027,22 +1063,23 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
     let started = Instant::now();
     // The Judge's rules are about Claude Code's tools, not its questions.
     let advice = (who == Who::Claude && kind == Kind::Tool && policy.applies(&sid, cwd)).then(|| {
-        judge::evaluate(&tool, input, cwd, policy.scope.as_ref().map(|s| s.root.as_path()))
+        // Auto's folder is the one it was given, wherever Claude is in it.
+        let scope = policy.scope_of(&sid, cwd);
+        let d = judge::evaluate(&tool, input, scope.map_or(cwd, |s| s.cwd.as_str()), scope.map(|s| s.root.as_path()));
+        if ev.get("permission_mode").and_then(Value::as_str) == Some("plan") { judge::while_planning(d) } else { d }
     });
     if let Some(d) = advice {
-        // Only automate explicitly identified CLI requests in the selected
-        // session (the Judge's Auto mode is still terminal-only, even though
-        // the notch now answers the desktop app by hand). A slow check, stale
-        // scope or changed mode stays manual.
-        if entry == "cli" && policy.automatic(&sid, cwd, d.verdict)
-            && approve_on(app) && still_selected(&policy, &sid, cwd)
-            && started.elapsed() < Duration::from_millis(10)
+        // Only the selected session is automated. A stale scope, a changed
+        // mode or a check that hangs (a sleeping drive) stays manual.
+        if policy.automatic(&sid, cwd, d.verdict)
+            && approve_on(app) && still_selected(&policy, &sid)
+            && started.elapsed() < JUDGE_WAIT
         {
             if gone_now(stream) {
                 record_judge(app, at, d, "Disconnected");
                 return;
             }
-            respond(stream, "200 OK", &decision_message(d.verdict == judge::Verdict::Allow, d.reason));
+            respond(stream, "200 OK", &decision_message(d.verdict == judge::Verdict::Allow, &judge::denial(d)));
             let outcome = if acked(stream) { "Auto · sent" } else { "Auto · unconfirmed" };
             record_judge(app, at, d, outcome);
             return;
@@ -1389,19 +1426,7 @@ fn handle(app: &AppHandle, mut stream: TcpStream, token: &str, unproved: Unprove
         }
         note
     };
-    let reset = {
-        let mut state = lock(&hub().judge);
-        let reset = state.policy.scope.as_ref().is_some_and(|s| {
-            ev["session_id"].as_str() == Some(s.session.as_str())
-                && (matches!(ev["hook_event_name"].as_str(), Some("SessionEnd" | "SessionStart"))
-                    || ev["cwd"].as_str().is_some_and(|cwd| !cwd.is_empty() && cwd != s.cwd))
-        });
-        if reset {
-            state.policy = Policy::default();
-        }
-        reset
-    };
-    if reset {
+    if ends_session(&ev) && end_auto(|s| ev["session_id"].as_str() == Some(s.session.as_str())) {
         judge_changed(app);
     }
     changed(app);
@@ -1467,6 +1492,11 @@ pub fn start(app: &AppHandle) {
                     // Claude Code and the OpenCode sessions that asked
                     // something: gone when their process is.
                     let caught = catch_up(&hub().claude, &mut read, now()) | catch_up(&hub().opencode_hooked, &mut HashMap::new(), now());
+                    // A session that was closed or killed takes Auto with it.
+                    let live: Vec<String> = lock(&hub().claude).keys().cloned().collect();
+                    if caught && end_auto(|s| !live.contains(&s.session)) {
+                        judge_changed(&app);
+                    }
                     // Switched off in Settings: don't read its logs at all.
                     let fresh = if crate::features::on(&app, crate::features::CODEX) { crate::usage::codex_live(now()) } else { Vec::new() };
                     let apps = crate::agent_apps::live(now(), |tool| crate::features::on(&app, &crate::features::agent(tool)));
@@ -1486,6 +1516,7 @@ pub fn start(app: &AppHandle) {
             })
             .expect("spawn agents poll");
     }
+    lock(&hub().judge).policy.assist = approve_on(app) && setting(app, JUDGE_ASSIST).as_deref() == Some("1");
     let token = token(&app.state::<AppState>().data_dir);
     let listener = match TcpListener::bind(("127.0.0.1", PORT)) {
         Ok(l) => l,
@@ -2028,13 +2059,21 @@ mod tests {
             body
         });
         assert!(!gone_now(&srv));
-        respond(&mut srv, "200 OK", &decision_message(false, d.reason));
+        respond(&mut srv, "200 OK", &decision_message(false, &judge::denial(d)));
         assert!(acked(&mut srv));
         let body = t.join().unwrap();
         assert!(!body.contains("/private/example"));
         let v: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(v["hookSpecificOutput"]["decision"]["behavior"], "deny");
-        assert_eq!(v["hookSpecificOutput"]["decision"]["message"], d.reason);
+        assert_eq!(v["hookSpecificOutput"]["decision"]["message"], judge::denial(d));
+        assert!(judge::denial(d).contains(d.reason));
+    }
+
+    #[test]
+    fn auto_outlives_a_shortened_history_but_not_the_session() {
+        let ends = |name: &str, source: &str| ends_session(&serde_json::json!({ "hook_event_name": name, "source": source, "cwd": "/elsewhere" }));
+        assert!(ends("SessionEnd", "") && ends("SessionStart", "startup") && ends("SessionStart", "resume") && ends("SessionStart", "clear"));
+        assert!(!ends("SessionStart", "compact") && !ends("PreToolUse", "") && !ends("UserPromptSubmit", ""));
     }
 
     #[test]

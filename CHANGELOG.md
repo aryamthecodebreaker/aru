@@ -18,6 +18,10 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Opening Aru answers your click at once.** On Windows its window is on the screen straight away and fills in first, before the notch, instead of appearing only once everything else was ready.
 - The notch comes up sooner after the PC was switched on: tools, agents, volume, Bluetooth and the rest now start beside it instead of ahead of it.
 - **Resize, at the top of Settings.** Click **Resize** to make the notch bigger or smaller, from 80% to 130%, and watch it change as you do. **Reset** puts it back to 100%. Ctrl+scroll over the notch still works too.
+- **Aru Judge (Experimental) does its job now.** Auto could only allow file reads that Claude Code never asks about. It now allows source file changes in the project you pick, and plain test, build and lint commands such as `npm test`. Everything else still asks you.
+- Judge no longer blocks `npm run format`, a commit message with the word "token" or a file called `tokenizer.rs`. It now catches a downloaded script that is saved and then run, force pushes from another folder, and risks inside `bash -c "…"`.
+- Judge's suggestions say what a command does when it can tell: installs packages, sends commits, throws away changes.
+- Assisted stays on when Aru restarts. Auto no longer stops when Claude moves into a folder of the project or compacts its history, and works for sessions in the Claude app too. When Auto blocks something, Claude is told to ask you before trying another way.
 
 ## [0.3.23](docs/releases/v0.3.23.md)
 
