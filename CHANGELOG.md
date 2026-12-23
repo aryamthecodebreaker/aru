@@ -6,7 +6,7 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [0.3.20](docs/releases/v0.3.20.md)
 
-- **Less work to draw the notch.** Scrolling text and the resting colour wave take less of your computer, and look the same.
+- **Less work to draw the notch.** Scrolling text, the rainbow and pulse effects and the resting colour wave take less of your computer, and look the same.
 - **The command bar forgives a typo and stops guessing wildly.** "calender" finds Calendar, "wifi" no longer finds "What's using this file", "new note" opens Notes, "lock" locks the computer first, "remind me to stretch" fills in a time you can change, and "open mail", "calendar panel", "turn off dark mode" or "open github.com" do what they say. Words can come in any order, so "mic mute" works too.
 - Calendar's day names line up with their columns on Linux, and an email account without a calendar is no longer listed as one. Esc closes a new event you haven't typed in, and saving one shows its calendar again if you had hidden it. Three events at once show their names instead of "Lu…".
 - When Mail can't be checked, the panel says why. On Linux, the task manager shows long process names in full, counts Aru's own web pages as Aru and keeps the kernel to one row, and Screen time no longer lists an app twice after it updates while running. The newest emoji show in colour instead of as a box of digits.

@@ -23,6 +23,11 @@ type Props = {
 
 /** Longest strip of crawling text kept as a picture, in pixels. */
 const TAPE_MAX = 8192;
+/** Columns in one whole turn of the rainbow, at 9 degrees each. */
+const TURN = 40;
+/** How often each effect changes, a second. The rainbow moves on by a whole
+    column each time (120 degrees a second), like everything else on the sign. */
+const FPS: Partial<Record<LedEffect, number>> = { rainbow: 120 / 9, pulse: 15, wave: 20, sparkle: 12 };
 
 const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -98,62 +103,93 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
       path.arc(cx, cy, r, 0, Math.PI * 2);
     };
 
-    // Crawling text is the same picture sliding by, so its whole length is
-    // drawn once and copied into place at each step: drawing every dot again,
-    // 22 times a second, kept the graphics chip busy. Dots don't always land
-    // on whole pixels, so there's one copy for each way they can fall.
-    const tapes = new Map<number, HTMLCanvasElement>();
-    const tape = (phase: number) => {
+    // Moving text is mostly the same dots again, so the sign is drawn once and
+    // copied into place at each step: drawing every dot again, up to 30 times
+    // a second, kept the graphics chip busy. Lit and unlit dots are apart so
+    // an effect can dim or colour the lit ones. Dots don't always land on
+    // whole pixels, so there's one copy for each way they can fall.
+    type Tape = { lit: HTMLCanvasElement; dark: HTMLCanvasElement };
+    const tapes = new Map<number, Tape>();
+    let hues: HTMLCanvasElement | null = null;
+    const sheet = (wide: number, tall: number, phase = 0) => {
+      const c = document.createElement("canvas");
+      c.width = wide;
+      c.height = tall;
+      const to = c.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+      to?.setTransform(dpr, 0, 0, dpr, phase, 0);
+      return to;
+    };
+    /** `span` columns of the sign, with the text starting at column `from`. */
+    const tape = (phase: number, span: number, from: number) => {
       const key = Math.round(phase * 1000);
       const had = tapes.get(key);
       if (had) return had;
-      const dpr = window.devicePixelRatio || 1;
-      const span = cols.length + gap;
-      const wide = Math.ceil(span * dot * dpr) + 1;
+      const wide = Math.ceil(span * dot * (window.devicePixelRatio || 1)) + 1;
       // Too long, or a size that never repeats: draw it dot by dot instead.
       if (wide > TAPE_MAX || tapes.size >= 8) return null;
-      const c = document.createElement("canvas");
-      c.width = wide;
-      c.height = canvas.height;
-      const to = c.getContext("2d");
-      if (!to) return null;
-      to.setTransform(dpr, 0, 0, dpr, phase, 0);
+      const front = sheet(wide, canvas.height, phase);
+      const back = sheet(wide, canvas.height, phase);
+      if (!front || !back) return null;
       const dark = new Path2D();
       const bright = new Path2D();
-      const spots: [number, number][] = [];
       for (let x = 0; x < span; x++) {
         for (let y = 0; y < 7; y++) {
-          const isOn = !!cols[x]?.[y];
-          put(isOn ? bright : dark, x, y, dot * (isOn ? 0.36 : 0.3));
-          if (isOn) spots.push([x, y]);
+          if (!cols[x - from]?.[y]) {
+            put(dark, x, y, dot * 0.3);
+            continue;
+          }
+          lit(front, x, y, on, 1, false);
+          put(bright, x, y, dot * 0.36);
         }
       }
-      to.fillStyle = off;
-      to.fill(dark);
-      for (const [x, y] of spots) lit(to, x, y, on, 1, false);
-      to.fillStyle = on;
-      to.fill(bright);
-      tapes.set(key, c);
-      return c;
+      back.fillStyle = off;
+      back.fill(dark);
+      front.fillStyle = on;
+      front.fill(bright);
+      const made = { lit: front.canvas, dark: back.canvas };
+      tapes.set(key, made);
+      return made;
     };
-    const slide = (step: number) => {
-      const dpr = window.devicePixelRatio || 1;
-      const pitch = dot * dpr;
-      const span = cols.length + gap;
-      const end = Math.round(fit * pitch);
-      // Each pass of the text starts `span` columns after the one before.
-      const parts: [HTMLCanvasElement, number][] = [];
-      for (let col = -(step % span); col < fit; col += span) {
+    /** Every column's rainbow colour, with one spare turn to slide through. */
+    const rainbow = () => {
+      if (hues) return hues;
+      const to = sheet(Math.ceil((fit + TURN) * dot * (window.devicePixelRatio || 1)), 1);
+      if (!to) return null;
+      for (let x = 0; x < fit + TURN; x++) {
+        to.fillStyle = `hsl(${(x * 9) % 360} 95% 62%)`;
+        to.fillRect(x * dot, 0, dot, 1);
+      }
+      return (hues = to.canvas);
+    };
+    /** Copies the sign into place; false when it has to be drawn dot by dot. */
+    const stamp = (shift: number, crawl: boolean, alpha: number, turn: number | null) => {
+      const pitch = dot * (window.devicePixelRatio || 1);
+      const span = crawl ? cols.length + gap : fit;
+      const parts: [Tape, number][] = [];
+      // Each pass of crawling text starts `span` columns after the one before.
+      for (let col = crawl ? shift % span : 0; col < fit; col += span) {
         const x = col * pitch;
         const px = Math.floor(x + 1e-6);
-        const t = tape(Math.max(0, x - px));
+        const t = tape(Math.max(0, x - px), span, crawl ? 0 : shift);
         if (!t) return false;
         parts.push([t, px]);
       }
+      const colours = turn == null ? null : rainbow();
+      if (turn != null && !colours) return false;
+      ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      for (const [t, px] of parts) if (px < end) ctx.drawImage(t, px, 0);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.globalAlpha = alpha;
+      for (const [t, px] of parts) ctx.drawImage(t.lit, px, 0);
+      ctx.globalAlpha = 1;
+      if (colours && turn != null) {
+        ctx.globalCompositeOperation = "source-in";
+        ctx.drawImage(colours, (turn % TURN) * pitch, 0, canvas.width, 1, 0, 0, canvas.width, canvas.height);
+      }
+      ctx.globalCompositeOperation = "destination-over";
+      for (const [t, px] of parts) ctx.drawImage(t.dark, px, 0);
+      ctx.restore();
       return true;
     };
 
@@ -189,22 +225,25 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
       } else if (align === "center" && cols.length < fit) {
         shift = Math.floor((fit - cols.length) / 2);
       }
-      // Smooth effects change every frame; 30 a second is plenty for dots.
-      const smooth = !still && (effect === "wave" || effect === "pulse" || effect === "rainbow" || effect === "sparkle");
-      const fps = effect === "sparkle" ? 12 : 30;
-      if (smooth) next = Math.min(next, 1 / fps);
-      const key = `${shift}|${smooth ? Math.floor(t * fps) : ""}`;
+      // While text crawls, its effect changes along with each step instead of
+      // in between, so the sign isn't drawn twice as often.
+      const fps = still ? undefined : FPS[effect];
+      const tick = fps ? Math.floor(t * fps + 1e-6) : 0;
+      const crawling = !still && scrolling && shift < 0;
+      if (fps && !crawling) next = Math.min(next, (tick + 1) / fps - t);
+      const key = `${shift}|${crawling ? "" : tick}`;
       if (key === last) {
         again(next);
         return;
       }
       last = key;
-      if (scrolling && !still && (effect === "static" || effect === "scroll") && slide(-shift)) {
+      const pulse = effect === "pulse" && !still ? 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 4)) : 1;
+      const stamps = effect === "static" || effect === "scroll" || effect === "pulse" || effect === "rainbow";
+      if (moving() && stamps && stamp(shift, scrolling, pulse, effect === "rainbow" ? tick : null)) {
         again(next);
         return;
       }
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const pulse = effect === "pulse" && !still ? 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 4)) : 1;
       // One path for all the unlit dots, and one for the bright middles when
       // they share a colour: filling each dot by itself was most of the work.
       const plain = effect !== "rainbow" && effect !== "sparkle";
@@ -250,6 +289,7 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
       cancelAnimationFrame(raf);
       last = "";
       tapes.clear();
+      hues = null;
       resize();
       draw(performance.now());
     };
