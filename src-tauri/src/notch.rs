@@ -774,7 +774,7 @@ fn drag_across(d: &Drag, x: i32, y: i32, list: &[Screen], zoom: f64) -> Option<(
 fn drag_end(app: &AppHandle, d: Drag, cursor_x: i32) {
     let st = app.state::<NotchState>();
     let list = std::mem::take(&mut *st.drag_screens.lock().unwrap_or_else(|e| e.into_inner()));
-    let scr = list.into_iter().find(|s| (s.area.0, s.area.1) == (d.mon_x, d.mon_y));
+    let scr = list.iter().find(|s| (s.area.0, s.area.1) == (d.mon_x, d.mon_y)).cloned();
     let c = drag_centre(cursor_x, &d);
     let raw = (c - d.mon_x) as f64 / d.mon_w.max(1) as f64;
     // Dropped on the camera notch: slide to the nearer side of it.
@@ -792,7 +792,7 @@ fn drag_end(app: &AppHandle, d: Drag, cursor_x: i32) {
         // Following the mouse, it goes on following it. Otherwise this is
         // now its screen, and "the main screen" stays that if it's the one.
         if saved(app, screens::KEY) != screens::MOUSE {
-            let name = screens::choices(std::slice::from_ref(&scr)).pop().map(|c| c.name).unwrap_or_default();
+            let name = screens::choices(&list).into_iter().find(|c| c.id == scr.id).map(|c| c.name).unwrap_or_default();
             save(app, screens::NAME_KEY, if scr.main { "" } else { &name });
             save(app, screens::KEY, if scr.main { "" } else { &scr.id });
         }

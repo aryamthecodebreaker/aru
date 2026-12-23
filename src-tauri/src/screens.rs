@@ -147,7 +147,9 @@ mod win {
     use windows::core::PCWSTR;
     use windows::Win32::Devices::Display::{
         DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QueryDisplayConfig, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
-        DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME, QDC_ONLY_ACTIVE_PATHS,
+        DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME,
+        DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS,
+        DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED, QDC_ONLY_ACTIVE_PATHS,
     };
     use windows::Win32::Foundation::{ERROR_SUCCESS, LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::{EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, DISPLAY_DEVICEW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW};
@@ -205,8 +207,8 @@ mod win {
         })
     }
 
-    /// (`\\.\DISPLAY1`, "DELL U2720Q") for each screen Windows knows the
-    /// maker's name of. A laptop's own screen has none.
+    /// (`\\.\DISPLAY1`, "DELL U2720Q") for each screen, by its maker's name
+    /// if it says one. A laptop's own screen usually doesn't.
     pub fn names() -> Vec<(String, String)> {
         let (mut np, mut nm) = (0u32, 0u32);
         // SAFETY: sizes first, then buffers of those sizes; each request
@@ -242,13 +244,24 @@ mod win {
                     ..Default::default()
                 };
                 if DisplayConfigGetDeviceInfo(&mut src.header) == 0 && DisplayConfigGetDeviceInfo(&mut dst.header) == 0 {
-                    out.push((text(&src.viewGdiDeviceName), text(&dst.monitorFriendlyDeviceName).trim().to_string()));
+                    let inside = [
+                        DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL,
+                        DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED,
+                        DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS,
+                        DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED,
+                    ];
+                    let made = text(&dst.monitorFriendlyDeviceName).trim().to_string();
+                    let name = if inside.contains(&dst.outputTechnology) { super::BUILT_IN.to_string() } else { made };
+                    out.push((text(&src.viewGdiDeviceName), name));
                 }
             }
             out
         }
     }
 }
+
+#[cfg_attr(not(windows), allow(dead_code))]
+const BUILT_IN: &str = "Built-in screen";
 
 /// A screen as Settings shows it.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -267,7 +280,7 @@ fn label(screens: &[Screen], names: &[(String, String)]) -> Vec<Choice> {
             let known = names.iter().find(|(gdi, _)| *gdi == s.name).map(|(_, n)| n.clone());
             let n = known.unwrap_or_else(|| if s.name.starts_with(r"\\.\") { String::new() } else { s.name.clone() });
             if n.is_empty() {
-                "Built-in screen".to_string()
+                "Screen".to_string()
             } else {
                 n
             }
@@ -365,7 +378,10 @@ mod tests {
         let mut b = screen("b", false, (10, 0, 10, 10));
         a.name = r"\\.\DISPLAY1".into();
         b.name = r"\\.\DISPLAY2".into();
-        let l = label(&[a, b], &[(r"\\.\DISPLAY1".into(), String::new()), (r"\\.\DISPLAY2".into(), "DELL U2720Q".into())]);
+        let l = label(&[a, b], &[(r"\\.\DISPLAY1".into(), BUILT_IN.into()), (r"\\.\DISPLAY2".into(), "DELL U2720Q".into())]);
         assert_eq!((l[0].name.as_str(), l[1].name.as_str()), ("Built-in screen", "DELL U2720Q"));
+        // Two that say nothing about themselves still read differently.
+        let l = label(&[screen("", true, (0, 0, 10, 10)), screen("", false, (10, 0, 10, 10))], &[]);
+        assert_eq!((l[0].name.as_str(), l[1].name.as_str()), ("Screen 1", "Screen 2"));
     }
 }

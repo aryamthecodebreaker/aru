@@ -285,11 +285,18 @@ move(second[0] + 300, second[1] + 500)
 check("follows the mouse to the second screen", wait(lambda: hangs_on(h, second), 5), f"{rect(h)}")
 
 # Another scale on the second screen (the same call Windows' Settings makes).
+# Pinned to it: Windows may move the pointer when it rearranges screens.
+put("notch.screen", chosen)
+wait(lambda: hangs_on(h, second), 5)
 bigger = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "set_scale.py"), str(second[0]), str(second[1]), "1"], timeout=60).returncode == 0
 if bigger and wait(lambda: screens()[1][4] != second[4], 10):
     main, second = screens()
     print("scaled", screens())
     check("right size after a scale change", wait(lambda: hangs_on(h, second), 8), f"{rect(h)} on {second}")
+    p = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(p))
+    print("pointer after the scale change", (p.x, p.y))
+    put("notch.screen", "mouse")
     move(main[0] + 300, main[1] + 500)
     check("right size going to the other scale", wait(lambda: hangs_on(h, main), 6), f"{rect(h)} on {main}")
     move(second[0] + 300, second[1] + 500)
