@@ -6,6 +6,7 @@ export type PasteAs = { id: string; label: string; group: "Text" | "Case" | "Lin
 const words = (s: string) =>
   s
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 
