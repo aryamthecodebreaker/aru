@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Music, Video, Wrench } from "lucide-react";
+import { Music, Video } from "lucide-react";
 import { useEffect, useState } from "react";
 import { joinableCalls, nowOrNext, revalidate, type Call } from "../../lib/calls";
 import { TOOLS } from "../tools";
@@ -101,7 +101,7 @@ export function HomePanel({ go }: PanelProps) {
       >
         <h2 className="bay-h">Mail</h2>
         {/* A zero only says "read" once the checks behind it succeeded. */}
-        {mail.led != null && <Led text={mail.led} dot={3} label={mail.label} />}
+        {mail.led != null && <Led text={mail.led} dot={3} label={mail.label} fit />}
         <p className="muted">{mail.line}</p>
         {newest && (
           <p className="home-newest faint">
@@ -119,9 +119,9 @@ export function HomePanel({ go }: PanelProps) {
         ) : today ? (
           <>
             {/* What happened today leads: money in, or what went out when nothing came in. */}
-            <Led text={today.income || !today.spent ? `${money(today.income, today.currency, { sign: today.income > 0 })} IN` : `${money(today.spent, today.currency)} OUT`} dot={2.6} />
+            <Led text={today.income || !today.spent ? money(today.income, today.currency, { sign: today.income > 0 }) : money(-today.spent, today.currency, { sign: true })} dot={2.6} />
             <p className="muted">
-              {today.income || !today.spent ? `${money(today.spent, today.currency)} spent` : "nothing came in"}
+              {today.income ? `in · ${money(today.spent, today.currency)} spent` : today.spent ? "spent · nothing came in" : "nothing in or out"}
               {today.others ? ` · +${today.others} other ${today.others === 1 ? "currency" : "currencies"}` : ""}
             </p>
           </>
@@ -144,9 +144,9 @@ export function HomePanel({ go }: PanelProps) {
           <h2 className="bay-h">AI limits, 5 hours</h2>
           <div className="home-limits">
             <span>Claude</span>
-            <Led text={c5 == null ? "--" : `${Math.round(c5)}%`} dot={2.6} color={c5 == null ? "var(--ink-3)" : undefined} />
+            <Led text={c5 == null ? "--" : `${Math.round(c5)}%`} dot={2.6} color={c5 == null ? "var(--ink-3)" : undefined} fit />
             <span>Codex</span>
-            <Led text={x5 == null ? "--" : `${Math.round(x5)}%`} dot={2.6} color={x5 == null ? "var(--ink-3)" : undefined} />
+            <Led text={x5 == null ? "--" : `${Math.round(x5)}%`} dot={2.6} color={x5 == null ? "var(--ink-3)" : undefined} fit />
           </div>
         </button>
       )}
@@ -155,9 +155,9 @@ export function HomePanel({ go }: PanelProps) {
         <h2 className="bay-h">{IS_MAC ? "This Mac" : IS_LINUX ? "This computer" : "This PC"}</h2>
         <div className="home-limits">
           <span>CPU</span>
-          <Led text={d.stats ? `${Math.round(d.stats.cpu)}%` : "--"} dot={2.6} color={d.stats ? undefined : "var(--ink-3)"} />
+          <Led text={d.stats ? `${Math.round(d.stats.cpu)}%` : "--"} dot={2.6} color={d.stats ? undefined : "var(--ink-3)"} fit />
           <span>Memory</span>
-          <Led text={d.stats && d.stats.mem_total > 0 ? `${Math.round((d.stats.mem_used / d.stats.mem_total) * 100)}%` : "--"} dot={2.6} color={d.stats ? undefined : "var(--ink-3)"} />
+          <Led text={d.stats && d.stats.mem_total > 0 ? `${Math.round((d.stats.mem_used / d.stats.mem_total) * 100)}%` : "--"} dot={2.6} color={d.stats ? undefined : "var(--ink-3)"} fit />
         </div>
       </button>
       <button className="bay home-tools" onClick={() => go("tools")}>
@@ -170,7 +170,7 @@ export function HomePanel({ go }: PanelProps) {
             ))}
         </div>
         <p className="muted">
-          <Wrench width={12} height={12} /> {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id)).length} small tools for your desktop
+          {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id)).length} small tools for your desktop
         </p>
       </button>
       <div className="home-look" role="group" aria-label="Notch style">

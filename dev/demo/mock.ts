@@ -17,6 +17,7 @@
 // In the console, window.__aruEmit("notch:hover", true) opens the board.
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
+import { version } from "../../package.json";
 import { dialogOpen, toolAnswers } from "./tools";
 
 // ?fresh: a brand-new install (no settings, accounts or history, tour not done).
@@ -284,7 +285,7 @@ const responses: Record<string, (a: any) => unknown> = {
   ],
   chrome_open: (a) => { console.log("chrome_open", JSON.stringify(a)); (window as any).__chromeOpened = a; return null; },
   agents_set_approve: (a) => { SETTINGS["agents.approve"] = a.on ? "1" : "0"; return null; },
-  update_status: () => ({ current: "0.2.4", ready: null, manual: null }),
+  update_status: () => ({ current: version, ready: null, manual: null }),
   settings_all: () => SETTINGS,
   settings_set: (a) => { SETTINGS[a.key] = a.value; void emit("settings:changed", [a.key, a.value]); return null; },
   autostart_get: () => true,
@@ -408,12 +409,12 @@ const responses: Record<string, (a: any) => unknown> = {
   clip_clean: () => null,
   media_now: () => ({ title: "Golden Hour Drive", artist: "Lumen Tide", album: "Coastline", app: "Spotify", playing: true, art: mediaArt, position_s: 84, duration_s: 214 }),
   screentime_day: () => [
-    { app: "code", name: "Code editor", seconds: 3 * H + 1200 },
-    { app: "browser", name: "Browser", seconds: 2 * H + 300 },
-    { app: "aru", name: "Aru", seconds: 1 * H + 900 },
-    { app: "figma", name: "Design tool", seconds: 2400 },
-    { app: "music", name: "Music", seconds: 1800 },
-    { app: "terminal", name: "Terminal", seconds: 1500 },
+    { app: "code", name: "Code editor", seconds: 10200 },
+    { app: "browser", name: "Browser", seconds: 5400 },
+    { app: "docs", name: "Documents", seconds: 3000 },
+    { app: "figma", name: "Design tool", seconds: 2100 },
+    { app: "music", name: "Music", seconds: 1500 },
+    { app: "terminal", name: "Terminal", seconds: 840 },
   ],
   screentime_week: () => Array.from({ length: 7 }, (_, i) => ({ day: new Date(NOW - (6 - i) * 86400000).toISOString().slice(0, 10), seconds: [5.2, 6.8, 4.1, 7.3, 6.0, 2.4, 6.4][i] * H })),
   fx_rates: () => ({ base: "EUR", date: "2026-12-09", fetched_at: S, rates: { EUR: 1, USD: 1.16, INR: 98.4, GBP: 0.86, JPY: 178.2, AUD: 1.77, CAD: 1.6, SGD: 1.52 } }),
@@ -634,8 +635,8 @@ if (fixture === "update-status") {
   steps.push(() => { responses.update_status = read; });
 }
 if (fixture === "update-retry") {
-  const current = { current: "0.2.4", ready: null, manual: null };
-  const downloaded = { ...current, ready: "0.2.5" };
+  const current = { current: version, ready: null, manual: null };
+  const downloaded = { ...current, ready: "99.0.0" };
   let status: typeof current | typeof downloaded = current;
   let offline = true;
   responses.update_status = () => status;
@@ -748,7 +749,7 @@ const FRESH_EMPTY: Record<string, unknown> = {
   downloads_list: [],
   media_now: null,
   weather_get: null,
-  update_status: { current: "0.2.5", ready: null, manual: null },
+  update_status: { current: version, ready: null, manual: null },
 };
 
 // Commands that really do nothing in a browser (window plumbing the demo

@@ -1,0 +1,40 @@
+# Everything Aru does
+
+**The notch** (hover the pill to open it)
+
+- **Pill:** an amber LED ticker that rotates through what you pick: time, CPU, memory, Claude and Codex 5-hour limits, next meeting, unread mail, weather, battery and now playing. You can also replace it with your own scrolling LED message.
+- **Snippets:** save a shortcut such as `;addr` and its text. Type the shortcut in any app and Aru swaps it for the text. Only the last 64 typed characters are kept, in memory only, and they're cleared whenever you switch windows. The keyboard hook only runs while snippets are on and at least one is saved.
+- **Alerts:** the pill grows for a few seconds on a new track, five minutes before a meeting, when Claude Code or Codex finishes or needs you, when money comes in, when a timer ends, and for water reminders. Each one can be switched off.
+- **Command bar** (its shortcut is on the search button at the top of the board): apps, sums, timers, panels, snippets, notes, clipboard and the web in one box. It also converts as you type: `5 km to mi`, `72f`, `100 usd to inr`, `$20` (exchange rates are the European Central Bank's daily ones, saved so they work offline), and time zones: `time in tokyo`, `5pm london to ist`, `9am in sf`, `india to usa` (any country by name), and translations: `translate good morning to tamil` opens Google Translate in your browser with the text filled in (Aru has no translator of its own; the Translate tool lists 20 Indian languages first). For many places at once, open **World clock** in Tools: ten countries to start, type any country or city to add it, type a time (or drag) to see it everywhere, click a clock to convert from there. Type `join` to jump into a call that's on now or starts within 15 minutes. Other things to type: `lock`, `dark mode`, `keep awake`, `tea 5m`, `15% of 80`, `:fire`, `note buy milk`, `what font`, `colour picker`, `gmail` (add your email), `yt lofi`. The empty box shows one example at a time.
+- **Join calls in one click:** when a meeting with a Meet, Zoom, Teams, Webex or Jitsi link is on or 15 minutes away, Home shows a Join button, and hovering the meeting alert opens your calendar.
+- **Agents:** every live Claude Code and Codex session, what it's doing, which one needs you, Allow / Deny for Claude Code and Codex, answers to Claude's questions and plans, and a button that shows the right terminal.
+- **28 panels:** Home, News (off until you turn it on and add your own sources; only breaking or cool stories pop up, family friendly only), Agents, Now playing, Volume mixer (per app), Mail, Calendar, Money, AI usage, Clipboard history, Downloads, Quick controls (keep awake, dark mode, lock), Shelf (drop files on the notch), Image converter, Timers (Pomodoro, countdowns, stopwatch, water), System (stats plus a task manager: processes, End task, startup apps), Screen time, Weather, Links and web search (open any link in a chosen Chrome profile or Incognito), Emoji, Colour picker, Font finder (hover any text to see and copy its font), Tools (33 small power tools on Windows, fewer on Mac and Linux), LED message, Sounds, Scratchpad, Notes and Snippets.
+
+**The main window**
+
+- **Inbox:** every mail account in one list, or one account at a time. It has search, folders (Primary, Everything, Unread, Starred) and a safe reader. Keyboard: J and K to move, E to archive, S to star, U to mark unread.
+- **Calendar:** a week view with all your calendars side by side. You can toggle each account, and one of them is your default. Add your own events (with a meeting link and repeats) and they stay on your computer.
+- **Money:** income and spending read from bank alerts and receipts in your main inbox. It has categories you can correct, and spots subscriptions.
+- **AI usage:** Claude and Codex limits, Claude Code activity (tokens, sessions, a 16-week heatmap, projects) and AI subscriptions found in your receipts.
+- **Vaults:** add as many Obsidian vaults as you like, then browse, search, read and edit their notes in place.
+- **Settings.**
+
+Everything stays on your computer. Passwords and tokens live in Windows Credential Manager (or the macOS Keychain), and data sits in a local SQLite file.
+
+## Keyboard shortcuts
+
+| Action | Windows | macOS |
+| --- | --- | --- |
+| Open the command bar (default, configurable) | Alt+Space | Option+Space |
+| Inbox: move to the next or previous message | J / K or ↓ / ↑ | J / K or ↓ / ↑ |
+| Inbox: archive, toggle star, mark unread or move to Trash | E, S, U, # | E, S, U, # |
+| Calendar: previous week, next week, jump to today | ←, →, T | ←, →, T |
+| Resize the notch while hovering over it | Ctrl+scroll or Alt+scroll | Pinch on the trackpad |
+| Save a note or snippet from its editor | Ctrl+Enter | Cmd+Enter |
+| Place a window in a layout zone | Ctrl+Alt+Win+1–9 | Ctrl+Option+Cmd+1–9 |
+| Move a window between zones | Ctrl+Alt+Win+← / → | Ctrl+Option+Cmd+← / → |
+| Cycle through windows of the current app | Alt + backtick | — |
+| Drop a window into a layout zone | Shift + drag | — |
+| Find shortcuts for a tool or app | Open **Shortcut cheat sheet** in the notch | Open **Shortcut cheat sheet** in the notch |
+
+Inbox and calendar keys apply while their panels are open and you're outside a text field.

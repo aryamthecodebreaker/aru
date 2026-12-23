@@ -44,7 +44,7 @@ export function MailPanel() {
     <div className="mailp">
       <div className="mailp-total">
         {/* The number alone: "211 UNREAD" is too wide for the column and crawled. */}
-        {copy.led != null && <Led text={copy.led} dot={total ? 5 : 4} label={copy.label} />}
+        {copy.led != null && <Led text={copy.led} dot={total ? 5 : 4} label={copy.label} fit />}
         <p className="muted">{mail.state === "ok" ? (total ? "unread in Primary, across all accounts" : copy.line) : copy.line}</p>
         <button className="btn" onClick={() => void api.openMain("inbox:all")}>
           Open all inboxes
@@ -339,18 +339,17 @@ export function MoneyPanel() {
       <div className="moneyp-totals">
         <div>
           <h2 className="bay-h">In this month</h2>
-          <Led text={sum.data ? moneyShort(inr?.income_minor ?? 0, cur) : "--"} dot={4.5} />
+          <Led text={sum.data ? moneyShort(inr?.income_minor ?? 0, cur) : "--"} dot={4.5} fit />
         </div>
         <div>
           <h2 className="bay-h">Spent this month</h2>
-          <Led text={sum.data ? moneyShort(inr?.spent_minor ?? 0, cur) : "--"} dot={4.5} />
+          <Led text={sum.data ? moneyShort(inr?.spent_minor ?? 0, cur) : "--"} dot={4.5} fit />
         </div>
         {others.map((t) => (
           <p key={t.currency} className="faint">
             Also {money(t.income_minor, t.currency)} in · {money(t.spent_minor, t.currency)} out
           </p>
         ))}
-        <button className="btn" onClick={() => void api.openMain("money")}>Open money</button>
         {renewals.length > 0 && (
           <div>
             <h2 className="bay-h">Renewing soon</h2>
@@ -367,7 +366,10 @@ export function MoneyPanel() {
         )}
       </div>
       <div className="moneyp-list">
-        <h2 className="bay-h">Latest</h2>
+        <div className="row">
+          <h2 className="bay-h grow">Latest</h2>
+          <button className="btn sm" onClick={() => void api.openMain("money")}>Open money</button>
+        </div>
         {recent.data?.length === 0 && <p className="muted">No receipts found yet. Aru reads them from your main inbox every 20 minutes.</p>}
         <ul className="list">
           {(recent.data ?? []).filter((t) => !t.hidden).slice(0, 8).map((t) => (

@@ -28,7 +28,6 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api, errText, type Alert, type CommandStatus, type FontInfo, type Picked, type Timer, type UpdateStatus } from "../lib/api";
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, chimeOf, onRinging, ring, ringSecondsOf, stopRing, volumeOf } from "../lib/chime";
-import { dayShort } from "../lib/format";
 import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { fontCss, fontDetail, fontStyle } from "../lib/font";
 import { Led, type LedEffect } from "../ui/Led";
@@ -657,7 +656,7 @@ function Board(props: {
   const now = useNow(15_000);
   const p = panelById(props.panel) ?? PANELS[0];
   const Icon = p.icon;
-  const guide = p.guide?.(now) ?? dayShort(now);
+  const guide = p.guide?.(now);
   const Comp = p.Comp;
   const [hotkey, setHotkey] = useState<CommandStatus | null>(null);
   useEffect(() => void api.commandStatus().then(setHotkey).catch(() => {}), []);
@@ -688,7 +687,7 @@ function Board(props: {
         <div className="board-title">
           <Icon aria-hidden />
           <h1>{props.apps ? "All panels" : p.title}</h1>
-          {!props.apps && <span className="guide">{guide}</span>}
+          {!props.apps && guide && <span className="guide">{guide}</span>}
         </div>
         {/* The player panel already has these controls, larger. */}
         {p.id !== "media" && <MiniPlayer />}
@@ -711,7 +710,7 @@ function Board(props: {
       <main className="board-body" key={props.apps ? "apps" : p.id} aria-label={props.apps ? "All panels" : p.title}>
         {props.apps ? (
           <>
-            <div className="apps-grid">
+            <div className={`apps-grid ${docked.length === ids.length ? "all-docked" : ""}`}>
               {panels.map((x) => {
                 const inDock = docked.includes(x.id);
                 return (

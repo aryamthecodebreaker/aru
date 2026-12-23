@@ -45,7 +45,7 @@ function WindowRow({ name, w, now }: { name: string; w: UsageWindow | null | und
     <div className="lim-row">
       <span className="lim-name">{name}</span>
       <Meter value={w.reset_passed ? 0 : w.used_percent} label={`${name} used`} segments={24} />
-      <Led className="lim-pct" text={w.reset_passed ? "--" : `${Math.round(w.used_percent)}%`} dot={2} color={w.reset_passed ? "var(--ink-3)" : undefined} />
+      <Led className="lim-pct" text={w.reset_passed ? "--" : `${Math.round(w.used_percent)}%`} dot={2} color={w.reset_passed ? "var(--ink-3)" : undefined} fit />
       <span className="faint lim-reset">{w.reset_passed ? "Reset passed · waiting for a reading" : left != null && left > 0 ? `resets in ${duration(left / 1000)}` : ""}</span>
     </div>
   );
@@ -194,7 +194,7 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
 function Fig({ label, v }: { label: string; v: string }) {
   return (
     <div className="fig">
-      <Led text={v} dot={2.8} color={v === "--" ? "var(--ink-3)" : undefined} />
+      <Led text={v} dot={2.8} color={v === "--" ? "var(--ink-3)" : undefined} fit />
       <span className="faint">{label}</span>
     </div>
   );

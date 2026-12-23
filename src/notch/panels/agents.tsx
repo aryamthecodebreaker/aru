@@ -68,7 +68,7 @@ export function AgentsPanel() {
         </li>
         {byUrgency(agents).map((a) => (
           <li key={a.tool + a.id} className={`agents-row ${a.state}`}>
-            <Led text={WORD[a.state]} dot={2.2} color={a.state === "waiting" || a.state === "working" ? undefined : a.state === "failed" ? "var(--danger)" : "var(--ink-3)"} />
+            <Led text={WORD[a.state]} dot={2.2} color={a.state === "waiting" || a.state === "working" ? undefined : a.state === "failed" ? "var(--danger)" : "var(--ink-3)"} fit />
             <span className="truncate agents-proj" title={a.cwd}>
               {a.project}
               <span className="faint"> · {AGENT_APP[a.tool] ?? a.tool}</span>

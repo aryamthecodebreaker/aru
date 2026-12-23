@@ -239,7 +239,7 @@ await scenario("update-status", "w=notch&fixture=update-status", async (page) =>
   await version.filter({ hasText: "Retry status" }).waitFor({ timeout: 2500 });
   await step(page);
   await version.click();
-  await version.filter({ hasText: /^v0\.2\.4$/ }).waitFor({ timeout: 2500 });
+  await version.filter({ hasText: /^v\d+\.\d+\.\d+$/ }).waitFor({ timeout: 2500 });
   return "";
 });
 
@@ -254,11 +254,11 @@ await scenario("update-retry", "w=notch&fixture=update-retry", async (page) => {
   await page.mouse.move(5, 700);
   if (!(await version.getAttribute("title")).includes("GitHub")) return "check failure has no explanation";
   await version.click();
-  await wait("Update to v0.2.5");
+  await wait("Update to v99.0.0");
   await version.click();
   await wait("Install failed");
   await version.click();
-  await wait("Update to v0.2.5");
+  await wait("Update to v99.0.0");
   return "";
 });
 
@@ -266,7 +266,7 @@ await scenario("update-notes", "w=notch&updated", async (page) => {
   await openBoard(page);
   const version = page.locator("button.ver");
   await version.filter({ hasText: "what's new" }).click({ timeout: 2500 });
-  await version.filter({ hasText: /^v0\.2\.4$/ }).click({ timeout: 2500 });
+  await version.filter({ hasText: /^v\d+\.\d+\.\d+$/ }).click({ timeout: 2500 });
   await version.filter({ hasText: "Up to date" }).waitFor({ timeout: 2500 });
   return "";
 });

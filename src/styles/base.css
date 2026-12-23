@@ -143,7 +143,14 @@ a {
 }
 .btn.primary:hover:not(:disabled) {
   background: var(--ink-hi);
-  border-color: #ffc163;
+  border-color: var(--ink-hi);
+}
+/* Not ready yet: a quiet outline, not a white button gone muddy. */
+.btn.primary:disabled {
+  opacity: 1;
+  background: var(--panel-2);
+  border-color: var(--rule);
+  color: var(--ink-3);
 }
 .btn.ghost {
   background: transparent;
@@ -444,10 +451,12 @@ a.link:hover {
   width: max-content;
   max-width: min(340px, calc(100vw - 12px));
   padding: 4px 9px;
+  border: 1px solid var(--rule-2);
   border-radius: 6px;
-  background: var(--ink);
-  color: var(--housing);
-  font: 600 11px/1.4 var(--font);
+  background: var(--panel-3);
+  color: var(--ink);
+  font: 500 11.5px/1.4 var(--font);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
   white-space: pre-line;
   overflow-wrap: anywhere;
   pointer-events: none;
