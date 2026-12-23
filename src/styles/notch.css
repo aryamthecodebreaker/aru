@@ -692,10 +692,12 @@ button.ver:not(.ready):hover:not(:disabled) {
   left: 50%;
   z-index: 20;
   padding: 3px 8px;
+  border: 1px solid var(--rule-2);
   border-radius: 6px;
-  background: var(--ink);
-  color: var(--housing);
-  font: 600 11px/1.3 var(--font);
+  background: var(--panel-3);
+  color: var(--ink);
+  font: 500 11.5px/1.3 var(--font);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
   white-space: nowrap;
   pointer-events: none;
   transform: translateX(-50%);
@@ -766,10 +768,16 @@ button.ver:not(.ready):hover:not(:disabled) {
   color: var(--ink-3);
   opacity: 0.6;
 }
+/* Everything is in the dock: a mark on every tile says nothing. */
+.apps-grid.all-docked .app-pin.on {
+  opacity: 0;
+}
 .app-pin:hover {
   color: var(--ink);
 }
 .app-cell:hover .app-pin,
+.apps-grid .app-cell:hover .app-pin.on,
+.apps-grid .app-pin.on:focus-visible,
 .app-pin:focus-visible {
   opacity: 1;
 }

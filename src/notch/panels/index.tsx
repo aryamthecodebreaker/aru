@@ -53,7 +53,8 @@ export type PanelDef = {
   title: string;
   icon: LucideIcon;
   Comp: FC<PanelProps>;
-  /** Guide words for the header: the span the panel is showing. */
+  /** Guide words for the header: the span the panel is showing. Left out when
+   *  the title already says it all. */
   guide?: (now: number) => string;
   /** Hidden on macOS, where it can't work (snippets need a Windows keyboard hook). */
   windowsOnly?: boolean;
@@ -64,7 +65,7 @@ export type PanelDef = {
 const short = (ms: number) => dayShort(ms);
 
 const ALL_PANELS: PanelDef[] = [
-  { id: "home", title: "Home", icon: House, Comp: HomePanel },
+  { id: "home", title: "Home", icon: House, Comp: HomePanel, guide: short },
   // Next to Home on purpose: News is opt-in, and this is where it's found.
   { id: "news", title: "News", icon: Newspaper, Comp: NewsPanel, guide: () => "Your own sources" },
   { id: "agents", title: "Agents", icon: Bot, Comp: AgentsPanel, guide: () => "Live sessions" },

@@ -1,4 +1,4 @@
-import { Bell, BellOff, Droplet, Flag, Pause, Play, Plus, RotateCcw, X } from "lucide-react";
+import { Bell, BellOff, Droplet, Pause, Play, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { api, errText, type Timer } from "../../lib/api";
 import { CHIME_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, volumeOf, type ChimeSetting } from "../../lib/chime";
@@ -45,7 +45,7 @@ export function TimersPanel() {
         <h2 className="bay-h">Pomodoro</h2>
         {pomo ? (
           <>
-            <Led text={clock(left(pomo, now))} dot={5} color={pomo.ends_at == null ? "var(--ink-3)" : undefined} />
+            <Led text={clock(left(pomo, now))} dot={5} color={pomo.ends_at == null ? "var(--ink-3)" : undefined} fit />
             <LeftBar t={pomo} now={now} />
             <p className="faint">
               {pomo.kind === "focus" ? "Focus" : "Break"} · {pomo.cycles} {pomo.cycles === 1 ? "cycle" : "cycles"} done
@@ -54,7 +54,7 @@ export function TimersPanel() {
           </>
         ) : (
           <>
-            <Led text="25:00" dot={5} color="var(--ink-3)" />
+            <Led text="25:00" dot={5} color="var(--ink-3)" fit />
             <p className="faint">25 min focus, 5 min break, on repeat.</p>
             <button className="btn primary sm" onClick={() => void run(api.timerStart("Focus", "focus", 25 * 60))}>
               <Play /> Start focus
@@ -67,7 +67,7 @@ export function TimersPanel() {
         <h2 className="bay-h">Countdown</h2>
         {countdowns.map((t) => (
           <div key={t.id} className="tp-count">
-            <Led text={clock(left(t, now))} dot={4} color={t.ends_at == null ? "var(--ink-3)" : undefined} />
+            <Led text={clock(left(t, now))} dot={4} color={t.ends_at == null ? "var(--ink-3)" : undefined} fit />
             <LeftBar t={t} now={now} />
             <span className="faint truncate">{t.ends_at == null ? `${t.label} · paused` : t.label}</span>
             <TimerButtons t={t} run={run} />
@@ -149,8 +149,8 @@ function Stopwatch({ now }: { now: number }) {
   return (
     <section className="tp-cell">
       <h2 className="bay-h">Stopwatch</h2>
-      <Led text={fmt(elapsed)} dot={4} color={w.startedAt || elapsed ? undefined : "var(--ink-3)"} />
-      <div className="row">
+      <Led text={fmt(elapsed)} dot={4} color={w.startedAt || elapsed ? undefined : "var(--ink-3)"} fit />
+      <div className="row tp-watch">
         <button
           className={`btn sm ${w.startedAt ? "" : "primary"}`}
           onClick={() =>
@@ -160,10 +160,10 @@ function Stopwatch({ now }: { now: number }) {
           {w.startedAt ? <Pause /> : <Play />} {w.startedAt ? "Pause" : elapsed ? "Resume" : "Start"}
         </button>
         <button className="btn sm" disabled={!w.startedAt} onClick={() => watch.set((s) => ({ ...s, laps: [s.base + (s.startedAt ? Math.max(0, Date.now() - s.startedAt) : 0), ...s.laps] }))}>
-          <Flag /> Lap
+          Lap
         </button>
         <button className="btn ghost sm" disabled={!elapsed} onClick={() => watch.set({ startedAt: null, base: 0, laps: [] })}>
-          <RotateCcw /> Reset
+          Reset
         </button>
       </div>
       {w.laps.length > 0 && (
@@ -204,7 +204,7 @@ function Hydration() {
       <h2 className="bay-h">Hydration</h2>
       {(error || (water.error && !w)) && <Notice>{error || water.error}</Notice>}
       <div className="row">
-        <Led text={w ? `${w.today}/${w.goal}` : "-"} dot={4} />
+        <Led text={w ? `${w.today}/${w.goal}` : "-"} dot={4} fit />
         <span className="faint">glasses today</span>
       </div>
       <div className="tp-glasses" aria-hidden>

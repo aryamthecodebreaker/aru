@@ -583,7 +583,7 @@ export function ScreenTimePanel() {
               ? "Today"
               : dayLong(new Date(day + "T00:00"), "short")}
           </h2>
-          <Led text={sel < 60 ? "0M" : duration(sel).toUpperCase()} dot={5} />
+          <Led text={sel < 60 ? "0M" : duration(sel).toUpperCase()} dot={5} fit />
           <p className="faint">
             {!list.length
               ? ""
@@ -864,7 +864,7 @@ export function WeatherPanel() {
         </div>
         <div className="row wp-big">
           <Icon width={40} height={40} className="amber" />
-          <Led text={tempC(w.temp_c, unit)} dot={7} className="wp-temp" />
+          <Led text={tempC(w.temp_c, unit)} dot={7} className="wp-temp" fit />
         </div>
         <p>
           {w.label} · H {tempC(w.days[0]?.max_c ?? w.temp_c, unit)} L{" "}
