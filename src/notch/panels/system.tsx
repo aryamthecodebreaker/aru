@@ -238,7 +238,8 @@ function ProcessesView({ tabs }: { tabs: ReactNode }) {
       <button
         className={`tm-th ${key === "name" ? "tm-name" : "num"} ${on ? "on" : ""}`}
         onClick={() => setSort({ key, desc: on ? !sort.desc : key !== "name" })}
-        aria-sort={on ? (sort.desc ? "descending" : "ascending") : "none"}
+        aria-pressed={on}
+        title={on ? (sort.desc ? "Highest first. Click to turn it round" : "Lowest first. Click to turn it round") : "Sort by this"}
       >
         {key !== "name" && <span className="tm-total">{extra}</span>}
         <span>
@@ -342,7 +343,7 @@ function ProcessesView({ tabs }: { tabs: ReactNode }) {
           {head("disk", "Disk", totDisk < 1024 ? "0" : `${bytes(totDisk)}/s`)}
         </div>
       </div>
-      <div className="tm-table" role="table" aria-label="Running programs">
+      <div className="tm-table" role="group" aria-label="Running programs">
         {sorted.length === 0 && (
           <p className="muted">Nothing running matches “{q}”.</p>
         )}

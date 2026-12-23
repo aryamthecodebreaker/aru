@@ -385,7 +385,6 @@ html.notch #root {
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 10px;
   letter-spacing: 0.02em;
-  opacity: 0.55;
   white-space: nowrap;
 }
 button.ver:not(.ready) {
