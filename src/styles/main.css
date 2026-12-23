@@ -568,8 +568,15 @@
   gap: 6px;
   min-width: 0;
 }
+/* Long account names shorten, so no button ends up under New event. */
+.cal .view-head > .row,
+.cal .view-head > .btn,
+.cal-acct.short {
+  flex: none;
+}
 .cal-acct {
   display: flex;
+  min-width: 44px;
   align-items: center;
   gap: 7px;
   max-width: 220px;
@@ -591,6 +598,12 @@
   flex: none;
   border: 2px solid;
   border-radius: 3px;
+}
+/* Room for the name first: the tooltip says which one is the default too. */
+@media (max-width: 1300px) {
+  .cal-acct .faint {
+    display: none;
+  }
 }
 
 .week {

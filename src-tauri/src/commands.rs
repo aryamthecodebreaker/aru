@@ -387,6 +387,8 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
         .into_iter()
         .map(|a| (a.email, a.color))
         .collect();
+    // Off unless switched on in Calendar: they crowd out the user's own events.
+    let holidays = setting(state, "calendar.holidays").as_deref() == Some("true");
     let mut out = EventsPage { events: vec![], errors: HashMap::new() };
     for a in accounts {
         if a == mycal::ACCOUNT {
@@ -402,7 +404,7 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
         let r = if mail::kind_of(state, a) == "imap" {
             mail::events(state, a, &color, from, to).await
         } else {
-            calendar::events(state, a, &color, from, to).await
+            calendar::events(state, a, &color, holidays, from, to).await
         };
         match r {
             Ok(ev) => out.events.extend(ev),
@@ -411,6 +413,7 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
             }
         }
     }
+    calendar::one_of_each_holiday(&mut out.events);
     out.events.sort_by_key(|e| e.start);
     out
 }
@@ -469,6 +472,7 @@ pub fn merge_refresh(prev: &[calendar::Event], page: EventsPage, still_visible: 
         status.attention.push(CalProblem { account: a.clone(), reason: "sign_in".into(), detail: String::new(), last_known: false });
     }
     status.attention.sort_by(|x, y| x.account.cmp(&y.account));
+    calendar::one_of_each_holiday(&mut events);
     events.sort_by_key(|e| e.start);
     (events, status)
 }
@@ -1448,6 +1452,7 @@ mod cal_status_tests {
             all_day: false,
             link: String::new(),
             meet: String::new(),
+            holiday: false,
         }
     }
 

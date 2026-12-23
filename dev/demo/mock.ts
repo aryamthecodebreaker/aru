@@ -89,6 +89,16 @@ const WEEK = [
   { ...ev(17, 10, { title: "Flight to Lisbon", h: 7, m: 15, len: 180, cal: B, color: "#c58bff" }) },
 ];
 
+// ?holidays: both accounts are Google's, which bring public holidays along.
+const HOLIDAYS = new URLSearchParams(location.search).has("holidays");
+if (HOLIDAYS) for (const a of ACCOUNTS) a.kind = "google";
+const holidays = () =>
+  HOLIDAYS && SETTINGS["calendar.holidays"] === "true"
+    ? ["Christmas Eve", "Christmas", "Boxing Day"].map((title, i) => ({
+        ...ev(30 + i, i, { title, h: 0, m: 0, len: 24 * 60, cal: A, color: "#5fd39a" }), calendar: "Holidays", all_day: true,
+      }))
+    : [];
+
 const txn = (id: number, dayOff: number, amt: number, dir: "in" | "out", counterparty: string, category: string, currency = "INR") => ({
   id, account: A, msg_id: `x${id}`, date: at(dayOff, 9) , amount_minor: amt * 100, currency, direction: dir, counterparty, category, source: "email",
   subject: counterparty, period: null, hidden: false,
@@ -327,8 +337,8 @@ const responses: Record<string, (a: any) => unknown> = {
     { account: A, primary: 3, inbox: 41, error: null },
     { account: B, primary: 1, inbox: 12, error: null },
   ],
-  calendar_events: (a) => ({ events: [...(FRESH ? [] : WEEK), ...((a.accounts as string[]).includes("local") ? myEvents() : [])], errors: {} }),
-  calendar_upcoming: () => [...(FRESH ? [] : WEEK), ...myEvents()],
+  calendar_events: (a) => ({ events: [...(FRESH ? [] : WEEK), ...holidays(), ...((a.accounts as string[]).includes("local") ? myEvents() : [])], errors: {} }),
+  calendar_upcoming: () => [...(FRESH ? [] : WEEK), ...holidays(), ...myEvents()],
   calendar_status: () => ({ checked: FRESH ? 1 : 3, hidden: 0, attention: [], refreshed_at: Math.floor(NOW / 1000) }),
   // Saving to Google Calendar: a signed-out (or pre-0.2.11) account needs a new sign-in first.
   gcal_event_create: (a) => {

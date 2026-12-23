@@ -205,6 +205,7 @@ fn to_event(e: &MyEvent, start: i64) -> Event {
         all_day: e.all_day,
         meet: crate::mail::meet_link(&format!("{} {}", e.link, e.location), &e.notes),
         link: e.link.clone(),
+        holiday: false,
     }
 }
 
