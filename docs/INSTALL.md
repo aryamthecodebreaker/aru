@@ -36,7 +36,7 @@ What's different on a Mac: Now playing follows Spotify and Apple Music (macOS do
 Aru runs on 64-bit Linux with GNOME, KDE Plasma, Xfce, Cinnamon and other desktops that have a compositor (all the usual ones do), on X11 or Wayland. The one-line install above puts the AppImage in `~/.local/bin` and adds Aru to your app menu. Or download from [Releases](https://github.com/aryamthecodebreaker/aru/releases/latest):
 
 - **Ubuntu, Debian, Mint, Pop!_OS:** `Aru_<version>_amd64.deb`, then `sudo apt install ./Aru_<version>_amd64.deb`.
-- **Anything else (Fedora, Arch, openSUSE...):** `Aru_<version>_amd64.AppImage`, then `chmod +x Aru_*.AppImage` and run it. Some distributions need `libfuse2` (or `fuse2`) for AppImages.
+- **Anything else (Fedora, Arch, openSUSE...):** `Aru_<version>_amd64.AppImage`, then `chmod +x Aru_*.AppImage` and run it.
 
 Updates install by themselves: the AppImage replaces itself while you're away; the .deb asks for your password when you click **Update** on the notch.
 

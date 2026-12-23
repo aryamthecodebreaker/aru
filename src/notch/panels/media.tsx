@@ -200,7 +200,7 @@ export function VolumePanel() {
         <ul className="list">
           {m.apps.map((a) => (
             <li key={a.pid} className={`vol-app ${a.muted ? "muted-app" : ""}`}>
-              <span className={`dot ${a.active ? "live" : ""}`} aria-label={a.active ? "Playing" : "Idle"} />
+              <span className={`dot ${a.active ? "live" : ""}`} role="img" aria-label={a.active ? "Playing" : "Idle"} />
               <span className="truncate vol-name">{a.name}</span>
               <button className={`icon-btn ${a.muted ? "on" : ""}`} aria-label={`${a.muted ? "Unmute" : "Mute"} ${a.name}`} onClick={() => {
                 setM({ ...m, apps: m.apps.map((x) => (x.pid === a.pid ? { ...x, muted: !a.muted } : x)) });

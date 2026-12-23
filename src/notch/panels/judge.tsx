@@ -19,6 +19,8 @@ export function JudgeControls({ agents, connected }: { agents: Agent[]; connecte
   const [busy, setBusy] = useState(false);
   const state = status.data;
   if (!state) return status.error ? <p role="alert">{status.error} <button className="btn sm" disabled={status.loading} onClick={() => void status.reload()}>Retry</button></p> : null;
+  // Judge only answers Claude Code, so it stays out of the way until that's connected.
+  if (!connected && !state.history.length) return null;
   const enabled = connected && s["agents.approve"] === "1";
   const sessions = agents.filter((a) => a.tool === "claude" && a.cwd);
   const key = (a: Agent) => JSON.stringify([a.id, a.cwd]);
