@@ -859,7 +859,7 @@ mod tests {
         assert_eq!(logs.reads, 3);
 
         // A long turn: its start is further back than is read each time.
-        let long = head("two") + &line("task_started", 3) + &"{\"payload\":{\"type\":\"other\"}}\n".repeat(30_000);
+        let long = head("two") + &line("task_started", 3) + &line("other", 4).repeat(10_000);
         std::fs::write(log(23, "two"), long).unwrap();
         let two = logs.refresh(&dir, day(23)).iter().find(|x| x.id.as_deref() == Some("two")).and_then(|x| x.turn);
         assert_eq!(two.map(|t| t.0), Some(Turn::Running), "still working");
