@@ -7,7 +7,7 @@ import { AddAccount, CalendarLink } from "./AddAccount";
 import { GoogleKeyGuide } from "./GoogleSignIn";
 import { tourOpen } from "./tourstate";
 import { setupOpen } from "./EmailSetup";
-import { useAsync, useEvent, useJsonSetting, useSettings } from "../lib/hooks";
+import { useAsync, useEvent, useJsonSetting, usePoll, useSettings } from "../lib/hooks";
 import { prettyHotkey } from "../notch/command";
 import { ConnectClaude } from "../notch/panels/ai";
 import { CODEX_TRUST, useAgentApprove, useCodexApprove } from "../notch/panels/agents";
@@ -21,6 +21,7 @@ import { listedHere } from "../notch/tools/types";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
 import { friendlyGoogleSignInError } from "../lib/syncerror";
+import { SHARE_HIDE_KEY } from "../lib/share";
 import { REPO_URL } from "../lib/star";
 import { IS_LINUX, IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, RING_OPTIONS, ringSecondsOf, volumeOf, type ChimeSetting } from "../lib/chime";
@@ -34,6 +35,10 @@ const ALERTS: { kind: string; label: string; hint: string }[] = [
   { kind: "timer", label: "Timers", hint: "When a countdown or focus block ends" },
   { kind: "hydration", label: "Water", hint: "At the interval you set in Timers" },
   { kind: "news", label: "News", hint: "Breaking or cool stories from your own sources, if you turned News on" },
+  { kind: "volume", label: "Volume", hint: "The pill shows the new volume for a moment when you change it" },
+  // macOS doesn't tell apps when its own screen gets brighter or darker.
+  ...(IS_MAC ? [] : [{ kind: "brightness", label: "Screen brightness", hint: "The same for a laptop's own screen" }]),
+  { kind: "device", label: "Bluetooth battery", hint: "When headphones, a mouse or a keyboard connects, and once when it runs low" },
 ];
 
 /** The groups, in page order: the list down the side jumps to each. */
@@ -121,6 +126,7 @@ export function SettingsView() {
               ]}
             />
           </Row>
+          <ScreenRow />
           <Row label="Size" hint={IS_MAC ? "Also: pinch, or hold Control and scroll, over the notch" : "Also: hold Ctrl (or Alt) and scroll over the notch"}>
             <div className="row">
               <Range
@@ -163,7 +169,7 @@ export function SettingsView() {
 
         <FeaturesSection />
 
-        <Group title="Alerts" note="Which events may grow the pill.">
+        <Group title="Alerts" note="Which events may show on the pill.">
           {ALERTS.map((a) => (
             <Row key={a.kind} label={a.label} hint={a.hint}>
               <Switch on={flag(`alert.${a.kind}`, true)} onChange={toggle(`alert.${a.kind}`)} label={`${a.label} alerts`} />
@@ -250,6 +256,7 @@ export function SettingsView() {
           <Row label="Screen time" hint="Seconds per app per day, kept on this computer. Clear it in the Screen time panel.">
             <CollectControl what="Screen time" modeKey="screentime" pauseKey="screentime_pause_until" bare />
           </Row>
+          <ShareRow />
           <Row label="Images in email" hint="Remote images can tell a sender when you opened their email. Hidden until you click Show images, unless you choose Always.">
             <Seg
               label="Images in email"
@@ -307,6 +314,66 @@ export function SettingsView() {
 }
 
 const HOTKEYS = ["auto", "alt+space", "ctrl+space", "ctrl+alt+space", "off"];
+
+/** Which screen the notch hangs on; only worth showing with a choice to make. */
+function ScreenRow() {
+  const { s, set } = useSettings();
+  // Asked again while Settings is open: screens come and go.
+  const info = usePoll(() => api.screensInfo(), 4000).data;
+  const saved = s["notch.screen"] || "";
+  if (!info || (info.screens.length < 2 && !saved)) return null;
+  const gone = saved && saved !== "mouse" && !info.screens.some((x) => x.id === saved);
+  const pick = (id: string) => {
+    void set("notch.screen.name", info.screens.find((x) => x.id === id)?.name ?? "");
+    void set("notch.screen", id);
+  };
+  return (
+    <Row
+      label="Screen"
+      hint={
+        gone
+          ? "That screen isn't connected, so the notch is on the main one until it's back"
+          : saved === "mouse"
+            ? "The notch moves to whichever screen you're using"
+            : "You can also drag the pill onto another screen. If that screen is unplugged, the notch waits on the main one."
+      }
+    >
+      <select className="field" style={{ width: 240 }} value={saved} onChange={(e) => pick(e.target.value)} aria-label="Screen for the notch">
+        <option value="">Main screen</option>
+        {(info.follow_mouse || saved === "mouse") && <option value="mouse">Follow the mouse</option>}
+        {info.screens.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+            {x.main ? " (main now)" : ""}
+          </option>
+        ))}
+        {gone && <option value={saved}>{s["notch.screen.name"] || "Another screen"} (not connected)</option>}
+      </select>
+    </Row>
+  );
+}
+
+/** Aru in screen sharing: shown, unless you ask for it to be hidden. */
+function ShareRow() {
+  const { s, set } = useSettings();
+  const info = useAsync(() => api.screensInfo(), []).data;
+  if (!info || IS_LINUX) return null;
+  if (!info.can_hide)
+    return <Row label="Screen sharing" hint={`People you share your screen with can see Aru. ${IS_MAC ? "From macOS 15, apps can't keep a window out of it." : "Hiding it needs Windows 10 version 2004 or later."}`} />;
+  return (
+    <Row label="Screen sharing" hint="Whether people see the notch and Aru's window when you share or record your screen. Hidden, they're missing from your own screenshots too.">
+      <Seg
+        label="Aru in screen sharing"
+        value={s[SHARE_HIDE_KEY] === "1" ? "1" : "0"}
+        onChange={(v) => void set(SHARE_HIDE_KEY, v)}
+        options={[
+          { value: "0", label: "Show Aru" },
+          { value: "1", label: "Hide Aru" },
+        ]}
+      />
+    </Row>
+  );
+}
 
 function CommandSection() {
   const { s, set } = useSettings();

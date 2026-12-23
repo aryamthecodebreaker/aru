@@ -214,6 +214,10 @@ export type ProcGroup = {
 export type ProcSnapshot = { groups: ProcGroup[]; processes: number; cpu_name: string; cores: { usage: number; mhz: number }[]; physical_cores: number };
 export type StartupItem = { id: string; name: string; command: string; exe: string | null; scope: string; enabled: boolean; can_change: boolean };
 export type AppVolume = { pid: number; name: string; volume: number; muted: boolean; active: boolean };
+/** A connected Bluetooth device; `battery` is 0 to 100. */
+export type BluetoothDevice = { id: string; name: string; battery: number; parts: string | null };
+/** A volume or brightness that just changed (event `notch:level`), in percent. */
+export type Level = { kind: "volume" | "brightness"; value: number; muted: boolean };
 export type Mixer = { volume: number; muted: boolean; mic_muted: boolean | null; apps: AppVolume[] };
 export type Download = { name: string; path: string; size: number; modified: number /* ms */; is_dir: boolean };
 export type Converted = { src: string; out: string | null; error: string | null };
@@ -245,6 +249,14 @@ export type AgentAsk = {
   /** Allow or Deny a tool, answer Claude's questions, or start its plan. */
   kind: "tool" | "question" | "plan";
   questions: AgentQuestion[];
+  /** What "Always allow" would cover; none when it isn't offered. */
+  always?: AgentAlways | null;
+};
+export type AgentAlways = {
+  /** Each rule in words: "Any command that starts with" + "npm run". */
+  rules: { what: string; value: string }[];
+  /** This session, this project (only you, or everyone in it), or everywhere. */
+  scope: "session" | "project" | "team" | "everywhere";
 };
 export type AgentQuestion = {
   question: string;
@@ -299,9 +311,19 @@ export type UpdateStatus = {
 
 const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
 
+export type ScreensInfo = {
+  /** Left to right. */
+  screens: { id: string; name: string; main: boolean }[];
+  /** The screen the notch is on. */
+  current: string | null;
+  follow_mouse: boolean;
+  can_hide: boolean;
+};
+
 export const api = {
   settingsAll: () => call<Record<string, string>>("settings_all"),
   settingsSet: (key: string, value: string) => call<void>("settings_set", { key, value }),
+  screensInfo: () => call<ScreensInfo>("screens_info"),
   autostartGet: () => call<boolean>("autostart_get"),
   autostartSet: (on: boolean) => call<void>("autostart_set", { on }),
   updateStatus: () => call<UpdateStatus>("update_status"),
@@ -356,6 +378,7 @@ export const api = {
   judgeClear: () => call<void>("judge_clear"),
   agents: () => call<Agent[]>("agents_list"),
   agentsDecide: (id: number, allow: boolean) => call<boolean>("agents_decide", { id, allow }),
+  agentsAlways: (id: number) => call<boolean>("agents_always", { id }),
   agentsHandOff: (id: number) => call<void>("agents_hand_off", { id }),
   agentsAnswer: (id: number, answers: Record<string, string[]>) => call<boolean>("agents_answer", { id, answers }),
   agentsAnswerPlan: (id: number, choice: PlanChoice, note: string) => call<boolean>("agents_answer_plan", { id, choice, note }),
@@ -401,6 +424,7 @@ export const api = {
   waterAdd: (delta: number) => call<Water>("water_add", { delta }),
 
   notchSetHit: (rect: HitRect) => call<void>("notch_set_hit", { rect }),
+  notchDrawn: () => call<void>("notch_drawn"),
   notchHoverAck: () => call<void>("notch_hover_ack"),
   /** Which panel the board shows, so the log can say what was open if the page gets stuck. */
   notchPanel: (id: string) => call<void>("notch_panel", { id }),
@@ -438,6 +462,7 @@ export const api = {
   startupApps: () => call<StartupItem[]>("startup_apps_list"),
   startupAppSet: (id: string, enabled: boolean) => call<void>("startup_app_set", { id, enabled }),
   startupAppsSettings: () => call<void>("startup_apps_settings"),
+  bluetoothDevices: () => call<BluetoothDevice[]>("bluetooth_devices"),
   mixer: () => call<Mixer>("audio_mixer"),
   setMaster: (volume: number) => call<void>("audio_set_master", { volume }),
   setMasterMute: (on: boolean) => call<void>("audio_set_master_mute", { on }),

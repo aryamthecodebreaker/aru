@@ -1,25 +1,29 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { CalendarDays, Copy, Gauge, IndianRupee, Inbox as InboxIcon, Minus, NotebookPen, Settings as SettingsIcon, Square, Star, X, type LucideIcon } from "lucide-react";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, type Unread } from "../lib/api";
 import { useEvent, usePoll, useSettings } from "../lib/hooks";
 import { unreadTotal } from "../lib/unread";
 import { Led } from "../ui/Led";
-import { CalendarView } from "./Calendar";
+import { later } from "../ui/later";
 import { InboxView } from "./Inbox";
-import { MoneyView } from "./Money";
-import { SettingsView } from "./Settings";
 import { TOUR_DONE, tourOpen } from "./tourstate";
 import { EmailSetup, setupOpen } from "./EmailSetup";
-import { UsageView } from "./Usage";
-import { VaultView } from "./Vault";
 import { DOCK_KEY, STARTER } from "../notch/dock";
 import { IS_MAC } from "../lib/platform";
 import { REPO_URL, STAR_DONE, STAR_SINCE, starStep } from "../lib/star";
 
-// Shown once, and it knows every notch panel: not worth loading each time.
-const Tour = lazy(() => import("./Tour").then((m) => ({ default: m.Tour })));
+// The window opens on the inbox; the other sections are read when they're
+// first shown, or when the pointer reaches their button.
+const CalendarView = later(() => import("./Calendar").then((m) => m.CalendarView));
+const MoneyView = later(() => import("./Money").then((m) => m.MoneyView));
+const UsageView = later(() => import("./Usage").then((m) => m.UsageView));
+const VaultView = later(() => import("./Vault").then((m) => m.VaultView));
+const SettingsView = later(() => import("./Settings").then((m) => m.SettingsView));
+const SECTIONS: Record<string, { load: () => Promise<void> }> = { calendar: CalendarView, money: MoneyView, usage: UsageView, vault: VaultView, settings: SettingsView };
+// Shown once, and it knows every notch panel.
+const Tour = later(() => import("./Tour").then((m) => m.Tour));
 
 const NAV: { id: string; label: string; icon: LucideIcon }[] = [
   { id: "inbox", label: "Inbox", icon: InboxIcon },
@@ -120,6 +124,7 @@ export function App() {
               aria-label={n.id === "inbox" && total > 0 ? `${n.label}, ${total} unread` : n.label}
               title={`${n.label} (${IS_MAC ? "⌘" : "Ctrl+"}${i + 1})`}
               data-tip-side="right"
+              onPointerEnter={() => void SECTIONS[n.id]?.load().catch(() => {})}
               onClick={() => setRoute(routeFor(n.id))}
             >
               <n.icon aria-hidden />
@@ -137,11 +142,7 @@ export function App() {
         {section === "vault" && <VaultView />}
         {section === "settings" && <SettingsView />}
       </main>
-      {tour && (
-        <Suspense fallback={null}>
-          <Tour onClose={closeTour} />
-        </Suspense>
-      )}
+      {tour && <Tour onClose={closeTour} />}
       {setup && !tour && <EmailSetup onClose={() => setupOpen.set(false)} goInbox={() => setRoute("inbox:all")} />}
     </div>
   );

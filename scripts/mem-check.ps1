@@ -7,14 +7,17 @@
 #   idle      started with --background (as at login), pill only, after settling
 #   main      second launch opens the main window (single instance)
 #   closed    main window closed, after Aru has had time to let it go
+# With -Running <name>, measures the Aru that is running now and stops there.
 # Writes a Markdown table to $env:GITHUB_STEP_SUMMARY when set, and fails if a
 # phase is over its budget (MB) in the budget file.
 param(
-  [Parameter(Mandatory = $true)][string]$Exe,
+  [string]$Exe,
   [string]$Label = "Aru",
   [string]$Budget = "",
   [int]$Settle = 45,
-  [int]$AfterClose = 100
+  [int]$AfterClose = 100,
+  # Only measure the Aru that is already running, and leave it alone.
+  [string]$Running = ""
 )
 $ErrorActionPreference = "Stop"
 
@@ -28,7 +31,7 @@ public static class W {
 "@
 
 function Tree([int]$root) {
-  $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name
+  $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine
   $ids = @($root)
   $grew = $true
   while ($grew) {
@@ -50,8 +53,10 @@ function Get-Mem([string]$phase) {
     $gp = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
     # Gone, or started since the counters were read.
     if (-not $gp -or -not $pws.ContainsKey([int]$p.ProcessId)) { continue }
+    # What a WebView2 process is for: gpu-process, renderer, network, ...
+    $role = if ($p.CommandLine -match "--utility-sub-type=(\S+)") { $Matches[1] } elseif ($p.CommandLine -match "--type=(\S+)") { $Matches[1] } elseif ($p.CommandLine -match "--watchdog") { "watchdog" } else { "" }
     [pscustomobject]@{
-      Name = $p.Name; Id = $p.ProcessId
+      Name = $p.Name; Role = $role; Id = $p.ProcessId
       PrivateMB = [math]::Round($pws[[int]$p.ProcessId] / 1MB, 1)
       CommitMB = [math]::Round($gp.PrivateMemorySize64 / 1MB, 1)
     }
@@ -61,6 +66,11 @@ function Get-Mem([string]$phase) {
   $commit = [math]::Round(($rows | Measure-Object CommitMB -Sum).Sum, 1)
   Write-Host "$Label / ${phase}: $total MB private working set, $commit MB committed, $(@($rows).Count) processes"
   return [pscustomobject]@{ Phase = $phase; MB = $total; Commit = $commit; Procs = @($rows).Count }
+}
+
+if ($Running) {
+  [void](Get-Mem $Running)
+  return
 }
 
 Get-Process -Name Aru -ErrorAction SilentlyContinue | Stop-Process -Force

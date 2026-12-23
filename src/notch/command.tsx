@@ -9,6 +9,8 @@ import {
   ArrowRightLeft,
   Calculator,
   Clock,
+  Eye,
+  EyeOff,
   Languages,
   ClipboardList,
   CornerDownLeft,
@@ -16,6 +18,7 @@ import {
   Lock,
   Mail,
   Mic,
+  Monitor,
   Moon,
   Pause,
   Pin,
@@ -38,7 +41,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, errText, type ChromeProfile, type Clip, type LauncherApp, type Note } from "../lib/api";
+import { api, errText, type ChromeProfile, type Clip, type LauncherApp, type Note, type ScreensInfo } from "../lib/api";
 import { INCOGNITO, openInChrome } from "./chrome";
 import { calc, formatCalc } from "../lib/calc";
 import { convert, homeCurrency, parseConvert, zoneAnswer, type Rates } from "../lib/convert";
@@ -46,7 +49,7 @@ import { joinableCalls, revalidate, type Call } from "../lib/calls";
 import { parseTranslate } from "../lib/translate";
 import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
-import { canDraw } from "../lib/emoji";
+import { canDraw, useEmoji } from "../lib/emoji";
 import { askedFor, dropGuesses, emojiScore, fuzzy, fuzzyAny, fuzzyWords, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useFeatures } from "../lib/features";
@@ -58,6 +61,7 @@ import { toolScore } from "./tools/search";
 import { openTool, runsHere } from "./tools/types";
 import { pinFront } from "./tools/pin-on-top";
 import { grabText } from "./tools/text-grab";
+import { SHARE_HIDE_KEY } from "../lib/share";
 import { IS_LINUX, IS_MAC, THIS_COMPUTER } from "../lib/platform";
 
 export type CommandItem = {
@@ -75,7 +79,6 @@ export type CommandItem = {
 };
 
 type Snippet = { trigger: string; text: string };
-type Emoji = { unicode: string; label: string; tags?: string[] };
 type Usage = Record<string, { n: number; at: number }>;
 
 /** Panels by other names people type. */
@@ -118,7 +121,7 @@ const PANEL_WORDS: Record<string, string[]> = {
   // Not "lock", "awake" or "dark mode": typing those should run the
   // command (Lock PC, Keep awake, Dark mode), not open this panel.
   controls: ["quick settings", "toggles", "system controls"],
-  stats: ["stats", "cpu", "memory", "ram", "battery", "network", "task manager", "running processes", "startup apps"],
+  stats: ["stats", "cpu", "memory", "ram", "battery", "bluetooth battery", "network", "task manager", "running processes", "startup apps"],
   screentime: ["usage", "apps today", "app activity"],
   converter: ["png", "jpg", "webp", "resize", "convert images"],
   color: ["colour", "eyedropper", "hex", "rgb"],
@@ -206,14 +209,16 @@ export function CommandBar(props: {
   const [chrome, setChrome] = useState(knownChrome);
   const [clips, setClips] = useState<Clip[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
-  const [emoji, setEmoji] = useState<Emoji[] | null>(null);
+  // Only once a ":" is typed, so opening the bar stays instant.
+  const emoji = useEmoji(q.startsWith(":"));
   const [awake, setAwake] = useState(false);
+  const [screens, setScreens] = useState<ScreensInfo | null>(null);
   const [, setIconTick] = useState(0);
   const [snippets] = useJsonSetting<Snippet[]>("snippets.items", []);
   const [usage, setUsage] = useJsonSetting<Usage>("command.usage", {});
   const usageRef = useRef(usage);
   usageRef.current = usage;
-  const { s } = useSettings();
+  const { s, set } = useSettings();
   const features = useFeatures();
   const engine = s["command.engine"] || "google";
   const input = useRef<HTMLInputElement>(null);
@@ -224,14 +229,11 @@ export function CommandBar(props: {
     api.chromeProfiles().then((list) => setChrome((knownChrome = list))).catch(() => {});
     api.clipHistory().then(setClips).catch(() => {});
     api.notes().then(setNotes).catch(() => {});
+    api.screensInfo().then(setScreens).catch(() => {});
     api.awakeGet().then((mins) => setAwake(mins !== 0)).catch(() => {});
     const id = window.requestAnimationFrame(() => input.current?.focus());
     return () => window.cancelAnimationFrame(id);
   }, []);
-  // Emoji load on first ":" so opening the bar stays instant.
-  useEffect(() => {
-    if (q.startsWith(":") && !emoji) void import("emojibase-data/en/compact.json").then((m) => setEmoji(m.default as Emoji[]));
-  }, [q, emoji]);
 
   const done = (title?: string, body = "") => {
     if (pending.current) remember(pending.current);
@@ -352,7 +354,7 @@ export function CommandBar(props: {
     const name = askedFor(text);
     if (isUrl(name) || looksLikeDomain(name)) {
       const url = /^https?:\/\//i.test(name) ? name : `https://${name}`;
-      push({ id: "url", title: `Open ${name}`, kind: "Link", icon: Globe, score: 2800, run: () => void openUrl(url).then(() => done()) });
+      push({ id: "url", title: `Open ${name}`, kind: "Link", icon: Globe, score: 2800, run: () => void openUrl(url).then(() => done(), fail) });
     }
     const note = /^note\s+(.+)/i.exec(text);
     if (note) {
@@ -386,8 +388,8 @@ export function CommandBar(props: {
       if (s != null) push({ id: c.id, title: c.title, sub: c.sub, kind: "Chrome", icon: c.icon, score: s + 55, match: s, run: c.run });
     }
     // Tools from the Tools panel (the command bar itself is one; skip it here).
-    for (const t of TOOLS) {
-      if (t.status !== "ready" || !runsHere(t) || t.id === "command-bar" || t.id === "app-launcher" || !features.toolOn(t.id)) continue;
+    const tools = TOOLS.filter((t) => t.status === "ready" && runsHere(t) && t.id !== "command-bar" && t.id !== "app-launcher" && features.toolOn(t.id));
+    for (const t of tools) {
       const s = find((x) => toolScore(x, t));
       if (s != null) push({ id: `tool:${t.id}`, title: t.name, sub: t.blurb, kind: "Tool", icon: t.icon, score: s + 45, match: s, run: () => runTool(t.id) });
     }
@@ -423,7 +425,7 @@ export function CommandBar(props: {
       const bang = /^(\w+)\s+(.+)/.exec(text);
       const e = bang && BANGS[bang[1].toLowerCase()] ? ENGINES[BANGS[bang[1].toLowerCase()]] : ENGINES[engine] ?? ENGINES.google;
       const query = bang && BANGS[bang[1].toLowerCase()] ? bang[2] : text;
-      push({ id: "web", title: `Search ${e.label} for “${query}”`, kind: "Web", icon: Search, score: -1000, run: () => void openUrl(e.url + encodeURIComponent(query)).then(() => done()) });
+      push({ id: "web", title: `Search ${e.label} for “${query}”`, kind: "Web", icon: Search, score: -1000, run: () => void openUrl(e.url + encodeURIComponent(query)).then(() => done(), fail) });
     }
 
     // Calls you can join: on now, or starting within 15 minutes. The same
@@ -464,6 +466,8 @@ export function CommandBar(props: {
         if (act) push({ id, title: act.title, kind: "Command", icon: act.icon, score: 100, run: act.run });
         const ch = id.startsWith("chrome:") ? chromeItems().find((c) => c.id === id) : null;
         if (ch) push({ id, title: ch.title, sub: ch.sub, kind: "Chrome", icon: ch.icon, score: 100, run: ch.run });
+        const tool = id.startsWith("tool:") ? tools.find((t) => `tool:${t.id}` === id) : null;
+        if (tool) push({ id, title: tool.name, sub: tool.blurb, kind: "Tool", icon: tool.icon, score: 100, run: () => runTool(tool.id) });
         const p = id.startsWith("panel:") ? PANELS.find((x) => `panel:${x.id}` === id && features.panelOn(x.id)) : null;
         if (p) push({ id, title: p.title, kind: "Panel", icon: p.icon, score: 100, run: () => props.onPanel(p.id) });
       }
@@ -471,7 +475,7 @@ export function CommandBar(props: {
     return dropGuesses(out).sort((a, b) => b.score - a.score).slice(0, 40);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, awake, rates, ratesErr, s, tick]);
+  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, awake, screens, rates, ratesErr, s, tick]);
 
   /** Open a tool: its screen in the Tools panel, its panel, or run it after the bar closes. */
   function runTool(id: string) {
@@ -515,8 +519,23 @@ export function CommandBar(props: {
     ];
   }
 
+  /** Move the notch one screen along, for good (Settings can undo it). */
+  function nextScreen({ screens: all, current }: ScreensInfo) {
+    const to = all[(all.findIndex((x) => x.id === current) + 1) % all.length];
+    return {
+      id: "act:screen",
+      title: `Move the notch to ${to.name}`,
+      words: ["move notch", "other screen", "next screen", "second screen", "monitor", "display"],
+      icon: Monitor,
+      run: () => {
+        void set("notch.screen.name", to.main ? "" : to.name);
+        void set("notch.screen", to.main ? "" : to.id).then(() => done(), fail);
+      },
+    };
+  }
+
   function actions(): { id: string; title: string; words: string[]; icon: LucideIcon; run: () => unknown }[] {
-    const go = (view: string) => () => void api.openMain(view).then(() => done());
+    const go = (view: string) => () => void api.openMain(view).then(() => done(), fail);
     const quiet = (p: Promise<unknown>, title: string, body = "") => void p.then(() => done(title, body)).catch((e) => fail(e));
     return [
       {
@@ -559,6 +578,14 @@ export function CommandBar(props: {
       { id: "act:micunmute", title: "Unmute microphone", words: ["mic on"], icon: Mic, run: () => quiet(api.setMicMute(false), "Mic on") },
       { id: "act:color", title: "Pick a colour from the screen", words: ["eyedropper", "colour picker", "color picker", "hex"], icon: Pipette, run: () => props.onPickColor() },
       { id: "act:font", title: "Find the font under the pointer", words: ["what font", "font finder", "typeface", "whatfont", "identify font"], icon: Type, run: () => props.onPickFont() },
+      ...(screens && screens.screens.length > 1 ? [nextScreen(screens)] : []),
+      ...(screens?.can_hide
+        ? [
+            s[SHARE_HIDE_KEY] === "1"
+              ? { id: "act:share", title: "Show Aru in screen sharing", words: ["screen share", "show aru", "recording", "present"], icon: Eye, run: () => quiet(set(SHARE_HIDE_KEY, "0"), "Shown in screen sharing") }
+              : { id: "act:share", title: "Hide Aru from screen sharing", words: ["screen share", "hide aru", "recording", "present", "private"], icon: EyeOff, run: () => quiet(set(SHARE_HIDE_KEY, "1"), "Hidden from screen sharing") },
+          ]
+        : []),
       { id: "act:inbox", title: "Open Inbox", words: ["mail", "email", "gmail"], icon: AppWindow, run: go("inbox") },
       { id: "act:calendar", title: "Open Calendar", words: ["meetings", "events", "week", "new event", "add calendar event"], icon: AppWindow, run: go("calendar") },
       { id: "act:money", title: "Open Money", words: ["spending", "income", "subscriptions"], icon: AppWindow, run: go("money") },

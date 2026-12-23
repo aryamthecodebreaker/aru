@@ -2,7 +2,9 @@
 # (Aru.exe plus its WebView2 processes): idle with only the pill, with the
 # main window open, and after the main window is closed. This build is held
 # to scripts/memory-budget.json; the latest release is measured beside it so
-# a change can be compared. See docs/TESTING.md, "Memory".
+# a change can be compared. The same two are then timed: starting, opening the
+# board, each panel and the main window (printed, not judged: a shared runner
+# is too uneven for a limit). See docs/TESTING.md, "Memory".
 name: Memory
 
 on:
@@ -15,7 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: memory-${{ github.ref }}
+  # Runs started by hand are for comparing, so they don't replace each other.
+  group: memory-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -50,7 +53,29 @@ jobs:
           Start-Sleep 8
           $exe = (Get-Process -Name Aru | Select-Object -First 1).Path
           & scripts/mem-check.ps1 -Exe $exe -Label "latest release"
+          "RELEASE_EXE=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - name: This version, against the budget
         shell: powershell
         run: scripts/mem-check.ps1 -Exe src-tauri/target/release/aru.exe -Label "this build" -Budget scripts/memory-budget.json
+
+      - run: npm install --no-save playwright-core@1
+        if: ${{ !cancelled() }}
+
+      - name: Speed, latest release
+        if: ${{ !cancelled() && env.RELEASE_EXE != '' }}
+        continue-on-error: true
+        run: |
+          node scripts/speed-check.mjs "$env:RELEASE_EXE" --label "latest release" --keep
+          Start-Sleep 100
+          & scripts/mem-check.ps1 -Running "after every panel was used" -Label "latest release"
+          Get-Process -Name Aru | Stop-Process -Force
+
+      - name: Speed, this version
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          node scripts/speed-check.mjs src-tauri/target/release/aru.exe --label "this build" --keep
+          Start-Sleep 100
+          & scripts/mem-check.ps1 -Running "after every panel was used" -Label "this build"
+          Get-Process -Name Aru | Stop-Process -Force

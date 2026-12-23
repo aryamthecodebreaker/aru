@@ -41,6 +41,19 @@ fn processes() -> System {
     sys
 }
 
+/// The ones whose process is gone, or whose id now belongs to a newer one.
+pub fn ended<T>(mut hosts: Vec<(T, Host)>) -> Vec<(T, Host)> {
+    if hosts.is_empty() {
+        return hosts;
+    }
+    let mut sys = System::new();
+    let pids: Vec<Pid> = hosts.iter().map(|(_, h)| Pid::from_u32(h.pid)).collect();
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, ProcessRefreshKind::nothing());
+    // Start times can move a little when the clock is set.
+    hosts.retain(|(_, h)| sys.process(Pid::from_u32(h.pid)).is_none_or(|p| p.start_time().abs_diff(h.started) > 60));
+    hosts
+}
+
 /// The agent behind a running hook: the first program above it that isn't
 /// just a shell.
 pub fn host_of(hook: u32) -> Option<Host> {
