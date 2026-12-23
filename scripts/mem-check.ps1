@@ -7,14 +7,17 @@
 #   idle      started with --background (as at login), pill only, after settling
 #   main      second launch opens the main window (single instance)
 #   closed    main window closed, after Aru has had time to let it go
+# With -Running <name>, measures the Aru that is running now and stops there.
 # Writes a Markdown table to $env:GITHUB_STEP_SUMMARY when set, and fails if a
 # phase is over its budget (MB) in the budget file.
 param(
-  [Parameter(Mandatory = $true)][string]$Exe,
+  [string]$Exe,
   [string]$Label = "Aru",
   [string]$Budget = "",
   [int]$Settle = 45,
-  [int]$AfterClose = 100
+  [int]$AfterClose = 100,
+  # Only measure the Aru that is already running, and leave it alone.
+  [string]$Running = ""
 )
 $ErrorActionPreference = "Stop"
 
@@ -63,6 +66,11 @@ function Get-Mem([string]$phase) {
   $commit = [math]::Round(($rows | Measure-Object CommitMB -Sum).Sum, 1)
   Write-Host "$Label / ${phase}: $total MB private working set, $commit MB committed, $(@($rows).Count) processes"
   return [pscustomobject]@{ Phase = $phase; MB = $total; Commit = $commit; Procs = @($rows).Count }
+}
+
+if ($Running) {
+  [void](Get-Mem $Running)
+  return
 }
 
 Get-Process -Name Aru -ErrorAction SilentlyContinue | Stop-Process -Force

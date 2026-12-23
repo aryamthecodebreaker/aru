@@ -401,6 +401,7 @@ export const api = {
   waterAdd: (delta: number) => call<Water>("water_add", { delta }),
 
   notchSetHit: (rect: HitRect) => call<void>("notch_set_hit", { rect }),
+  notchDrawn: () => call<void>("notch_drawn"),
   notchHoverAck: () => call<void>("notch_hover_ack"),
   /** Which panel the board shows, so the log can say what was open if the page gets stuck. */
   notchPanel: (id: string) => call<void>("notch_panel", { id }),

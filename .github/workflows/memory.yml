@@ -64,9 +64,17 @@ jobs:
       - name: Speed, latest release
         if: ${{ !cancelled() && env.RELEASE_EXE != '' }}
         continue-on-error: true
-        run: node scripts/speed-check.mjs "$env:RELEASE_EXE" --label "latest release"
+        run: |
+          node scripts/speed-check.mjs "$env:RELEASE_EXE" --label "latest release" --keep
+          Start-Sleep 100
+          & scripts/mem-check.ps1 -Running "after every panel was used" -Label "latest release"
+          Get-Process -Name Aru | Stop-Process -Force
 
       - name: Speed, this version
         if: ${{ !cancelled() }}
         continue-on-error: true
-        run: node scripts/speed-check.mjs src-tauri/target/release/aru.exe --label "this build"
+        run: |
+          node scripts/speed-check.mjs src-tauri/target/release/aru.exe --label "this build" --keep
+          Start-Sleep 100
+          & scripts/mem-check.ps1 -Running "after every panel was used" -Label "this build"
+          Get-Process -Name Aru | Stop-Process -Force

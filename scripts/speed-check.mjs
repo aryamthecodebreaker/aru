@@ -8,7 +8,7 @@
 // It talks to the pages over WebView2's debugging port, asked for by policy
 // (HKLM), so it needs an administrator. Don't run it while measuring memory.
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const { chromium } = await import("playwright-core").catch(() => createRequire(import.meta.url)("playwright-core"));
@@ -22,6 +22,8 @@ const LABEL = arg("--label", "Aru");
 const RUNS = Number(arg("--runs", "3"));
 const PORT = 9334;
 const POLICY = "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
+
+const LOG = `${process.env.APPDATA}\\dev.aru.app\\aru.log`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
@@ -81,6 +83,7 @@ async function run() {
   const notch = await until(30_000, "notch page", () => pages().find((p) => p.url().includes("w=notch")));
   const out = { panels: {}, again: {} };
   out["pill drawn after start"] = (await until(20_000, "pill", () => firstPaint(notch))) - began;
+  out["page began after start"] = (await notch.evaluate(() => performance.timeOrigin)) - began;
   await sleep(5000);
   const cdp = await notch.context().newCDPSession(notch);
   const heap = async () => {
@@ -113,6 +116,8 @@ async function run() {
   await notch.evaluate(() => void window.__TAURI_INTERNALS__.invoke("open_main", { view: null }).catch(() => {}));
   const main = await until(30_000, "main page", () => pages().find((p) => !p.url().includes("w=") && p.url().includes("tauri.localhost")));
   out["main window drawn"] = (await until(20_000, "main window", () => firstPaint(main))) - asked;
+  // Closed the way the X does; let go a minute later.
+  await main.evaluate(() => void window.__TAURI_INTERNALS__.invoke("plugin:window|close", { label: "main" }).catch(() => {}));
   await browser.close().catch(() => {});
   return out;
 }
@@ -126,7 +131,8 @@ try {
     if (i) runs.push(r);
   }
 } finally {
-  stop();
+  // --keep: leave it running, to measure what using it leaves in memory.
+  if (!process.argv.includes("--keep")) stop();
   execFileSync("reg", ["delete", POLICY, "/v", "aru.exe", "/f"], { stdio: "ignore" });
 }
 
@@ -140,4 +146,7 @@ for (const [round, name] of [["panels", "panel, first time"], ["again", "panel, 
 }
 const md = `### Speed: ${LABEL}\n\nMedian of ${RUNS} starts, in ms unless it says MB.\n\n| What | Result |\n|---|---|\n${rows.map(([k, v]) => `| ${k} | ${v} |`).join("\n")}\n`;
 console.log(md);
+// From 0.3.22 Aru writes down each start, step by step.
+const starts = readFileSync(LOG, "utf8").split("\n").filter((l) => l.includes("started in"));
+console.log(starts.slice(-RUNS - 1).join("\n"));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);

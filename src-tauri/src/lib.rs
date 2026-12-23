@@ -24,6 +24,7 @@ mod notch;
 mod secrets;
 pub mod soak;
 mod snippets;
+mod start;
 mod startup;
 mod updater;
 mod system;
@@ -276,6 +277,7 @@ fn repair_startup(app: &tauri::AppHandle, state: &AppState) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    start::begin();
     life::install_panic_log();
     tauri::Builder::default()
         // A second launch shows the window, unless it's a background start
@@ -297,6 +299,7 @@ pub fn run() {
         .manage(notch::NotchState::default())
         .manage(updater::Pending::default())
         .setup(|app| {
+            start::mark("notch window");
             // Logged here, not before the builder: a second copy (from the
             // sign-in or unlock task) exits in the single-instance plugin.
             life::log(&format!("Aru {} starting {:?}", env!("CARGO_PKG_VERSION"), std::env::args().skip(1).collect::<Vec<_>>()));
@@ -332,6 +335,7 @@ pub fn run() {
             if !background {
                 show_main(app.handle());
             }
+            start::mark("setup");
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -418,6 +422,7 @@ pub fn run() {
             commands::water_add,
             commands::notch_set_hit,
             commands::notch_hover_ack,
+            commands::notch_drawn,
             commands::notch_panel,
             commands::open_main,
             commands::notch_test_alert,
