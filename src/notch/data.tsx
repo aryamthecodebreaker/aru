@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Account, type Agent, type CalEvent, type CalStatus, type NowPlaying, type Stats, type Timer, type Unread, type UsageSnapshot, type Weather } from "../lib/api";
 import { useEvent } from "../lib/hooks";
+import { livePosition } from "../lib/lyrics";
 import { summarizeUnread, type MailSummary } from "../lib/mailsummary";
 import { useLatestMail, type LatestMail } from "./latestmail";
 import { PACE_OPEN } from "./pace";
@@ -48,7 +49,8 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [net, setNet] = useState<[number, number][]>([]);
   const [usage, setUsage] = useState<UsageSnapshot | null>(null);
-  const [media, setMedia] = useState<NowPlaying | null>(null);
+  const [media, setMediaRaw] = useState<NowPlaying | null>(null);
+  const setMedia = (m: NowPlaying | null) => setMediaRaw(m && { ...m, at_ms: m.at_ms ?? Date.now() });
   // null until the first check answers: no answer is not "all read".
   const [unread, setUnreadRaw] = useState<Unread[] | null>(null);
   const [lastGood, setLastGood] = useState<Record<string, number>>({});
@@ -90,7 +92,10 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
   const controlMedia = async (action: "prev" | "toggle" | "next") => {
     const readBack = () => void api.mediaNow().then(setMedia).catch(() => {});
     window.clearTimeout(settle.current);
-    if (action === "toggle") setMedia((m) => m && { ...m, playing: !m.playing });
+    if (action === "toggle") {
+      const at = Date.now();
+      setMediaRaw((m) => m && { ...m, playing: !m.playing, position_s: livePosition(m, at), at_ms: at });
+    }
     try {
       await api.mediaControl(action);
       settle.current = window.setTimeout(readBack, 1500);
