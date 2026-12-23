@@ -22,7 +22,7 @@ export const PASTE_AS: PasteAs[] = [
   { id: "camel", label: "camelCase", group: "Case", run: (s) => words(s).map((w, i) => (i ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase())).join("") },
   { id: "snake", label: "snake_case", group: "Case", run: (s) => words(s).map((w) => w.toLowerCase()).join("_") },
   { id: "kebab", label: "kebab-case", group: "Case", run: (s) => words(s).map((w) => w.toLowerCase()).join("-") },
-  { id: "sort", label: "Sort lines", group: "Lines", run: (s) => lines(s).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })).join("\n") },
+  { id: "sort", label: "Sort lines", group: "Lines", run: (s) => { const all = lines(s); const blank = all.filter((l) => !l.trim()); return [...all.filter((l) => l.trim()).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })), ...blank].join("\n"); } },
   { id: "dedupe", label: "Remove repeated lines", group: "Lines", run: (s) => [...new Set(lines(s))].join("\n") },
   { id: "noblank", label: "Remove empty lines", group: "Lines", run: (s) => lines(s).filter((l) => l.trim()).join("\n") },
   { id: "list", label: "Bulleted list", group: "Lines", run: (s) => lines(s).filter((l) => l.trim()).map((l) => `- ${l.trim().replace(/^[-*•]\s*/, "")}`).join("\n") },

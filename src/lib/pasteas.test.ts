@@ -22,6 +22,7 @@ describe("paste as", () => {
   });
   it("works on lines", () => {
     expect(pasteAs("sort", "b\na10\na2")).toBe("a2\na10\nb");
+    expect(pasteAs("sort", "b\n\na\n")).toBe("a\nb\n\n");
     expect(pasteAs("dedupe", "a\r\nb\na")).toBe("a\nb");
     expect(pasteAs("noblank", "a\n\n  \nb")).toBe("a\nb");
     expect(pasteAs("list", "• one\n\ntwo")).toBe("- one\n- two");
