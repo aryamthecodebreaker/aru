@@ -5,7 +5,7 @@
 //   npx vite --port 1420 &           (or: npm run demo)
 //   node scripts/demo-check.mjs      [--url http://localhost:1420] [--out demo-check] [--loose]
 //
-// --only I01: just the checks whose ID contains that text.
+// --only I01,T0: just the checks whose ID contains one of those.
 // --jobs 4: the same checks, shared between that many browsers at once.
 // --loose: warn about unknown commands instead of failing (for exploring).
 // Exit code 1 on any unknown command, page error or failed scenario.
@@ -39,13 +39,14 @@ if (JOBS > 1) {
   writeFileSync(`${OUT}/results.json`, JSON.stringify({ clock: read[0]?.clock, results }, null, 2));
   const failed = results.filter((r) => r.ok === false);
   console.log(`\nAll parts: ${results.filter((r) => r.ok === true).length}/${results.length} passed${failed.map((r) => `\nFAIL  ${r.id}  ${r.detail}`).join("")}`);
-  process.exit(codes.some(Boolean) ? 1 : 0);
+  if (!results.length) console.log(`no check matches "${ONLY}"`);
+  process.exit(codes.some(Boolean) || !results.length ? 1 : 0);
 }
 const [PART, PARTS] = arg("--part", "0/1").split("/").map(Number);
 let turn = -1;
 /** Is this check wanted, and is it this part's? A "-repeat" goes with the one before it. */
 const mine = (id) => {
-  if (!id.includes(ONLY)) return false;
+  if (!ONLY.split(",").some((o) => id.includes(o))) return false;
   if (!id.endsWith("-repeat")) turn++;
   return turn % PARTS === PART;
 };
@@ -1199,4 +1200,6 @@ const failed = results.filter((r) => r.ok === false);
 const gaps = results.filter((r) => r.ok === "gap");
 if (gaps.length) console.log(`${gaps.length} known gap(s), reported but not failing`);
 console.log(`\n${results.filter((r) => r.ok === true).length}/${results.length} passed`);
-process.exit(failed.length ? 1 : 0);
+// Nothing ran means nothing was proved (a shared run counts all its parts).
+if (!results.length && PARTS === 1) console.log(`no check matches "${ONLY}"`);
+process.exit(failed.length || (!results.length && PARTS === 1) ? 1 : 0);

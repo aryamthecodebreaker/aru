@@ -6,11 +6,18 @@ when the hardware or account isn't available.
 
 ## The checks
 
+`node scripts/verify/run.mjs` runs the ones that fit what you changed;
+`--all` runs everything this computer can, before a release. How to use them
+together, for people and coding agents: `.claude/skills/aryam-verify/SKILL.md`.
+
 | Check | Runs | What it proves |
 | --- | --- | --- |
 | Type check, build, vitest | `ci.yml`, Windows, macOS and Linux | Pure logic (ticker, money, dates, pacing). |
 | Clippy and Rust tests | `ci.yml`, Windows, macOS and Linux | Native code compiles and its tests pass on each OS. |
 | Demo checks | `demo-checks.yml`, Linux browser | Every notch panel and main-window section renders against the mock with no unknown command and no page error, at normal and narrow widths, plus the scenarios below. Screenshots and `results.json` are uploaded. |
+| The real app, read and clicked | `scripts/verify/app.py`, Linux | It starts, opens, says what it should, wakes after its processes were frozen, and doesn't grow. |
+| Real Claude Code | `scripts/verify/claude.py`, Linux | Claude Code asks Aru, the notch shows it, and Claude Code does what was clicked; Judge's Auto answers something and never a deletion. |
+| The installed app | `scripts/verify/installed.ps1`, Windows; also in `install-smoke.yml` | A released Aru opens, its panels agree with each other and with Windows, and its log is clean. |
 | Mac walkthrough | `mac-qa.yml` (manual) | The real app launches on a macOS runner and each panel opens. |
 | Mac and install smoke | `mac-smoke.yml`, `install-smoke.yml` | Installers install, start and uninstall. |
 
@@ -18,7 +25,7 @@ Run the demo checks locally:
 
 ```sh
 npx vite --port 1420 &
-node scripts/demo-check.mjs            # --loose to warn instead of fail
+node scripts/demo-check.mjs --jobs 4   # --loose to warn instead of fail
 ```
 
 Playwright isn't an app dependency: `npm i --no-save playwright` first, or
@@ -54,6 +61,7 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 | P03 | Claude asks two questions and has a plan; Codex asks to run a command | Exactly what was picked and typed is sent; nothing can be sent half answered | Demo `P03-questions-and-plans`, Rust `questions_go_back_with_their_answers` / `plans_start_or_go_back_with_a_note` | Automated |
 | P04 | Real Codex asks; "Show terminal" with two tabs of the same name | Aru's hook starts, Codex obeys Allow and Deny, keys land in the right tab | `agents-smoke.yml` (Windows and Mac) | Run by hand after changing agents.rs or terminal.rs |
 | W01 | A notification arrives: feature off, on, Do not disturb, app switched off, full screen, a meeting alert up | Shows only when it may, never covers a question, meeting or timer, and what it says is never written to disk | Demo `W01-notifications`, `notifications-smoke.yml` (real ones, Windows 11), Rust `notifs::tests` | Automated |
+| S01 | New mail arrives; the same facts on Home, their panel and the main window | Unread mail, next event, agents, battery, AI limits and money say the same everywhere | Demo `S01-places-agree` | Automated |
 | T00 | Start, pause, resume, stop a timer | Each control changes only that timer | Demo `T00-timer-controls` | Passes |
 | T01 | Long timer text and a second ticker item | Second item appears within the cycle | Timers thread (`ticker.test.ts`) | Not automated yet |
 | T02 | Sleep, wake, restart and overdue timer | One outcome, no replay storm | Native, needs a real machine | Untested |
