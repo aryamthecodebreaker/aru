@@ -268,7 +268,7 @@ export function IconRow({
         data-tip={kind === "dock-btn" && !carry ? x.title : undefined}
       >
         <x.icon />
-        {kind === "more-btn" && <span>{x.title}</span>}
+        {kind === "more-btn" && <span>{x.short ?? x.title}</span>}
         {live.has(id) && <i className="dock-lamp" aria-hidden />}
       </button>
     );

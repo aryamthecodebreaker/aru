@@ -758,7 +758,7 @@ function Board(props: {
                   <div key={x.id} className="app-cell">
                     <button className={`app-tile ${x.id === p.id ? "on" : ""}`} onClick={() => props.onPanel(x.id)}>
                       <x.icon />
-                      <span>{x.title}</span>
+                      <span>{x.short ?? x.title}</span>
                     </button>
                     {x.id !== "home" && (
                       <button
