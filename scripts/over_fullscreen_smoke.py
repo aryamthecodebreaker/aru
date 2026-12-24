@@ -109,7 +109,13 @@ def hover(name):
 
 def over(name, start, want):
     app = start()
-    time.sleep(8)
+    # Edge's first start can take longer than 8 s to paint: wait for the
+    # window itself, then give Aru's once-a-second check time to act.
+    for _ in range(40):
+        time.sleep(1)
+        if look(f"{name}-waiting")[0]:
+            break
+    time.sleep(7)
     up, seen, detail = look(name)
     check(f"{name}: pill {'stays' if want else 'tucks away'}", up and seen == want, detail)
     if name == "on-window":

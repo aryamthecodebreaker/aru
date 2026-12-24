@@ -43,7 +43,8 @@ import { BackToSearch, CommandBar, prettyHotkey } from "./command";
 import { NotchDataProvider, useNotch } from "./data";
 import { useHang } from "./hang";
 import { PANELS, panelById } from "./panels";
-import { COMPACT, DOCK_KEY, dockIds, togglePin } from "./dock";
+import { DOCK_KEY, STARTER, arrange, dockIds, moreIds, togglePin } from "./dock";
+import { IconRow } from "./iconrow";
 import { droppedFiles } from "./panels/tools";
 import { toolTakesFiles } from "./tools";
 import { toolFiles } from "./tools/types";
@@ -767,15 +768,14 @@ function Board(props: {
   const panels = PANELS.filter((x) => features.panelOn(x.id));
   const ids = panels.map((x) => x.id);
   const docked = dockIds(settings[DOCK_KEY], ids);
-  const dock = docked.map((id) => panelById(id)!).filter(Boolean);
-  // A panel that isn't pinned still gets a dock button while it's open.
-  if (!props.apps && !docked.includes(p.id)) dock.push(p);
-  // A lamp on the dock where something is happening right now.
+  const rest = moreIds(settings[DOCK_KEY], ids);
+  // A lamp on the row where something is happening right now.
   const sounds = soundState.use();
   const live = new Set<string>();
   if (d.agents.some((a) => a.state === "waiting")) live.add("agents");
   if (d.timers.some((t) => t.ends_at != null)) live.add("timers");
   if (sounds.on.length) live.add("sounds");
+  const saveRow = (to: string[]) => void setSetting(DOCK_KEY, JSON.stringify({ v: 1, ids: to }));
   const pin = (id: string) => void setSetting(DOCK_KEY, JSON.stringify(togglePin(settings[DOCK_KEY], ids, id)));
   return (
     <div className="board">
@@ -818,14 +818,14 @@ function Board(props: {
                   <div key={x.id} className="app-cell">
                     <button className={`app-tile ${x.id === p.id ? "on" : ""}`} onClick={() => props.onPanel(x.id)}>
                       <x.icon />
-                      <span>{x.title}</span>
+                      <span>{x.short ?? x.title}</span>
                     </button>
                     {x.id !== "home" && (
                       <button
                         className={`icon-btn app-pin ${inDock ? "on" : ""}`}
                         aria-pressed={inDock}
-                        aria-label={`Show ${x.title} in the dock`}
-                        data-tip={inDock ? "In the dock" : "Add to dock"}
+                        aria-label={`Show ${x.title} in the bottom row`}
+                        data-tip={inDock ? "In the bottom row" : "Add to the bottom row"}
                         onClick={() => pin(x.id)}
                       >
                         {inDock ? <Pin /> : <PinOff />}
@@ -836,11 +836,11 @@ function Board(props: {
               })}
             </div>
             <div className="row apps-foot">
-              <span className="faint grow">Pin the panels you use to the dock. Every panel stays here and in search.</span>
-              <button className="btn ghost sm" onClick={() => void setSetting(DOCK_KEY, JSON.stringify({ v: 1, ids: COMPACT }))}>
-                Short dock
+              <span className="faint grow">Pin the panels you use, or drag icons between the bottom row and More.</span>
+              <button className="btn ghost sm" onClick={() => saveRow(STARTER)} disabled={docked.join() === dockIds(undefined, ids).join()}>
+                Usual row
               </button>
-              <button className="btn ghost sm" onClick={() => void setSetting(DOCK_KEY, "")} disabled={!settings[DOCK_KEY]}>
+              <button className="btn ghost sm" onClick={() => saveRow(ids)} disabled={!rest.length}>
                 Show every panel
               </button>
             </div>
@@ -849,21 +849,14 @@ function Board(props: {
           <Comp go={props.onPanel} pickColor={props.onPickColor} pickFont={props.onPickFont} />
         )}
       </main>
-      <nav className="dock" aria-label="Panels">
-        {dock.map((x) => (
-          <button
-            key={x.id}
-            className={`dock-btn ${x.id === p.id && !props.apps ? "on" : ""}`}
-            onClick={() => props.onPanel(x.id)}
-            aria-label={x.title}
-            aria-current={x.id === p.id && !props.apps ? "page" : undefined}
-            data-tip={x.title}
-          >
-            <x.icon />
-            {live.has(x.id) && <i className="dock-lamp" aria-hidden />}
-          </button>
-        ))}
-      </nav>
+      <IconRow
+        row={docked}
+        rest={rest}
+        current={props.apps ? null : p.id}
+        live={live}
+        onPanel={props.onPanel}
+        onArrange={(row, more) => void setSetting(DOCK_KEY, JSON.stringify(arrange(settings[DOCK_KEY], ids, row, more)))}
+      />
     </div>
   );
 }
