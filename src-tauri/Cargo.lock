@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "aru"
-version = "0.3.26"
+version = "0.3.27"
 dependencies = [
  "ammonia",
  "arboard",

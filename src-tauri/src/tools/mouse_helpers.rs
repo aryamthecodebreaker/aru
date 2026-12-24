@@ -22,6 +22,10 @@ pub fn call(app: &AppHandle, action: &str, args: Value) -> Result<Value, String>
             kit::spotlight();
             Ok(json!({ "ok": true }))
         }
+        "follow" => {
+            kit::follow(true);
+            Ok(json!({ "ok": true }))
+        }
         "jump" => kit::jump(),
         "click-lock" => click_lock(args.get("on").and_then(Value::as_bool).unwrap_or(false)),
         _ => Err(super::unknown("mouse-helpers", action)),
@@ -46,6 +50,7 @@ fn status(app: &AppHandle) -> Value {
     let click_lock = false;
     json!({
         "find": kit::on(app, "tool.mouse-helpers.find", false),
+        "follow": kit::on(app, "tool.mouse-helpers.follow", false),
         "wrap": kit::on(app, "tool.mouse-helpers.wrap", false),
         "hide": kit::on(app, "tool.mouse-helpers.hide", false),
         "clickLock": click_lock,

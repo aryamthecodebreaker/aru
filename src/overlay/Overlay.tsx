@@ -2,14 +2,14 @@
 // tools (src-tauri/src/tools/screen_kit). It always draws the passive
 // effects (click rings, crosshairs, spotlight, accent strip) and becomes
 // interactive for the ruler, zoom and draw, cursor jump and window crop.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Copy, Eraser, Minus, MoveUpRight, Pencil, Square, Type, Undo2, type LucideIcon } from "lucide-react";
 import { api, errText, on } from "../lib/api";
 import { IS_MAC } from "../lib/platform";
-import { besidePointer, clamp, findEdges, rectOf, screenToImage, toGlobal, toLocal, viewOrigin, type Mon } from "./geometry";
+import { besidePointer, clamp, findEdges, nearScreen, rectOf, screenToImage, toGlobal, toLocal, viewOrigin, type Mon } from "./geometry";
 
 type Mode = { kind: "none" } | { kind: "ruler" } | { kind: "zoom" } | { kind: "jump" } | { kind: "crop"; x: number; y: number; w: number; h: number; title: string };
-type Fx = { rings: boolean; cross: boolean; spot: boolean; accent: [string[], number] | null; accent_mon: number };
+type Fx = { rings: boolean; cross: boolean; spot: boolean; follow: boolean; accent: [string[], number] | null; accent_mon: number };
 type Hello = { mon: Mon | null; mode: Mode; fx: Fx; cursor: [number, number]; mac: boolean };
 type Shot = { w: number; h: number; url: string };
 
@@ -20,7 +20,7 @@ const close = () => void call("close").catch(() => {});
 export function Overlay() {
   const [mon, setMon] = useState<Mon | null>(null);
   const [mode, setMode] = useState<Mode>({ kind: "none" });
-  const [fx, setFx] = useState<Fx>({ rings: false, cross: false, spot: false, accent: null, accent_mon: 0 });
+  const [fx, setFx] = useState<Fx>({ rings: false, cross: false, spot: false, follow: false, accent: null, accent_mon: 0 });
   const [cur, setCur] = useState<{ x: number; y: number } | null>(null);
   const [mac, setMac] = useState(false);
 
@@ -29,20 +29,35 @@ export function Overlay() {
       setMon(h.mon);
       setMode(h.mode);
       setFx(h.fx);
+      draws.current = h.fx.rings || h.fx.cross || h.fx.spot;
+      at.current = h.cursor;
       setMac(h.mac);
       if (h.mon) setCur(toLocal(h.mon, h.cursor[0], h.cursor[1]));
     });
   }, []);
+  // Where the pointer is, kept out of React's state while nothing drawn here
+  // needs it: the ring that follows the pointer moves itself.
+  const at = useRef<[number, number] | null>(null);
+  const draws = useRef(false);
   const monRef = useRef(mon);
   monRef.current = mon;
   // The screen can change size while the click rings or crosshairs stay on.
   useEffect(() => on<Mon>("screen-kit:mon", (m) => setMon((old) => (old && old.x === m.x && old.y === m.y && old.w === m.w && old.h === m.h && old.unit === m.unit ? old : m))), []);
   useEffect(() => on<Mode>("screen-kit:mode", setMode), []);
-  useEffect(() => on<Fx>("screen-kit:fx", setFx), []);
+  useEffect(
+    () =>
+      on<Fx>("screen-kit:fx", (f) => {
+        draws.current = f.rings || f.cross || f.spot;
+        setFx(f);
+        if (monRef.current && at.current) setCur(toLocal(monRef.current, ...at.current));
+      }),
+    [],
+  );
   useEffect(
     () =>
       on<[number, number]>("screen-kit:cursor", ([x, y]) => {
-        if (monRef.current) setCur(toLocal(monRef.current, x, y));
+        at.current = [x, y];
+        if (monRef.current && draws.current) setCur(toLocal(monRef.current, x, y));
       }),
     [],
   );
@@ -58,6 +73,7 @@ export function Overlay() {
       {mode.kind === "jump" && <Jump mon={mon} />}
       {mode.kind === "crop" && <Crop mon={mon} mode={mode} />}
       {fx.spot && cur && <Spotlight x={cur.x} y={cur.y} on={inside} />}
+      {fx.follow && <FollowRing mon={mon} at={at} />}
       {fx.cross && cur && <Crosshairs x={cur.x} y={cur.y} w={w} h={h} />}
       {fx.rings && <Rings mon={mon} cur={cur} />}
       {fx.accent && fx.accent_mon === INDEX && <AccentStrip list={fx.accent[0]} idx={fx.accent[1]} />}
@@ -80,6 +96,28 @@ function Spotlight({ x, y, on: here }: { x: number; y: number; on: boolean }) {
       style={{ background: here ? `radial-gradient(circle at ${x}px ${y}px, transparent ${r}px, rgba(0,0,0,0.62) ${r + 2}px)` : "rgba(0,0,0,0.62)" }}
     >
       {here && <div className="ovl-spot-ring" style={{ left: x, top: y }} />}
+    </div>
+  );
+}
+
+/** The pulsing ring that stays on the pointer. It's drawn on a screen only
+ * while part of it shows there, and moves without a new render each time. */
+function FollowRing({ mon, at }: { mon: Mon; at: RefObject<[number, number] | null> }) {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const place = ([x, y]: [number, number]) => {
+      if (!el.current) return;
+      const p = toLocal(mon, x, y);
+      const shows = nearScreen(mon, p, 90);
+      el.current.style.display = shows ? "" : "none";
+      if (shows) el.current.style.transform = `translate(${p.x}px, ${p.y}px)`;
+    };
+    if (at.current) place(at.current);
+    return on<[number, number]>("screen-kit:cursor", place);
+  }, [mon, at]);
+  return (
+    <div ref={el} className="ovl-follow">
+      <div className="ovl-spot-ring" />
     </div>
   );
 }

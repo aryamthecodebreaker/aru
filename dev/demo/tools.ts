@@ -224,13 +224,14 @@ export function toolAnswers(settings: Record<string, string>): Answers {
     "mouse-helpers:click-lock": ({ on }) => ({ on: (mouse.clickLock = on) }),
     "mouse-helpers:jump": () => null,
     "mouse-helpers:spotlight": () => null,
-    // The overlay page itself (?w=overlay&mode=ruler|zoom|jump|crop).
+    "mouse-helpers:follow": () => null,
+    // The overlay page itself (?w=overlay&mode=ruler|zoom|jump|crop|follow).
     "mouse-helpers:hello": () => {
       const kind = new URLSearchParams(location.search).get("mode") ?? "none";
       return {
         mon: { x: 0, y: 0, w: innerWidth, h: innerHeight, unit: 1 },
-        mode: kind === "crop" ? { kind, x: 140, y: 110, w: 620, h: 420, title: "Q1 roadmap" } : { kind },
-        fx: { rings: false, cross: false, spot: false, accent: null, accent_mon: 0 },
+        mode: kind === "crop" ? { kind, x: 140, y: 110, w: 620, h: 420, title: "Q1 roadmap" } : { kind: kind === "follow" ? "none" : kind },
+        fx: { rings: false, cross: false, spot: false, follow: kind === "follow", accent: null, accent_mon: 0 },
         cursor: [600, 300],
         mac: false,
       };
