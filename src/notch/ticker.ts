@@ -137,13 +137,13 @@ const PASSING = ["media", "notif", "device"];
 /** Which alert the notch should show when `incoming` arrives while `current`
  *  is up. A question from an agent (while someone is waiting), a meeting and a
  *  timer outrank a passing announcement: the track still updates the player,
- *  it just doesn't take their place. One device doesn't cover another. */
+ *  it just doesn't take their place. Devices and notifications don't cover
+ *  each other, and a song doesn't cut one short. */
 export function admitAlert<A extends Peekable>(current: A | null, incoming: A, agentsWaiting: number): A | null {
   if (!current || !PASSING.includes(incoming.kind)) return incoming;
-  const stays = current.kind === "agent-ask" ? agentsWaiting > 0 : ["meeting", "timer"].includes(current.kind) || (current.kind === "device" && incoming.kind === "device");
+  const stays = current.kind === "agent-ask" ? agentsWaiting > 0 : ["meeting", "timer", "device", "notif"].includes(current.kind);
   return stays ? current : incoming;
 }
 
-/** Turned away by admitAlert, is it told later? Songs and notifications wait
- *  in their panels; a low battery is only said once. */
-export const waitsItsTurn = (a: Peekable) => a.kind === "device";
+/** Turned away by admitAlert, is it told later? A song is already in the player. */
+export const waitsItsTurn = (a: Peekable) => a.kind === "device" || a.kind === "notif";

@@ -8,8 +8,11 @@
 // administrator, as open_main_smoke.mjs does. Switches Do not disturb: don't
 // run it on a computer in use.
 import { execFileSync, spawn } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const { chromium } = await import("playwright-core").catch(() => createRequire(import.meta.url)("playwright-core"));
@@ -39,6 +42,50 @@ const say = (ok, what) => {
   if (!ok) failed++;
   console.log(`${ok ? "PASS" : "FAIL"}  ${what}`);
 };
+
+/** Windows' own record of who sent something, and when. */
+const senders = () => execFileSync("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings", "/s", "/v", "LastNotificationAddedTime"], { encoding: "utf8" });
+
+/** A website's notification, through Edge started the ordinary way: started
+ *  by Playwright it keeps notifications to itself. */
+async function website(alerts) {
+  const body = `${MARK} website`;
+  const server = createServer((_, res) => res.end("<!doctype html><title>Chat</title>")).listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const profile = mkdtempSync(join(tmpdir(), "aru-edge-"));
+  const path = ["ProgramFiles(x86)", "ProgramFiles"].map((v) => join(process.env[v] ?? "", "Microsoft\\Edge\\Application\\msedge.exe")).find(existsSync);
+  const edge = spawn(path, [`--user-data-dir=${profile}`, "--remote-debugging-port=9444", "--no-first-run", url], { stdio: "ignore" });
+  let cdp;
+  try {
+    cdp = await until(30_000, "Edge", () => chromium.connectOverCDP("http://127.0.0.1:9444"));
+    const context = cdp.contexts()[0];
+    await context.grantPermissions(["notifications"], { origin: url });
+    const page = await until(10_000, "the page", () => context.pages().find((p) => p.url().startsWith(url)));
+    const before = senders();
+    const outcome = await page.evaluate(
+      (text) =>
+        new Promise((done) => {
+          const n = new Notification("Maya", { body: text });
+          n.onshow = () => done("shown");
+          n.onerror = () => done("refused");
+          setTimeout(() => done("no answer"), 5000);
+        }),
+      body,
+    );
+    const hit = await until(8000, "website", async () => (await alerts(body))[0]).catch(() => null);
+    const viaWindows = senders() !== before;
+    console.log(`      Edge says: ${outcome}; Windows was given it: ${viaWindows}; from ${JSON.stringify(hit?.from)}, icon ${hit?.art ? "yes" : "no"}`);
+    if (!viaWindows) console.log("SKIP  a website's notification: Edge drew it itself, so there was nothing for Aru to see");
+    else say(hit, "a website's notification shows");
+  } finally {
+    await Promise.race([cdp?.close(), sleep(3000)]).catch(() => {});
+    try {
+      execFileSync("taskkill", ["/PID", String(edge.pid), "/T", "/F"], { stdio: "ignore" });
+    } catch {}
+    server.close();
+  }
+}
 
 execFileSync("reg", ["add", POLICY, "/v", "aru.exe", "/t", "REG_SZ", "/d", `--remote-debugging-port=${PORT}`, "/f"], { stdio: "ignore" });
 const app = spawn(exe, ["--background"], { stdio: "ignore" });
@@ -76,16 +123,38 @@ try {
   await sleep(1500);
   say(!(await alerts(MARK)).length, "the one already waiting doesn't pop up");
   const first = await send();
-  say(first?.body.startsWith("Maya: "), "a new one shows on the notch");
-  say(await notch.locator(".peek-body", { hasText: MARK }).count(), "and can be read there");
+  say(first?.title === "Maya" && first.body === `${MARK} ${n}` && first.from, "a new one shows on the notch");
+  say(await notch.locator(".notif-peek-body", { hasText: MARK }).count(), "and can be read there");
+  say(first?.art, "with the app's own icon");
+  const told = (what, wait = 4000) => until(wait, what, async () => (await alerts(what)).length).catch(() => 0);
   ps("-Title", "Maya", "-Body", `${MARK} burst a`);
   ps("-Title", "Maya", "-Body", `${MARK} burst b`);
-  say(await until(3000, "burst", async () => (await alerts("burst b")).length).catch(() => false), "one right after another shows too");
+  say((await told("burst a")) === 1 && (await told("burst b")) === 1, "one right after another: both, once each");
+  ps("-Title", "Maya", "-Body", `${MARK} tag a`, "-Tag", "chat");
+  say(await told("tag a"), "one with a tag shows");
+  ps("-Title", "Maya", "-Body", `${MARK} tag b`, "-Tag", "chat");
+  say(await told("tag b"), "and so does the one that takes its place");
+  ps("-Title", "Maya", "-Body", `${MARK} old layout`, "-Layout", "old");
+  say(await told("old layout"), "an older app's layout can be read");
+  // An app Windows was never told about. Windows may refuse it altogether.
+  ps("-Title", "Maya", "-Body", `${MARK} stranger`, "-App", "Aru.Test.Stranger");
+  console.log(`      an app Windows doesn't know: ${(await told("stranger")) ? "shown" : "not shown"}`);
+  await website(alerts);
+  const system = (await call("notifs_state")).apps.filter((a) => a.system);
+  say(system.every((a) => !a.shown), `Windows' own notices start hidden (${system.map((a) => a.name).join(", ") || "none here"})`);
 
   ps("-Dnd", "on");
   say(!(await send()), "Do not disturb: nothing shows");
   const quiet = await call("notifs_state");
   say(quiet.quiet && quiet.items[0]?.body === `${MARK} ${n}`, "but it waits in the list");
+  // Someone who keeps Do not disturb on reads everything in the list.
+  const before = quiet.items.length;
+  for (const x of ["a", "b", "c"]) ps("-Title", "Maya", "-Body", `${MARK} quiet ${x}`);
+  const listed = await until(5000, "quiet list", async () => {
+    const { items } = await call("notifs_state");
+    return items.length === before + 3 && ["c", "b", "a"].every((x, i) => items[i].body === `${MARK} quiet ${x}`);
+  }).catch(() => false);
+  say(listed && !(await alerts(`${MARK} quiet`)).length, "several during Do not disturb: all in the list, newest first, none on the notch");
   ps("-Dnd", "off");
   say(await send(), "Do not disturb off: they show again");
 

@@ -1,9 +1,12 @@
 # Sends a notification, or switches Do not disturb, for notifications_smoke.mjs.
 #   toast.ps1 -Title "Maya" -Body "Hello"
+#   toast.ps1 -Title "Maya" -Body "Second" -Tag chat   (replaces the last with that tag)
+#   toast.ps1 -Title "Maya" -Body "Hello" -Layout old   (the layout of Windows 8)
+#   toast.ps1 -Title "Maya" -Body "Hello" -App Some.Id  (as another app)
 #   toast.ps1 -Dnd on|off
 # There is no public way to switch Do not disturb, so this uses the interface
 # Windows' own settings use. For tests only: Aru never does this.
-param([string]$Title, [string]$Body, [ValidateSet("", "on", "off")][string]$Dnd = "")
+param([string]$Title, [string]$Body, [string]$Tag, [ValidateSet("", "old")][string]$Layout = "", [string]$App = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe", [ValidateSet("", "on", "off")][string]$Dnd = "")
 $ErrorActionPreference = "Stop"
 if ($Dnd) {
   Add-Type @"
@@ -20,7 +23,8 @@ if ($Title) {
   [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]
   $x = New-Object Windows.Data.Xml.Dom.XmlDocument
   $esc = { param($s) [Security.SecurityElement]::Escape($s) }
-  $x.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$(& $esc $Title)</text><text>$(& $esc $Body)</text></binding></visual></toast>")
-  $app = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
-  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show((New-Object Windows.UI.Notifications.ToastNotification $x))
+  $x.LoadXml("<toast><visual><binding template='$(if ($Layout) { 'ToastText02' } else { 'ToastGeneric' })'><text id='1'>$(& $esc $Title)</text><text id='2'>$(& $esc $Body)</text></binding></visual></toast>")
+  $toast = New-Object Windows.UI.Notifications.ToastNotification $x
+  if ($Tag) { $toast.Tag = $Tag }
+  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($App).Show($toast)
 }

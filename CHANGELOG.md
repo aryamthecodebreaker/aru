@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **App notifications misses less and looks better.** When several arrive together each gets its turn instead of only the last, and ones that come in during a meeting alert, a timer or a full-screen app show afterwards. A chat's next message shows even when it replaces the one before. The pop-up and the panel show each app's own icon, the panel groups by app, and **Hide app** is one click away.
+- Windows' own notices, such as battery and storage tips, no longer show on the notch unless you pick them in **Choose apps**.
+
 ## [0.3.24](docs/releases/v0.3.24.md)
 
 - **Always allow** is no longer offered for rules that would let Claude run anything, such as every command that starts with `uv run`, `npm exec`, `docker exec` or `ssh` and a computer's name. Allow once still works for those. A rule you already agreed to stays until you remove it with `/permissions`.
