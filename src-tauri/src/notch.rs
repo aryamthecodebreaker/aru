@@ -1416,6 +1416,13 @@ pub fn start_hover_loop(app: AppHandle) {
                 }
                 let moved = last_cur.is_none_or(|(x, y)| (x - cur.x).abs() + (y - cur.y).abs() >= 1.0);
                 last_cur = Some((cur.x, cur.y));
+                // Somebody is back. Don't wait for the next idle check: a press
+                // that comes before a look at the pill would go through it.
+                if moved && resting {
+                    resting = false;
+                    last_rest = Instant::now();
+                    let _ = app.emit_to(LABEL, "notch:resting", false);
+                }
                 if st.reset.swap(false, Ordering::SeqCst) {
                     inside = false;
                     nudging = false;
