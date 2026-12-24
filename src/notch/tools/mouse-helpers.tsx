@@ -1,4 +1,4 @@
-import { Crosshair, Expand, EyeOff, Locate, Lock, MousePointer2, MousePointerClick, Navigation, type LucideIcon } from "lucide-react";
+import { Crosshair, Expand, EyeOff, Locate, LocateFixed, Lock, MousePointer2, MousePointerClick, Navigation, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSettings } from "../../lib/hooks";
 import { IS_MAC } from "../../lib/platform";
@@ -42,6 +42,8 @@ function MouseScreen({ fail }: ToolCtx) {
     on: s[`tool.mouse-helpers.${id}`] === "1",
     onChange: (v: boolean) => void set(`tool.mouse-helpers.${id}`, v ? "1" : "0").catch(fail),
   });
+  const finds = saved("find").on;
+  const ctrl = IS_MAC ? "Control" : "Ctrl";
   const tryIt = (action: string) => (
     <button className="btn ghost sm" onClick={() => void run(action)}>
       Try it
@@ -51,7 +53,20 @@ function MouseScreen({ fail }: ToolCtx) {
     <div className="sk">
       <div className="sk-cols">
         <Helper icon={Locate} name="Find my pointer" {...saved("find")} action={tryIt("spotlight")}>
-          Tap {IS_MAC ? "Control" : "Ctrl"} twice to dim the screen around it.
+          Tap {ctrl} twice to dim the screen around it.
+        </Helper>
+        <Helper
+          icon={LocateFixed}
+          name="Ring follows the pointer"
+          on={finds && saved("follow").on}
+          onChange={(v) => {
+            // It starts from Find my pointer, so that has to be on too.
+            if (v && !finds) saved("find").onChange(true);
+            saved("follow").onChange(v);
+          }}
+          action={tryIt("follow")}
+        >
+          Tap {ctrl} twice, then Shift. Shift, Esc or {ctrl} twice ends it.
         </Helper>
         <Helper icon={Expand} name="Wrap around the edges" {...saved("wrap")}>
           Push past the left edge to come back on the right.
@@ -89,6 +104,6 @@ export const tool: ToolDef = {
   group: "Keys",
   platforms: ["windows", "mac"],
   status: "ready",
-  words: ["locate pointer", "find my mouse", "crosshairs", "highlighter", "cursor", "click rings", "jump", "wrap", "click lock", "hide cursor"],
+  words: ["locate pointer", "find my mouse", "follow", "ring", "highlight pointer", "crosshairs", "highlighter", "cursor", "click rings", "jump", "wrap", "click lock", "hide cursor"],
   Comp: MouseScreen,
 };

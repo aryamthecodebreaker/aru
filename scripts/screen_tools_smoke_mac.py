@@ -52,6 +52,7 @@ print(f"screen {W}x{H} points")
 SRC = cg.CGEventSourceCreate(1)
 CTRL, ALT = 0x40000, 0x80000
 CTRL_KEY, ALT_KEY = 59, 58
+SHIFT, SHIFT_KEY = 0x20000, 56
 KEY = {"L": 37, "Z": 6, "X": 7, "H": 4, "J": 38}
 
 
@@ -174,7 +175,7 @@ aru.kill()
 aru.wait()
 time.sleep(2)
 db = sqlite3.connect(os.path.join(DATA, "aru.db"))
-for k in ["tool.mouse-helpers.find", "tool.mouse-helpers.wrap"]:
+for k in ["tool.mouse-helpers.find", "tool.mouse-helpers.follow", "tool.mouse-helpers.wrap"]:
     db.execute("INSERT INTO settings(key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = '1'", (k,))
 db.commit()
 db.close()
@@ -243,6 +244,28 @@ try:
     shot("spotlight")
     gone = wait(lambda: not overlay_visible(), 6, "spotlight to end")
     check("find my pointer (Control twice)", ok and gone)
+
+    # Control twice, then Shift: the ring stays until Esc.
+    ok = False
+    for attempt in range(4):
+        time.sleep(0.6)
+        ctrl_tap()
+        time.sleep(0.1)
+        ctrl_tap()
+        time.sleep(0.4)
+        press(SHIFT_KEY, True, SHIFT)
+        time.sleep(0.04)
+        press(SHIFT_KEY, False, 0)
+        time.sleep(2.6)  # longer than the flash lasts
+        ok = overlay_visible()
+        if ok:
+            print(f"  ring on try {attempt + 1}")
+            break
+    move(W / 3, H / 3)
+    time.sleep(0.5)
+    shot("ring-follows")
+    key(53)  # Esc
+    check("the ring stays on the pointer until Esc", ok and wait(lambda: not overlay_visible(), 5, "ring to end"))
 
     move(W / 2, H / 2)
     shortcut("J")

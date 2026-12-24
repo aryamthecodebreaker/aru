@@ -53,6 +53,8 @@ export type PanelProps = { go: (id: string) => void; pickColor: () => void; pick
 export type PanelDef = {
   id: string;
   title: string;
+  /** For the small tiles in Apps and More, when the title is too long. */
+  short?: string;
   icon: LucideIcon;
   Comp: FC<PanelProps>;
   /** Guide words for the header: the span the panel is showing. Left out when
@@ -70,7 +72,7 @@ const ALL_PANELS: PanelDef[] = [
   { id: "home", title: "Home", icon: House, Comp: HomePanel, guide: short },
   // Next to Home on purpose: News is opt-in, and this is where it's found.
   { id: "news", title: "News", icon: Newspaper, Comp: NewsPanel, guide: () => "Your own sources" },
-  { id: "notifs", title: "App notifications", icon: BellRing, Comp: NotifsPanel, windowsOnly: true },
+  { id: "notifs", title: "App notifications", short: "Notifications", icon: BellRing, Comp: NotifsPanel, windowsOnly: true },
   { id: "agents", title: "Agents", icon: Bot, Comp: AgentsPanel, guide: () => "Live sessions" },
   { id: "media", title: "Now playing", icon: Music, Comp: MediaPanel },
   { id: "volume", title: "Volume", icon: Volume2, Comp: VolumePanel },

@@ -80,6 +80,28 @@ html.overlay #root {
   }
 }
 
+/* the ring that follows the pointer */
+.ovl-follow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+}
+.ovl-follow .ovl-spot-ring {
+  /* There's no dimmed screen behind it: dark edges keep it clear on white. */
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.45),
+    0 0 24px rgba(255, 178, 63, 0.6);
+  /* 20 steps a second look the same and cost a third of the drawing. */
+  animation-timing-function: steps(18);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ovl-follow .ovl-spot-ring {
+    animation: none !important;
+  }
+}
+
 /* crosshairs */
 .ovl-cross {
   position: absolute;

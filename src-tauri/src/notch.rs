@@ -79,6 +79,9 @@ pub struct NotchState {
     pub panel: Mutex<String>,
     /// The shortcut sheet holds the board open while the Windows key is down.
     pub held: AtomicBool,
+    /// An icon is being carried along the bottom row: the board stays open
+    /// wherever the pointer goes until the button is let go.
+    pub arranging: AtomicBool,
     /// Tells the hover loop to forget whether the pointer was inside.
     pub reset: AtomicBool,
     /// The window that had the keyboard before the command bar took it.
@@ -111,6 +114,7 @@ impl Default for NotchState {
             drag: Mutex::new(None),
             command: AtomicBool::new(false),
             held: AtomicBool::new(false),
+            arranging: AtomicBool::new(false),
             ack_wait: Mutex::new(None),
             answered: AtomicBool::new(false),
             panel: Mutex::default(),
@@ -316,7 +320,7 @@ fn keep_out_of_alt_tab(_w: &WebviewWindow) {}
 /// Bring the notch to the front of the always-on-top band. Numa's notch is
 /// topmost too; whichever was raised last draws on top where they overlap.
 #[cfg(windows)]
-fn raise(w: &WebviewWindow) {
+pub(crate) fn raise(w: &WebviewWindow) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         SetWindowPos, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
@@ -400,7 +404,7 @@ mod lift {
 }
 
 #[cfg(target_os = "macos")]
-fn raise(w: &WebviewWindow) {
+pub(crate) fn raise(w: &WebviewWindow) {
     let w2 = w.clone();
     let _ = w.run_on_main_thread(move || {
         let Ok(ptr) = w2.ns_window() else { return };
@@ -414,7 +418,7 @@ fn raise(w: &WebviewWindow) {
 }
 
 #[cfg(target_os = "linux")]
-fn raise(w: &WebviewWindow) {
+pub(crate) fn raise(w: &WebviewWindow) {
     let w2 = w.clone();
     let _ = w.run_on_main_thread(move || {
         use gtk::prelude::WidgetExt;
@@ -425,7 +429,7 @@ fn raise(w: &WebviewWindow) {
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn raise(_w: &WebviewWindow) {}
+pub(crate) fn raise(_w: &WebviewWindow) {}
 
 /// Let clicks fall through to the windows below. On Linux the pill itself
 /// keeps taking the pointer: on Wayland desktops Aru only learns where the
@@ -1406,6 +1410,10 @@ pub fn start_hover_loop(app: AppHandle) {
                 let down = primary_button_down();
                 let pressed = outside_press(down, was_down);
                 was_down = down;
+                if !down {
+                    // Let go (or the page never said so): leaving counts again.
+                    st.arranging.store(false, Ordering::SeqCst);
+                }
                 let moved = last_cur.is_none_or(|(x, y)| (x - cur.x).abs() + (y - cur.y).abs() >= 1.0);
                 last_cur = Some((cur.x, cur.y));
                 if st.reset.swap(false, Ordering::SeqCst) {
@@ -1540,6 +1548,8 @@ pub fn start_hover_loop(app: AppHandle) {
                             emit_hover(&app, false);
                         }
                     }
+                } else if st.arranging.load(Ordering::SeqCst) {
+                    left_at = None;
                 } else {
                     let t = *left_at.get_or_insert(now);
                     if t.elapsed() >= Duration::from_millis(280) {

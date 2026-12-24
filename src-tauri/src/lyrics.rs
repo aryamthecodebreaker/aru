@@ -6,7 +6,7 @@
 //! is sent is its title, artist and length. Answers are kept in memory for
 //! the last few songs, never on disk.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
@@ -29,6 +29,12 @@ const KEEP: usize = 30;
 const SONG_SECS: std::ops::RangeInclusive<f64> = 30.0..=900.0;
 /// Timed lines only fit a recording of the same length.
 const SAME_LENGTH_SECS: f64 = 3.0;
+/// Spotify can give a length short of the recording: 185.95 s for a song of
+/// 191 s (24 Dec 2026). Most likely that is crossfade, which overlaps songs
+/// by up to 12 s.
+const CROSSFADE_SECS: f64 = 12.0;
+/// Two versions whose lines come this close together tell the same timing.
+const SAME_TIMING_SECS: f64 = 1.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -57,6 +63,7 @@ pub struct Lyrics {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Record {
+    id: Option<i64>,
     track_name: Option<String>,
     artist_name: Option<String>,
     duration: Option<f64>,
@@ -71,6 +78,8 @@ struct Query {
     title: String,
     artist: String,
     secs: Option<f64>,
+    /// How much longer than `secs` the recording may really be.
+    cut: f64,
 }
 
 // ------------------------------------------------------------------ names
@@ -110,7 +119,7 @@ fn query(np: &NowPlaying) -> Option<Query> {
             (artist, title) = (a, t);
         }
     }
-    (!artist.is_empty() && !title.is_empty()).then_some(Query { title, artist, secs: np.duration_s })
+    (!artist.is_empty() && !title.is_empty()).then_some(Query { title, artist, secs: np.duration_s, cut: if np.app == "Spotify" { CROSSFADE_SECS } else { 0.0 } })
 }
 
 // ---------------------------------------------------------------- answers
@@ -125,23 +134,74 @@ fn untimed(lrc: &str) -> String {
     TAGS.replace_all(lrc, "").trim().to_string()
 }
 
-fn same_length(r: &Record, q: &Query) -> bool {
-    match (r.duration, q.secs) {
-        (Some(a), Some(b)) => (a - b).abs() <= SAME_LENGTH_SECS,
-        // No length to compare: trust the name.
-        _ => true,
-    }
+/// Seconds the record is longer than the player says; None when either is
+/// silent about it (then the name is trusted).
+fn longer(r: &Record, q: &Query) -> Option<f64> {
+    Some(r.duration? - q.secs?)
 }
 
+fn same_length(r: &Record, q: &Query) -> bool {
+    longer(r, q).is_none_or(|d| d.abs() <= SAME_LENGTH_SECS)
+}
+
+/// Whether the times in `r` can be right for what's playing.
+fn could_fit(r: &Record, q: &Query) -> bool {
+    longer(r, q).is_none_or(|d| (-SAME_LENGTH_SECS..=q.cut + SAME_LENGTH_SECS).contains(&d))
+}
+
+type Found = (Status, Option<String>, Option<String>);
+
 /// A record as (status, timed, plain); None when it has nothing to show.
-fn usable(r: &Record, q: &Query) -> Option<(Status, Option<String>, Option<String>)> {
+fn usable(r: &Record, timed: bool) -> Option<Found> {
     let synced = text(&r.synced_lyrics);
     let plain = text(&r.plain_lyrics).or_else(|| synced.as_deref().map(untimed).filter(|t| !t.is_empty()));
-    let synced = synced.filter(|_| same_length(r, q));
+    let synced = synced.filter(|_| timed);
     match (&synced, &plain) {
         (None, None) => r.instrumental.then_some((Status::Instrumental, None, None)),
         _ => Some((Status::Found, synced, plain)),
     }
+}
+
+/// When each line is first sung, by its words. Only used to compare versions.
+fn sung_at(lrc: &str) -> HashMap<String, f64> {
+    static LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\](?:\s*\[[^\]]*\])*(.*)$").unwrap());
+    static OFFSET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?im)^\s*\[offset:\s*([+-]?\d+)\s*\]").unwrap());
+    let offset = OFFSET.captures(lrc).and_then(|c| c[1].parse::<f64>().ok()).unwrap_or(0.0) / 1000.0;
+    let mut out = HashMap::new();
+    for c in lrc.lines().filter_map(|l| LINE.captures(l)) {
+        let words = plain_name(&c[3]);
+        let (Ok(m), Ok(s)) = (c[1].parse::<f64>(), c[2].replace(':', ".").parse::<f64>()) else { continue };
+        if !words.is_empty() {
+            out.entry(words).or_insert(m * 60.0 + s - offset);
+        }
+    }
+    out
+}
+
+/// How many seconds later `b` sings the same lines than `a` (the middle
+/// one); None when they share too few lines to say.
+fn shift(a: &HashMap<String, f64>, b: &HashMap<String, f64>) -> Option<f64> {
+    let mut by: Vec<f64> = a.iter().filter_map(|(w, t)| Some(b.get(w)? - t)).collect();
+    by.sort_by(f64::total_cmp);
+    (by.len() >= 3).then(|| by[by.len() / 2])
+}
+
+/// The version whose timing most others share. One badly timed version of
+/// the right length used to be enough to put every line seconds ahead of the
+/// voice ("High Hopes", 24 Dec 2026). None when nothing timed can fit, or
+/// when versions of another length say something else and it isn't clear who
+/// is right: then the words are shown without times.
+fn agreed<'a>(list: &[&'a Record], q: &Query) -> Option<&'a Record> {
+    let timed: Vec<_> = list.iter().filter(|r| could_fit(r, q)).filter_map(|r| Some((*r, sung_at(r.synced_lyrics.as_deref()?)))).filter(|(_, t)| !t.is_empty()).collect();
+    let votes: Vec<usize> = timed.iter().map(|(_, a)| timed.iter().filter(|(_, b)| shift(a, b).is_some_and(|d| d.abs() <= SAME_TIMING_SECS)).count().max(1)).collect();
+    // The first of the most agreed: the list starts with the best match.
+    let win = (0..timed.len()).rev().max_by_key(|i| votes[*i])?;
+    let (record, times) = &timed[win];
+    let near = same_length(record, q);
+    let against = (0..timed.len()).filter(|i| same_length(timed[*i].0, q) != near && shift(times, &timed[*i].1).is_none_or(|d| d.abs() > SAME_TIMING_SECS)).map(|i| votes[i]).max().unwrap_or(0);
+    // Another length needs a clearer majority than the length being played.
+    let sure = if near { votes[win] > against } else { votes[win] >= 2 && votes[win] >= 3 * against };
+    sure.then_some(*record)
 }
 
 /// Whether `artist` (as `plain_name` gives it) is one of the names in
@@ -157,26 +217,27 @@ fn credits(credit: &str, artist: &str) -> bool {
     })
 }
 
-/// The best of a search: the same song by the same artist, timed before
-/// plain, then the nearest length. A search also returns other people's
-/// songs with similar names; those are never shown.
-fn best<'a>(list: &'a [Record], q: &Query) -> Option<&'a Record> {
+/// What to show from LRCLIB's exact match and its search: agreed times if
+/// there are any, else plain words, nearest length first. A search also
+/// returns other people's songs with similar names; those are never shown.
+fn choose(exact: Option<&Record>, search: &[Record], q: &Query) -> Option<Found> {
     let (title, artist) = (plain_name(&q.title), plain_name(MORE_ARTISTS.replace(&q.artist, "").as_ref()));
-    if title.is_empty() || artist.is_empty() {
-        return None;
-    }
-    let off = |r: &Record| match (r.duration, q.secs) {
-        (Some(a), Some(b)) => (a - b).abs(),
-        _ => 0.0,
-    };
-    list.iter()
+    let mut list: Vec<&Record> = search
+        .iter()
         .filter(|r| {
             let t = plain_name(&EXTRAS.replace_all(r.track_name.as_deref().unwrap_or(""), ""));
-            t == title && credits(r.artist_name.as_deref().unwrap_or(""), &artist)
+            !title.is_empty() && !artist.is_empty() && t == title && credits(r.artist_name.as_deref().unwrap_or(""), &artist)
         })
-        .filter_map(|r| usable(r, q).map(|u| (r, u.1.is_none())))
-        .min_by(|(a, x), (b, y)| x.cmp(y).then(off(a).total_cmp(&off(b))))
-        .map(|(r, _)| r)
+        // The same record again would vote twice.
+        .filter(|r| exact.is_none_or(|e| e.id.is_none() || e.id != r.id))
+        .collect();
+    let off = |r: &Record| longer(r, q).map_or(0.0, f64::abs);
+    list.sort_by(|a, b| off(a).total_cmp(&off(b)));
+    list.splice(0..0, exact);
+    if let Some(r) = agreed(&list, q) {
+        return usable(r, true);
+    }
+    list.iter().find_map(|r| usable(r, false))
 }
 
 // ---------------------------------------------------------------- network
@@ -218,19 +279,27 @@ async fn get<T: serde::de::DeserializeOwned>(http: &reqwest::Client, path: &str,
     }
 }
 
-/// The exact song first; if LRCLIB doesn't have it under these names, one
-/// search with only the first artist.
-async fn look_up(http: &reqwest::Client, q: &Query) -> Result<Option<(Status, Option<String>, Option<String>)>, String> {
+/// Asks for the exact song, and for every version of it to check the times
+/// against. One of the two answers is enough to show something.
+async fn look_up(http: &reqwest::Client, q: &Query) -> Result<Option<Found>, String> {
     let mut params = vec![("track_name", q.title.clone()), ("artist_name", q.artist.clone())];
     if let Some(d) = q.secs {
         params.push(("duration", format!("{}", d.round())));
     }
-    if let Some(found) = get::<Record>(http, "get", &params).await?.and_then(|r| usable(&r, q)) {
-        return Ok(Some(found));
-    }
     let first = MORE_ARTISTS.replace(&q.artist, "").to_string();
-    let list: Vec<Record> = get(http, "search", &[("track_name", q.title.clone()), ("artist_name", first)]).await?.unwrap_or_default();
-    Ok(best(&list, q).and_then(|r| usable(r, q)))
+    let all = [("track_name", q.title.clone()), ("artist_name", first)];
+    let (exact, search) = tokio::join!(get::<Record>(http, "get", &params), get::<Vec<Record>>(http, "search", &all));
+    let (exact, search, failed) = match (exact, search) {
+        (Err(e), Err(_)) => return Err(e),
+        (Ok(x), Ok(s)) => (x, s.unwrap_or_default(), None),
+        (Ok(x), Err(e)) => (x, vec![], Some(e)),
+        (Err(e), Ok(s)) => (None, s.unwrap_or_default(), Some(e)),
+    };
+    match (choose(exact.as_ref(), &search, q), failed) {
+        // Half an answer with nothing in it isn't "LRCLIB doesn't have it".
+        (None, Some(e)) => Err(e),
+        (found, _) => Ok(found),
+    }
 }
 
 // ---------------------------------------------------------------- command
@@ -304,12 +373,30 @@ mod tests {
         assert!(query(&NowPlaying { duration_s: None, ..np("VLC", "Paper Boats", "Lumen Tide", 0.0) }).is_some(), "length unknown");
     }
 
+    /// Made-up words, one line every 2.5 s from `start`.
+    fn at(start: f64) -> String {
+        ["one", "two", "three", "four", "five"].iter().enumerate().map(|(i, w)| format!("[00:{:05.2}] {w}\n", start + i as f64 * 2.5)).collect()
+    }
+
+    fn timed(secs: f64, start: f64) -> Record {
+        Record { synced_lyrics: Some(at(start)), ..rec("Paper Boats", "Lumen Tide", secs, false) }
+    }
+
+    /// When the first line of what's shown is sung; None for plain words.
+    fn starts(exact: Option<&Record>, search: &[Record], q: &Query) -> Option<f64> {
+        choose(exact, search, q).unwrap().1.map(|t| sung_at(&t)["one"])
+    }
+
+    fn song(app: &str, secs: f64) -> Query {
+        query(&np(app, "Paper Boats", "Lumen Tide", secs)).unwrap()
+    }
+
     fn rec(track: &str, artist: &str, secs: f64, synced: bool) -> Record {
         Record {
             track_name: Some(track.into()),
             artist_name: Some(artist.into()),
             duration: Some(secs),
-            synced_lyrics: synced.then(|| "[00:01.00] one\n[00:02.00] two".into()),
+            synced_lyrics: synced.then(|| at(1.0)),
             plain_lyrics: Some("one\ntwo".into()),
             ..Default::default()
         }
@@ -317,25 +404,57 @@ mod tests {
 
     #[test]
     fn a_search_never_shows_someone_elses_song() {
-        let q = Query { title: "Paper Boats".into(), artist: "Lumen Tide, Ana".into(), secs: Some(200.0) };
-        assert!(best(&[rec("Paper Boats", "Other Band", 200.0, true), rec("Paper Planes", "Lumen Tide", 200.0, true)], &q).is_none());
+        let q = Query { artist: "Lumen Tide, Ana".into(), ..song("VLC", 200.0) };
+        assert!(choose(None, &[rec("Paper Boats", "Other Band", 200.0, true), rec("Paper Planes", "Lumen Tide", 200.0, true)], &q).is_none());
         let short = Query { artist: "Ash".into(), ..q.clone() };
-        assert!(best(&[rec("Paper Boats", "Johnny Cash", 200.0, true)], &short).is_none(), "part of another name");
+        assert!(choose(None, &[rec("Paper Boats", "Johnny Cash", 200.0, true)], &short).is_none(), "part of another name");
         for same in ["Ash", "Ana & Ash", "A.S.H.", "ash feat. Ana"] {
-            assert!(best(&[rec("Paper Boats", same, 200.0, true)], &short).is_some(), "{same}");
+            assert!(choose(None, &[rec("Paper Boats", same, 200.0, true)], &short).is_some(), "{same}");
         }
-        let list = [rec("Paper Boats", "Lumen Tide", 200.0, false), rec("Paper boats (feat. Ana)", "Lumen Tide & Ana", 202.0, true), rec("Paper Boats", "Lumen Tide", 203.0, true)];
-        assert_eq!(best(&list, &q).unwrap().duration, Some(202.0), "timed first, then the nearest length");
+        let list = [rec("Paper Boats", "Lumen Tide", 200.0, false), rec("Paper boats (feat. Ana)", "Lumen Tide & Ana", 202.0, true)];
+        assert_eq!(starts(None, &list, &q), Some(1.0), "timed before plain");
     }
 
     #[test]
     fn times_are_dropped_for_another_length() {
-        let q = Query { title: "Paper Boats".into(), artist: "Lumen Tide".into(), secs: Some(200.0) };
+        let q = song("VLC", 200.0);
         let mut r = rec("Paper Boats", "Lumen Tide", 240.0, true);
         r.plain_lyrics = None;
-        assert_eq!(usable(&r, &q), Some((Status::Found, None, Some("one\ntwo".into()))));
-        assert_eq!(usable(&Record { instrumental: true, ..Default::default() }, &q), Some((Status::Instrumental, None, None)));
-        assert_eq!(usable(&Record::default(), &q), None);
+        assert_eq!(choose(Some(&r), &[], &q), Some((Status::Found, None, Some("one\ntwo\nthree\nfour\nfive".into()))));
+        assert_eq!(choose(Some(&Record { instrumental: true, ..Default::default() }), &[], &q), Some((Status::Instrumental, None, None)));
+        assert_eq!(choose(Some(&Record::default()), &[], &q), None);
+    }
+
+    /// 24 Dec 2026, "High Hopes" on Spotify: singing from about 9 s, a length
+    /// given 5 s short, and one version of that length timed 5 s early.
+    #[test]
+    fn one_early_version_loses_to_the_many() {
+        let early = timed(185.7, 3.68);
+        let others: Vec<Record> = [8.50, 8.52, 8.58, 8.58, 9.02, 9.07, 9.92, 10.29].iter().map(|t| timed(191.0, *t)).collect();
+        assert!(starts(Some(&early), &others, &song("Spotify", 185.947)).unwrap() > 8.4);
+        // A player whose lengths are right: another length has no say.
+        assert_eq!(starts(Some(&early), &others, &song("Apple Music", 185.947)), Some(3.68));
+        // One bad version among several of the right length.
+        let same: Vec<Record> = others.iter().map(|r| Record { duration: Some(186.0), ..r.clone() }).collect();
+        assert!(starts(Some(&early), &same, &song("Apple Music", 185.947)).unwrap() > 8.4);
+    }
+
+    #[test]
+    fn words_stand_still_when_versions_disagree_and_nobody_can_tell() {
+        let q = song("Spotify", 186.0);
+        assert_eq!(starts(Some(&timed(186.0, 3.7)), &[timed(191.0, 8.6), timed(191.0, 8.7)], &q), None);
+        assert_eq!(starts(None, &[timed(191.0, 8.6)], &q), None, "one version of another length is only a guess");
+        assert_eq!(starts(None, &[timed(191.0, 8.6), timed(191.0, 8.7)], &q), Some(8.6));
+        assert_eq!(starts(Some(&timed(186.0, 3.7)), &[], &q), Some(3.7), "nobody disagrees");
+        assert_eq!(starts(Some(&timed(186.0, 3.7)), &[timed(191.0, 4.0)], &q), Some(3.7), "a longer version that agrees");
+    }
+
+    #[test]
+    fn versions_are_compared_by_their_words() {
+        let credits = format!("[00:00.00] Written by nobody\n{}", at(5.0));
+        assert_eq!(shift(&sung_at(&at(5.0)), &sung_at(&credits)), Some(0.0), "a credit line isn't singing");
+        assert_eq!(shift(&sung_at(&at(5.0)), &sung_at("[00:01.00] else")), None);
+        assert_eq!(sung_at("[offset:+500]\n[01:02.50][01:09.00] one")["one"], 62.0);
     }
 
     #[test]
@@ -362,7 +481,13 @@ mod tests {
             assert_eq!(status, Status::Found);
             assert!(lines(&synced) > 10, "{title} should be timed");
         }
-        let none = Query { title: "Zzqx Not A Song 77123".into(), artist: "Nobody Zzqx".into(), secs: Some(200.0) };
+        // Sung from about 9 s; the version nearest Spotify's length says 3.7.
+        let q = query(&np("Spotify", "High Hopes", "Panic! At The Disco", 185.947)).unwrap();
+        let (_, synced, _) = look_up(&http, &q).await.unwrap().unwrap();
+        let first = sung_at(&synced.expect("High Hopes should be timed")).into_values().fold(f64::MAX, f64::min);
+        println!("High Hopes: first line at {first} s");
+        assert!((8.0..11.0).contains(&first));
+        let none = Query { title: "Zzqx Not A Song 77123".into(), artist: "Nobody Zzqx".into(), secs: Some(200.0), cut: 0.0 };
         assert_eq!(look_up(&http, &none).await.unwrap(), None);
     }
 }

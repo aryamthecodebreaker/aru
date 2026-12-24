@@ -39,7 +39,7 @@ Please don't run Prettier over the codebase: the style is long lines, and a refo
 
 | You want to… | Look in |
 |---|---|
-| Add a notch panel | `src/notch/panels/` (register it in `panels/index.tsx`) |
+| Add a notch panel | `src/notch/panels/` (register it in `panels/index.tsx`; it starts behind More, so leave `STARTER` in `dock.ts` alone) |
 | Add a pill ticker reading | `src/notch/ticker.ts` (pure, with tests) |
 | Add a Rust command | `src-tauri/src/commands.rs`, then `src/lib/api.ts`, then `dev/demo/mock.ts` |
 | Add an alert | `crate::notch::alert(app, kind, title, body, art)`; add the kind to `ALERTS` in `src/app/Settings.tsx` so it can be switched off |

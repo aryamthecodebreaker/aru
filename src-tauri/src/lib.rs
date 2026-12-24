@@ -525,6 +525,7 @@ pub fn run() {
             commands::notch_panel,
             commands::open_main,
             commands::notch_test_alert,
+            commands::notch_arranging,
             commands::notch_drag_start,
             commands::notch_open,
             commands::notch_typing,

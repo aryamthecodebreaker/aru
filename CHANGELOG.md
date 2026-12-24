@@ -7,7 +7,16 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Aru uses less of your processor and battery.** Moving text on the pill asks for one picture per step instead of two or three, and the rainbow turns a little slower. The song's bar in Now playing no longer redraws the notch 60 times a second.
 - With nobody at the computer for a minute, Aru looks at the pointer and for music less often, and the light for a waiting agent stays lit instead of breathing.
 - When Windows' battery saver is on, the pill holds still. Only text too long to fit keeps moving, so you can read it.
-- **Mail shows up sooner when Aru starts.** It signs in to Gmail while its windows are still opening, and only once for each account. Emails Gmail was too busy to hand over are asked for again instead of being left out.
+- **Mail lists no longer miss emails.** When Gmail was too busy to hand some over, Aru left them out without saying so. Now it asks for them again. It also signs in to Gmail while its windows are still opening, once for each account, so there is less to wait for at the start.
+
+## [0.3.27](docs/releases/v0.3.27.md)
+
+- **The yellow ring can stay on your pointer.** Tap Ctrl twice to find the pointer, then Shift, and the pulsing ring follows it across every screen. Shift, Esc or Ctrl twice ends it. Switch on **Ring follows the pointer** in Tools › Mouse helpers. Typing capitals doesn't end it, clicks go through it, and that Esc doesn't reach the app you're in.
+
+## [0.3.26](docs/releases/v0.3.26.md)
+
+- **A calmer row of icons along the bottom.** It holds the 13 panels most people open, bigger and further apart. Point at **More** and the rest rise up with their names, so every panel is still one click away. Drag any icon along the row, into More or out of it: the others glide apart to make room, and Esc puts it back. A row you already chose stays exactly as it is, and **Show every panel** in Apps brings all of them back.
+- **Lyrics with the wrong timing are caught.** Lyrics sites often hold several versions of a song. Aru now compares them and follows the timing most agree on, instead of trusting the one nearest in length, which could put every line seconds ahead of the voice. When it can't tell which is right, the words show without scrolling.
 
 ## [0.3.25](docs/releases/v0.3.25.md)
 

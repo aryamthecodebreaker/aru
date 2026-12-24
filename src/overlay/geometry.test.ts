@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { besidePointer, findEdges, rectOf, screenToImage, toGlobal, toLocal, viewOrigin } from "./geometry";
+import { besidePointer, findEdges, nearScreen, rectOf, screenToImage, toGlobal, toLocal, viewOrigin } from "./geometry";
 
 function img(w: number, h: number, paint: (x: number, y: number) => number) {
   const d = new Uint8ClampedArray(w * h * 4);
@@ -49,4 +49,15 @@ describe("coordinates", () => {
 it("keeps a label by the pointer on the screen", () => {
   expect(besidePointer({ x: 100, y: 100 }, 80, 30, 1920, 1080)).toEqual({ left: 116, top: 118 });
   expect(besidePointer({ x: 1900, y: 1070 }, 80, 30, 1920, 1080)).toEqual({ left: 1804, top: 1022 });
+});
+
+describe("nearScreen", () => {
+  it("draws the ring on both screens while it straddles their edge", () => {
+    const right = { x: 1920, y: 0, w: 2880, h: 1800, unit: 1.5 };
+    const left = { x: 0, y: 0, w: 1920, h: 1080, unit: 1 };
+    const near = (m: typeof left, x: number, y: number) => nearScreen(m, toLocal(m, x, y), 90);
+    expect([near(left, 1900, 500), near(right, 1900, 500)]).toEqual([true, true]);
+    expect([near(left, 1000, 500), near(right, 1000, 500)]).toEqual([true, false]);
+    expect([near(left, 4000, 500), near(right, 4000, 500)]).toEqual([false, true]);
+  });
 });

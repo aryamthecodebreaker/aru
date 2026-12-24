@@ -109,6 +109,43 @@ pub fn parse_shortcut(s: &str) -> Option<Shortcut> {
     (k.ctrl || k.alt || k.win).then_some(k)
 }
 
+/// Spots one press of a key with nothing else pressed meanwhile.
+#[derive(Default)]
+pub struct Tap {
+    down_at: Option<Instant>,
+    spoiled: bool,
+}
+
+impl Tap {
+    /// Nothing else is pressed with it, so a slow press is meant just as much.
+    const LONGEST: Duration = Duration::from_secs(1);
+
+    pub fn idle(&self) -> bool {
+        self.down_at.is_none()
+    }
+
+    /// Feed the key's state and whether any other key is held; true when a
+    /// tap ends.
+    pub fn feed(&mut self, down: bool, other: bool, now: Instant) -> bool {
+        match (self.down_at, down) {
+            (None, true) => {
+                self.down_at = Some(now);
+                self.spoiled = other;
+                false
+            }
+            (Some(_), true) => {
+                self.spoiled |= other;
+                false
+            }
+            (Some(at), false) => {
+                self.down_at = None;
+                !self.spoiled && !other && now.duration_since(at) <= Self::LONGEST
+            }
+            (None, false) => false,
+        }
+    }
+}
+
 /// Spots two quick taps of a key with nothing else pressed in between.
 #[derive(Default)]
 pub struct DoubleTap {
@@ -214,6 +251,27 @@ mod tests {
         // Past the smallest size the window stops; it doesn't slide along.
         assert_eq!(drag_edge(100, 500, true, 390, 120), (380, 120));
         assert_eq!(drag_edge(100, 500, false, -390, 120), (100, 120));
+    }
+
+    #[test]
+    fn one_tap_alone() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut t = Tap::default();
+        assert!(!t.feed(true, false, ms(0)));
+        assert!(t.feed(false, false, ms(90)));
+        assert!(t.idle() && !t.feed(false, false, ms(100)));
+        // A capital letter, also when Shift comes up before the letter does.
+        t.feed(true, false, ms(200));
+        t.feed(true, true, ms(240));
+        assert!(!t.feed(false, false, ms(280)));
+        t.feed(true, false, ms(400));
+        assert!(!t.feed(false, true, ms(440)));
+        // A slow press counts; holding it for something else doesn't.
+        t.feed(true, false, ms(600));
+        assert!(t.feed(false, false, ms(1300)));
+        t.feed(true, false, ms(2000));
+        assert!(!t.feed(false, false, ms(3200)));
     }
 
     #[test]
