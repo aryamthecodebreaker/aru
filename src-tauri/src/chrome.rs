@@ -41,6 +41,16 @@ pub fn profiles() -> Option<Vec<Profile>> {
     Some(list)
 }
 
+/// Where Chrome keeps one profile's own files.
+pub fn profile_dir(dir: &str) -> Option<PathBuf> {
+    Some(imp::user_data_dir()?.join(dir))
+}
+
+/// Chrome's program, when it's installed.
+pub fn binary() -> Option<PathBuf> {
+    imp::chrome_binary()
+}
+
 /// The signed-in account's picture Chrome keeps in the profile folder.
 fn picture(profile_dir: &Path) -> Option<String> {
     let path = profile_dir.join("Google Profile Picture.png");

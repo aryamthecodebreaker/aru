@@ -568,6 +568,23 @@ await scenario("tools-ranking", "w=notch", async (page) => {
   return "";
 });
 
+await check("tools-chrome-tabs", async (page) => {
+  await openBoard(page, "Tools");
+  await page.locator('[data-tool="chrome-tabs"]').click();
+  const sw = (name) => page.getByRole("switch", { name, exact: true });
+  const on = async (name) => (await sw(name).getAttribute("aria-checked")) === "true";
+  if (await on("All Gmails")) return "All Gmails is on while one is off";
+  await sw("All Gmails").click();
+  if (!(await on("All Gmails")) || !(await on("Side tabs for alex.photos.demo@gmail.com"))) return "All Gmails didn't turn every Gmail on";
+  if (await on("Side tabs for alex.studio@example.com")) return "All Gmails changed another account";
+  if ((await page.getByText("Moves when you next open it").count()) !== 1) return "the closed profile doesn't say it waits";
+  await sw("All other accounts").click();
+  await sw("Side tabs for Side projects").click();
+  if (await on("All other accounts")) return "the group stays on with one of it off";
+  await page.screenshot({ path: `${OUT}/chrome-tabs.png` });
+  return "";
+}, "w=notch", undefined, SYSTEMS.windows);
+
 await scenario("sound-fade-return", "w=notch", async (page) => {
   await openBoard(page, "Sounds");
   const fade = page.getByRole("group", { name: "Fade out after" }).getByText("30 min", { exact: true });

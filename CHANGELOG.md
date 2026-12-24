@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Chrome side tabs**, a new tool on Windows. It lists every Chrome profile by its Gmail with a switch that moves its tabs to the side or back on top, with one switch for all Gmails and one for your other accounts. Open windows change straight away; a closed profile changes when you next open it.
+
 ## [0.3.27](docs/releases/v0.3.27.md)
 
 - **The yellow ring can stay on your pointer.** Tap Ctrl twice to find the pointer, then Shift, and the pulsing ring follows it across every screen. Shift, Esc or Ctrl twice ends it. Switch on **Ring follows the pointer** in Tools › Mouse helpers. Typing capitals doesn't end it, clicks go through it, and that Esc doesn't reach the app you're in.
