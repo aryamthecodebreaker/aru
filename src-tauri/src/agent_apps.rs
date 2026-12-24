@@ -1,6 +1,7 @@
-//! Live sessions of Antigravity, T3 Code and ZCode, read only from the
-//! databases each app keeps on this PC. No API, no hooks, no network, and
-//! every database is opened read-only, so Aru never writes next to them.
+//! Live sessions of the agents that keep them in files of their own:
+//! Antigravity, T3 Code and ZCode here, Copilot CLI and OpenCode in modules
+//! of their own (`copilot`, `opencode`). No API, no network, and every
+//! database is opened read-only, so Aru never writes next to them.
 //!
 //! - **Antigravity**: one SQLite file per conversation in
 //!   `~/.gemini/antigravity/conversations/<id>.db` (the CLI:
@@ -17,8 +18,8 @@
 //!   (`running`, `completed`, `error`, `cancelled`) plus tool calls whose
 //!   `approval_status` is `requested`.
 //!
-//! The notch can't answer these apps' requests: "waiting" only says to go
-//! and answer it there.
+//! The notch can't answer the requests of the three read here: "waiting" only
+//! says to go and answer it there.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -29,6 +30,7 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::agents::{first_line, project_of, Agent};
 use crate::antigravity::{fields, int, sub};
+use crate::{copilot, opencode};
 
 pub const ANTIGRAVITY: &str = "antigravity";
 pub const T3CODE: &str = "t3code";
@@ -38,7 +40,7 @@ pub const ZCODE: &str = "zcode";
 const SHOW_DONE: i64 = 20 * 60;
 /// Working or waiting with no change for this long is a leftover from an
 /// app that was closed or crashed mid-turn: drop it.
-const STALE: i64 = 2 * 3600;
+pub(crate) const STALE: i64 = 2 * 3600;
 
 const PROMPT_MAX: usize = 80;
 
@@ -50,7 +52,7 @@ fn open(path: &Path) -> Option<Connection> {
 }
 
 /// Unix seconds of the newest write to a database or its write-ahead log.
-fn written(path: &Path) -> Option<i64> {
+pub(crate) fn written(path: &Path) -> Option<i64> {
     let m = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let wal = PathBuf::from(format!("{}-wal", path.display()));
     let t = [m(path), m(&wal)].into_iter().flatten().max()?;
@@ -58,7 +60,7 @@ fn written(path: &Path) -> Option<i64> {
 }
 
 /// Whether a session in `state`, last changed at `since`, still shows.
-fn shows(state: &str, since: i64, at: i64) -> bool {
+pub(crate) fn shows(state: &str, since: i64, at: i64) -> bool {
     let age = at - since;
     match state {
         "working" | "waiting" => age < STALE,
@@ -67,7 +69,7 @@ fn shows(state: &str, since: i64, at: i64) -> bool {
 }
 
 /// `(started, since)`: when the turn began and when its state last changed.
-fn agent(tool: &str, id: String, cwd: String, state: &str, prompt: Option<String>, note: Option<String>, (started, since): (i64, i64)) -> Agent {
+pub(crate) fn agent(tool: &str, id: String, cwd: String, state: &str, prompt: Option<String>, note: Option<String>, (started, since): (i64, i64)) -> Agent {
     let project = if cwd.is_empty() { name(tool).to_string() } else { project_of(&cwd) };
     Agent { id, tool: tool.into(), project, cwd, state: state.into(), prompt, note, started, since, updated: since, ..Agent::default() }
 }
@@ -78,19 +80,23 @@ pub fn name(tool: &str) -> &'static str {
         ANTIGRAVITY => "Antigravity",
         T3CODE => "T3 Code",
         ZCODE => "ZCode",
+        copilot::ID => "Copilot",
+        opencode::ID => "OpenCode",
+        "codex" => "Codex",
+        "claude" => "Claude",
         _ => "Agent",
     }
 }
 
-fn prompt(text: &str) -> Option<String> {
+pub(crate) fn prompt(text: &str) -> Option<String> {
     Some(first_line(text, PROMPT_MAX)).filter(|s| !s.is_empty())
 }
 
 /// Parsed sessions per database, kept until the file changes. Only the
 /// "still shows" filter runs again on every poll.
-type Cache = Mutex<Option<HashMap<PathBuf, (i64, Vec<Agent>)>>>;
+pub(crate) type Cache = Mutex<Option<HashMap<PathBuf, (i64, Vec<Agent>)>>>;
 
-fn cached(cache: &Cache, path: &Path, at: i64, read: impl FnOnce(&Connection) -> Vec<Agent>) -> Vec<Agent> {
+pub(crate) fn cached(cache: &Cache, path: &Path, at: i64, read: impl FnOnce(&Connection) -> Vec<Agent>) -> Vec<Agent> {
     let Some(stamp) = written(path) else { return vec![] };
     if at - stamp >= STALE {
         return vec![];
@@ -232,7 +238,7 @@ pub fn antigravity_live(home: &Path, at: i64) -> Vec<Agent> {
 
 // -------------------------------------------------------------------- T3 Code
 
-fn iso(t: &str) -> i64 {
+pub(crate) fn iso(t: &str) -> i64 {
     chrono::DateTime::parse_from_rfc3339(t).map(|d| d.timestamp()).unwrap_or(0)
 }
 
@@ -350,7 +356,7 @@ pub fn zcode_live(home: &Path, at: i64) -> Vec<Agent> {
     cached(&ZC, &home.join(".zcode").join("cli").join("db").join("db.sqlite"), at, zcode_read)
 }
 
-/// Every live session of these three apps, skipping the ones switched off.
+/// Every live session of these apps, skipping the ones switched off.
 pub fn live(at: i64, on: impl Fn(&str) -> bool) -> Vec<Agent> {
     let Some(home) = crate::antigravity::home() else { return vec![] };
     let mut out = Vec::new();
@@ -363,12 +369,59 @@ pub fn live(at: i64, on: impl Fn(&str) -> bool) -> Vec<Agent> {
     if on(ZCODE) {
         out.extend(zcode_live(&home, at));
     }
+    if on(copilot::ID) {
+        out.extend(copilot::live(at));
+    }
+    if on(opencode::ID) {
+        out.extend(opencode::live(&home, at));
+    }
     out.sort_by_key(|a| std::cmp::Reverse(a.updated));
     out
 }
 
+/// Write a file of Aru's own into another app's folder, whole or not at all.
+pub(crate) fn put_file(path: &Path, text: &str) -> Result<(), String> {
+    if std::fs::read_to_string(path).is_ok_and(|t| t == text) {
+        return Ok(());
+    }
+    let failed = |e: std::io::Error| format!("could not write {}: {e}", path.display());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(failed)?;
+    }
+    // Not a name the app would load while it's half written.
+    let tmp = path.with_extension("aru-tmp");
+    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        failed(e)
+    })
+}
+
+/// Take that file out again.
+pub(crate) fn remove_file(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("could not remove {}: {e}", path.display())),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::path::PathBuf;
+
+    pub fn temp_home(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("aru-apps-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+    pub fn now() -> i64 {
+        chrono::Utc::now().timestamp()
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::testing::{now, temp_home};
     use super::*;
 
     fn v(mut n: u64) -> Vec<u8> {
@@ -394,15 +447,6 @@ mod tests {
     }
     fn user_payload(text: &str) -> Vec<u8> {
         [int_f(1, 14), int_f(4, 3), msg_f(19, &[msg_f(2, text.as_bytes()), msg_f(3, &msg_f(1, text.as_bytes()))].concat())].concat()
-    }
-    fn temp_home(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("aru-apps-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-    fn now() -> i64 {
-        chrono::Utc::now().timestamp()
     }
 
     #[test]

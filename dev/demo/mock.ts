@@ -192,7 +192,7 @@ const TIMERS: any[] = [
 ];
 
 // Coding agents: mutable so the demo can play a permission request.
-let judge = { mode: "manual", session: null, cwd: null, history: [] };
+let judge = { mode: "manual", assist: false, session: null, cwd: null, history: [] };
 const AGENTS: any[] = [
   { id: "a1", tool: "claude", project: "website", cwd: "C:/code/website", state: "waiting", prompt: "Make the hero load faster", note: "Allow Bash?", started: S - 900, since: S - 8, updated: S - 8,
     ask: { id: 1, tool: "Bash", detail: "npm run build && npx lighthouse http://localhost:4173", full: "npm run build && npx lighthouse http://localhost:4173", at: S - 8, until: S + 600, can_answer: true, kind: "tool", questions: [], always: { scope: "project", rules: [{ what: "Any command that starts with", value: "npm run" }, { what: "Any command that starts with", value: "npx lighthouse" }] } }, place: "terminal" },
@@ -272,7 +272,7 @@ const responses: Record<string, (a: any) => unknown> = {
   judge_status: () => judge,
   judge_clear: () => { judge.history = []; return null; },
   judge_configure: (a) => {
-    judge = { ...judge, mode: a.mode, session: a.session, cwd: a.cwd };
+    judge = { ...judge, mode: a.mode, assist: a.mode === "auto" ? judge.assist : a.mode === "assisted", session: a.session, cwd: a.cwd };
     return null;
   },
   agents_list: () => AGENTS.map((a) => ({ ...a })),
@@ -288,6 +288,8 @@ const responses: Record<string, (a: any) => unknown> = {
   agents_answer_plan: (a) => { w.__aruAnswered = a; return demoAnswered(a.id, "working"); },
   agents_show: (a) => { w.__aruShown = a.id; return null; },
   codex_connect: () => { SETTINGS["agents.codex"] = "1"; void emit("settings:changed", ["agents.codex", "1"]); return null; },
+  agent_connect: (a: any) => { SETTINGS[`agents.${a.tool}`] = "1"; void emit("settings:changed", [`agents.${a.tool}`, "1"]); return null; },
+  agent_disconnect: (a: any) => { SETTINGS[`agents.${a.tool}`] = "0"; void emit("settings:changed", [`agents.${a.tool}`, "0"]); return null; },
   codex_disconnect: () => { SETTINGS["agents.codex"] = "0"; void emit("settings:changed", ["agents.codex", "0"]); return null; },
   agents_hand_off: (a) => {
     const ag = AGENTS.find((x) => x.ask?.id === a.id);
@@ -743,6 +745,27 @@ if (fixture === "questions") {
   ] } });
   Object.assign(AGENTS.find((x) => x.id === "a2"), { state: "waiting", note: "Read its plan", ask: { ...base, id: 12, tool: "ExitPlanMode", detail: "Test the money parser", kind: "plan", full: "# Test the money parser\n\n1. Collect one sample receipt per shop.\n2. Write a test for each amount, date and currency.\n3. Fix what the tests turn up, one shop at a time.\n4. Run the whole suite before finishing." } });
   Object.assign(AGENTS.find((x) => x.id === "a3"), { state: "waiting", note: "Allow Bash?", ask: { ...base, id: 13, tool: "Bash", detail: "npm publish --dry-run", full: "npm publish --dry-run", kind: "tool" } });
+}
+if (fixture === "more-agents") {
+  // P05: Copilot wants to change a file, OpenCode asks something it can only
+  // be told in its own window.
+  AGENTS.splice(0, AGENTS.length,
+    { id: "c1", tool: "copilot", project: "shop", cwd: "C:/code/shop", state: "waiting", prompt: "Fix the login page", note: "Allow Edit?", started: S - 90, since: S - 6, updated: S - 6, place: "window",
+      ask: { id: 21, tool: "Edit", detail: "C:/code/shop/login.ts", full: "C:/code/shop/login.ts\n\n@@ -12,3 +12,3 @@\n   const user = await find(email)\n-  if (user) return\n+  if (!user) return null\n   return session(user)", at: S - 6, until: S + 600, can_answer: true, kind: "tool", questions: [] } },
+    { id: "ses_1", tool: "opencode", project: "site", cwd: "C:/code/site", state: "waiting", prompt: "Add a footer", note: "Which links should it have?", started: S - 200, since: S - 20, updated: S - 20, ask: null, place: "window" },
+    { id: "ses_2", tool: "opencode", project: "api", cwd: "C:/code/api", state: "working", prompt: "Speed up the tests", note: null, started: S - 40, since: S - 40, updated: S - 2, ask: null },
+    { id: "c2", tool: "copilot", project: "docs", cwd: "C:/code/docs", state: "done", prompt: "Check the links", note: null, started: S - 700, since: S - 300, updated: S - 300, ask: null, place: "window" },
+  );
+}
+if (fixture === "claude-files") {
+  // P06: Claude Code isn't connected. Its sessions come from its own files.
+  AGENTS.splice(0, AGENTS.length,
+    { id: "s1", tool: "claude", project: "website", cwd: "C:/code/website", title: "Project thread", state: "working", prompt: "Write the release notes", note: null, started: S - 80, since: S - 80, updated: S - 80, ask: null, place: "app" },
+    { id: "s2", tool: "claude", project: "Chat", cwd: "C:/data/scratch-workspaces/1/2/scratch-2026-12-09-e4", title: "Plan the garden", state: "done", prompt: "Which plants like shade?", note: null, started: S - 700, since: S - 300, updated: S - 300, ask: null },
+    { id: "s3", tool: "claude", project: "shop", cwd: "C:/code/shop", title: null, state: "ready", prompt: null, note: null, started: S - 60, since: S - 60, updated: S - 60, ask: null, place: "terminal" },
+  );
+  const usage = responses.usage_snapshot(null);
+  responses.usage_snapshot = () => ({ ...usage, claude: null, claude_connected: false });
 }
 if (fixture === "collision") {
   // The review's case: agent A asks, a new song starts, agent B asks, then

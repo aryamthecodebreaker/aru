@@ -133,22 +133,95 @@ fn folder(pattern: &str) -> Option<String> {
 }
 
 /// Programs that run whatever they are given, or delete it. A rule for all
-/// uses of one would leave nothing to ask about.
+/// uses of one would leave nothing to ask about. Without version numbers:
+/// "python" is also "python3.12".
 const OPEN_ENDED: &[&str] = &[
-    "sh", "bash", "zsh", "dash", "fish", "ksh", "pwsh", "powershell", "cmd", "eval", "exec", "env", "xargs", "ssh", "python", "python3", "py", "node", "deno", "bun", "npx", "ruby", "perl",
-    "php", "rm", "del", "remove-item", "iex", "invoke-expression",
+    "sh", "bash", "zsh", "dash", "fish", "ksh", "pwsh", "powershell", "cmd", "eval", "exec", "python", "py", "node", "deno", "bun", "npx", "bunx", "uvx", "ruby", "perl", "php", "rm", "del",
+    "remove-item", "iex", "invoke-expression",
 ];
 /// Programs that run others with full rights.
 const ELEVATED: &[&str] = &["sudo", "su", "doas", "runas", "gsudo"];
+/// Commands that run the command written after them, and how many names (a
+/// computer, a container) come in between.
+const RUNNERS: &[(&[&str], usize)] = &[
+    (&["docker", "compose", "exec"], 1),
+    (&["docker", "compose", "run"], 1),
+    (&["docker", "exec"], 1),
+    (&["docker", "run"], 1),
+    (&["podman", "exec"], 1),
+    (&["podman", "run"], 1),
+    (&["kubectl", "exec"], 1),
+    (&["uv", "run"], 0),
+    (&["poetry", "run"], 0),
+    (&["pipx", "run"], 0),
+    (&["npm", "exec"], 0),
+    (&["pnpm", "exec"], 0),
+    (&["pnpm", "dlx"], 0),
+    (&["yarn", "exec"], 0),
+    (&["yarn", "dlx"], 0),
+    (&["bun", "x"], 0),
+    (&["deno", "run"], 0),
+    (&["ssh"], 1),
+    (&["env"], 0),
+    (&["xargs"], 0),
+    (&["timeout"], 0),
+    (&["nohup"], 0),
+    (&["nice"], 0),
+    (&["time"], 0),
+    (&["wsl"], 0),
+];
 
+/// "/usr/bin/Python3.12" and "python.exe" are both "python".
+fn program(word: &str) -> String {
+    let word = word.to_lowercase();
+    let name = word.rsplit(['/', '\\']).next().unwrap_or("");
+    name.strip_suffix(".exe").unwrap_or(name).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.').to_string()
+}
+
+/// Whether a rule for `command` would allow anything at all. `open`: for
+/// everything that starts with it, not just for it.
 fn runs_anything(command: &str, open: bool) -> bool {
-    let mut parts = command.split_whitespace();
-    let first = parts.next().unwrap_or("").to_lowercase();
-    let name = first.rsplit(['/', '\\']).next().unwrap_or("");
-    let name = name.strip_suffix(".exe").unwrap_or(name);
-    // A bare "sh" is the end of "curl ... | sh".
-    let whole = parts.next().is_none();
-    name.is_empty() || first.contains('*') || ELEVATED.contains(&name) || (OPEN_ENDED.contains(&name) && (whole || (open && command.split_whitespace().skip(1).all(|p| p.starts_with('-')))))
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let mut rest = &words[..];
+    // Each turn looks behind one runner: "env A=1 timeout 5 npm test".
+    loop {
+        rest = &rest[rest.iter().take_while(|w| is_assignment(w)).count()..];
+        let Some((first, args)) = rest.split_first() else { return true };
+        let name = program(first);
+        if name.is_empty() || first.contains('*') || ELEVATED.contains(&name.as_str()) {
+            return true;
+        }
+        let runner = RUNNERS.iter().find(|(r, _)| r[0] == name && args.starts_with(&r[1..]));
+        if runner.is_none() && OPEN_ENDED.contains(&name.as_str()) {
+            // A bare "sh" is the end of "curl ... | sh".
+            let option = |w: &&str| w.starts_with('-') || (name == "cmd" && w.starts_with('/'));
+            return args.is_empty() || (open && args.iter().all(option));
+        }
+        let Some((runner, names)) = runner else {
+            // All of "docker compose" takes in "docker compose exec".
+            return open && name == "docker" && matches!(args, [] | ["compose"]);
+        };
+        let given = &args[runner.len() - 1..];
+        rest = skip_options(given);
+        if *names > 0 {
+            rest = skip_options(rest.get(*names..).unwrap_or_default());
+        }
+        if rest.is_empty() {
+            // Nothing after it: open to any command. On its own it's fixed.
+            return open || given.is_empty();
+        }
+    }
+}
+
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+}
+
+/// Past a runner's own options, and the numbers and times that go with them:
+/// "-p 22", "-k 5s 10".
+fn skip_options<'a, 'b>(words: &'a [&'b str]) -> &'a [&'b str] {
+    let number = |w: &str| w.strip_suffix(['s', 'm', 'h', 'd']).unwrap_or(w).parse::<f64>().is_ok();
+    &words[words.iter().take_while(|w| w.starts_with('-') || number(w) || **w == "{}").count()..]
 }
 
 #[cfg(test)]
@@ -183,6 +256,16 @@ mod tests {
     fn never_offers_a_rule_that_allows_everything() {
         for c in ["sh", "bash *", "bash -c *", "/bin/sh", "python3:*", "sudo apt install jq", "rm -rf *", "*", "* --version", "powershell.exe *"] {
             assert_eq!(told(json!([{ "toolName": "Bash", "ruleContent": c }])), None, "{c}");
+        }
+        // Claude Code 2.1.357 suggested the first eight of these itself.
+        for c in [
+            "uv run *", "npm exec *", "pnpm dlx *", "docker run *", "docker exec *", "docker compose *", "kubectl exec *", "ssh box *", "ssh -p 22 box:*", "python3.12 *", "cmd /c *",
+            "env FOO=1 *", "FOO=1 *", "timeout 10 *", "timeout -k 5 10 *", "xargs rm *", "env FOO=1 sudo ls", "wsl -e *", "docker run --rm *", "npm exec -- *",
+        ] {
+            assert_eq!(told(json!([{ "toolName": "Bash", "ruleContent": c }])), None, "{c}");
+        }
+        for c in ["npm run *", "npx lighthouse *", "docker ps *", "docker compose ps *", "kubectl get *", "uv sync *", "uv run pytest *", "env FOO=1 make *", "timeout 10 npm test *", "ssh box uptime", "7z x *"] {
+            assert!(told(json!([{ "toolName": "Bash", "ruleContent": c }])).is_some(), "{c}");
         }
         assert_eq!(told(json!([{ "toolName": "Bash" }])), None);
         assert_eq!(told(json!([{ "toolName": "Edit" }])), None);

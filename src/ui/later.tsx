@@ -18,7 +18,8 @@ export function later<P extends object>(get: () => Promise<ComponentType<P>>): C
   function Later(props: P) {
     const [, setReady] = useState(Part !== null);
     useEffect(() => {
-      if (Part) return;
+      // It may have arrived since the draw above.
+      if (Part) return setReady(true);
       let here = true;
       load().then(() => here && setReady(true)).catch((e) => console.error(e));
       return () => {

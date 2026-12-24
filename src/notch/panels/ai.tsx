@@ -187,6 +187,8 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
           })}
         </ul>
       </div>}
+
+      {!quiet && <small className="faint">Activity counts what Claude Code saves on {THIS_COMPUTER}. Conversations in the cloud aren't included.</small>}
     </div>
   );
 }

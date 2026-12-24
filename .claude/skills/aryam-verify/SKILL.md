@@ -83,7 +83,7 @@ python3 scripts/verify/claude.py          # allow, deny, twins, judge-auto
 python3 scripts/verify/claude.py judge    # just one
 ```
 
-Real Codex: `agents-smoke.yml`. `ARU_EXE=/path/to/aru` points both scripts at another build.
+`linux-smoke.yml` runs this too. Real Codex and Copilot: `agents-smoke.yml`. `ARU_EXE=/path/to/aru` points both scripts at another build.
 
 **Windows and Mac** differ in fonts, windows and system readings, so the Linux
 app proves nothing about them. Use the workflows: `win-qa.yml` and `mac-qa.yml`

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CalEvent, Stats, Timer } from "../lib/api";
-import { admitAlert, agentsText, dwell, rotation, TICKER_KEYS, tickerItems, timerText, type TickerInput } from "./ticker";
+import { admitAlert, agentsText, dwell, rotation, TICKER_KEYS, tickerItems, timerText, waitsItsTurn, type TickerInput } from "./ticker";
 
 const now = new Date(2026, 11, 3, 14, 5).getTime();
 const stats: Stats = {
@@ -170,6 +170,12 @@ describe("a waiting agent stays reachable", () => {
     expect(admitAlert(meeting, notif, 0)).toBe(meeting);
     expect(admitAlert({ kind: "timer" }, notif, 0)).toEqual({ kind: "timer" });
     expect(admitAlert(song, notif, 0)).toBe(notif);
+    // So does a headset connecting, and it is told afterwards.
+    const [mouse, keyboard] = [{ kind: "device" }, { kind: "device" }];
+    for (const up of [ask, meeting, mouse]) expect(admitAlert(up, keyboard, 1)).toBe(up);
+    expect(admitAlert(meeting, song, 0)).toBe(meeting);
+    expect(admitAlert(mouse, meeting, 0)).toBe(meeting);
+    expect([mouse, song, notif].map(waitsItsTurn)).toEqual([true, false, false]);
   });
 
   it("the pill comes back to who needs you after every other reading", () => {

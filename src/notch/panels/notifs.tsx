@@ -1,9 +1,9 @@
 import { BellRing, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, errText } from "../../lib/api";
+import { api } from "../../lib/api";
 import { useNow } from "../../lib/hooks";
 import { ago } from "../../lib/news";
-import { NOTIF_WHY, useNotifs, type Notif } from "../../lib/notifs";
+import { NOTIF_TWICE, NOTIF_WHY, useNotifs, type Notif } from "../../lib/notifs";
 import { NotifApps } from "../../ui/NotifApps";
 import { Notice, Spinner } from "../../ui/controls";
 
@@ -30,12 +30,16 @@ export function NotifsPanel() {
     return (
       <div className="empty">
         <BellRing width={28} height={28} className="faint" />
-        <h3>Notifications are off</h3>
-        <p>See what your other apps tell you on the notch, from the apps you pick. Aru stays quiet while Do not disturb is on. What they say is never saved and never leaves this computer.</p>
-        {why && <Notice>{why}</Notice>}
+        <h3>See messages from your other apps here</h3>
+        <p>When an app like WhatsApp or Discord sends you a notification, Windows shows it in the corner of your screen. Turn this on to see it on the notch too, and to read the ones you missed here.</p>
+        {why ? (
+          <Notice>{why}</Notice>
+        ) : (
+          <p className="faint">You pick which apps show, and it stays quiet while Do not disturb is on. Your messages stay on this computer.</p>
+        )}
         {st.support !== "old" && (
           <button className="btn primary" disabled={busy} onClick={() => run(api.notifsSetOn(true))}>
-            Turn on notifications
+            {why ? "Try again" : "Turn on"}
           </button>
         )}
         {err && <Notice>{err}</Notice>}
@@ -45,7 +49,7 @@ export function NotifsPanel() {
   return (
     <div className="notifs">
       <div className="row">
-        <span className="faint grow">{choosing ? "Apps that may show on the notch" : st.quiet ? "Do not disturb is on, so nothing pops up. New ones wait here." : "Waiting in Windows' notification centre"}</span>
+        <span className="faint grow">{choosing ? "Click an app to show or hide its notifications" : st.quiet ? "Do not disturb is on in Windows, so nothing pops up. New ones are still listed here." : st.items.length ? "Click one to open its app" : ""}</span>
         {st.items.length > 0 && !choosing && (
           <button className="btn sm ghost" disabled={busy} onClick={() => run(api.notifsDismiss(st.items.map((i) => i.id)))}>
             Clear all
@@ -59,7 +63,19 @@ export function NotifsPanel() {
       {choosing ? (
         <>
           <NotifApps apps={st.apps} run={run} />
-          <p className="faint">New apps show until you switch them off. Windows still shows its own pop-ups: to see an app only here, turn off its banners in Windows Settings &gt; System &gt; Notifications.</p>
+          <p className="faint">{NOTIF_TWICE}</p>
+          <div className="row">
+            <button
+              className="btn sm"
+              disabled={busy}
+              onClick={() => {
+                setChoosing(false);
+                run(api.notifsSetOn(false));
+              }}
+            >
+              Turn off app notifications
+            </button>
+          </div>
         </>
       ) : st.items.length ? (
         <ul className="list">
@@ -68,7 +84,7 @@ export function NotifsPanel() {
           ))}
         </ul>
       ) : (
-        <p className="faint">Nothing waiting.</p>
+        <p className="faint">Nothing new. The next time an app sends you a notification, it pops up on the notch and is listed here.</p>
       )}
     </div>
   );
@@ -94,7 +110,7 @@ function Row({ n, when, onDismiss }: { n: Notif; when: string; onDismiss: () => 
   }, [n.app.id]);
   return (
     <li className="notif">
-      <button className="notif-open" title={`Open ${n.app.name}`} onClick={() => void api.launcherOpen(n.app.id).then(() => setFailed(null), (e) => setFailed(errText(e)))}>
+      <button className="notif-open" title={`Open ${n.app.name}`} onClick={() => void api.launcherOpen(n.app.id).then(() => setFailed(null), () => setFailed(`Aru couldn't open ${n.app.name}. Open it from the Start menu.`))}>
         {icon ? <img src={icon} alt="" /> : <BellRing aria-hidden />}
         <span className="notif-text">
           <span className="truncate notif-title">{n.title || n.app.name}</span>

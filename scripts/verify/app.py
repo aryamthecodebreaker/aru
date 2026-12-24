@@ -44,6 +44,7 @@ DATA = HOME / ".local/share/dev.aru.app"
 SHOTS = LAB / "shots"
 EXE = Path(os.environ.get("ARU_EXE", REPO / "src-tauri/target/debug/aru"))
 SCREEN = (1440, 900)
+DISPLAY = ":87"  # out of the way of a real screen, or another test's
 PACKAGES = (
     "libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev "
     "xvfb openbox xcompmgr xdotool x11-utils imagemagick hsetroot xclip dbus-x11 gnome-keyring pulseaudio pulseaudio-utils "
@@ -58,7 +59,7 @@ def fail(msg):
 
 def env():
     e = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC", "CODEX"))}
-    e.update(HOME=str(HOME), DISPLAY=":99", XDG_CURRENT_DESKTOP="GNOME", XDG_RUNTIME_DIR=str(LAB / "run"), RUST_BACKTRACE="1")
+    e.update(HOME=str(HOME), DISPLAY=DISPLAY, XDG_CURRENT_DESKTOP="GNOME", XDG_RUNTIME_DIR=str(LAB / "run"), RUST_BACKTRACE="1")
     for k in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "WAYLAND_DISPLAY"):
         e.pop(k, None)
     bus = LAB / "bus"
@@ -138,7 +139,7 @@ def start(keep=False):
     for d in (HOME / "Downloads", SHOTS, LAB / "run"):
         d.mkdir(parents=True, exist_ok=True)
     (LAB / "run").chmod(0o700)
-    spawn("xvfb", "Xvfb", ":99", "-screen", "0", f"{SCREEN[0]}x{SCREEN[1]}x24")
+    spawn("xvfb", "Xvfb", DISPLAY, "-screen", "0", f"{SCREEN[0]}x{SCREEN[1]}x24")
     until(10, "a screen", lambda: sh("xdotool", "getdisplaygeometry"))
     address = f"unix:path={LAB}/run/bus"
     (LAB / "run/bus").unlink(missing_ok=True)
@@ -425,8 +426,8 @@ def run(argv):
     if cmd == "set":
         return setting(*rest)
     LAB.mkdir(parents=True, exist_ok=True)
+    atspi()  # may start this script over with another Python: before doing anything
     if cmd == "start":
-        atspi()  # fail before starting anything when it's missing
         return start("--keep" in rest)
     if not aru_pid():
         fail("Aru isn't running: start it first")
