@@ -18,6 +18,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - On Windows, Aru's status line for Claude Code works from a folder with characters such as `$` in its name, and nothing in the name is run.
 - **Click rings and Crosshairs stay on.** Both switched themselves off whenever Aru updated or the computer restarted. They now stay the way you left them, and keep covering the whole screen when you plug in another one or change its size.
 - Click rings no longer do any work while you only move the mouse.
+- **Lyrics keep closer to the voice.** Just after you pressed play, Aru could count up to 4.5 seconds that hadn't been sung yet, and it never put right being less than 2 seconds off. The time in Now playing had the same fault.
 - **Always allow** also looks inside quotes, so a rule such as `cmd /c "del *"` is no longer offered.
 
 ## [0.3.24](docs/releases/v0.3.24.md)
