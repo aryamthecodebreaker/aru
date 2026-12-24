@@ -77,14 +77,8 @@ pub fn fire(k: Key) {
                 Key::Ruler => super::ruler().map(|_| ()),
                 Key::Zoom => super::zoom().map(|_| ()),
                 Key::Jump => super::jump().map(|_| ()),
-                Key::Rings => {
-                    super::toggle_rings();
-                    Ok(())
-                }
-                Key::Cross => {
-                    super::toggle_cross();
-                    Ok(())
-                }
+                Key::Rings => super::toggle_rings().map(|_| ()),
+                Key::Cross => super::toggle_cross().map(|_| ()),
                 Key::Crop => super::crop().map(|_| ()),
             };
             if let Err(e) = r {

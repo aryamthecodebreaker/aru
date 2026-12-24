@@ -35,6 +35,8 @@ export function Overlay() {
   }, []);
   const monRef = useRef(mon);
   monRef.current = mon;
+  // The screen can change size while the click rings or crosshairs stay on.
+  useEffect(() => on<Mon>("screen-kit:mon", (m) => setMon((old) => (old && old.x === m.x && old.y === m.y && old.w === m.w && old.h === m.h && old.unit === m.unit ? old : m))), []);
   useEffect(() => on<Mode>("screen-kit:mode", setMode), []);
   useEffect(() => on<Fx>("screen-kit:fx", setFx), []);
   useEffect(

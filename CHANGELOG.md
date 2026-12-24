@@ -12,6 +12,8 @@ Notable changes are summarized here. See the linked release notes for details.
 - Share mouse: another device on your network can't keep your own computers from connecting by holding the line open, has to wait between wrong pairing codes, and can't put its errors on your screen.
 - A folder with a percent sign and an accented letter in its name no longer stops Codex, Antigravity and other agents from updating.
 - On Windows, Aru's status line for Claude Code works from a folder with characters such as `$` in its name, and nothing in the name is run.
+- **Click rings and Crosshairs stay on.** Both switched themselves off whenever Aru updated or the computer restarted. They now stay the way you left them, and keep covering the whole screen when you plug in another one or change its size.
+- Click rings no longer do any work while you only move the mouse.
 
 ## [0.3.24](docs/releases/v0.3.24.md)
 
