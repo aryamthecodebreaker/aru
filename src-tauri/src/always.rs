@@ -89,8 +89,8 @@ fn words(rule: &RawRule) -> Option<Rule> {
     let content = rule.rule_content.as_deref().map(str::trim).filter(|c| !c.is_empty());
     let say = |what, value: &str| Some(Rule { what, value: value.to_string() });
     match (tool, content) {
-        ("Bash" | "PowerShell", None) => None,
-        ("Bash" | "PowerShell", Some(c)) => {
+        ("Bash" | "PowerShell" | "Cmd" | "CMD", None) => None,
+        ("Bash" | "PowerShell" | "Cmd" | "CMD", Some(c)) => {
             // "npm run *" and the older "npm run:*" mean the same.
             let start = c.strip_suffix(" *").or_else(|| c.strip_suffix(":*"));
             let body = start.unwrap_or(c);
@@ -103,11 +103,12 @@ fn words(rule: &RawRule) -> Option<Rule> {
                 None => say("Exactly this command", c),
             }
         }
+        ("Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit", Some(c)) if everywhere(c) => None,
         ("Read", Some(c)) => match folder(c) {
             Some(f) => say("Reading any file in", &f),
             None => say("Reading files that match", c),
         },
-        ("Edit" | "Write", Some(c)) => match folder(c) {
+        ("Edit" | "Write" | "MultiEdit" | "NotebookEdit", Some(c)) => match folder(c) {
             Some(f) => say("Changing any file in", &f),
             None => say("Changing files that match", c),
         },
@@ -117,6 +118,17 @@ fn words(rule: &RawRule) -> Option<Rule> {
         (t, Some(c)) => say("Requests that match", &format!("{t}({c})")),
         // A whole built-in tool, such as every edit anywhere.
         (_, None) => None,
+    }
+}
+
+/// "**", "/**", "~/**" or "//c/**": every file of a project, a user or a
+/// drive, with no name in it to judge the rule by.
+fn everywhere(pattern: &str) -> bool {
+    let drive = |p: &str| p.strip_suffix(':').unwrap_or(p).len() == 1 && p.as_bytes()[0].is_ascii_alphabetic();
+    let mut names = pattern.split(['/', '\\']).filter(|p| !p.chars().all(|c| "*?.~".contains(c)));
+    match names.next() {
+        None => true,
+        Some(first) => drive(first) && (pattern.starts_with("//") || first.ends_with(':')) && names.next().is_none(),
     }
 }
 
@@ -137,7 +149,7 @@ fn folder(pattern: &str) -> Option<String> {
 /// "python" is also "python3.12".
 const OPEN_ENDED: &[&str] = &[
     "sh", "bash", "zsh", "dash", "fish", "ksh", "pwsh", "powershell", "cmd", "eval", "exec", "python", "py", "node", "deno", "bun", "npx", "bunx", "uvx", "ruby", "perl", "php", "rm", "del",
-    "remove-item", "iex", "invoke-expression",
+    "erase", "rd", "rmdir", "remove-item", "ri", "iex", "invoke-expression",
 ];
 /// Programs that run others with full rights.
 const ELEVATED: &[&str] = &["sudo", "su", "doas", "runas", "gsudo"];
@@ -194,8 +206,15 @@ fn runs_anything(command: &str, open: bool) -> bool {
         let runner = RUNNERS.iter().find(|(r, _)| r[0] == name && args.starts_with(&r[1..]));
         if runner.is_none() && OPEN_ENDED.contains(&name.as_str()) {
             // A bare "sh" is the end of "curl ... | sh".
-            let option = |w: &&str| w.starts_with('-') || (name == "cmd" && w.starts_with('/'));
-            return args.is_empty() || (open && args.iter().all(option));
+            // Windows writes options as "/c", "/s" and "/a:h".
+            let option = |w: &&str| w.starts_with('-') || (w.starts_with('/') && (name == "cmd" || w.len() == 2 || w.get(2..).is_some_and(|v| v.starts_with(':'))));
+            // "cmd /c del ..." is what it runs.
+            if let Some(at) = args.iter().position(|w| !option(w)).filter(|_| name == "cmd") {
+                rest = &args[at..];
+                continue;
+            }
+            // "bash -c '*'" is as open as "bash -c *".
+            return args.is_empty() || args.iter().any(|w| w.contains('*')) || (open && args.iter().all(option));
         }
         let Some((runner, names)) = runner else {
             // All of "docker compose" takes in "docker compose exec".
@@ -266,6 +285,19 @@ mod tests {
         }
         for c in ["npm run *", "npx lighthouse *", "docker ps *", "docker compose ps *", "kubectl get *", "uv sync *", "uv run pytest *", "env FOO=1 make *", "timeout 10 npm test *", "ssh box uptime", "7z x *"] {
             assert!(told(json!([{ "toolName": "Bash", "ruleContent": c }])).is_some(), "{c}");
+        }
+        for c in ["del /f /s /q *", "rmdir /s /q *", "del /a:h *", "bash -c '*'", "python3 -c \"*\"", "A=1 sudo *", "node * --eval x", "ssh box '*'", "cmd /c del *", "cmd /c powershell -Command *", "erase *", "del /é*"] {
+            assert_eq!(told(json!([{ "toolName": "Bash", "ruleContent": c }])), None, "{c}");
+        }
+        assert_eq!(told(json!([{ "toolName": "Cmd", "ruleContent": "bash *" }])), None);
+        assert!(told(json!([{ "toolName": "Bash", "ruleContent": "bash /opt/build.sh *" }, { "toolName": "Bash", "ruleContent": "cmd /c npm run *" }])).is_some());
+        for tool in ["Read", "Edit", "Write", "NotebookEdit"] {
+            for c in ["*", "**", "/**", "//**", "./**", "~/**", "**/*", "**/*.*", "//c/**", "C:\\**", "C:/**"] {
+                assert_eq!(told(json!([{ "toolName": tool, "ruleContent": c }])), None, "{tool} {c}");
+            }
+            for c in ["src/**", "*.rs", "**/*.ts", "//tmp/**", "~/work/**", "//c/work/**", "a/**"] {
+                assert!(told(json!([{ "toolName": tool, "ruleContent": c }])).is_some(), "{tool} {c}");
+            }
         }
         assert_eq!(told(json!([{ "toolName": "Bash" }])), None);
         assert_eq!(told(json!([{ "toolName": "Edit" }])), None);
