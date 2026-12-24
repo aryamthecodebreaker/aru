@@ -104,7 +104,7 @@ async function run() {
     for (const [i, t] of titles.entries()) {
       await notch.evaluate(() => document.querySelector("button.apps-btn").click());
       await sleep(150);
-      out[round][t] = await timed(notch, { click: ".apps-grid .app-tile", nth: i }, `.board-body[aria-label="${t}"]`);
+      out[round][t] = await timed(notch, { click: ".apps-grid .app-tile", nth: i }, `.board-body[aria-label$="${t}" i]`);
       await sleep(150);
     }
   }
