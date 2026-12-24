@@ -909,6 +909,24 @@ await scenario("D01-bottom-row", "w=notch", async (page) => {
   return "";
 });
 
+// D03: the notch stays in sight while it's moved along the top edge. In
+// 0.3.26 a style meant for a carried icon hid all of it until it was let go.
+await scenario("D03-move-notch", "w=notch", async (page) => {
+  const seen = () => page.evaluate(() => [".shell", ".pill-face"].filter((s) => !document.querySelector(s)?.checkVisibility({ opacityProperty: true, visibilityProperty: true })));
+  await page.locator(".pill-face").waitFor();
+  const b = await page.locator(".shell").boundingBox();
+  const [x, y] = [b.x + b.width / 2, b.y + 14];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y, { steps: 5 });
+  if (!(await page.locator(".hang.carried").count())) return "the notch was never picked up";
+  const gone = await seen();
+  await page.screenshot({ path: `${OUT}/move-notch.png` });
+  await page.mouse.up();
+  if (gone.length) return `invisible while it's moved: ${gone}`;
+  return "";
+});
+
 // D02: icons are carried between the row and More. The gap is where the icon
 // lands, a drag never opens a panel, Esc undoes it, and it's all remembered.
 await scenario("D02-arrange-row", "w=notch", async (page) => {
