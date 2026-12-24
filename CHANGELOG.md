@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Hide in screen sharing** is now a switch on Home, beside Open on click and Colour wave. Aru no longer asks about it around calls. Aru stays visible unless you turn it on, and if you had already picked Hide, it stays hidden.
+
 ## [0.3.24](docs/releases/v0.3.24.md)
 
 - **Always allow** is no longer offered for rules that would let Claude run anything, such as every command that starts with `uv run`, `npm exec`, `docker exec` or `ssh` and a computer's name. Allow once still works for those. A rule you already agreed to stays until you remove it with `/permissions`.
