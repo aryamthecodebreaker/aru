@@ -44,6 +44,10 @@ describe("calc", () => {
     expect(calc("200 * 15%")).toBe(30);
     expect(calc("sqrt(16) + pi")).toBeCloseTo(4 + Math.PI);
   });
+  it("reads the typographic minus (U+2212) and en dash as subtraction", () => {
+    expect(calc("−5+2")).toBe(-3);
+    expect(calc("10 – 4")).toBe(6);
+  });
   it("calculates inverse trigonometry in radians", () => {
     expect(calc("asin(1)")).toBeCloseTo(Math.PI / 2);
     expect(calc("acos(-1)")).toBeCloseTo(Math.PI);
