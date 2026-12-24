@@ -1294,7 +1294,13 @@ await check("W02-devices-wait-their-turn", async (page) => {
   await page.waitForTimeout(6000);
   if ((await shown()) !== "Battery low: 12% left") return `the mouse should be next, not "${await shown()}"`;
   await page.waitForTimeout(6100);
-  return (await shown()) === "Battery low: 9% left" ? "" : `the keyboard should be last, not "${await shown()}"`;
+  if ((await shown()) !== "Battery low: 9% left") return `the keyboard should be last, not "${await shown()}"`;
+  // Pushed aside before anyone could read it: it comes back. A low battery is only told once.
+  await alert("timer", "Tea", "Time's up");
+  await page.waitForTimeout(300);
+  if ((await shown()) !== "Time's up") return `the timer should go first, not "${await shown()}"`;
+  await page.waitForTimeout(6100);
+  return (await shown()) === "Battery low: 9% left" ? "" : `the keyboard was cut off and never came back: "${await shown()}"`;
 }, "w=notch");
 
 // W03: headphones are announced as they connect, and today's battery level

@@ -4,6 +4,15 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.30](docs/releases/v0.3.30.md)
+
+- **Always allow is stricter with options in the middle.** Rules such as `docker compose -f dev.yml exec web *` or `kubectl *` would let an agent run anything inside a container, so the notch no longer offers them.
+- **A song or video that was already playing shows its real place** when it takes over Now playing. It used to start again near 0:00, lyrics included.
+- Dragging an icon along the bottom row no longer brings back panels you had switched off, and a switched-off panel keeps its place.
+- A low battery alert that a timer or a waiting agent cut short comes back afterwards.
+- After you disconnect Claude Code in Settings, its sessions no longer stay stuck on what the hooks last said.
+- **Chrome side tabs** wait more lightly: watching for a closed profile to open takes much less work.
+
 ## [0.3.29](docs/releases/v0.3.29.md)
 
 - **Chrome side tabs**, a new tool on Windows. It lists every Chrome profile by its Gmail with a switch that moves its tabs to the side or back on top, with one switch for all Gmails and one for your other accounts. Open windows change straight away; a closed profile changes when you next open it.

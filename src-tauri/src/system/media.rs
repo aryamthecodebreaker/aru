@@ -62,8 +62,10 @@ pub struct Tracker {
     alerted: std::collections::VecDeque<(String, std::time::Instant)>,
     /// The last reading's time, and whether it was this track, playing.
     seen: Option<(std::time::Instant, String, bool)>,
-    /// The latest moment this track was known not to be playing yet.
-    not_before: Option<std::time::Instant>,
+    /// The latest moment this track was known not to be playing yet, and
+    /// whether it was seen paused then. If not, another one was on show, and
+    /// this one may have been playing behind it.
+    not_before: Option<(std::time::Instant, bool)>,
     /// When a small drift was last put right.
     nudged: Option<std::time::Instant>,
 }
@@ -82,6 +84,9 @@ const ART_KEEP: usize = 4;
 const ART_TRIES: u32 = 3;
 const ART_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 const SEEK_SECS: f64 = 2.0;
+/// The oldest a position can be when it was given for a song about to start:
+/// Spotify repeats a paused one every 4.5 s.
+const REPEAT_SECS: f64 = 5.0;
 /// Off by less than a seek but enough to put lyrics ahead of the voice: put
 /// right too, but not over and over for a player whose clock is unsteady.
 const DRIFT_SECS: f64 = 0.4;
@@ -157,13 +162,14 @@ impl Tracker {
         let key = n.track_key();
         if let Some((at, was, playing)) = &self.seen {
             if *was != key || !*playing {
-                self.not_before = Some(*at);
+                self.not_before = Some((*at, *was == key));
             }
         }
         self.seen = Some((now, key, n.playing));
-        if let (true, Some(pos), Some(counted), Some(start)) = (n.playing, n.position_s, n.counted_s, self.not_before) {
+        if let (true, Some(pos), Some(counted), Some((start, paused))) = (n.playing, n.position_s, n.counted_s, self.not_before) {
             let early = counted - now.duration_since(start).as_secs_f64();
-            if early > 0.0 {
+            // Older than that behind another song: it was playing all along.
+            if early > 0.0 && (paused || early <= REPEAT_SECS) {
                 n.position_s = Some((pos - early * n.rate.unwrap_or(1.0)).max(0.0));
             }
         }
@@ -696,6 +702,22 @@ mod tests {
         let next = NowPlaying { counted_s: Some(0.2), ..track("One", 74.57 + 2.2) };
         let fixed = t.step(Some(next), || None, at(4000)).emit.unwrap().unwrap().position_s.unwrap();
         assert!((fixed - 76.77).abs() < 0.01, "{fixed}");
+    }
+
+    /// Spotify closes and the video that ran beside it takes its place, ten
+    /// minutes in. Browsers report a position only on play, pause and seek.
+    #[test]
+    fn a_song_that_already_played_keeps_its_place() {
+        use std::time::{Duration, Instant};
+        let (mut t, t0) = (Tracker::default(), Instant::now());
+        t.step(Some(track("One", 10.0)), || None, t0);
+        let video = |s: f64| NowPlaying { app: "Chrome".into(), counted_s: Some(s), ..track("A long talk", s) };
+        let pos = t.step(Some(video(600.0)), || None, t0 + Duration::from_secs(1)).emit.unwrap().unwrap().position_s;
+        assert_eq!(pos, Some(600.0));
+        // The same when only the title changes, as a page's tab title does.
+        let renamed = NowPlaying { title: "(1) A long talk".into(), ..video(601.0) };
+        let pos = t.step(Some(renamed), || None, t0 + Duration::from_secs(2)).emit.unwrap().unwrap().position_s;
+        assert_eq!(pos, Some(601.0));
     }
 
     #[test]
