@@ -168,12 +168,23 @@ pub async fn get_raw(state: &AppState, email: &str, id: &str, format: &str) -> R
 /// One page of up to `max` messages matching a Gmail search (e.g. "in:inbox category:primary").
 pub async fn list(state: &AppState, email: &str, q: &str, page: Option<&str>, max: usize) -> Result<ListPage, String> {
     let (ids, next) = list_ids(state, email, q, page, max as u32).await?;
-    let mut out: Vec<MessageSummary> = stream::iter(ids)
-        .map(|id| async move { get_raw(state, email, &id, "metadata").await.map(|m| summarize(email, &m)) })
-        .buffer_unordered(8)
-        .filter_map(|r| async move { r.ok() })
-        .collect()
-        .await;
+    // A page of 25 in two rounds. Gmail refuses some when too many come at
+    // once, so what's missing is asked for once more, a few at a time.
+    let mut out: Vec<MessageSummary> = vec![];
+    let mut left = ids;
+    for at_once in [13, 4] {
+        let got: Vec<Result<MessageSummary, String>> = stream::iter(std::mem::take(&mut left))
+            .map(|id| async move { get_raw(state, email, &id, "metadata").await.map(|m| summarize(email, &m)).map_err(|_| id) })
+            .buffer_unordered(at_once)
+            .collect()
+            .await;
+        for r in got {
+            match r {
+                Ok(m) => out.push(m),
+                Err(id) => left.push(id),
+            }
+        }
+    }
     out.sort_by_key(|m| std::cmp::Reverse(m.date));
     Ok(ListPage { messages: out, next_page_token: next })
 }

@@ -333,24 +333,60 @@ fn mark_needs_auth(state: &AppState, email: &str) {
     }
 }
 
+/// Drop an access token Google refused, unless it was replaced meanwhile.
+pub fn forget_token(state: &AppState, email: &str, refused: &str) {
+    if let Ok(mut t) = state.tokens.lock() {
+        if t.get(email).is_some_and(|(tok, _)| tok == refused) {
+            t.remove(email);
+        }
+    }
+}
+
+fn cached_token(state: &AppState, email: &str) -> Result<Option<String>, String> {
+    let t = state.tokens.lock().map_err(|_| "token cache busy")?;
+    Ok(t.get(email).filter(|(_, exp)| *exp > now()).map(|(tok, _)| tok.clone()))
+}
+
+/// One refresh at a time per account: at the start, mail, unread counts and
+/// the calendar all want a token at the same moment.
+fn turnstile(email: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    static EACH: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>> = std::sync::Mutex::new(None);
+    let mut each = EACH.lock().unwrap_or_else(|e| e.into_inner());
+    each.get_or_insert_with(Default::default).entry(email.to_string()).or_default().clone()
+}
+
+/// The saved sign-in for `email` and Aru's own client.
+#[cfg(not(test))]
+fn saved_sign_in(email: &str) -> Result<(Option<String>, Client), String> {
+    // Read first: a locked keyring must not look like a missing sign-in.
+    let saved = secrets::try_read(&format!("google.rt.{email}")).map_err(|_| secrets::unreadable())?;
+    Ok((saved, load_client().ok_or("Add your Google client ID in Settings first.")?))
+}
+#[cfg(test)]
+fn saved_sign_in(_email: &str) -> Result<(Option<String>, Client), String> {
+    Ok((Some("saved".into()), Client { id: "id".into(), secret: "secret".into() }))
+}
+
 /// A valid access token for `email`, refreshing when needed.
 /// Returns `SIGN_IN_AGAIN` when Google has revoked or expired the grant.
 pub async fn access_token(state: &AppState, email: &str) -> Result<String, String> {
-    if let Some((tok, exp)) = state.tokens.lock().map_err(|_| "token cache busy")?.get(email).cloned() {
-        if exp > now() {
-            return Ok(tok);
-        }
+    if let Some(tok) = cached_token(state, email)? {
+        return Ok(tok);
     }
-    // Read first: a locked keyring must not look like a missing sign-in.
-    let saved = secrets::try_read(&format!("google.rt.{email}")).map_err(|_| secrets::unreadable())?;
-    let client = load_client().ok_or("Add your Google client ID in Settings first.")?;
+    let turn = turnstile(email);
+    let _turn = turn.lock().await;
+    // Whoever went first may have fetched it.
+    if let Some(tok) = cached_token(state, email)? {
+        return Ok(tok);
+    }
+    let (saved, client) = saved_sign_in(email)?;
     let refresh = saved.ok_or_else(|| {
         mark_needs_auth(state, email);
         SIGN_IN_AGAIN.to_string()
     })?;
     let resp = state
         .http
-        .post(TOKEN_URL)
+        .post(super::at(TOKEN_URL))
         .form(&[
             ("client_id", client.id.as_str()),
             ("client_secret", client.secret.as_str()),

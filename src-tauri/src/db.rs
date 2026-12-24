@@ -107,10 +107,8 @@ fn add_column(conn: &Connection, table: &str, column: &str, decl: &str) -> rusql
 }
 
 pub fn get_setting(conn: &Connection, key: &str) -> Option<String> {
-    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
-        .optional()
-        .ok()
-        .flatten()
+    // Background loops ask several times a second, all day: keep it prepared.
+    conn.prepare_cached("SELECT value FROM settings WHERE key = ?1").ok()?.query_row([key], |r| r.get(0)).optional().ok().flatten()
 }
 
 pub fn set_setting(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {

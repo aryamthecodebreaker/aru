@@ -200,6 +200,8 @@ export type Stats = {
   disk_total: number;
   battery: number | null;
   charging: boolean;
+  /** Windows' battery saver (energy saver) is on. */
+  saver: boolean;
   net_down: number;
   net_up: number;
   uptime_secs: number;

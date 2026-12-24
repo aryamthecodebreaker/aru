@@ -18,6 +18,8 @@ pub struct Stats {
     /// None on desktops without a battery.
     pub battery: Option<u8>,
     pub charging: bool,
+    /// Windows' battery saver ("energy saver") is on: the pill holds still.
+    pub saver: bool,
     /// Bytes per second since the previous reading.
     pub net_down: f64,
     pub net_up: f64,
@@ -62,6 +64,10 @@ pub fn read() -> Stats {
     (s.mem_used, s.mem_total) = imp::memory();
     (s.disk_used, s.disk_total) = imp::disk();
     (s.battery, s.charging) = imp::battery();
+    #[cfg(windows)]
+    {
+        s.saver = imp::saver();
+    }
     s.uptime_secs = imp::uptime();
     s
 }
@@ -139,6 +145,12 @@ mod imp {
             return (None, p.ACLineStatus == 1);
         }
         (Some(p.BatteryLifePercent), p.ACLineStatus == 1)
+    }
+
+    pub fn saver() -> bool {
+        let mut p = SYSTEM_POWER_STATUS::default();
+        // SAFETY: writes into a local struct.
+        unsafe { GetSystemPowerStatus(&mut p) }.is_ok() && p.SystemStatusFlag == 1
     }
 
     pub fn uptime() -> u64 {
