@@ -1006,7 +1006,7 @@ await check("over-fullscreen-mac", async (page) => {
 // W01: Windows notifications are off on a fresh install; an alert opens the
 // list; an app can be switched off; and one never covers a waiting agent.
 await check("W01-notifications-opt-in", async (page) => {
-  await openBoard(page, "App notifications");
+  await openBoard(page, "Notifications");
   if (!(await page.getByText("See messages from your other apps here").count())) return "Notifications should start off";
   await page.getByRole("button", { name: "Turn on", exact: true }).click();
   await page.waitForTimeout(200);
