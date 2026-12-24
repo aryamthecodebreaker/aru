@@ -22,6 +22,10 @@ on:
       - src/styles/notch.css
       - src-tauri/src/system/**
       - src-tauri/src/notch.rs
+      - src-tauri/src/agents.rs
+      - src-tauri/src/always.rs
+      - src-tauri/src/judge.rs
+      - scripts/verify/*.py
       - src-tauri/src/launcher.rs
       - src-tauri/src/lib.rs
       - src-tauri/src/main.rs
@@ -222,3 +226,21 @@ jobs:
           pgrep -x aru >/dev/null || pgrep -f Aru.AppImage >/dev/null || { echo "::error::Aru exited on Wayland"; cat /tmp/aru-wl.log; exit 1; }
           grep -i "panic" /tmp/aru-wl.log ~/.local/share/dev.aru.app/aru.log && { echo "::error::panic on Wayland"; exit 1; } || true
           echo "Aru runs on Wayland through XWayland."
+
+      # The installed .deb again, used rather than started: clicked, read,
+      # frozen, and asked by a real Claude Code. See scripts/verify.
+      - name: Use it, and let real Claude Code ask it
+        if: success() || failure()
+        env:
+          ARU_EXE: /usr/bin/aru
+        run: |
+          pkill -f Aru.AppImage || true
+          pkill -x aru || true
+          scripts/verify/app.py setup > /tmp/setup.log 2>&1 || { tail -20 /tmp/setup.log; exit 1; }
+          npm install -g @anthropic-ai/claude-code
+          status=0
+          scripts/verify/app.py start && scripts/verify/app.py freeze 30 && scripts/verify/app.py leaks 18 || status=1
+          scripts/verify/app.py stop
+          python3 scripts/verify/claude.py || status=1
+          for f in /tmp/aru-verify/shots/*.png; do echo "=====BEGIN $(basename "$f" .png)"; base64 -w0 "$f"; echo; echo "=====END"; done
+          exit $status

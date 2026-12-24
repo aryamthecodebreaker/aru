@@ -11,6 +11,8 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [0.3.24](docs/releases/v0.3.24.md)
 
 - **Always allow** is no longer offered for rules that would let Claude run anything, such as every command that starts with `uv run`, `npm exec`, `docker exec` or `ssh` and a computer's name. Allow once still works for those. A rule you already agreed to stays until you remove it with `/permissions`.
+- It isn't offered either for reading or changing every file of a project, your home folder or a drive, or for deleting with Windows options such as `del /s /q`.
+- On Windows, Judge's Auto no longer takes a file inside the project that is a second name (a hard link) of a file elsewhere for one of the project's own. It asks you.
 - A headset connecting or a new song no longer covers a meeting alert, a finished timer or an agent waiting for you. When two devices are low at once, the notch tells you about both.
 - On Windows, two Bluetooth devices of the same model are both listed.
 - When headphones connect on Windows, the notch no longer shows the battery level from last time. It waits for them to say today's, up to about 15 seconds.

@@ -452,6 +452,23 @@ fn below(base: &str, path: &str) -> Option<PathBuf> {
     Some(parts.as_path().to_path_buf())
 }
 
+/// How many names (hard links) a file has.
+#[cfg(unix)]
+fn names(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path).ok().map(|m| m.nlink())
+}
+
+#[cfg(windows)]
+fn names(path: &Path) -> Option<u64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION}};
+    let file = std::fs::File::open(path).ok()?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }.ok()?;
+    Some(info.nNumberOfLinks.into())
+}
+
 /// Some when a source file is really inside the project: an ordinary name, no
 /// links on the way, one of the known kinds. `new` lets the file be missing
 /// as long as its folder is there.
@@ -492,12 +509,9 @@ fn project_file(cwd: &str, file: &str, pinned: Option<&Path>, new: bool) -> Opti
                 return None;
             }
         }
-        #[cfg(unix)]
-        if meta.is_file() {
-            use std::os::unix::fs::MetadataExt;
-            if meta.nlink() != 1 {
-                return None;
-            }
+        // A second name for a file that may live anywhere on the drive.
+        if meta.is_file() && names(&path) != Some(1) {
+            return None;
         }
     }
     let target = std::fs::canonicalize(&path).ok()?;
@@ -804,12 +818,14 @@ mod tests {
             let dangling = root.join("dangling.rs");
             symlink(other.join("later.rs"), &dangling).unwrap();
             symlink(&other, root.join("folder")).unwrap();
-            let hard = root.join("hard.rs");
-            fs::hard_link(&outside, &hard).unwrap();
-            for p in [link, dangling, root.join("folder/main.rs"), root.join("folder/new.rs"), hard] {
+            for p in [link, dangling, root.join("folder/main.rs"), root.join("folder/new.rs")] {
                 assert_eq!((read(&p), write(&p)), (Ask, Ask), "{}", p.display());
             }
         }
+        // Needs no special rights on Windows either.
+        let hard = root.join("hard.rs");
+        fs::hard_link(&outside, &hard).unwrap();
+        assert_eq!((read(&hard), edit(&hard).verdict, write(&hard)), (Ask, Ask, Ask));
         #[cfg(windows)]
         assert_eq!(read(Path::new(&file.to_str().unwrap().to_lowercase())), Allow);
     }
