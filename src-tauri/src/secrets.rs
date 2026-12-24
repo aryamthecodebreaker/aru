@@ -118,7 +118,10 @@ mod mac {
     const ACCOUNT: &str = "default";
     const NOT_FOUND: i32 = -25300; // errSecItemNotFound
 
-    struct Login;
+    /// The login Keychain, under one prefix.
+    struct Login(&'static str);
+
+    const OURS: Login = Login(PREFIX);
 
     fn login() -> Result<SecKeychain, String> {
         SecKeychain::default_for_domain(SecPreferencesDomain::User).map_err(|_| format!("{STORE} is unavailable"))
@@ -135,7 +138,7 @@ mod mac {
                     Err(_) => return Got::Blocked,
                 }
             };
-            match find_generic_password(Some(&[keychain]), &format!("{PREFIX}{name}"), ACCOUNT) {
+            match find_generic_password(Some(&[keychain]), &format!("{}{name}", self.0), ACCOUNT) {
                 Ok((value, _)) => String::from_utf8(value.to_vec()).map_or(Got::Blocked, Got::Value),
                 Err(e) if e.code() == NOT_FOUND => Got::Missing,
                 Err(_) => Got::Blocked,
@@ -144,40 +147,40 @@ mod mac {
 
         fn add(&self, name: &str, value: &str) -> Result<(), String> {
             login()?
-                .add_generic_password(&format!("{PREFIX}{name}"), ACCOUNT, value.as_bytes())
+                .add_generic_password(&format!("{}{name}", self.0), ACCOUNT, value.as_bytes())
                 .map_err(|e| format!("could not save to {STORE} ({})", e.code()))
         }
 
         fn remove(&self, name: &str) {
-            remove_item(name);
+            remove_item(&format!("{}{name}", self.0));
         }
     }
 
     /// Fails rather than show a prompt, even when the whole Keychain is locked.
-    struct Unasked;
+    struct Unasked(Login);
 
     impl Keychain for Unasked {
         fn get(&self, name: &str, _ask: bool) -> Got {
-            Login.get(name, false)
+            self.0.get(name, false)
         }
         fn add(&self, name: &str, value: &str) -> Result<(), String> {
             let _quiet = SecKeychain::disable_user_interaction().map_err(|e| e.to_string())?;
-            Login.add(name, value)
+            self.0.add(name, value)
         }
         fn remove(&self, name: &str) {
-            Login.remove(name);
+            self.0.remove(name);
         }
     }
 
     /// Finds the item without its contents, which only its owner may see, and
     /// deletes it, which macOS lets any app do unasked.
-    fn remove_item(name: &str) {
+    fn remove_item(service: &str) {
         use security_framework::item::{ItemClass, ItemSearchOptions, Reference, SearchResult};
         let Ok(keychain) = login() else { return };
         let found = ItemSearchOptions::new()
             .keychains(&[keychain])
             .class(ItemClass::generic_password())
-            .service(&format!("{PREFIX}{name}"))
+            .service(service)
             .account(ACCOUNT)
             .load_refs(true)
             .search();
@@ -188,7 +191,7 @@ mod mac {
         }
     }
 
-    static VAULT: LazyLock<Mutex<Vault<Login>>> = LazyLock::new(|| Mutex::new(Vault::new(Login)));
+    static VAULT: LazyLock<Mutex<Vault<Login>>> = LazyLock::new(|| Mutex::new(Vault::new(OURS)));
 
     fn with<T>(f: impl FnOnce(&mut Vault<Login>) -> Result<T, String>) -> Result<T, String> {
         f(&mut VAULT.lock().unwrap_or_else(|e| e.into_inner()))
@@ -251,18 +254,46 @@ mod mac {
         let mut text = String::new();
         std::io::stdin().take(8 << 20).read_to_string(&mut text).map_err(|e| e.to_string())?;
         let all: SignIns = serde_json::from_str(&text).map_err(|_| "not a list of sign-ins")?;
-        signins::replace(&Unasked, &all)
+        signins::replace(&Unasked(OURS), &all)
     }
 
     pub fn saved_state() -> &'static str {
-        signins::state(&Login)
+        signins::state(&OURS)
     }
 
     pub fn round_trip(name: &str) -> Result<bool, String> {
-        Login.remove(name);
-        Login.add(name, "ok")?;
-        let same = matches!(Login.get(name, false), Got::Value(v) if v == "ok");
-        Login.remove(name);
+        OURS.remove(name);
+        OURS.add(name, "ok")?;
+        let same = matches!(OURS.get(name, false), Got::Value(v) if v == "ok");
+        OURS.remove(name);
         Ok(same)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// The real Keychain: an item laid out as 0.3.24 did moves into the
+        /// shared one, and saving, reading and deleting work from there.
+        #[test]
+        fn an_older_sign_in_moves_over_in_the_real_keychain() {
+            let k = || Login("dev.aru.test/");
+            let old = "google.rt.test@example.com";
+            for name in [old, "imap.b", signins::MAIN, signins::SPARE] {
+                k().remove(name);
+            }
+            k().add(old, "one").unwrap();
+            assert_eq!(Vault::new(k()).read(old).unwrap().as_deref(), Some("one"));
+            assert!(matches!(k().get(old, false), Got::Missing));
+            Vault::new(k()).write("imap.b", "two").unwrap();
+            assert!(matches!(k().get(signins::SPARE, false), Got::Missing));
+            let mut v = Vault::new(k());
+            assert_eq!(v.read(old).unwrap().as_deref(), Some("one"));
+            assert_eq!(v.read("imap.b").unwrap().as_deref(), Some("two"));
+            v.delete(old).unwrap();
+            assert_eq!(Vault::new(k()).read(old).unwrap(), None);
+            k().remove(signins::MAIN);
+            assert_eq!(signins::state(&k()), "none");
+        }
     }
 }
