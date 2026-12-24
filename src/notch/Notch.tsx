@@ -380,6 +380,15 @@ function Notch() {
     if (a.kind === "notif" && readingNotifs) return;
     if (a.kind === "agent-ask") askUnseen.current = true;
     const cur: Waiting | null = peekRef.current;
+    if (a.about) {
+      // The headphones that just connected have said today's battery level.
+      if (cur?.about === a.about) return showPeek(a, 6000);
+      const i = waiting.current.findIndex((x) => x.about === a.about);
+      if (i >= 0) {
+        waiting.current = waiting.current.map((x, j) => (j === i ? a : x));
+        return;
+      }
+    }
     const mayShow = admitAlert(cur, a, waitingRef.current) === a;
     if (a.kind === "notif" || (!mayShow && waitsItsTurn(a))) {
       waiting.current = hold(waiting.current, a);

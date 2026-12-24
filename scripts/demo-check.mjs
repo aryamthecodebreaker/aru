@@ -1297,6 +1297,29 @@ await check("W02-devices-wait-their-turn", async (page) => {
   return (await shown()) === "Battery low: 9% left" ? "" : `the keyboard should be last, not "${await shown()}"`;
 }, "w=notch");
 
+// W03: headphones are announced as they connect, and today's battery level
+// takes the place of last time's, on show or still waiting its turn.
+await check("W03-device-level-corrects-itself", async (page) => {
+  const alert = (kind, title, body, about) => page.evaluate((x) => window.__aruEmit("notch:alert", x), { kind, title, body, art: null, about });
+  const shown = async () => (await page.locator(".peek-body").allInnerTexts()).join();
+  await alert("device", "Studio Headphones", "Connected, 50% battery last time", "a");
+  await page.waitForTimeout(400);
+  if ((await shown()) !== "Connected, 50% battery last time") return `connecting should show at once, not "${await shown()}"`;
+  await page.screenshot({ path: `${OUT}/device-last-time.png` });
+  await alert("device", "Studio Headphones", "Connected, 40% battery", "a");
+  await page.waitForTimeout(400);
+  if ((await shown()) !== "Connected, 40% battery") return `the new level should replace the old, not "${await shown()}"`;
+  await page.waitForTimeout(6000);
+  if (await shown()) return "it should be told once, not twice";
+  await alert("meeting", "Standup", "Starts in 5 min");
+  await alert("device", "Studio Headphones", "Connected, 50% battery last time", "a");
+  await alert("device", "Studio Headphones", "Connected, 40% battery", "a");
+  await page.waitForTimeout(6400);
+  if ((await shown()) !== "Connected, 40% battery") return `behind a meeting only the new level should wait, not "${await shown()}"`;
+  await page.waitForTimeout(6100);
+  return (await shown()) ? `nothing should be left, but "${await shown()}" is` : "";
+}, "w=notch");
+
 // C01: World clock. Ten countries to start, add one by typing its name,
 // type a time to convert it, click a clock to convert from there.
 await scenario("C01-world-clock", "w=notch", async (page) => {

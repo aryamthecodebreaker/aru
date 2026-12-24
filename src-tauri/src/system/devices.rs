@@ -45,7 +45,8 @@ const CHARGED: u8 = 30;
 /// each time.
 const QUIET: Duration = Duration::from_secs(3 * 3600);
 /// How long a device that just connected may take to say a new level, where
-/// the first one read can be left over from last time.
+/// the first one read can be left over from last time. It is announced right
+/// away all the same; only the number waits.
 const PATIENCE: Duration = Duration::from_secs(if cfg!(windows) { 15 } else { 0 });
 
 #[derive(Default)]
@@ -55,11 +56,29 @@ struct Known {
     announced: Option<Instant>,
     /// Its level when it was last seen switched off.
     leftover: Option<u8>,
-    /// Just connected: since when, and the level at the last look.
-    arriving: Option<(Instant, Option<u8>)>,
+    /// Just connected, and its level may still change.
+    arriving: Option<Arrival>,
 }
 
-/// Decides what is worth a word: (title, body).
+#[derive(Clone, Copy)]
+struct Arrival {
+    since: Instant,
+    /// The level at the last look.
+    level: u8,
+    /// Whether it was announced, so a new level is worth telling.
+    told: bool,
+}
+
+/// Something worth a word on the notch. A later one about the same device
+/// takes the place of one still on show.
+#[derive(Debug, PartialEq)]
+pub struct News {
+    pub id: String,
+    pub name: String,
+    pub text: String,
+}
+
+/// Decides what is worth a word.
 pub struct Tracker {
     known: HashMap<String, Known>,
     patience: Duration,
@@ -81,7 +100,7 @@ impl Tracker {
 
     /// `starting`: Aru is still finding out what was connected before it ran,
     /// which isn't news.
-    pub fn step(&mut self, scan: &Scan, now: Instant, starting: bool) -> Vec<(String, String)> {
+    pub fn step(&mut self, scan: &Scan, now: Instant, starting: bool) -> Vec<News> {
         for (id, k) in self.known.iter_mut() {
             if !scan.found.iter().any(|d| d.id == *id) {
                 k.connected = false;
@@ -94,20 +113,38 @@ impl Tracker {
         let mut out = vec![];
         for d in &scan.found {
             let k = self.known.entry(d.id.clone()).or_default();
-            let mut arrived = !std::mem::replace(&mut k.connected, true);
-            if arrived && !starting && !self.patience.is_zero() {
-                k.arriving = Some((now, None));
-            }
-            if let Some((since, last)) = k.arriving {
+            let news = |text| News { id: d.id.clone(), name: d.name.clone(), text };
+            // The same level as last time: today's may still be on its way.
+            let old = !self.patience.is_zero() && k.leftover == Some(d.battery);
+            let hello = || match &d.parts {
+                Some(parts) => parts.clone(),
+                None if old => format!("Connected, {}% battery last time", d.battery),
+                None => format!("Connected, {}% battery", d.battery),
+            };
+            let mut text = None;
+            if !std::mem::replace(&mut k.connected, true) {
+                let recent = k.announced.is_some_and(|t| now.saturating_duration_since(t) < QUIET);
+                let told = !starting && !recent;
+                k.announced = Some(now);
+                text = told.then(hello);
+                if !starting && !self.patience.is_zero() {
+                    k.arriving = Some(Arrival { since: now, level: d.battery, told });
+                    out.extend(text.map(news));
+                    continue;
+                }
+            } else if let Some(a) = k.arriving {
+                let changed = a.level != d.battery;
+                if changed && a.told {
+                    text = Some(hello());
+                }
                 // Believe a level once it isn't the old one and has held for
                 // two looks. One that never moves is right after all.
-                let settled = last == Some(d.battery) && k.leftover != Some(d.battery);
-                if !settled && now.saturating_duration_since(since) < self.patience {
-                    k.arriving = Some((since, Some(d.battery)));
+                if (changed || old) && now.saturating_duration_since(a.since) < self.patience {
+                    k.arriving = Some(Arrival { level: d.battery, ..a });
+                    out.extend(text.map(news));
                     continue;
                 }
                 k.arriving = None;
-                arrived = true;
             }
             if d.battery >= CHARGED {
                 k.warned = false;
@@ -115,14 +152,9 @@ impl Tracker {
             if d.battery <= LOW && !k.warned {
                 k.warned = true;
                 k.announced = Some(now);
-                out.push((d.name.clone(), format!("Battery low: {}% left", d.battery)));
-            } else if arrived {
-                let recent = k.announced.is_some_and(|t| now.saturating_duration_since(t) < QUIET);
-                k.announced = Some(now);
-                if !starting && !recent {
-                    out.push((d.name.clone(), d.parts.clone().unwrap_or_else(|| format!("Connected, {}% battery", d.battery))));
-                }
+                text = Some(format!("Battery low: {}% left", d.battery));
             }
+            out.extend(text.map(news));
         }
         out
     }
@@ -130,8 +162,15 @@ impl Tracker {
 
 /// How often to look again while something is connected.
 const RECHECK: Option<Duration> = if cfg!(target_os = "linux") { None } else { Some(Duration::from_secs(if cfg!(windows) { 300 } else { 600 })) };
-/// Connecting takes a moment, and the level comes a little later still.
-const SETTLE: Duration = Duration::from_secs(3);
+/// Connecting takes a moment. Windows can be asked cheaply, so there the first
+/// look is early and a few more follow in case it was too early; on a Mac each
+/// look starts a program.
+const SETTLE: Duration = Duration::from_secs(if cfg!(windows) { 1 } else { 3 });
+/// Looks after something connects or leaves, and the time between them.
+const LOOKS: i32 = if cfg!(windows) { 4 } else { 2 };
+const AGAIN: Duration = Duration::from_secs(if cfg!(windows) { 3 } else { 6 });
+/// The time between looks at a device whose level may still change.
+const SOON: Duration = Duration::from_secs(2);
 
 pub fn start(app: &AppHandle) {
     let app = app.clone();
@@ -140,12 +179,12 @@ pub fn start(app: &AppHandle) {
         imp::watch(tx.clone());
         let mut tracker = Tracker::new(PATIENCE);
         let mut connected = false;
-        // Looks left at a device that hasn't said its level yet.
-        let mut asks = 2;
+        // Looks left for a device that isn't quite there or hasn't said its level.
+        let mut asks = LOOKS;
         let mut starting = true;
         loop {
             // `tx` lives here too, so the channel never closes.
-            let woke = match if tracker.waiting() { Some(SETTLE) } else if asks > 0 { Some(SETTLE * 2) } else if connected { RECHECK } else { None } {
+            let woke = match if tracker.waiting() { Some(SOON) } else if asks > 0 { Some(AGAIN) } else if connected { RECHECK } else { None } {
                 Some(d) => rx.recv_timeout(d) != Err(RecvTimeoutError::Timeout),
                 None => rx.recv().is_ok(),
             };
@@ -153,7 +192,7 @@ pub fn start(app: &AppHandle) {
                 if woke {
                     std::thread::sleep(SETTLE);
                     while rx.try_recv().is_ok() {}
-                    asks = 2;
+                    asks = LOOKS;
                 }
                 asks -= i32::from(asks > 0);
                 // Switched off: don't look at all.
@@ -164,11 +203,13 @@ pub fn start(app: &AppHandle) {
                 }
                 let scan = scan();
                 connected = !scan.found.is_empty() || (scan.silent && cfg!(target_os = "macos"));
-                if !scan.silent {
+                // Windows can say "something connected" before the device says so.
+                if !scan.silent && !(woke && cfg!(windows)) {
                     asks = 0;
                 }
-                for (title, body) in tracker.step(&scan, Instant::now(), starting) {
-                    crate::notch::alert(&app, "device", title, body, None);
+                for n in tracker.step(&scan, Instant::now(), starting) {
+                    crate::life::log(&format!("bluetooth: {}", n.text));
+                    crate::notch::alert_about(&app, "device", n.name, n.text, n.id);
                 }
                 starting &= asks > 0;
             });
@@ -503,35 +544,53 @@ mod tests {
         Scan { found: found.to_vec(), ..Scan::default() }
     }
 
+    fn said(news: Vec<News>) -> Vec<String> {
+        news.into_iter().map(|n| format!("{}: {}", n.name, n.text)).collect()
+    }
+
     #[test]
-    fn waits_for_the_level_of_today() {
-        let look = |t: &mut Tracker, level, now| t.step(&on(&[dev("Buds", level)]), now, false);
-        let after = |s| Instant::now() + Duration::from_secs(s);
-        let off = Scan { leftover: vec![("Buds".into(), 50)], ..Scan::default() };
-        let mut t = Tracker::new(Duration::from_secs(15));
-        t.step(&off, after(0), true);
-        assert!(!t.waiting());
+    fn announces_at_once_and_corrects_the_level() {
+        let look = |t: &mut Tracker, level, now| said(t.step(&on(&[dev("Buds", level)]), now, false));
+        let t0 = Instant::now();
+        let after = |s| t0 + Duration::from_secs(s);
+        let was = |level| Scan { leftover: vec![("Buds".into(), level)], ..Scan::default() };
+        let new = |level| {
+            let mut t = Tracker::new(Duration::from_secs(15));
+            assert!(t.step(&was(level), after(0), true).is_empty());
+            assert!(!t.waiting());
+            t
+        };
         // Windows still says 50% from yesterday; the buds then say 40%.
+        let mut t = new(50);
+        assert_eq!(look(&mut t, 50, after(1)), ["Buds: Connected, 50% battery last time"], "no waiting for the number");
         assert!(look(&mut t, 50, after(3)).is_empty());
-        assert!(look(&mut t, 50, after(6)).is_empty());
         assert!(t.waiting());
-        assert!(look(&mut t, 40, after(9)).is_empty(), "one look isn't enough");
-        assert_eq!(look(&mut t, 40, after(12)), [("Buds".to_string(), "Connected, 40% battery".to_string())]);
+        assert_eq!(look(&mut t, 40, after(5)), ["Buds: Connected, 40% battery"]);
+        assert!(look(&mut t, 40, after(7)).is_empty());
         assert!(!t.waiting());
-        assert!(look(&mut t, 40, after(15)).is_empty());
+        assert!(look(&mut t, 30, after(300)).is_empty(), "going down later isn't news");
 
-        // Still at the old level when time is up: it was right.
-        let mut t = Tracker::new(Duration::from_secs(15));
-        t.step(&off, after(0), true);
-        assert!(look(&mut t, 50, after(3)).is_empty());
-        assert_eq!(look(&mut t, 50, after(19)), [("Buds".to_string(), "Connected, 50% battery".to_string())]);
-
-        // A low level from last time is no reason to warn, and leaving ends the wait.
-        let mut t = Tracker::new(Duration::from_secs(15));
-        t.step(&Scan { leftover: vec![("Buds".into(), 5)], ..Scan::default() }, after(0), true);
-        assert!(look(&mut t, 5, after(3)).is_empty());
-        assert!(t.step(&off, after(6), false).is_empty());
+        // Still at the old level when time is up: it was right, and was told.
+        let mut t = new(50);
+        assert_eq!(look(&mut t, 50, after(1)).len(), 1);
+        assert!(look(&mut t, 50, after(17)).is_empty());
         assert!(!t.waiting());
+
+        // A low level from last time is no reason to warn until it holds.
+        let mut t = new(5);
+        assert_eq!(look(&mut t, 5, after(1)), ["Buds: Connected, 5% battery last time"]);
+        assert_eq!(look(&mut t, 90, after(3)), ["Buds: Connected, 90% battery"]);
+        let mut t = new(5);
+        look(&mut t, 5, after(1));
+        assert_eq!(look(&mut t, 5, after(17)), ["Buds: Battery low: 5% left"]);
+
+        // Leaving ends the wait. Back within the quiet time: no word, new level or not.
+        let mut t = new(50);
+        look(&mut t, 50, after(1));
+        assert!(t.step(&was(50), after(3), false).is_empty());
+        assert!(!t.waiting());
+        assert!(look(&mut t, 50, after(60)).is_empty());
+        assert!(look(&mut t, 40, after(62)).is_empty());
     }
 
     #[test]
@@ -539,7 +598,7 @@ mod tests {
         let mut t = Tracker::new(Duration::ZERO);
         let t0 = Instant::now();
         assert!(t.step(&on(&[dev("Mouse", 60)]), t0, true).is_empty(), "already there at the start");
-        assert_eq!(t.step(&on(&[dev("Mouse", 60), dev("Buds", 80)]), t0, false), [("Buds".to_string(), "Connected, 80% battery".to_string())]);
+        assert_eq!(said(t.step(&on(&[dev("Mouse", 60), dev("Buds", 80)]), t0, false)), ["Buds: Connected, 80% battery"]);
         assert!(t.step(&on(&[dev("Mouse", 59), dev("Buds", 79)]), t0, false).is_empty());
         // A mouse that sleeps and wakes up all day.
         assert!(t.step(&on(&[]), t0 + Duration::from_secs(60), false).is_empty());
@@ -553,7 +612,7 @@ mod tests {
         let mut t = Tracker::new(Duration::ZERO);
         let now = Instant::now();
         t.step(&on(&[dev("Buds", 20)]), now, false);
-        assert_eq!(t.step(&on(&[dev("Buds", 15)]), now, false), [("Buds".to_string(), "Battery low: 15% left".to_string())]);
+        assert_eq!(said(t.step(&on(&[dev("Buds", 15)]), now, false)), ["Buds: Battery low: 15% left"]);
         assert!(t.step(&on(&[dev("Buds", 10)]), now, false).is_empty());
         assert!(t.step(&on(&[dev("Buds", 20)]), now, false).is_empty());
         assert!(t.step(&on(&[dev("Buds", 14)]), now, false).is_empty(), "hovering around the limit");

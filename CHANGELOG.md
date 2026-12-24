@@ -7,6 +7,7 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [0.3.29](docs/releases/v0.3.29.md)
 
 - **Chrome side tabs**, a new tool on Windows. It lists every Chrome profile by its Gmail with a switch that moves its tabs to the side or back on top, with one switch for all Gmails and one for your other accounts. Open windows change straight away; a closed profile changes when you next open it.
+- **Headphones show up on the notch about a second after they connect.** Aru used to wait up to 20 seconds for Windows to give a fresh battery level. Now it says they're connected right away, with the level from last time marked as such, and changes the number when the headphones report a new one.
 
 ## [0.3.28](docs/releases/v0.3.28.md)
 
