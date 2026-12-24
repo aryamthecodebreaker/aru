@@ -61,6 +61,18 @@ $worry = @($lines | Where-Object { $_ -match "panic|stalled|not answering|didn't
 Say ($worry.Count -eq 0) "nothing bad in $($lines.Count) log lines since it started"
 $worry | Select-Object -Last 5 | ForEach-Object { Write-Host "      $_" }
 
+# ---- light enough to leave on all day: everything Aru runs, for 15 s. Before
+# anything below reads its screen, so the figure is Aru's own.
+function Family($id) { $id; Get-CimInstance Win32_Process -Filter "ParentProcessId=$id" | ForEach-Object { Family $_.ProcessId } }
+function Cost($when) {
+  $ids = @(Family $main.ProcessId | Sort-Object -Unique)
+  $cpu = { (Get-Process -Id $ids -ErrorAction SilentlyContinue | Measure-Object CPU -Sum).Sum }
+  $c0 = & $cpu; Start-Sleep 15; $c1 = & $cpu
+  $mb = [int]((Get-Process -Id $ids -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)
+  Write-Host ("      {0}: {1:n1}% of one processor core, {2} MB" -f $when, (($c1 - $c0) / 15 * 100), $mb)
+}
+Cost "before being read"
+
 # ---- hands off while someone is using the PC
 $idle = Until ([Math]::Max($Wait, 1)) { [Pc]::Idle() -ge 20 }
 if (-not $idle -and -not $env:CI) { Write-Host "SKIP  someone is using this PC: the notch wasn't opened (-Wait 600 waits for a quiet moment)"; exit [int]($bad -gt 0) }
@@ -136,14 +148,10 @@ if ($opened) {
 }
 Glide $from.X $from.Y
 
-# ---- light enough to leave on all day: everything Aru runs, closed, 15 s
-function Family($id) { $id; Get-CimInstance Win32_Process -Filter "ParentProcessId=$id" | ForEach-Object { Family $_.ProcessId } }
+# Reading Aru's screen makes the page keep an accessibility tree, which may cost
+# something by itself: compare this with the first figure.
 Start-Sleep 3
-$ids = @(Family $main.ProcessId | Sort-Object -Unique)
-$cpu = { (Get-Process -Id $ids -ErrorAction SilentlyContinue | Measure-Object CPU -Sum).Sum }
-$c0 = & $cpu; Start-Sleep 15; $c1 = & $cpu
-$mb = [int]((Get-Process -Id $ids -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)
-Write-Host ("      closed: {0:n1}% of one processor core, {1} MB" -f (($c1 - $c0) / 15 * 100), $mb)
+Cost "after being read"
 
 Write-Host $(if ($bad) { "$bad problem(s)" } else { "All good" })
 exit [int]($bad -gt 0)
