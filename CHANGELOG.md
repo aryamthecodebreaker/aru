@@ -6,6 +6,12 @@ Notable changes are summarized here. See the linked release notes for details.
 
 - **App notifications misses less and looks better.** When several arrive together each gets its turn instead of only the last, and ones that come in during a meeting alert, a timer or a full-screen app show afterwards. A chat's next message shows even when it replaces the one before. The pop-up and the panel show each app's own icon, the panel groups by app, and **Hide app** is one click away.
 - Windows' own notices, such as battery and storage tips, no longer show on the notch unless you pick them in **Choose apps**.
+- **Typing in the command bar can't freeze the notch any more** when you have a long saved snippet, or when a window or meeting has a very long title.
+- News no longer follows a site that sends it to an address on your own computer or home network. A feed on your own server, at an address you typed, still works.
+- File previews and Quick Look use far less memory on large GIFs and on pictures that unpack to an enormous size. Pictures too big to open safely say so.
+- Share mouse: another device on your network can't keep your own computers from connecting by holding the line open, has to wait between wrong pairing codes, and can't put its errors on your screen.
+- A folder with a percent sign and an accented letter in its name no longer stops Codex, Antigravity and other agents from updating.
+- On Windows, Aru's status line for Claude Code works from a folder with characters such as `$` in its name, and nothing in the name is run.
 
 ## [0.3.24](docs/releases/v0.3.24.md)
 

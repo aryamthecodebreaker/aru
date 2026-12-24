@@ -272,6 +272,17 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// How Aru talks to the web.
+pub fn http_client() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(25))
+        // A shared HTTP/2 connection can die quietly (sleep, a new Wi-Fi):
+        // ping it while a request waits, so that fails in seconds, not 25.
+        .http2_keep_alive_interval(std::time::Duration::from_secs(5))
+        .http2_keep_alive_timeout(std::time::Duration::from_secs(5))
+        .user_agent("Aru/0.2 (desktop)")
+}
+
 fn init_state(app: &tauri::App) -> Result<AppState, String> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
@@ -307,15 +318,7 @@ fn init_state(app: &tauri::App) -> Result<AppState, String> {
         }
         let _ = db::set_setting(&conn, "dock.news_added", "1");
     }
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(25))
-        // A shared HTTP/2 connection can die quietly (sleep, a new Wi-Fi):
-        // ping it while a request waits, so that fails in seconds, not 25.
-        .http2_keep_alive_interval(std::time::Duration::from_secs(5))
-        .http2_keep_alive_timeout(std::time::Duration::from_secs(5))
-        .user_agent("Aru/0.2 (desktop)")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let http = http_client().build().map_err(|e| e.to_string())?;
     Ok(AppState {
         db: Mutex::new(conn),
         data_dir,
