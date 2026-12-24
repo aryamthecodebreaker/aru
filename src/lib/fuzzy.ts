@@ -35,30 +35,38 @@ const TYPO = 100;
 
 /** Letters skipped when `q` is spelled from the words in order, each letter
  *  starting a word or following on in the same one: "vscd" in "visual studio
- *  code", but not "wifi" in "what's using this file". Null if it can't be. */
+ *  code", but not "wifi" in "what's using this file". Null if it can't be.
+ *
+ *  Works from the last word back, keeping the fewest skipped for each place in
+ *  `q`, so a long snippet costs its length and not every way to spell `q`. */
 function lettersOf(q: string, words: string[]): number | null {
-  let best: number | null = null;
-  const go = (qi: number, wi: number, skipped: number) => {
-    if (qi === q.length) {
-      if (best == null || skipped < best) best = skipped;
-      return;
-    }
-    for (let w = wi; w < words.length; w++) {
-      if (words[w][0] !== q[qi]) continue;
+  // Words hold only letters and digits. Nobody spells out this many either.
+  if (q.length > 64 || /[^a-z0-9]/.test(q)) return null;
+  const none = Infinity;
+  // later[i]: the fewest skipped to spell q from its letter i, in the words
+  // after this one.
+  let later: number[] = Array(q.length + 1).fill(none);
+  later[q.length] = 0;
+  for (let w = words.length - 1; w >= 0; w--) {
+    const word = words[w];
+    const here = later.map((n) => n + 1);
+    here[q.length] = 0;
+    for (let i = 0; i < q.length; i++) {
+      if (word[0] !== q[i]) continue;
       // Take one letter of this word, then two, and so on.
       let from = 0;
       let lost = 0;
-      for (let n = 0; qi + n < q.length; n++) {
-        const at = words[w].indexOf(q[qi + n], from);
+      for (let n = i; n < q.length; n++) {
+        const at = word.indexOf(q[n], from);
         if (at < 0) break;
         lost += at - from;
         from = at + 1;
-        go(qi + n + 1, w + 1, skipped + lost + (w - wi));
+        here[i] = Math.min(here[i], lost + later[n + 1]);
       }
     }
-  };
-  go(0, 0, 0);
-  return best;
+    later = here;
+  }
+  return later[0] === none ? null : later[0];
 }
 
 /** One wrong, missing, extra or swapped letter in a word of five or more. The

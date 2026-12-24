@@ -43,6 +43,14 @@ describe("fuzzy guesses", () => {
     ["cal", "Pick a colour"],
     ["tile", "Time"],
   ])("%s doesn't find %s", (q, text) => expect(fuzzy(q, text)).toBeNull());
+  it("stays quick on a long snippet", () => {
+    // Every word fits the start of the query, so trying each way never ends.
+    const text = "to the team that heard the rest at the start ".repeat(40);
+    const start = performance.now();
+    expect(fuzzy("translate hello", text)).toBeNull();
+    expect(fuzzy("thteathtrsz", text)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
   it("ranks a typo under everything else", () => {
     expect(fuzzy("clndr", "Calendar")!).toBeGreaterThan(fuzzy("calender", "Calendar")!);
   });

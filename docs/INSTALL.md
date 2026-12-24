@@ -29,7 +29,7 @@ Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Aru.app`
 
 You only do this once; updates install by themselves. Closing the window, Cmd+Q or Quit in the Dock only hides Aru's window: the notch keeps running. To stop Aru completely, choose **Quit Aru** from its menu bar icon. On a Mac the pill sits in the menu bar, beside the camera notch if your Mac has one. Aru also shows a menu bar icon, and a Dock icon only while its window is open. The first time Aru reads what's playing, changes dark mode or volume, macOS asks whether Aru may control Spotify, Music or System Events.
 
-What's different on a Mac: Now playing follows Spotify and Apple Music (macOS doesn't share other apps' media), the Volume panel has no per-app list (macOS has one volume for all apps), the colour picker uses macOS's own magnifier, Lock sleeps the display, and Snippets aren't available yet. Passwords live in the login Keychain.
+What's different on a Mac: Now playing follows Spotify and Apple Music (macOS doesn't share other apps' media), the Volume panel has no per-app list (macOS has one volume for all apps), the colour picker uses macOS's own magnifier, Lock sleeps the display, and Snippets aren't available yet. Passwords live in the login Keychain. If you replace Aru by hand with a newer download, your Mac asks once for its password so the new copy can read them; updates from inside Aru don't ask.
 
 ## Linux
 

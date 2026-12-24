@@ -344,10 +344,12 @@ try:
         time.sleep(0.12)
         tap(VK_LCONTROL)
 
-    def start_ring():
+    def start_ring(press=0.03):
         ctrl_twice()
         time.sleep(0.25)
-        tap(VK_LSHIFT)
+        key(VK_LSHIFT)
+        time.sleep(press)
+        key(VK_LSHIFT, True)
         time.sleep(2.2)  # longer than the find-my-pointer flash lasts
         return overlay_visible()
 
@@ -407,7 +409,7 @@ try:
     time.sleep(0.3)
     check("Esc ends it without reaching the app; the next Esc does", ended and kept and "key Escape" in heard()[before:], f"{heard()[before:]}")
 
-    on = start_ring()
+    on = start_ring(press=0.6)  # an unhurried press starts it too
     tap(VK_LSHIFT)
     check("Shift ends it", on and wait(lambda: not overlay_visible(), 2, "Shift to end the ring"))
     on = start_ring()
@@ -450,6 +452,8 @@ try:
 
     time.sleep(2)
     cost = {"ring still": cpu(8, False), "ring moving": cpu(8, True)}
+    # On for over 20 seconds by now, some of them without moving.
+    check("the ring has no time limit", overlay_visible() and ring_at(*cursor()) > 150)
     tap(VK_ESCAPE)
     time.sleep(2)
     cost |= {"no ring, still": cpu(8, False), "no ring, moving": cpu(8, True)}

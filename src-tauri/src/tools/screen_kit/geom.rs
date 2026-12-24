@@ -109,7 +109,7 @@ pub fn parse_shortcut(s: &str) -> Option<Shortcut> {
     (k.ctrl || k.alt || k.win).then_some(k)
 }
 
-/// Spots one quick tap of a key with nothing else pressed meanwhile.
+/// Spots one press of a key with nothing else pressed meanwhile.
 #[derive(Default)]
 pub struct Tap {
     down_at: Option<Instant>,
@@ -117,6 +117,9 @@ pub struct Tap {
 }
 
 impl Tap {
+    /// Nothing else is pressed with it, so a slow press is meant just as much.
+    const LONGEST: Duration = Duration::from_secs(1);
+
     pub fn idle(&self) -> bool {
         self.down_at.is_none()
     }
@@ -136,7 +139,7 @@ impl Tap {
             }
             (Some(at), false) => {
                 self.down_at = None;
-                !self.spoiled && !other && now.duration_since(at) <= DoubleTap::TAP
+                !self.spoiled && !other && now.duration_since(at) <= Self::LONGEST
             }
             (None, false) => false,
         }
@@ -264,9 +267,11 @@ mod tests {
         assert!(!t.feed(false, false, ms(280)));
         t.feed(true, false, ms(400));
         assert!(!t.feed(false, true, ms(440)));
-        // Held, as for selecting text or a Shift-click thought better of.
+        // A slow press counts; holding it for something else doesn't.
         t.feed(true, false, ms(600));
-        assert!(!t.feed(false, false, ms(1000)));
+        assert!(t.feed(false, false, ms(1300)));
+        t.feed(true, false, ms(2000));
+        assert!(!t.feed(false, false, ms(3200)));
     }
 
     #[test]

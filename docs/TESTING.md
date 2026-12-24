@@ -6,11 +6,18 @@ when the hardware or account isn't available.
 
 ## The checks
 
+`node scripts/verify/run.mjs` runs the ones that fit what you changed;
+`--all` runs everything this computer can, before a release. How to use them
+together, for people and coding agents: `.claude/skills/aryam-verify/SKILL.md`.
+
 | Check | Runs | What it proves |
 | --- | --- | --- |
 | Type check, build, vitest | `ci.yml`, Windows, macOS and Linux | Pure logic (ticker, money, dates, pacing). |
 | Clippy and Rust tests | `ci.yml`, Windows, macOS and Linux | Native code compiles and its tests pass on each OS. |
 | Demo checks | `demo-checks.yml`, Linux browser | Every notch panel and main-window section renders against the mock with no unknown command and no page error, at normal and narrow widths, plus the scenarios below. Screenshots and `results.json` are uploaded. |
+| The real app, read and clicked | `scripts/verify/app.py`, Linux | It starts, opens, says what it should, wakes after its processes were frozen, and doesn't grow. |
+| Real Claude Code | `scripts/verify/claude.py`, Linux | Claude Code asks Aru, the notch shows it, and Claude Code does what was clicked; Judge's Auto answers something and never a deletion. |
+| The installed app | `scripts/verify/installed.ps1`, Windows; also in `install-smoke.yml` | A released Aru opens, its panels agree with each other and with Windows, and its log is clean. |
 | Mac walkthrough | `mac-qa.yml` (manual) | The real app launches on a macOS runner and each panel opens. |
 | Mac and install smoke | `mac-smoke.yml`, `install-smoke.yml` | Installers install, start and uninstall. |
 
@@ -18,7 +25,7 @@ Run the demo checks locally:
 
 ```sh
 npx vite --port 1420 &
-node scripts/demo-check.mjs            # --loose to warn instead of fail
+node scripts/demo-check.mjs --jobs 4   # --loose to warn instead of fail
 ```
 
 Playwright isn't an app dependency: `npm i --no-save playwright` first, or
@@ -42,6 +49,7 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 
 | ID | Transition | Required invariant | Where it's checked | Status (16 Dec) |
 | --- | --- | --- | --- | --- |
+| S01 | New mail arrives; the same facts on Home, their panel and the main window | Unread mail, next event, agents, battery, AI limits and money say the same everywhere | Demo `S01-places-agree` | Automated |
 | M01 | Two errors, then one good zero, then two good zeros | Unavailable, partial, then clear. Never earlier. | Demo `M01-mail-offline`, `src/lib/mailsummary.test.ts` | Fixed (PR 39): "Mail unavailable", then "N of M checked". |
 | M02 | One message read and another arrives | List refreshes despite the unchanged count | Mail panel refreshes on each check (`mailGen`, PR 39) | Not automated yet |
 | D01 | 20, 21 and 101 same-day expenses | Daily totals match the complete query | Rust `day_summary_counts_every_row_not_only_the_recent_ones` | Automated (PR 39) |
@@ -55,7 +63,7 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 | P04 | Real Codex asks; "Show terminal" with two tabs of the same name | Aru's hook starts, Codex obeys Allow and Deny, keys land in the right tab | `agents-smoke.yml` (Windows and Mac) | Run by hand after changing agents.rs or terminal.rs |
 | P05 | Copilot wants to change a file; OpenCode has a question; OpenCode 2 runs two folders from one process | The whole change is shown before Allow; the question says where to answer; both folders stay on the board | Demo `P05-copilot-and-opencode`, Rust `copilot::tests` / `opencode::tests` / `two_sessions_of_one_process_both_live` | Automated; run the real tools by hand after changing copilot.rs, opencode.rs or opencode_plugin.js |
 | P06 | Claude Code isn't connected; a project thread and a chat without a folder ran in the Claude app | Each session shows by itself under its own name, stays as done after it closes, and the list says cloud conversations don't show | Demo `P06-claude-without-setup`, Rust `claude_sessions::tests` / `a_finished_app_session_stays_for_a_while` | Automated; run real Claude Code by hand after changing claude_sessions.rs |
-| W01 | A notification arrives: feature off, on, Do not disturb, app switched off, full screen, a meeting alert up | Shows only when it may, never covers a question, meeting or timer, and what it says is never written to disk | Demo `W01-notifications`, `notifications-smoke.yml` (real ones, Windows 11), Rust `notifs::tests` | Automated |
+| W01 | A notification arrives: feature off, on, Do not disturb, app switched off, full screen, a meeting alert up, several at once, one replaced by the next, an older app's layout, a website | Every one shows once, only when it may; never covers a question, meeting or timer but waits behind it; Windows' own notices stay hidden; and what it says is never written to disk | Demo `W01-notifications`, `notifications-smoke.yml` (real ones, Windows 11), Rust `notifs::tests`, `notifQueue.test.ts` | Automated |
 | W02 | Two devices run low while a meeting alert is up | The meeting stays, then each device is told in turn | Demo `W02-devices-wait-their-turn`, `ticker.test.ts` | Automated |
 | T00 | Start, pause, resume, stop a timer | Each control changes only that timer | Demo `T00-timer-controls` | Passes |
 | T01 | Long timer text and a second ticker item | Second item appears within the cycle | Timers thread (`ticker.test.ts`) | Not automated yet |

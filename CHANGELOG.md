@@ -5,12 +5,29 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [Unreleased]
 
 - **The yellow ring can stay on your pointer.** Tap Ctrl twice to find the pointer, then Shift, and the pulsing ring follows it across every screen. Shift, Esc or Ctrl twice ends it. Switch on **Ring follows the pointer** in Tools › Mouse helpers. Typing capitals doesn't end it, clicks go through it, and that Esc doesn't reach the app you're in.
+
+## [0.3.25](docs/releases/v0.3.25.md)
+
+- **Hide in screen sharing** is now a switch on Home, beside Open on click and Colour wave. Aru no longer asks about it around calls. Aru stays visible unless you turn it on, and if you had already picked Hide, it stays hidden.
+- On a Mac, updating no longer brings up "Aru wants to use your confidential information stored in dev.aru.app/google…". Each new version now takes over your saved sign-ins from the old one by itself, and they stay closed to every other app. The update that brings this in asks one last time, once for each saved sign-in: type your Mac's password and choose **Allow**.
+- **App notifications misses less and looks better.** When several arrive together each gets its turn instead of only the last, and ones that come in during a meeting alert, a timer or a full-screen app show afterwards. A chat's next message shows even when it replaces the one before. The pop-up and the panel show each app's own icon, the panel groups by app, and **Hide app** is one click away.
+- Windows' own notices, such as battery and storage tips, no longer show on the notch unless you pick them in **Choose apps**.
+- **Typing in the command bar can't freeze the notch any more** when you have a long saved snippet, or when a window or meeting has a very long title.
+- News no longer follows a site that sends it to an address on your own computer or home network. A feed on your own server, at an address you typed, still works.
+- File previews and Quick Look use far less memory on large GIFs and on pictures that unpack to an enormous size. Pictures too big to open safely say so.
+- Share mouse: another device on your network can't keep your own computers from connecting by holding the line open, has to wait between wrong pairing codes, and can't put its errors on your screen.
+- A folder with a percent sign and an accented letter in its name no longer stops Codex, Antigravity and other agents from updating.
+- On Windows, Aru's status line for Claude Code works from a folder with characters such as `$` in its name, and nothing in the name is run.
 - **Click rings and Crosshairs stay on.** Both switched themselves off whenever Aru updated or the computer restarted. They now stay the way you left them, and keep covering the whole screen when you plug in another one or change its size.
 - Click rings no longer do any work while you only move the mouse.
+- **Lyrics keep closer to the voice.** Just after you pressed play, Aru could count up to 4.5 seconds that hadn't been sung yet, and it never put right being less than 2 seconds off. The time in Now playing had the same fault.
+- **Always allow** also looks inside quotes, so a rule such as `cmd /c "del *"` is no longer offered.
 
 ## [0.3.24](docs/releases/v0.3.24.md)
 
 - **Always allow** is no longer offered for rules that would let Claude run anything, such as every command that starts with `uv run`, `npm exec`, `docker exec` or `ssh` and a computer's name. Allow once still works for those. A rule you already agreed to stays until you remove it with `/permissions`.
+- It isn't offered either for reading or changing every file of a project, your home folder or a drive, or for deleting with Windows options such as `del /s /q`.
+- On Windows, Judge's Auto no longer takes a file inside the project that is a second name (a hard link) of a file elsewhere for one of the project's own. It asks you.
 - A headset connecting or a new song no longer covers a meeting alert, a finished timer or an agent waiting for you. When two devices are low at once, the notch tells you about both.
 - On Windows, two Bluetooth devices of the same model are both listed.
 - When headphones connect on Windows, the notch no longer shows the battery level from last time. It waits for them to say today's, up to about 15 seconds.
