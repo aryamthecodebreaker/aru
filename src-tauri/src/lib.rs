@@ -400,6 +400,7 @@ pub fn run() {
             let after_update = updater::take_quiet_relaunch(&state.data_dir);
             commands::apply_snippets(&state);
             app.manage(state);
+            google::warm_up(app.handle());
             repair_startup(app.handle());
             // Opened by hand, the window is what's being waited for, so it goes
             // first; at sign-in there is only the notch.
