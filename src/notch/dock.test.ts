@@ -52,6 +52,16 @@ describe("arranging by hand", () => {
     expect(next.ids).toEqual(["mail", "home", "snippets", "font"]);
     expect(next.more).toEqual(["color", "agents", "news"]);
   });
+  it("keeps a switched-off panel of the usual row for when it comes back", () => {
+    const off = ALL.filter((x) => x !== "weather");
+    const raw = save(arrange(undefined, off, ["mail", "home", "timers"], ["news", "agents", "media", "calendar", "clipboard"]));
+    expect(dockIds(raw, off)).toEqual(["mail", "home", "timers"]);
+    expect(dockIds(raw, ALL)).toContain("weather");
+  });
+  it("doesn't put a hidden panel first when the icon before it moves to More", () => {
+    const next = arrange(save({ v: 1, ids: ["home", "mail", "news", "snippets", "timers"] }), ALL, ["home", "mail", "timers"], ["news"]);
+    expect(next.ids).toEqual(["home", "mail", "snippets", "timers"]);
+  });
   it("pinning from Apps keeps the order behind More", () => {
     expect(togglePin(save({ v: 1, ids: row, more: ["weather"] }), ALL, "news")).toEqual({ v: 1, ids: [...row, "news"], more: ["weather"] });
   });

@@ -79,7 +79,7 @@ it needs no account and costs nothing. Run it for any change to agents,
 Judge, "Always allow" or the hooks:
 
 ```sh
-python3 scripts/verify/claude.py          # allow, deny, twins, judge-auto
+python3 scripts/verify/claude.py          # allow, deny, twins, judge-auto, disconnect
 python3 scripts/verify/claude.py judge    # just one
 ```
 

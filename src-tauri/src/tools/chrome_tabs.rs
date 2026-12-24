@@ -167,9 +167,9 @@ fn set(dirs: &[String], on: bool, pending: &mut Pending) -> Result<(), String> {
 /// Does what was waiting for profiles that are open now. True if any was done.
 fn settle(pending: &mut Pending) -> bool {
     let before = pending.len();
-    if let Some(known) = chrome::profiles() {
-        pending.retain(|dir, _| known.iter().any(|p| &p.dir == dir));
-    }
+    // This runs every two seconds, for days if need be, so it asks for the
+    // profile's folder rather than reading the whole list and its pictures.
+    pending.retain(|dir, _| chrome::profile_dir(dir).is_none_or(|d| d.is_dir()));
     let windows = imp::windows();
     // One that can't yet (still starting, or a Chrome from before side tabs) keeps waiting.
     pending.retain(|dir, on| !windows.get(dir).is_some_and(|open| turn(dir, open, *on).is_ok()));

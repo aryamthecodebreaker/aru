@@ -204,7 +204,15 @@ fn runs_anything(command: &str, open: bool) -> bool {
         if name.is_empty() || first.contains('*') || ELEVATED.contains(&name.as_str()) {
             return true;
         }
-        let runner = RUNNERS.iter().find(|(r, _)| r[0] == name && args.starts_with(&r[1..]));
+        let mut wide = false;
+        let runner = RUNNERS.iter().filter(|(r, _)| r[0] == name).find_map(|(r, names)| match sub_command(args, &r[1..]) {
+            Sub::Given(rest) => Some((rest, *names)),
+            Sub::Open => {
+                wide = true;
+                None
+            }
+            Sub::Other => None,
+        });
         if runner.is_none() && OPEN_ENDED.contains(&name.as_str()) {
             // A bare "sh" is the end of "curl ... | sh".
             // Windows writes options as "/c", "/s" and "/a:h".
@@ -217,20 +225,48 @@ fn runs_anything(command: &str, open: bool) -> bool {
             // "bash -c '*'" is as open as "bash -c *".
             return args.is_empty() || args.iter().any(|w| w.contains('*')) || (open && args.iter().all(option));
         }
-        let Some((runner, names)) = runner else {
+        let Some((given, names)) = runner else {
             // All of "docker compose" takes in "docker compose exec".
-            return open && name == "docker" && matches!(args, [] | ["compose"]);
+            return open && wide;
         };
-        let given = &args[runner.len() - 1..];
         rest = skip_options(given);
-        if *names > 0 {
-            rest = skip_options(rest.get(*names..).unwrap_or_default());
+        if names > 0 {
+            rest = skip_options(rest.get(names..).unwrap_or_default());
         }
         if rest.is_empty() {
             // Nothing after it: open to any command. On its own it's fixed.
             return open || given.is_empty();
         }
     }
+}
+
+/// Where a runner's own command ("compose exec") is in what follows its name.
+enum Sub<'a, 'b> {
+    /// It's there; what comes after it.
+    Given(&'a [&'b str]),
+    /// The words end before they say, so it could still be that one.
+    Open,
+    Other,
+}
+
+/// Looks past options in between: "-f dev.yml", "-n prod". Which options take
+/// a value isn't known here, so a word after one can be either.
+fn sub_command<'a, 'b>(args: &'a [&'b str], wanted: &[&str]) -> Sub<'a, 'b> {
+    let mut rest = args;
+    for want in wanted {
+        let Some(first) = rest.first() else { return Sub::Open };
+        let at = if first.starts_with('-') { rest.iter().position(|w| w == want) } else { (first == want).then_some(0) };
+        match at {
+            Some(at) => rest = &rest[at + 1..],
+            None => return if only_options(rest) { Sub::Open } else { Sub::Other },
+        }
+    }
+    Sub::Given(rest)
+}
+
+/// Options, each with at most one value.
+fn only_options(words: &[&str]) -> bool {
+    words.iter().enumerate().all(|(i, w)| w.starts_with('-') || (i > 0 && words[i - 1].starts_with('-') && !words[i - 1].contains('=')))
 }
 
 fn is_assignment(word: &str) -> bool {
@@ -283,6 +319,16 @@ mod tests {
             "env FOO=1 *", "FOO=1 *", "timeout 10 *", "timeout -k 5 10 *", "xargs rm *", "env FOO=1 sudo ls", "wsl -e *", "docker run --rm *", "npm exec -- *",
         ] {
             assert_eq!(told(json!([{ "toolName": "Bash", "ruleContent": c }])), None, "{c}");
+        }
+        // The same with options in between, and rules wide enough to take those in.
+        for c in [
+            "docker compose -f dev.yml exec web *", "docker --context box run *", "kubectl -n prod exec *", "kubectl -n prod *", "kubectl *", "npm *", "npm --silent exec *", "uv *", "podman *",
+            "docker compose -f dev.yml *", "npm --prefix web *",
+        ] {
+            assert_eq!(told(json!([{ "toolName": "Bash", "ruleContent": c }])), None, "{c}");
+        }
+        for c in ["kubectl -n prod get *", "docker compose -f dev.yml logs *", "npm --silent test", "npm test", "kubectl", "npm --version"] {
+            assert!(told(json!([{ "toolName": "Bash", "ruleContent": c }])).is_some(), "{c}");
         }
         for c in ["npm run *", "npx lighthouse *", "docker ps *", "docker compose ps *", "kubectl get *", "uv sync *", "uv run pytest *", "env FOO=1 make *", "timeout 10 npm test *", "ssh box uptime", "7z x *"] {
             assert!(told(json!([{ "toolName": "Bash", "ruleContent": c }])).is_some(), "{c}");

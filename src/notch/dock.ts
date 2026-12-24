@@ -51,7 +51,7 @@ export function moreIds(raw: string | undefined, available: string[]): string[] 
 
 /** The stored lists after arranging the icons by hand. Ids that can't be shown
  * right now (another system's, or switched off) keep their place after the
- * icon they followed. */
+ * nearest icon before them that's still in that list. */
 export function arrange(raw: string | undefined, available: string[], row: string[], more: string[]): DockPins {
   const shown = new Set(available);
   const old = saved(raw);
@@ -59,11 +59,12 @@ export function arrange(raw: string | undefined, available: string[], row: strin
     const out = [...list];
     (before ?? []).forEach((id, i, all) => {
       if (shown.has(id) || out.includes(id)) return;
-      out.splice(i ? out.indexOf(all[i - 1]) + 1 : 0, 0, id);
+      const after = all.slice(0, i).reverse().find((x) => out.includes(x));
+      out.splice(after ? out.indexOf(after) + 1 : 0, 0, id);
     });
     return out;
   };
-  return { v: 1, ids: keep(row, old.ids), more: keep(more, old.more) };
+  return { v: 1, ids: keep(row, old.ids ?? unpinned(raw, available)), more: keep(more, old.more) };
 }
 
 /** The stored list after pinning or unpinning one panel. Ids the current
