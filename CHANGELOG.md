@@ -7,6 +7,24 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Aru uses less of your processor and battery.** Moving text on the pill asks for one picture per step instead of two or three, and the rainbow turns a little slower. The song's bar in Now playing no longer redraws the notch 60 times a second.
 - With nobody at the computer for a minute, Aru looks at the pointer and for music less often, and the light for a waiting agent stays lit instead of breathing.
 - When Windows' battery saver is on, the pill holds still. Only text too long to fit keeps moving, so you can read it.
+- **Mail shows up sooner when Aru starts.** It signs in to Gmail while its windows are still opening, and only once for each account. Emails Gmail was too busy to hand over are asked for again instead of being left out.
+
+## [0.3.25](docs/releases/v0.3.25.md)
+
+- **Hide in screen sharing** is now a switch on Home, beside Open on click and Colour wave. Aru no longer asks about it around calls. Aru stays visible unless you turn it on, and if you had already picked Hide, it stays hidden.
+- On a Mac, updating no longer brings up "Aru wants to use your confidential information stored in dev.aru.app/google…". Each new version now takes over your saved sign-ins from the old one by itself, and they stay closed to every other app. The update that brings this in asks one last time, once for each saved sign-in: type your Mac's password and choose **Allow**.
+- **App notifications misses less and looks better.** When several arrive together each gets its turn instead of only the last, and ones that come in during a meeting alert, a timer or a full-screen app show afterwards. A chat's next message shows even when it replaces the one before. The pop-up and the panel show each app's own icon, the panel groups by app, and **Hide app** is one click away.
+- Windows' own notices, such as battery and storage tips, no longer show on the notch unless you pick them in **Choose apps**.
+- **Typing in the command bar can't freeze the notch any more** when you have a long saved snippet, or when a window or meeting has a very long title.
+- News no longer follows a site that sends it to an address on your own computer or home network. A feed on your own server, at an address you typed, still works.
+- File previews and Quick Look use far less memory on large GIFs and on pictures that unpack to an enormous size. Pictures too big to open safely say so.
+- Share mouse: another device on your network can't keep your own computers from connecting by holding the line open, has to wait between wrong pairing codes, and can't put its errors on your screen.
+- A folder with a percent sign and an accented letter in its name no longer stops Codex, Antigravity and other agents from updating.
+- On Windows, Aru's status line for Claude Code works from a folder with characters such as `$` in its name, and nothing in the name is run.
+- **Click rings and Crosshairs stay on.** Both switched themselves off whenever Aru updated or the computer restarted. They now stay the way you left them, and keep covering the whole screen when you plug in another one or change its size.
+- Click rings no longer do any work while you only move the mouse.
+- **Lyrics keep closer to the voice.** Just after you pressed play, Aru could count up to 4.5 seconds that hadn't been sung yet, and it never put right being less than 2 seconds off. The time in Now playing had the same fault.
+- **Always allow** also looks inside quotes, so a rule such as `cmd /c "del *"` is no longer offered.
 
 ## [0.3.24](docs/releases/v0.3.24.md)
 

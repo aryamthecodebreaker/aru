@@ -12,8 +12,6 @@ import { LATEST_MAX } from "../latestmail";
 import { friendlyGoogleSignInError, friendlySyncError, missingPermission, needsSignIn } from "../../lib/syncerror";
 import { THIS_COMPUTER } from "../../lib/platform";
 import { mailCopy } from "../../lib/mailsummary";
-import { joinableCalls } from "../../lib/calls";
-import { ShareAsk, useShareAsk } from "../../ui/ShareAsk";
 
 function NotConnected({ what }: { what: string }) {
   return (
@@ -229,7 +227,6 @@ export function CalendarPanel() {
   const { accounts, events, calStatus } = useNotch();
   const [joinError, setJoinError] = useState(false);
   const now = useNow(30_000);
-  const askShare = useShareAsk(joinableCalls(events, now).length);
   // My events work without any account, so only an empty calendar asks for one.
   if (!accounts.length && !events.length)
     return (
@@ -262,7 +259,6 @@ export function CalendarPanel() {
   return (
     <div className="calp">
       <CalAttention status={calStatus} />
-      {askShare && <ShareAsk />}
       {joinError && <p role="alert">Couldn’t open the meeting. Copy its link and open it in your browser.</p>}
       {groupByDay(upcoming).map(([day, list]) => (
         <section key={day} className="calp-day">

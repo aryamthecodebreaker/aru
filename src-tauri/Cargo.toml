@@ -1,6 +1,6 @@
 [package]
 name = "aru"
-version = "0.3.24"
+version = "0.3.25"
 description = "Aru: a hover notch plus mail, calendar, money and AI usage in one place."
 authors = ["Aru contributors"]
 edition = "2021"
@@ -27,10 +27,6 @@ serde_json = "1"
 # one connection instead of opening a new TLS connection for each.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "http2"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
-# keyring v3 ships no platform backend by default; opt into Credential
-# Manager on Windows, the login Keychain on macOS and the Secret Service
-# (GNOME Keyring / KWallet) on Linux.
-keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 base64 = "0.22"
 rand = "0.8"
 sha2 = "0.10"
@@ -115,6 +111,11 @@ windows = { version = "0.61", features = [
   "Win32_System_Wmi",
 ] }
 
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+# keyring v3 ships no platform backend by default; opt into Credential
+# Manager on Windows and the Secret Service (GNOME Keyring / KWallet) on Linux.
+keyring = { version = "3", features = ["windows-native", "sync-secret-service", "crypto-rust"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 objc2 = "0.6"
@@ -122,6 +123,8 @@ objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSEnum
 objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSWorkspace", "NSRunningApplication", "NSWindow", "NSResponder", "NSScreen", "NSApplication", "NSGraphics", "NSColor", "NSColorSampler", "NSColorSpace", "NSImage", "NSBitmapImageRep", "NSImageRep", "block2"] }
 block2 = "0.6"
 global-hotkey = "0.7"
+# The login Keychain, without its password prompt where that matters (secrets.rs).
+security-framework = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

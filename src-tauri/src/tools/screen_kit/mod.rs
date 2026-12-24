@@ -27,6 +27,11 @@ use tauri::{AppHandle, Emitter, EventTarget, Listener, Manager, WebviewUrl, Webv
 
 const OVL: &str = "tool-ovl-";
 
+// Switches kept in settings, so they stay as they were left when Aru
+// updates or the computer restarts.
+const RINGS: &str = "tool.mouse-helpers.rings";
+const CROSS: &str = "tool.mouse-helpers.cross";
+
 /// What one screen's overlay is doing beyond the always-on effects.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -66,6 +71,8 @@ struct State {
     /// Where the pointer was when the jump map opened (the map centres there).
     jump_at: (i32, i32),
     fx: Fx,
+    /// The screens the overlays were last laid out for.
+    laid: Vec<Mon>,
     spot_until: Option<Instant>,
     /// Overlays whose page has loaded (shown only then: no flash of an
     /// unstyled page).
@@ -101,6 +108,19 @@ pub fn on(app: &AppHandle, key: &str, default: bool) -> bool {
         Some("0") | Some("false") => false,
         _ => default,
     }
+}
+
+/// Flip a saved switch; the watcher acts on it.
+fn flip(app: &AppHandle, key: &str) -> Result<bool, String> {
+    let on = !on(app, key, false);
+    let value = if on { "1" } else { "0" };
+    {
+        let state = app.try_state::<crate::AppState>().ok_or("Aru is still starting")?;
+        let db = state.db.lock().map_err(|_| "database busy")?;
+        crate::db::set_setting(&db, key, value).map_err(|e| e.to_string())?;
+    }
+    let _ = app.emit("settings:changed", (key, value));
+    Ok(on)
 }
 
 /// Start once (any of the six tools' `start` may call it).
@@ -259,7 +279,13 @@ fn overlay(app: &AppHandle, i: usize, m: &Mon) -> Option<WebviewWindow> {
 pub fn refresh() {
     let Some(app) = app() else { return };
     let mons = monitors();
-    let (modes, fx) = with(|s| (s.modes.clone(), s.fx.clone()));
+    let (modes, fx, before) = with(|s| (s.modes.clone(), s.fx.clone(), std::mem::replace(&mut s.laid, mons.clone())));
+    // A screen that was unplugged leaves its overlay behind.
+    for i in mons.len()..before.len() {
+        if let Some(w) = app.get_webview_window(&label(i)) {
+            let _ = w.hide();
+        }
+    }
     for (i, m) in mons.iter().enumerate() {
         let mode = modes.get(&i).cloned().unwrap_or(Mode::None);
         let interactive = mode != Mode::None;
@@ -277,6 +303,7 @@ pub fn refresh() {
         }
         place(&w, m, interactive);
         let _ = w.set_ignore_cursor_events(!interactive);
+        let _ = app.emit_to(label(i).as_str(), "screen-kit:mon", m);
         let _ = app.emit_to(label(i).as_str(), "screen-kit:mode", &mode);
         let _ = w.show();
         if interactive {
@@ -428,24 +455,12 @@ pub fn crop_make(_x: i32, _y: i32, _w: i32, _h: i32, _title: String) -> Result<V
     Err("Window crop works on Windows only.".into())
 }
 
-pub fn toggle_rings() -> bool {
-    let on = with(|s| {
-        s.fx.rings = !s.fx.rings;
-        s.fx.rings
-    });
-    refresh();
-    wake_watch();
-    on
+pub fn toggle_rings() -> Result<bool, String> {
+    flip(app().ok_or("Aru is still starting")?, RINGS)
 }
 
-pub fn toggle_cross() -> bool {
-    let on = with(|s| {
-        s.fx.cross = !s.fx.cross;
-        s.fx.cross
-    });
-    refresh();
-    wake_watch();
-    on
+pub fn toggle_cross() -> Result<bool, String> {
+    flip(app().ok_or("Aru is still starting")?, CROSS)
 }
 
 pub fn spotlight() {
@@ -457,6 +472,19 @@ pub fn spotlight() {
     let (x, y) = input::cursor();
     emit_overlays("screen-kit:cursor", &(x, y));
     wake_watch();
+}
+
+/// Show or hide the click rings and crosshairs to match their switches.
+fn follow_switches(want: &Wants) {
+    let changed = with(|s| {
+        let changed = (s.fx.rings, s.fx.cross) != (want.rings, want.cross);
+        (s.fx.rings, s.fx.cross) = (want.rings, want.cross);
+        changed
+    });
+    if changed {
+        refresh();
+        emit_overlays("screen-kit:cursor", &input::cursor());
+    }
 }
 
 pub fn fx() -> Fx {
@@ -519,10 +547,18 @@ struct Wants {
     find: bool,
     wrap: bool,
     hide: bool,
+    rings: bool,
+    cross: bool,
 }
 
 fn wants(app: &AppHandle) -> Wants {
-    Wants { find: on(app, "tool.mouse-helpers.find", false), wrap: on(app, "tool.mouse-helpers.wrap", false), hide: on(app, "tool.mouse-helpers.hide", false) }
+    Wants {
+        find: on(app, "tool.mouse-helpers.find", false),
+        wrap: on(app, "tool.mouse-helpers.wrap", false),
+        hide: on(app, "tool.mouse-helpers.hide", false),
+        rings: on(app, RINGS, false),
+        cross: on(app, CROSS, false),
+    }
 }
 
 /// The pointer watcher: double-tap Ctrl spotlight, edge wrap, hide while
@@ -536,15 +572,19 @@ fn watch() {
     let mut last = (i32::MIN, i32::MIN);
     let mut btn = (false, false);
     let mut last_input = input::last_input();
+    let mut looked = Instant::now();
+    follow_switches(&want);
     loop {
         let fx = fx();
         let busy = want.find || want.wrap || want.hide || fx.rings || fx.cross || fx.spot;
         if !busy {
             let g = WATCH.0.lock().unwrap_or_else(|e| e.into_inner());
-            let (mut g, _) = WATCH.1.wait_timeout(g, Duration::from_secs(5)).unwrap_or_else(|e| e.into_inner());
+            // Woken since the settings were read? Then don't wait.
+            let (mut g, _) = WATCH.1.wait_timeout_while(g, Duration::from_secs(5), |woken| !*woken).unwrap_or_else(|e| e.into_inner());
             *g = false;
             drop(g);
             want = wants(app);
+            follow_switches(&want);
             continue;
         }
         // Following the pointer needs a quick look; spotting a tap doesn't.
@@ -552,7 +592,17 @@ fn watch() {
         std::thread::sleep(Duration::from_millis(if follow { 12 } else { 25 }));
         if checked.elapsed() > Duration::from_millis(700) || std::mem::take(&mut *WATCH.0.lock().unwrap_or_else(|e| e.into_inner())) {
             want = wants(app);
+            follow_switches(&want);
             checked = Instant::now();
+        }
+        // These stay on for days: keep up with screens that are plugged in,
+        // unplugged, resized, or not there yet right after a restart.
+        if (fx.rings || fx.cross) && looked.elapsed() > Duration::from_secs(4) {
+            looked = Instant::now();
+            let mons = monitors();
+            if !mons.is_empty() && with(|s| s.laid != mons) {
+                refresh();
+            }
         }
         let now = Instant::now();
         let pos = input::cursor();
@@ -596,7 +646,10 @@ fn watch() {
             }
         }
         let _ = &mut last_input;
-        if (fx.rings || fx.cross || fx.spot) && pos != last {
+        // Click rings only need the pointer while a button is down, so moving
+        // the mouse costs nothing while they're just switched on.
+        let pressed = fx.rings && (b.0 || b.1);
+        if (fx.cross || fx.spot || pressed) && (pos != last || b != btn) {
             emit_overlays("screen-kit:cursor", &pos);
         }
         if fx.rings && b != btn {

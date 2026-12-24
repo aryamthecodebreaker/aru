@@ -4,7 +4,7 @@ import { api, errText } from "./api";
 import { useAsync, useEvent } from "./hooks";
 
 export type Notif = { id: number; app: { id: string; name: string }; title: string; body: string; /** Unix seconds. */ at: number };
-export type NotifApp = { id: string; name: string; shown: boolean };
+export type NotifApp = { id: string; name: string; shown: boolean; /** Windows itself, not an app: hidden until asked for. */ system: boolean };
 export type NotifState = {
   support: "ok" | "old" | "blocked";
   on: boolean;
@@ -25,6 +25,17 @@ export const NOTIF_WHY: Record<NotifState["support"], string | null> = {
 
 export const NOTIF_TWICE =
   "Seeing everything twice? Windows still shows its own pop-ups in the corner. To stop them for one app, open Windows Settings > System > Notifications, click the app and turn off its banners. It still shows on the notch.";
+
+/** One group per app, the app with the newest one first. */
+export function byApp(items: Notif[]): { app: Notif["app"]; items: Notif[] }[] {
+  const groups = new Map<string, { app: Notif["app"]; items: Notif[] }>();
+  for (const n of items) {
+    const g = groups.get(n.app.id);
+    if (g) g.items.push(n);
+    else groups.set(n.app.id, { app: n.app, items: [n] });
+  }
+  return [...groups.values()];
+}
 
 /** The state, kept current, and a way to run a command that changes it. */
 export function useNotifs() {

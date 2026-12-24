@@ -171,12 +171,16 @@ describe("a waiting agent stays reachable", () => {
     expect(admitAlert(meeting, notif, 0)).toBe(meeting);
     expect(admitAlert({ kind: "timer" }, notif, 0)).toEqual({ kind: "timer" });
     expect(admitAlert(song, notif, 0)).toBe(notif);
+    // They take turns, and a song doesn't cut one short.
+    expect(admitAlert(notif, { kind: "notif" }, 0)).toBe(notif);
+    expect(admitAlert(notif, song, 0)).toBe(notif);
+    expect(admitAlert(notif, meeting, 0)).toBe(meeting);
     // So does a headset connecting, and it is told afterwards.
     const [mouse, keyboard] = [{ kind: "device" }, { kind: "device" }];
     for (const up of [ask, meeting, mouse]) expect(admitAlert(up, keyboard, 1)).toBe(up);
     expect(admitAlert(meeting, song, 0)).toBe(meeting);
     expect(admitAlert(mouse, meeting, 0)).toBe(meeting);
-    expect([mouse, song, notif].map(waitsItsTurn)).toEqual([true, false, false]);
+    expect([mouse, song, notif].map(waitsItsTurn)).toEqual([true, false, true]);
   });
 
   it("the pill comes back to who needs you after every other reading", () => {

@@ -31,6 +31,9 @@ pub struct Raw {
     pub app_count: usize,
     pub app_icon_bytes: Option<usize>,
     pub secret_store: Result<bool, String>,
+    /// "ok", "would ask" (macOS would show its password prompt) or "none".
+    #[cfg(target_os = "macos")]
+    pub saved_sign_ins: &'static str,
 }
 
 /// A stable, content-free class for an error string.
@@ -87,18 +90,18 @@ pub fn shareable(r: &Raw, marker: Option<&str>) -> Value {
             Ok(false) => json!("mismatch"),
             Err(e) => json!(format!("error: {}", error_class(e))),
         },
+        "saved_sign_ins": saved_sign_ins(r),
     })
 }
 
-fn secret_roundtrip() -> Result<bool, String> {
-    let name = "diagnose-check";
-    crate::secrets::write(name, "ok")
-        .and_then(|_| {
-            let back = crate::secrets::read(name);
-            crate::secrets::delete(name)?;
-            Ok(back.as_deref() == Some("ok"))
-        })
-        .map_err(|e| e.to_string())
+/// Only the Mac has a Keychain that may ask before Aru can read it.
+#[cfg(target_os = "macos")]
+fn saved_sign_ins(r: &Raw) -> Value {
+    json!(r.saved_sign_ins)
+}
+#[cfg(not(target_os = "macos"))]
+fn saved_sign_ins(_: &Raw) -> Value {
+    Value::Null
 }
 
 fn read() -> Raw {
@@ -125,7 +128,9 @@ fn read() -> Raw {
         clipboard,
         app_count: apps.len(),
         app_icon_bytes: apps.first().and_then(|a| crate::launcher::icon(&a.id)).map(|u| u.len()),
-        secret_store: secret_roundtrip(),
+        secret_store: crate::secrets::round_trip(),
+        #[cfg(target_os = "macos")]
+        saved_sign_ins: crate::secrets::saved_state(),
     }
 }
 
@@ -158,6 +163,8 @@ mod tests {
             clipboard: Some((Some(41), Some("CANARY_CLIP_secret_e88a".into()))),
             app_count: 12,
             app_icon_bytes: Some(100),
+            #[cfg(target_os = "macos")]
+            saved_sign_ins: "ok",
             secret_store: Err("CANARY_ERR_KEYCHAIN user@example.com".into()),
         }
     }

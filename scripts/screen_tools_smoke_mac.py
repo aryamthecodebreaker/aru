@@ -212,6 +212,18 @@ try:
         off = wait(lambda: not overlay_visible(), 5, f"{name} off")
         check(f"{name} toggle", ok and off)
 
+    # Click rings stay as they were left over a restart.
+    shortcut("H")
+    ok = wait(overlay_visible, 10, "click rings on")
+    time.sleep(1)
+    aru.kill()
+    aru.wait()
+    aru = start()
+    back = wait(overlay_visible, 20, "click rings back after a restart")
+    check("click rings are back after a restart", ok and back)
+    shortcut("H")
+    check("and switch off again", wait(lambda: not overlay_visible(), 5, "click rings off"))
+
     move(W / 2, H / 2)
     time.sleep(0.3)
     # Synthetic modifier presses reach the shared key state a little late

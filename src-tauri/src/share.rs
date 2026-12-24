@@ -1,7 +1,6 @@
 //! Keep Aru out of screen sharing and recordings, for people who ask for it.
 //!
-//! Setting `share.hide`: "1" hides, "0" was asked and wants Aru shown, unset
-//! means never asked. Aru is always shown unless it's "1".
+//! Setting `share.hide`: "1" hides. Aru is always shown unless it's "1".
 //!
 //! Hides the notch and the main window, where mail, money and notes are. The
 //! screen tools' overlays (spotlight, ruler, zoom) stay visible: people turn

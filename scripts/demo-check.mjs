@@ -799,15 +799,16 @@ for (const unit of ["C", "F"]) {
 }
 
 // F01: fresh install, skip the tour: no email prompt; a timer starts.
-// N01: the notch style switches on Home. Open on click: hovering the pill
+// N01: the notch style switches on Home, each off until switched on. Open on click: hovering the pill
 // (Rust's notch:nudge) makes it wiggle instead of opening. Colour wave: the
 // light layer appears, moves only while the board is open, stays outside the
 // hover area and takes no pointer.
 await scenario("N01-click-open-and-colour-wave", "w=notch", async (page) => {
   await openBoard(page);
-  for (const name of ["Open on click", "Colour wave"]) {
+  for (const name of ["Open on click", "Colour wave", "Hide in screen sharing"]) {
     const sw = page.getByRole("switch", { name });
     if (!(await sw.count())) return `no "${name}" switch on Home`;
+    if ((await sw.getAttribute("aria-checked")) !== "false") return `"${name}" should start off`;
     await sw.click();
     if ((await sw.getAttribute("aria-checked")) !== "true") return `"${name}" didn't switch on`;
   }
@@ -1077,19 +1078,32 @@ await check("W01-notifications-opt-in", async (page) => {
   return (await page.getByRole("button", { name: "Turn on", exact: true }).count()) ? "" : "it should turn off from the panel too";
 }, "w=notch&fresh", undefined, SYSTEMS.windows);
 await check("W01-notifications", async (page) => {
-  const notif = { kind: "notif", title: "Chatter", body: "Maya: Are we still on for eight?", art: null };
-  const alert = (a) => page.evaluate((x) => window.__aruEmit("notch:alert", x), a);
-  await alert({ kind: "meeting", title: "Standup", body: "In 5 minutes", art: null });
-  await alert(notif);
+  const notif = (from, title, body) => ({ kind: "notif", title, body, art: null, from });
+  const alert = (...list) => page.evaluate((x) => x.forEach((a) => window.__aruEmit("notch:alert", a)), list);
+  const says = async (text) => (await page.locator(".peek-face", { hasText: text }).count()) > 0;
+  await alert({ kind: "meeting", title: "Standup", body: "In 5 minutes", art: null }, notif("Chatter", "Maya", "Are we still on for eight?"));
   await page.waitForTimeout(300);
-  if (!(await page.locator(".peek-body", { hasText: "In 5 minutes" }).count())) return "a notification covered the meeting alert";
+  if (!(await says("In 5 minutes"))) return "a notification covered the meeting alert";
+  await page.waitForTimeout(6000);
+  if (!(await says("still on for eight"))) return "the one that waited behind the meeting never showed";
+  // Two apps at once: each gets its turn. More: one line for them all.
+  await page.waitForTimeout(6200);
+  await alert(notif("Chatter", "Maya", "One"), notif("Cloud Files", "Upload finished", "Two"));
+  await page.waitForTimeout(300);
+  if (!(await says("One"))) return "the first of two should show first";
+  await page.waitForTimeout(3600);
+  if (!(await says("Two"))) return "the second of two should follow";
   await page.waitForTimeout(6200);
   await page.evaluate(() => window.__aruEmit("notch:fullscreen", true));
-  await alert(notif);
+  await alert(notif("Chatter", "Maya", "a"), notif("Chatter", "Maya", "b"), notif("Cloud Files", "x", "c"), notif("Post", "y", "d"));
   await page.waitForTimeout(300);
   if (await page.locator(".peek-face").count()) return "a notification dropped over a full-screen app";
   await page.evaluate(() => window.__aruEmit("notch:fullscreen", false));
-  await alert(notif);
+  await page.waitForTimeout(300);
+  if (!(await says("4 new notifications"))) return "leaving full screen should say what came in";
+  await page.screenshot({ path: `${OUT}/notification-summary.png` });
+  await page.waitForTimeout(6200);
+  await alert({ ...notif("Chatter", "Maya", "Are we still on for eight? I can bring the projector if you book the room."), art: await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("launcher_icon", { id: "Demo.Chat" })) });
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${OUT}/notification-alert.png` });
   await page.evaluate(() => window.__aruEmit("notch:hover", true));
@@ -1101,10 +1115,19 @@ await check("W01-notifications", async (page) => {
   if ((await page.locator(".notif").count()) !== 2) return "dismissing one should leave two";
   await page.getByRole("button", { name: "Choose apps" }).click();
   await page.getByRole("button", { name: "Chatter", exact: true }).click();
+  if (!(await page.getByRole("button", { name: "Power & Battery", pressed: false }).count())) return "Windows' own notices should start hidden";
   await page.screenshot({ path: `${OUT}/notification-apps.png` });
   await page.getByRole("button", { name: "Done" }).click();
   await page.waitForTimeout(200);
-  return (await page.locator(".notif").count()) === 1 ? "" : "an app switched off should leave the list";
+  if ((await page.locator(".notif").count()) !== 1) return "an app switched off should leave the list";
+  await page.getByRole("button", { name: "Hide app" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(200);
+  if ((await page.locator(".notif").count()) !== 1) return "Undo should bring the app back";
+  // Opening one is reading it, as in Windows.
+  await page.locator(".notif-open").click();
+  await page.waitForTimeout(200);
+  return (await page.locator(".notif").count()) === 0 ? "" : "an opened notification should leave the list";
 }, "w=notch", undefined, SYSTEMS.windows);
 
 // W02: a headset connecting, or another song, doesn't cover a meeting; and
