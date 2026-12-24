@@ -678,15 +678,16 @@ for (const unit of ["C", "F"]) {
 }
 
 // F01: fresh install, skip the tour: no email prompt; a timer starts.
-// N01: the notch style switches on Home. Open on click: hovering the pill
+// N01: the notch style switches on Home, each off until switched on. Open on click: hovering the pill
 // (Rust's notch:nudge) makes it wiggle instead of opening. Colour wave: the
 // light layer appears, moves only while the board is open, stays outside the
 // hover area and takes no pointer.
 await scenario("N01-click-open-and-colour-wave", "w=notch", async (page) => {
   await openBoard(page);
-  for (const name of ["Open on click", "Colour wave"]) {
+  for (const name of ["Open on click", "Colour wave", "Hide in screen sharing"]) {
     const sw = page.getByRole("switch", { name });
     if (!(await sw.count())) return `no "${name}" switch on Home`;
+    if ((await sw.getAttribute("aria-checked")) !== "false") return `"${name}" should start off`;
     await sw.click();
     if ((await sw.getAttribute("aria-checked")) !== "true") return `"${name}" didn't switch on`;
   }
