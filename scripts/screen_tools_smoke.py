@@ -169,6 +169,12 @@ def amber(x0, y0, x1, y1):
     return sum(1 for r, g, b in img.getdata() if r > 200 and 110 < g < 215 and b < 130)
 
 
+def warmth(x, y, by=45):
+    """How amber each pixel around this point is (red minus blue)."""
+    img = ImageGrab.grab(bbox=(int(x - by), int(y - by), int(x + by), int(y + by))).convert("RGB")
+    return [r - b for r, _, b in img.getdata()]
+
+
 def shot(name):
     ImageGrab.grab(all_screens=True).save(os.path.join(SHOTS, f"{name}.png"))
 
@@ -279,13 +285,15 @@ try:
     back = wait(overlay_visible, 20, "both back after a restart")
     move(W / 3, H / 3)
     time.sleep(1)
+    cold = warmth(W / 3, H / 3)
     mouse(0x0002)
     time.sleep(0.3)
-    lit = amber(W / 3 - 45, H / 3 - 45, W / 3 + 45, H / 3 + 45)
+    # The see-through disc under a held button, and what's left of the ring.
+    lit = sum(1 for a, b in zip(cold, warmth(W / 3, H / 3)) if b - a > 40)
     shot("rings-after-restart")
     mouse(0x0004)
     line = amber(W / 3 + 200, H / 3 - 4, W / 3 + 300, H / 3 + 4)
-    check("click rings and crosshairs are back after a restart", ok and back and lit > 300 and line > 100, f"ring px={lit} line px={line}")
+    check("click rings and crosshairs are back after a restart", ok and back and lit > 500 and line > 100, f"ring px={lit} line px={line}")
 
     # ---- the overlay fits the screen when its size changes
     dm = DEVMODEW()
