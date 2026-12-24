@@ -38,6 +38,15 @@ fn main() {
         aru_lib::usage::run_statusline();
         return;
     }
+    // `aru --adopt-signins`: an update taking over the saved sign-ins (signins.rs).
+    #[cfg(target_os = "macos")]
+    if args.get(1).map(String::as_str) == Some("--adopt-signins") {
+        if let Err(e) = aru_lib::secrets::adopt() {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     // `aru --diagnose`: print what each platform integration reads, as JSON.
     if args.get(1).map(String::as_str) == Some("--diagnose") {
         // `--check-clipboard <marker>`: report only whether the clipboard holds it.

@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- On a Mac, updating no longer brings up "Aru wants to use your confidential information stored in dev.aru.app/google…". Each new version now takes over your saved sign-ins from the old one by itself, and they stay closed to every other app. The update that brings this in asks one last time, once for each saved sign-in: type your Mac's password and choose **Allow**.
+
 ## [0.3.24](docs/releases/v0.3.24.md)
 
 - **Always allow** is no longer offered for rules that would let Claude run anything, such as every command that starts with `uv run`, `npm exec`, `docker exec` or `ssh` and a computer's name. Allow once still works for those. A rule you already agreed to stays until you remove it with `/permissions`.
