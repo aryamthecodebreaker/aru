@@ -450,6 +450,8 @@ export const api = {
   notchPanel: (id: string) => call<void>("notch_panel", { id }),
   openMain: (view?: string) => call<void>("open_main", { view: view ?? null }),
   notchTestAlert: () => call<void>("notch_test_alert"),
+  /** An icon is being carried: keep the board open until the button is let go. */
+  notchArranging: (on: boolean) => call<void>("notch_arranging", { on }),
   /** `x`: where in the window the pointer went down, CSS px. */
   notchDragStart: (x: number) => call<void>("notch_drag_start", { x }),
   notchOpen: () => call<void>("notch_open"),

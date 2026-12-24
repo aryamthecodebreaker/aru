@@ -1142,6 +1142,11 @@ pub fn open_main(app: AppHandle, view: Option<String>) -> R<()> {
 }
 
 #[tauri::command]
+pub fn notch_arranging(st: State<notch::NotchState>, on: bool) {
+    st.arranging.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[tauri::command]
 pub fn notch_drag_start(app: AppHandle, x: f64) -> R<()> {
     notch::drag_start(&app, x)
 }

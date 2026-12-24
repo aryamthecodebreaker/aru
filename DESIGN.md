@@ -143,7 +143,7 @@ components:
 
 Aru is a station departure board for one person's day. A matte black housing hangs from the top edge of the screen; live readings roll past on it in amber dot-matrix LED, and everything else is quiet grey Segoe UI on charcoal. The board is a working instrument, dense enough to use all day, with no glass, no gradients on surfaces, and no second brand hue.
 
-The notch grows in place, hanging from the screen edge: a pill (240x30) running a rotating LED ticker, a peek (420x76) for alerts, and an open board (820x448) with a 44px header strip, a scrolling body, and a 44px dock of 23 panels. When the notch sits beside Numa (left or right position), the open board adds a 30px top strip that keeps the 240px pill in place above the board. The shipped sizes differ from the direction contract (pill 220x34, board 820x420); the build is the record. The main window is a 36px title bar over a 196px rail and a view area, separated by hairlines.
+The notch grows in place, hanging from the screen edge: a pill (240x30) running a rotating LED ticker, a peek (420x76) for alerts, and an open board (820x448) with a 44px header strip, a scrolling body, and a 44px row of panel icons. When the notch sits beside Numa (left or right position), the open board adds a 30px top strip that keeps the 240px pill in place above the board. The shipped sizes differ from the direction contract (pill 220x34, board 820x420); the build is the record. The main window is a 36px title bar over a 196px rail and a view area, separated by hairlines.
 
 Imagery provenance: none generated. Album art and emoji come from the OS and the user's data; icons are Lucide line SVGs.
 
@@ -205,7 +205,7 @@ A near-black neutral ladder with one amber voice for live readings and one quiet
 
 ## Layout
 
-The notch is a fixed-size housing centered (or offset beside Numa) at the top edge; its size animates between states over 320ms on the expo-out ease, never via scale. The open board is a three-row grid (44px head, scrolling body padded 14px 16px, 44px dock) separated by hairlines. Board content sits in bays on grids with 8-10px gaps (Home: four columns, two rows).
+The notch is a fixed-size housing centered (or offset beside Numa) at the top edge; its size animates between states over 320ms on the expo-out ease, never via scale. The open board is a three-row grid (44px head, scrolling body padded 14px 16px, 44px icon row) separated by hairlines. Board content sits in bays on grids with 8-10px gaps (Home: four columns, two rows).
 
 The main window is a two-column grid (196px rail, fluid view) under a 36px title bar. Views open with a 60px head padded 0 24px, then hairline-separated regions; Inbox is three panes (200px accounts, 326-380px list, fluid reader). Settings is a 176px list of its groups beside one 760px column. Under 1120px the rail keeps only its icons (56px). Lists sorted by date (mail, transactions) sit under Ink 3 day headings; mail's stay in view while their rows scroll by. Spacing steps are 2, 6, 8, 10, 14, 16 and 24px; 2px is the gap between list rows and rail items. Long text caps at 44ch in empty states.
 
@@ -254,7 +254,7 @@ Small, consistent corners: 6px on controls, rows and dock buttons; 10px on bays,
 - **Error:** shown as a Notice (Danger Wash ground, pale red text), not a red field.
 
 ### Navigation
-- **Dock (notch):** a centered row of 32px icon buttons, Ink 3 at rest, Panel 2 on hover; the current panel's icon is Ink with a 12x2px Ink bar under it. A 5px amber lamp sits on an icon whose panel has something live (an agent waiting, a timer running, a sound playing). An apps button opens a seven-column tile grid; the chosen tile gets an Ink 3 border and Ink icon.
+- **Bottom row (notch):** a centered row of 44x36px buttons with 20px icons, Ink 3 at rest, Panel 2 on hover; the current panel's icon is Ink with a 12x2px Ink bar under it. It holds 13 panels unless the user pins others; past 18 the buttons shrink and icons drop to 17px. **More** ends the row: pointing at it (or a tap, click or Enter) lifts the other panels over the body as a second line, eight across, icon above name, so every panel is one click away. Icons are draggable along the row and in and out of More: past 5px of travel the icon lifts onto a 44px raised tile under the pointer, a Panel 2 slot marks where it lands, neighbours glide to their new places in 250ms, and the tile settles into the slot in the same time. A new panel starts behind More, never in the row. A 5px amber lamp sits on an icon whose panel has something live (an agent waiting, a timer running, a sound playing), and on More when that panel is behind it. An apps button opens an eight-column tile grid; the chosen tile gets an Ink 3 border and Ink icon.
 - **Rail (main window):** 34px rows with 17px icons, Ink 2; hover on Panel, current on Panel 2 with Ink text and icon and a 2px Ink bar at its left; unread counts in amber 12px/700 (live).
 
 ### Colour wave (opt-in exception)

@@ -4,6 +4,11 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.26](docs/releases/v0.3.26.md)
+
+- **A calmer row of icons along the bottom.** It holds the 13 panels most people open, bigger and further apart. Point at **More** and the rest rise up with their names, so every panel is still one click away. Drag any icon along the row, into More or out of it: the others glide apart to make room, and Esc puts it back. A row you already chose stays exactly as it is, and **Show every panel** in Apps brings all of them back.
+- **Lyrics with the wrong timing are caught.** Lyrics sites often hold several versions of a song. Aru now compares them and follows the timing most agree on, instead of trusting the one nearest in length, which could put every line seconds ahead of the voice. When it can't tell which is right, the words show without scrolling.
+
 ## [0.3.25](docs/releases/v0.3.25.md)
 
 - **Hide in screen sharing** is now a switch on Home, beside Open on click and Colour wave. Aru no longer asks about it around calls. Aru stays visible unless you turn it on, and if you had already picked Hide, it stays hidden.

@@ -132,7 +132,7 @@ export function Tour({ onClose }: { onClose: (setup?: boolean) => void }) {
       body: (
         <>
           <p>
-            Switch with the icons along the bottom. <LayoutGrid aria-hidden className="tour-inline" /> Apps shows all {PANELS.length}, and pins your favourites there.
+            Switch with the icons along the bottom; point at More for the rest. <LayoutGrid aria-hidden className="tour-inline" /> Apps shows all {PANELS.length}, and pins your favourites to the bottom.
           </p>
           <ul className="tour-list">
             {FIRST.map(([id, what]) => {
