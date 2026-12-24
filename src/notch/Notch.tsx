@@ -132,6 +132,7 @@ export function NotchApp() {
 
 function Notch() {
   const { s, set } = useSettings();
+  const { setStatsPace, stats } = useNotch();
   const [hover, setHover] = useState(false);
   const [peek, setPeek] = useState<Alert | null>(null);
   const [picking, setPicking] = useState<Picked | null | "start">(null);
@@ -201,7 +202,7 @@ function Notch() {
   const waveLive = (mode !== "pill" && !stillWave) || nudging;
   const waveRef = useRef<HTMLDivElement>(null);
   const turned = useRef([0, 0]);
-  useSteps(waveRef, wave && (waveLive || (!behind && !resting)), waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS, (el) => {
+  useSteps(waveRef, wave && (waveLive || (!behind && !resting && !stats?.saver)), waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS, (el) => {
     // Degrees a second: one river each way, a turn in 16 s and 11 s in flow.
     const [a, b] = waveLive ? [22.5, 32.7] : [6, 8];
     const secs = (waveLive ? WAVE_FLOW_MS : WAVE_DRIFT_MS) / 1000;
@@ -236,7 +237,6 @@ function Notch() {
     };
   }, [mode, wave]);
   // Read machine stats only as often as something on show needs them.
-  const { setStatsPace } = useNotch();
   const [tickerKeys] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
   const hasMessage = s["message.on"] === "1" && !!s["message.text"];
   const statsMs = statsPace({ open: mode === "open", away, message: hasMessage, ticker: tickerKeys });
@@ -509,7 +509,7 @@ function Notch() {
             <Pill level={level} />
           </div>
         )}
-        {mode === "pill" && <Pill frozen={behind || resting} level={level} />}
+        {mode === "pill" && <Pill frozen={behind || resting} resting={resting} level={level} />}
         {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : fontPick ? <FontPeek f={fontPick.f} /> : peek && <Peek a={peek} onOpen={() => void api.notchOpen().catch(() => {})} />)}
         {mode === "open" && command && !cmdPanel && (
           <CommandBar
@@ -557,10 +557,12 @@ function Notch() {
 
 /** `frozen`: nobody is looking, or they're watching something full screen,
  *  so the text doesn't move. */
-function Pill({ frozen = false, level }: { frozen?: boolean; level: Level | null }) {
+function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; resting?: boolean; level: Level | null }) {
   const d = useNotch();
   const { s } = useSettings();
-  const now = useNow(1000);
+  const message = s["message.on"] === "1" && s["message.text"] ? s["message.text"] : null;
+  // The readings change every second; your own message stands in for them.
+  const now = useNow(message ? 60_000 : 1000);
   const [enabled] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
   const unit = s["weather.unit"] === "F" ? "F" : "C";
   const waiting = d.agents.some((a) => a.state === "waiting");
@@ -575,19 +577,23 @@ function Pill({ frozen = false, level }: { frozen?: boolean; level: Level | null
   // counting down, can't keep restarting the wait and stall the rotation.
   const hasItems = items.length > 0;
   useEffect(() => {
-    if (!current) return;
+    if (!current || message) return;
     const id = window.setTimeout(() => setI((n) => n + 1), dwell(current.text, 15) * 1000);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [i, current?.key, hasItems]);
+  }, [i, current?.key, hasItems, !message]);
 
-  const message = s["message.on"] === "1" && s["message.text"] ? s["message.text"] : null;
   const playing = d.media?.playing;
   // An agent is waiting on you: the lamp breathes until you look.
   const lamp = useRef<HTMLSpanElement>(null);
-  useSteps(lamp, waiting, 160, (el, n) => {
-    el.style.opacity = waiting ? String(0.65 + 0.35 * Math.cos((n % 10) * (Math.PI / 5))) : "";
+  // With nobody at the computer it stays lit, and breathes again when they're back.
+  const breathing = waiting && !resting;
+  useSteps(lamp, breathing, 160, (el, n) => {
+    el.style.opacity = String(0.65 + 0.35 * Math.cos((n % 10) * (Math.PI / 5)));
   });
+  useEffect(() => {
+    if (!breathing && lamp.current) lamp.current.style.opacity = "";
+  }, [breathing]);
   if (level) return <LevelFace l={level} />;
   return (
     <div className="pill-face">
@@ -602,6 +608,7 @@ function Pill({ frozen = false, level }: { frozen?: boolean; level: Level | null
           align="center"
           className="grow"
           frozen={frozen}
+          calm={d.stats?.saver}
         />
       ) : (
         <Led key={current?.key} text={current?.text ?? "ARU"} dot={2.4} align="center" className="grow pill-led" frozen={frozen} />

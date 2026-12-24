@@ -1265,6 +1265,18 @@ fn whereabouts(app: &AppHandle, w: &WebviewWindow) -> Option<(PhysicalPosition<f
     Some((app.cursor_position().ok()?, w.outer_position().ok()?, w.scale_factor().ok()?))
 }
 
+/// How long until the hover loop looks at the pointer again. `resting`: no
+/// key or mouse has been touched for a minute, so the pointer isn't going
+/// anywhere, not even when it was left right beside the pill.
+fn look_again(dragging: bool, folded: bool, far: bool, resting: bool) -> Duration {
+    Duration::from_millis(match (dragging, folded) {
+        (true, _) => 8,
+        (_, true) if resting => 200,
+        (_, true) if far => 90,
+        _ => 30,
+    })
+}
+
 pub fn start_hover_loop(app: AppHandle) {
     #[cfg(windows)]
     if let Some(w) = app.get_webview_window(LABEL) {
@@ -1316,15 +1328,11 @@ pub fn start_hover_loop(app: AppHandle) {
             // A panic in one tick is logged and the loop carries on.
             crate::life::guarded(|| {
                 let drag = *st.drag.lock().unwrap_or_else(|e| e.into_inner());
-                std::thread::sleep(Duration::from_millis(if drag.is_some() {
-                    8
-                } else if far && !st.open.load(Ordering::SeqCst) {
-                    90
-                } else {
-                    30
-                }));
+                let folded = !st.open.load(Ordering::SeqCst) && !st.command.load(Ordering::SeqCst);
+                std::thread::sleep(look_again(drag.is_some(), folded, far, resting && !inside));
                 let Some(w) = app.get_webview_window(LABEL) else { return };
                 if !on_show(&w) {
+                    far = true;
                     // A pending open/close must not age while the notch is hidden:
                     // showing it again would otherwise look like a stuck page.
                     if let Ok(mut wait) = st.ack_wait.lock() {
@@ -1797,6 +1805,16 @@ mod tests {
         assert!(!should_reload(s(20), Some(s(10)), RELOAD_GAP));
         assert!(should_reload(s(20), Some(s(30)), RELOAD_GAP));
         assert!(!should_reload(s(20), Some(s(45)), s(60)));
+    }
+
+    #[test]
+    fn looks_at_the_pointer_only_as_often_as_it_must() {
+        let ms = |d, f, a, r| look_again(d, f, a, r).as_millis();
+        assert_eq!(ms(true, true, true, true), 8, "a drag stays smooth whatever else is true");
+        assert_eq!(ms(false, true, false, false), 30, "the pointer is near the pill");
+        assert_eq!(ms(false, true, true, false), 90);
+        assert_eq!(ms(false, true, false, true), 200, "left beside the pill, nobody there");
+        assert_eq!(ms(false, false, true, true), 30, "an open board or command bar is never slowed");
     }
 
     #[test]

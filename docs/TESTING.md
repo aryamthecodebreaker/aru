@@ -66,6 +66,7 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 | R02 | Canary strings in diagnostic inputs | No copied text, path, title or app name in output | Rust `diagnose::tests::report_never_contains_what_was_read`; Mac smoke fails if the marker text appears in `--diagnose` | Passes |
 | F01 | Fresh install, Skip, start a timer | No credential prompt, one visible timer | Demo `F01-fresh-skip-tour`, `F01-fresh-timer` | Passes: Skip and Esc only close the tour; Inbox shows a Connect email button instead of a sign-in form. |
 | W04 | Weather at the smallest board, °C and °F | All 12 hours fit, wheel doesn't move the board | Demo `W04-weather-hours-*` | Passes (issue #4) |
+| N02 | The closed pill: each message effect, nobody at the computer, battery saver, a song playing | One frame per new picture; still when nobody is there; in battery saver only text that has to crawl moves; the song's bar doesn't glide | Demo `N02-pill-redraws`, Rust `looks_at_the_pointer_only_as_often_as_it_must` | Automated |
 | C01-world-clock | World clock: add a country by name, type a time, convert from another clock | Ten clocks to start, typed country added, New York reads the right converted time, clicking a clock makes it the source | Demo `C01-world-clock` + `src/lib/worldclock.test.ts` | Passes |
 | L01 | Translate: tool and `translate hello to tamil` | Indian languages first, opens Google Translate in the browser with the text filled in; nothing leaves Aru before the click | Demo `L01-translate` + `src/lib/translate.test.ts` | Passes |
 
@@ -121,6 +122,13 @@ size. Machine stats (CPU, memory, network, battery) are read every 2 s only
 while the board is open, every 5 s while the closed pill rolls CPU or
 memory, and once a minute otherwise (`src/notch/pace.ts`). Opening the board
 reads straight away.
+
+A sign asks for a frame only when its picture changes (`src/ui/Led.tsx`), and
+nothing that is on show for long may have a CSS transition or animation that
+never ends: either makes the web view redraw the notch 60 times a second.
+After a minute without a key or the mouse, the pill holds still and the
+hover loop looks at the pointer 5 times a second (`look_again` in `notch.rs`).
+`N02-pill-redraws` in the demo checks guards the page's side.
 
 To measure a change, on the same machine and plugged in:
 
