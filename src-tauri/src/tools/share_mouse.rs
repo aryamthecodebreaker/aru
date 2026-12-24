@@ -15,6 +15,7 @@
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
@@ -41,6 +42,17 @@ const MAX_HELLO: usize = 4 * 1024;
 /// Computers in the "found" list, and connections being checked at once.
 const MAX_FOUND: usize = 32;
 const MAX_CHECKING: usize = 4;
+/// How many of those one computer may hold.
+const MAX_EACH: usize = 2;
+/// Proving the code takes no longer than this, however slowly bytes come.
+const PROVE_WITHIN: Duration = Duration::from_secs(5);
+/// Wrong codes from one computer before it has to wait, and the longest wait.
+const FREE_TRIES: u32 = 5;
+const LONGEST_WAIT: u64 = 10;
+
+const WRONG: &str = "The pairing codes don't match. Type the same code on both computers.";
+const OTHER_VERSION: &str = "The other computer has a different version of Aru. Update Aru on both.";
+const NO_ANSWER: &str = "The other computer didn't answer like Aru";
 
 // ------------------------------------------------------------- the link
 
@@ -152,7 +164,82 @@ fn write_frame(s: &mut TcpStream, data: &[u8]) -> std::io::Result<()> {
     s.write_all(&out)
 }
 
-fn read_frame(s: &mut TcpStream, max: usize) -> std::io::Result<Vec<u8>> {
+/// Reads up to a set moment. A socket's own timeout starts over with every
+/// byte, so a byte now and then would hold the line for hours.
+struct Until<'a>(&'a mut TcpStream, Instant);
+impl Read for Until<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.1.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.0.set_read_timeout(Some(left))?;
+        self.0.read(buf)
+    }
+}
+
+/// Who is proving the code now, and who got it wrong before.
+#[derive(Default)]
+struct Gate(HashMap<IpAddr, Tries>);
+struct Tries {
+    open: usize,
+    wrong: u32,
+    /// Not before this.
+    wait: Instant,
+}
+
+impl Gate {
+    fn enter(&mut self, ip: IpAddr, now: Instant) -> bool {
+        self.0.retain(|_, t| t.open > 0 || now < t.wait + Duration::from_secs(60));
+        if self.0.values().map(|t| t.open).sum::<usize>() >= MAX_CHECKING {
+            return false;
+        }
+        let t = self.0.entry(ip).or_insert(Tries { open: 0, wrong: 0, wait: now });
+        if t.open >= MAX_EACH || now < t.wait {
+            return false;
+        }
+        t.open += 1;
+        true
+    }
+
+    fn leave(&mut self, ip: IpAddr, end: End, now: Instant) {
+        let Some(t) = self.0.get_mut(&ip) else { return };
+        t.open -= 1;
+        match end {
+            End::Right => t.wrong = 0,
+            End::Wrong => {
+                t.wrong += 1;
+                t.wait = now;
+                if t.wrong >= FREE_TRIES {
+                    t.wait += Duration::from_secs(LONGEST_WAIT.min(1 << (t.wrong - FREE_TRIES).min(10)));
+                }
+            }
+            End::Neither => {}
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum End {
+    Right,
+    Wrong,
+    /// Hung up, too slow, or not Aru.
+    Neither,
+}
+
+/// One connection's place at the gate, given back when dropped.
+struct Slot {
+    gate: Arc<Mutex<Gate>>,
+    ip: IpAddr,
+    end: End,
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.gate.lock().unwrap_or_else(|e| e.into_inner()).leave(self.ip, self.end, Instant::now());
+    }
+}
+
+fn read_frame(s: &mut impl Read, max: usize) -> std::io::Result<Vec<u8>> {
     let mut len = [0u8; 4];
     s.read_exact(&mut len)?;
     let n = u32::from_be_bytes(len) as usize;
@@ -175,7 +262,7 @@ pub struct Linked {
 /// Swap hellos, derive keys, and swap encrypted Hello messages. A wrong
 /// code shows up as a Hello that won't decrypt.
 pub fn handshake(mut stream: TcpStream, code: &str, i_dialed: bool, me: Msg) -> Result<Linked, String> {
-    stream.set_read_timeout(Some(Duration::from_secs(5))).map_err(|e| e.to_string())?;
+    let by = Instant::now() + PROVE_WITHIN;
     let _ = stream.set_nodelay(true);
     let mut mine = [0u8; 16];
     rand::thread_rng().fill(&mut mine);
@@ -183,9 +270,9 @@ pub fn handshake(mut stream: TcpStream, code: &str, i_dialed: bool, me: Msg) -> 
     hello.extend_from_slice(&mine);
     stream.write_all(&hello).map_err(|e| e.to_string())?;
     let mut theirs = [0u8; 20];
-    stream.read_exact(&mut theirs).map_err(|_| "The other computer didn't answer like Aru".to_string())?;
+    Until(&mut stream, by).read_exact(&mut theirs).map_err(|_| NO_ANSWER.to_string())?;
     if &theirs[..4] != MAGIC && theirs.starts_with(b"ARU") {
-        return Err("The other computer has a different version of Aru. Update Aru on both.".into());
+        return Err(OTHER_VERSION.into());
     }
     if &theirs[..4] != MAGIC {
         return Err("That isn't Aru on the other end".into());
@@ -194,7 +281,6 @@ pub fn handshake(mut stream: TcpStream, code: &str, i_dialed: bool, me: Msg) -> 
     their_nonce.copy_from_slice(&theirs[4..]);
     let (dn, ln) = if i_dialed { (&mine, &their_nonce) } else { (&their_nonce, &mine) };
     let (mut send, mut recv) = derive(code, dn, ln, i_dialed);
-    const WRONG: &str = "The pairing codes don't match. Type the same code on both computers.";
     let out = send.seal(&serde_json::to_vec(&me).map_err(|e| e.to_string())?);
     // The caller goes first. A listener that answered before checking would hand
     // anyone on the network something to try codes against.
@@ -202,7 +288,7 @@ pub fn handshake(mut stream: TcpStream, code: &str, i_dialed: bool, me: Msg) -> 
         write_frame(&mut stream, &out).map_err(|e| e.to_string())?;
     }
     // A listener that can't read our hello hangs up.
-    let frame = read_frame(&mut stream, MAX_HELLO).map_err(|e| if i_dialed { WRONG.to_string() } else { e.to_string() })?;
+    let frame = read_frame(&mut Until(&mut stream, by), MAX_HELLO).map_err(|e| if i_dialed { WRONG.to_string() } else { e.to_string() })?;
     let plain = recv.open(&frame).ok_or(WRONG)?;
     let peer: Msg = serde_json::from_slice(&plain).map_err(|_| "Garbled hello")?;
     if !matches!(peer, Msg::Hello { .. }) {
@@ -442,16 +528,17 @@ fn spawn_listener(app: AppHandle, gen: u64) {
             }
         };
         let _ = l.set_nonblocking(true);
-        let checking = Arc::new(());
+        let gate = Arc::new(Mutex::new(Gate::default()));
         while alive(gen) {
             match l.accept() {
-                Ok((stream, _)) => {
-                    // More at once than anyone pairing needs: hang up.
-                    if with(|s| s.tx.is_some()) || Arc::strong_count(&checking) > MAX_CHECKING {
+                Ok((stream, from)) => {
+                    // More at once than anyone pairing needs, or guessing: hang up.
+                    if with(|s| s.tx.is_some()) || !gate.lock().unwrap_or_else(|e| e.into_inner()).enter(from.ip(), Instant::now()) {
                         continue;
                     }
+                    let slot = Slot { gate: gate.clone(), ip: from.ip(), end: End::Neither };
                     let _ = stream.set_nonblocking(false);
-                    let (app, slot) = (app.clone(), checking.clone());
+                    let app = app.clone();
                     std::thread::spawn(move || run_session(app, gen, stream, false, Some(slot)));
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(200)),
@@ -550,8 +637,19 @@ fn spawn_finder(app: AppHandle, gen: u64) {
     });
 }
 
-/// `checking` counts the connections that haven't proved the code yet.
-fn run_session(app: AppHandle, gen: u64, stream: TcpStream, dialed: bool, checking: Option<Arc<()>>) {
+/// Whether a failed connection is worth telling the user. Anyone on the
+/// network can knock here, so of those only what the user can put right.
+fn worth_saying(error: &str, dialed: bool, shown: Option<&str>) -> bool {
+    if dialed {
+        // Hung up on for trying a wrong code too often: the code is the news.
+        !(error == NO_ANSWER && shown == Some(WRONG))
+    } else {
+        error == WRONG || error == OTHER_VERSION
+    }
+}
+
+/// `slot` is a caller's place at the gate until it has proved the code.
+fn run_session(app: AppHandle, gen: u64, stream: TcpStream, dialed: bool, mut slot: Option<Slot>) {
     if with(|s| s.tx.is_some()) {
         return;
     }
@@ -559,12 +657,22 @@ fn run_session(app: AppHandle, gen: u64, stream: TcpStream, dialed: bool, checki
     let linked = match handshake(stream, &code, dialed, me_hello()) {
         Ok(l) => l,
         Err(e) => {
-            with(|s| s.error = Some(e));
+            if let Some(slot) = slot.as_mut().filter(|_| e == WRONG) {
+                slot.end = End::Wrong;
+            }
+            with(|s| {
+                if s.tx.is_none() && worth_saying(&e, dialed, s.error.as_deref()) {
+                    s.error = Some(e);
+                }
+            });
             emit_status(&app);
             return;
         }
     };
-    drop(checking);
+    if let Some(slot) = slot.as_mut() {
+        slot.end = End::Right;
+    }
+    drop(slot);
     let Linked { stream, mut send, mut recv, peer } = linked;
     let Msg::Hello { name, side, .. } = peer else { return };
     let Ok(mut writer) = stream.try_clone() else { return };
@@ -1051,6 +1159,50 @@ mod tests {
         assert_eq!(normal_code(&c).len(), 8);
         assert_eq!(normal_code(" abcd-efgh "), "ABCDEFGH");
         assert!(!c.contains('0') && !c.contains('O') && !c.contains('1') && !c.contains('I'));
+    }
+
+    #[test]
+    fn guessing_codes_is_slow() {
+        let ip = |n: u8| IpAddr::from([192, 168, 1, n]);
+        let (mut g, t) = (Gate::default(), Instant::now());
+        let after = |ms: u64| t + Duration::from_millis(ms);
+        // One computer can't take every place; the others still get in.
+        assert!(g.enter(ip(1), t) && g.enter(ip(1), t) && !g.enter(ip(1), t));
+        assert!(g.enter(ip(2), t) && g.enter(ip(2), t) && !g.enter(ip(3), t));
+        for n in [1, 1, 2, 2] {
+            g.leave(ip(n), End::Neither, t);
+        }
+        for _ in 0..FREE_TRIES {
+            assert!(g.enter(ip(1), t));
+            g.leave(ip(1), End::Wrong, t);
+        }
+        assert!(!g.enter(ip(1), after(900)) && g.enter(ip(2), after(900)));
+        assert!(g.enter(ip(1), after(1100)));
+        g.leave(ip(1), End::Wrong, after(1100));
+        assert!(!g.enter(ip(1), after(3000)) && g.enter(ip(1), after(3200)));
+        // The right code clears it.
+        g.leave(ip(1), End::Right, after(3200));
+        assert!(g.enter(ip(1), after(3200)));
+    }
+
+    #[test]
+    fn a_trickle_of_bytes_doesnt_hold_the_line() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut slow = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let (mut s, _) = l.accept().unwrap();
+        std::thread::spawn(move || while slow.write_all(b"A").is_ok() {
+            std::thread::sleep(Duration::from_millis(50));
+        });
+        let start = Instant::now();
+        let got = Until(&mut s, start + Duration::from_millis(300)).read_exact(&mut [0u8; 4096]);
+        assert!(got.is_err() && start.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn strangers_cant_write_on_the_panel() {
+        assert!(!worth_saying(NO_ANSWER, false, None) && !worth_saying("Garbled hello", false, None));
+        assert!(worth_saying(WRONG, false, None) && worth_saying(NO_ANSWER, true, None));
+        assert!(!worth_saying(NO_ANSWER, true, Some(WRONG)));
     }
 
     #[test]

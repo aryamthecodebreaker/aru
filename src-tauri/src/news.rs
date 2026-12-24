@@ -7,7 +7,8 @@
 //! API keys, nothing sent anywhere but the feeds themselves.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, OnceLock};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use quick_xml::events::Event;
@@ -341,15 +342,84 @@ pub fn discover_feed(page_url: &str, html: &str) -> Option<String> {
 /// This PC or the local network. You can follow a feed there by typing its address.
 fn is_private(u: &url::Url) -> bool {
     match u.host() {
-        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified(),
-        Some(url::Host::Ipv6(ip)) => {
-            let first = ip.segments()[0];
-            let v4 = ip.to_ipv4_mapped().is_some_and(|v| v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified());
-            v4 || ip.is_loopback() || ip.is_unspecified() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
-        }
+        Some(url::Host::Ipv4(ip)) => private_ip(ip.into()),
+        Some(url::Host::Ipv6(ip)) => private_ip(ip.into()),
         Some(url::Host::Domain(d)) => d == "localhost" || d.ends_with(".localhost") || d.ends_with(".local"),
         None => true,
     }
+}
+
+fn private_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified(),
+        IpAddr::V6(ip) => {
+            let first = ip.segments()[0];
+            ip.to_ipv4_mapped().is_some_and(|v| private_ip(v.into()))
+                || ip.is_loopback()
+                || ip.is_unspecified()
+                || first & 0xfe00 == 0xfc00
+                || first & 0xffc0 == 0xfe80
+        }
+    }
+}
+
+/// Keeps a public site from sending Aru to this PC or the home network, by a
+/// redirect or by a name that leads there. The name you typed yourself may
+/// (your own server at home), and then so may what it points to.
+#[derive(Clone)]
+struct Doors {
+    typed: Arc<str>,
+    /// Where the typed name led the first time. It can't change its mind.
+    home: Arc<OnceLock<bool>>,
+}
+
+impl Doors {
+    fn at_home(&self) -> bool {
+        self.home.get() == Some(&true)
+    }
+
+    /// The addresses of `name` that Aru may connect to.
+    fn admit(&self, name: &str, found: Vec<SocketAddr>) -> Vec<SocketAddr> {
+        if name.eq_ignore_ascii_case(&self.typed) && !found.is_empty() {
+            let home = *self.home.get_or_init(|| found.iter().all(|a| private_ip(a.ip())));
+            return found.into_iter().filter(|a| private_ip(a.ip()) == home).collect();
+        }
+        found.into_iter().filter(|a| self.at_home() || !private_ip(a.ip())).collect()
+    }
+
+    fn client(&self) -> reqwest::ClientBuilder {
+        let doors = self.clone();
+        crate::http_client().dns_resolver(Arc::new(self.clone())).redirect(reqwest::redirect::Policy::custom(move |next| {
+            if is_private(next.url()) && !doors.at_home() {
+                return next.error("leads into the home network");
+            }
+            reqwest::redirect::Policy::limited(10).redirect(next)
+        }))
+    }
+}
+
+impl reqwest::dns::Resolve for Doors {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let doors = self.clone();
+        Box::pin(async move {
+            let found = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            let open = doors.admit(name.as_str(), found);
+            if open.is_empty() {
+                return Err("leads into the home network".into());
+            }
+            Ok(Box::new(open.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// The client for a feed or page at an address you typed.
+fn client_for(http: &reqwest::Client, typed: &str) -> Result<reqwest::Client, String> {
+    let url = url::Url::parse(typed).map_err(|e| e.to_string())?;
+    if is_private(&url) {
+        return Ok(http.clone());
+    }
+    let doors = Doors { typed: url.host_str().unwrap_or_default().into(), home: Arc::default() };
+    doors.client().build().map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------- keyword rules
@@ -539,6 +609,7 @@ async fn fetch(http: &reqwest::Client, url: &str, cond: Option<(Option<String>, 
 
 /// Fetch a URL the user typed: a feed, or a page that names its feed.
 async fn resolve(http: &reqwest::Client, url: &str) -> Result<(String, Feed), String> {
+    let http = &client_for(http, url)?;
     let (got, _, _) = fetch(http, url, None).await?;
     let Got::Body(body) = got else { return Err("No feed there".into()) };
     if looks_like_feed(&body) {
@@ -588,7 +659,10 @@ async fn tick(app: &AppHandle) {
             continue;
         }
         any = true;
-        let res = fetch(&st.http, &s.url, cond).await;
+        let res = match client_for(&st.http, &s.url) {
+            Ok(http) => fetch(&http, &s.url, cond).await,
+            Err(e) => Err(e),
+        };
         // Removed while it was downloading: don't bring its stories back.
         if st.db.lock().is_ok_and(|db| !get_sources(&db).iter().any(|x| x.url == s.url)) {
             continue;
@@ -896,6 +970,58 @@ mod tests {
         assert_eq!(discover_feed("https://x.example.com/a", &html).as_deref(), Some("https://x.example.com/feed.xml"));
         // Someone following a page on their own network means it.
         assert_eq!(discover_feed("http://192.168.1.5/", &link("href=/feed.xml")).as_deref(), Some("http://192.168.1.5/feed.xml"));
+    }
+
+    #[test]
+    fn a_public_name_cant_lead_home() {
+        let at = |ips: &[&str]| -> Vec<SocketAddr> { ips.iter().map(|ip| SocketAddr::new(ip.parse().unwrap(), 0)).collect() };
+        let doors = |typed: &str| Doors { typed: typed.into(), home: Arc::default() };
+        let d = doors("news.example.com");
+        assert_eq!(d.admit("news.example.com", at(&["93.184.216.34", "10.0.0.1"])), at(&["93.184.216.34"]));
+        assert_eq!(d.admit("news.example.com", at(&["127.0.0.1"])), at(&[]), "it led elsewhere before");
+        assert_eq!(d.admit("cdn.example.com", at(&["169.254.169.254", "::ffff:192.168.1.1", "1.1.1.1"])), at(&["1.1.1.1"]));
+        // Your own server at home, under a name of its own.
+        let d = doors("rss.my-home.com");
+        assert_eq!(d.admit("rss.my-home.com", at(&["192.168.1.5"])), at(&["192.168.1.5"]));
+        assert_eq!(d.admit("nas.my-home.com", at(&["192.168.1.6"])), at(&["192.168.1.6"]));
+    }
+
+    #[tokio::test]
+    async fn a_redirect_cant_lead_home() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = server.accept().await.unwrap();
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).await.unwrap();
+                let path = String::from_utf8_lossy(&buf[..n]).split(' ').nth(1).unwrap_or_default().to_string();
+                let to = match path.as_str() {
+                    "/feed" => format!("http://127.0.0.1:{}/secret", addr.port()),
+                    "/moved" => format!("http://feeds.example:{}/new", addr.port()),
+                    _ => String::new(),
+                };
+                log.lock().unwrap().push(path);
+                let head = if to.is_empty() { "200 OK".to_string() } else { format!("302 Found\r\nLocation: {to}") };
+                let _ = s.write_all(format!("HTTP/1.1 {head}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await;
+            }
+        });
+        let doors = Doors { typed: "feeds.example".into(), home: Arc::default() };
+        // Stands in for a public server.
+        let http = doors.client().no_proxy().resolve("feeds.example", addr).build().unwrap();
+        assert!(fetch(&http, &format!("http://feeds.example:{}/feed", addr.port()), None).await.is_err());
+        assert!(fetch(&http, &format!("http://feeds.example:{}/moved", addr.port()), None).await.is_ok());
+        assert_eq!(*seen.lock().unwrap(), ["/feed", "/moved", "/new"]);
+        // By a name that really leads to this PC: only if it's the one you typed.
+        let get = |typed: &str| {
+            let http = Doors { typed: typed.into(), home: Arc::default() }.client().no_proxy().build().unwrap();
+            async move { fetch(&http, &format!("http://localhost:{}/named", addr.port()), None).await.is_ok() }
+        };
+        assert!(!get("feeds.example").await);
+        assert!(get("localhost").await);
     }
 
     #[test]
