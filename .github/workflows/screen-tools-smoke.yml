@@ -9,6 +9,7 @@ on:
     paths:
       - .github/workflows/screen-tools-smoke.yml
       - scripts/screen_tools_smoke.py
+      - scripts/ring_target.py
       - src-tauri/src/tools/screen_kit/**
       - src/overlay/**
       - scripts/screen_tools_smoke_mac.py
@@ -41,9 +42,21 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: pip install pillow
+      - run: pip install pillow psutil
       - name: Drive the tools
         run: python scripts/screen_tools_smoke.py src-tauri/target/debug/aru.exe "${{ runner.temp }}/shots"
+      - name: Print the ring's screenshots (base64 JPEG)
+        if: always()
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/shots"
+          for f in ring-*.png rings-*.png; do
+            [ -f "$f" ] || continue
+            python -c "import sys; from PIL import Image; Image.open(sys.argv[1]).convert('RGB').save('out.jpg', quality=60)" "$f"
+            echo "=====BEGIN ${f%.png}"
+            base64 -w 1000 out.jpg
+            echo "=====END"
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:

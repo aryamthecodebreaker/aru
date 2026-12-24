@@ -2,6 +2,7 @@
 //! (e.g. `tool.screen-ruler.key` = "win+alt+l"); "off" turns it off.
 
 use super::geom::{parse_shortcut, Shortcut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::AppHandle;
 
@@ -92,36 +93,64 @@ pub fn fire(k: Key) {
     });
 }
 
-pub use imp::{reload, start};
+/// Esc is ours right now: pressing it ends the ring that follows the
+/// pointer and reaches no other app.
+static ESC: AtomicBool = AtomicBool::new(false);
+
+pub fn esc_held() -> bool {
+    ESC.load(Ordering::SeqCst)
+}
+
+pub use imp::{hold_esc, reload, start};
 
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::AtomicU32;
     use std::sync::OnceLock;
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_ESCAPE};
     use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, PostThreadMessageW, MSG, WM_APP, WM_HOTKEY};
 
     static THREAD: AtomicU32 = AtomicU32::new(0);
     static APP: OnceLock<AppHandle> = OnceLock::new();
     const BASE: i32 = 0xB0;
+    const ESC_ID: i32 = BASE + ALL.len() as i32;
     const WM_RELOAD: u32 = WM_APP + 7;
+    const WM_ESC: u32 = WM_APP + 8;
 
     pub fn start(app: &AppHandle) {
         let _ = APP.set(app.clone());
         let _ = std::thread::Builder::new().name("aru-tool-keys".into()).spawn(run);
     }
 
-    pub fn reload() {
+    fn post(message: u32, w: usize) {
         let t = THREAD.load(Ordering::SeqCst);
         if t != 0 {
             // SAFETY: posts to our own thread's queue.
             unsafe {
-                let _ = PostThreadMessageW(t, WM_RELOAD, WPARAM(0), LPARAM(0));
+                let _ = PostThreadMessageW(t, message, WPARAM(w), LPARAM(0));
             }
         }
+    }
+
+    pub fn reload() {
+        post(WM_RELOAD, 0);
+    }
+
+    /// Take Esc for the ring, or give it back.
+    pub fn hold_esc(on: bool) {
+        post(WM_ESC, on as usize);
+    }
+
+    fn esc(on: bool) {
+        // SAFETY: registers and unregisters an id this thread owns.
+        let ours = unsafe {
+            let _ = UnregisterHotKey(None, ESC_ID);
+            on && RegisterHotKey(None, ESC_ID, MOD_NOREPEAT, VK_ESCAPE.0 as u32).is_ok()
+        };
+        ESC.store(ours, Ordering::SeqCst);
     }
 
     fn apply() {
@@ -167,6 +196,8 @@ mod imp {
         // SAFETY: standard message loop.
         while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
             match msg.message {
+                WM_HOTKEY if msg.wParam.0 as i32 == ESC_ID => crate::life::guarded(|| super::super::follow(false)),
+                WM_ESC => esc(msg.wParam.0 != 0),
                 WM_HOTKEY => {
                     let n = msg.wParam.0 as i32 - BASE;
                     if let Some(&k) = usize::try_from(n).ok().and_then(|n| ALL.get(n)) {
@@ -194,6 +225,10 @@ mod imp {
         // The launcher's shortcut loop owns the event channel; it hands us
         // the presses that aren't the command bar's.
         crate::launcher::add_hotkey_handler(Box::new(|id| {
+            if esc_held() && id == esc_key().id() {
+                std::thread::spawn(|| crate::life::guarded(|| super::super::follow(false)));
+                return true;
+            }
             let hit = KEYS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(h, _)| h.id() == id).map(|(_, k)| *k);
             match hit {
                 Some(k) => {
@@ -204,6 +239,24 @@ mod imp {
             }
         }));
         reload();
+    }
+
+    fn esc_key() -> HotKey {
+        HotKey::new(None, Code::Escape)
+    }
+
+    /// Take Esc for the ring, or give it back.
+    pub fn hold_esc(on: bool) {
+        let Some(app) = APP.get() else { return };
+        let _ = app.run_on_main_thread(move || {
+            let Ok(manager) = crate::launcher::hotkey_manager() else { return };
+            if ESC.swap(false, Ordering::SeqCst) {
+                let _ = manager.unregister(esc_key());
+            }
+            if on {
+                ESC.store(manager.register(esc_key()).is_ok(), Ordering::SeqCst);
+            }
+        });
     }
 
     fn code(c: char) -> Option<Code> {
@@ -260,4 +313,5 @@ mod imp {
     use super::*;
     pub fn start(_app: &AppHandle) {}
     pub fn reload() {}
+    pub fn hold_esc(_on: bool) {}
 }
