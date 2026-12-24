@@ -28,7 +28,9 @@ mod notch;
 mod notifs;
 pub mod opencode;
 mod screens;
-mod secrets;
+pub mod secrets;
+#[cfg(any(target_os = "macos", test))]
+mod signins;
 mod share;
 pub mod soak;
 mod snippets;

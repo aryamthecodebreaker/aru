@@ -7,6 +7,7 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [0.3.25](docs/releases/v0.3.25.md)
 
 - **Hide in screen sharing** is now a switch on Home, beside Open on click and Colour wave. Aru no longer asks about it around calls. Aru stays visible unless you turn it on, and if you had already picked Hide, it stays hidden.
+- On a Mac, updating no longer brings up "Aru wants to use your confidential information stored in dev.aru.app/google…". Each new version now takes over your saved sign-ins from the old one by itself, and they stay closed to every other app. The update that brings this in asks one last time, once for each saved sign-in: type your Mac's password and choose **Allow**.
 - **App notifications misses less and looks better.** When several arrive together each gets its turn instead of only the last, and ones that come in during a meeting alert, a timer or a full-screen app show afterwards. A chat's next message shows even when it replaces the one before. The pop-up and the panel show each app's own icon, the panel groups by app, and **Hide app** is one click away.
 - Windows' own notices, such as battery and storage tips, no longer show on the notch unless you pick them in **Choose apps**.
 - **Typing in the command bar can't freeze the notch any more** when you have a long saved snippet, or when a window or meeting has a very long title.
