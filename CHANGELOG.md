@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **The notch stays in sight while you move it.** In 0.3.26 it turned invisible as you dragged it along the top edge and came back when you let go.
+
 ## [0.3.26](docs/releases/v0.3.26.md)
 
 - **A calmer row of icons along the bottom.** It holds the 13 panels most people open, bigger and further apart. Point at **More** and the rest rise up with their names, so every panel is still one click away. Drag any icon along the row, into More or out of it: the others glide apart to make room, and Esc puts it back. A row you already chose stays exactly as it is, and **Show every panel** in Apps brings all of them back.

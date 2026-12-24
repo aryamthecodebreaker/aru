@@ -1,10 +1,30 @@
+# Drags the notch along the top edge on a real Windows desktop with this
+# commit's build: straight away, after the idle memory trim, and under another
+# always-on-top app that keeps raising itself (like Numa). 0.3.6 failed the
+# last case. See scripts/notch_drag_smoke.py. Then checks that the pill tucks
+# away behind a full-screen app, or stays when asked to
+# (scripts/over_fullscreen_smoke.py).
 name: Notch drag smoke test
+
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/notch-drag-smoke.yml
+      - scripts/notch_drag_smoke.py
+      - scripts/topmost_cover.py
+      - scripts/over_fullscreen_smoke.py
+      - scripts/fullscreen_window.py
+      - src/notch/hang.ts
+      - src/notch/Notch.tsx
+      - src-tauri/src/notch.rs
+
 permissions:
   contents: read
+
 jobs:
-  probe:
+  build:
+    name: Drag on this commit
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -24,6 +44,15 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: |
-          pip install pillow websocket-client
-          python scripts/drag_probe.py src-tauri/target/debug/aru.exe
+      - name: Drag the notch
+        run: python scripts/notch_drag_smoke.py src-tauri/target/debug/aru.exe
+      - name: Full screen, with and without "Stay on top of full screen"
+        if: ${{ !cancelled() }}
+        run: |
+          pip install pillow
+          python scripts/over_fullscreen_smoke.py src-tauri/target/debug/aru.exe over-fullscreen
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: over-fullscreen
+          path: over-fullscreen
