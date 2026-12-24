@@ -729,7 +729,10 @@ button.ver:not(.ready):hover:not(:disabled) {
 .more-btn.carried {
   background: var(--panel-2);
 }
-.carried > * {
+/* Only the icon's own button: the whole notch is `.carried` too while it's
+   moved along the top edge. */
+.dock-btn.carried > *,
+.more-btn.carried > * {
   opacity: 0;
 }
 .dock-btn.carried::after {
