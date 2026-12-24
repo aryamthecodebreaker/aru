@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.25](docs/releases/v0.3.25.md)
+
 - **App notifications misses less and looks better.** When several arrive together each gets its turn instead of only the last, and ones that come in during a meeting alert, a timer or a full-screen app show afterwards. A chat's next message shows even when it replaces the one before. The pop-up and the panel show each app's own icon, the panel groups by app, and **Hide app** is one click away.
 - Windows' own notices, such as battery and storage tips, no longer show on the notch unless you pick them in **Choose apps**.
 - **Typing in the command bar can't freeze the notch any more** when you have a long saved snippet, or when a window or meeting has a very long title.
@@ -14,6 +16,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - On Windows, Aru's status line for Claude Code works from a folder with characters such as `$` in its name, and nothing in the name is run.
 - **Click rings and Crosshairs stay on.** Both switched themselves off whenever Aru updated or the computer restarted. They now stay the way you left them, and keep covering the whole screen when you plug in another one or change its size.
 - Click rings no longer do any work while you only move the mouse.
+- **Always allow** also looks inside quotes, so a rule such as `cmd /c "del *"` is no longer offered.
 
 ## [0.3.24](docs/releases/v0.3.24.md)
 
