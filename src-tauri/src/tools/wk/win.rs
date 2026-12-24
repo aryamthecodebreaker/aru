@@ -235,12 +235,23 @@ pub fn target_window() -> Option<isize> {
 
 /// The AppUserModelID of a window (Store apps, PWAs), if it has one.
 pub fn aumid_of(h: isize) -> Option<String> {
+    app_property(h, 5)
+}
+
+/// The command that starts a window's app again, if the app says. Chrome puts
+/// the profile in it, so it tells whose window it is.
+pub fn relaunch_of(h: isize) -> Option<String> {
+    app_property(h, 2)
+}
+
+/// One of the taskbar's PKEY_AppUserModel_* texts a window carries.
+fn app_property(h: isize, pid: u32) -> Option<String> {
     use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::Foundation::PROPERTYKEY;
     use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
-    // PKEY_AppUserModel_ID {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, 5
-    let key = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid: 5 };
+    // PKEY_AppUserModel_* {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}: 2 RelaunchCommand, 5 ID
+    let key = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid };
     unsafe {
         let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd(h)).ok()?;
         let mut v = store.GetValue(&key).ok()?;

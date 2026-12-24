@@ -53,7 +53,7 @@ It runs on your PC only: Claude Code's hooks hand each event to Aru on `127.0.0.
 | | |
 |---|---|
 | <img src="docs/media/panel-agents.webp" alt="Agents panel"> | <img src="docs/media/panel-tools.webp" alt="Tools panel"> |
-| **Agents.** Who's working, who needs you, Allow or Deny. | **Tools.** 33 small power tools on Windows, from text grab to window layouts. Fewer on Mac and Linux. |
+| **Agents.** Who's working, who needs you, Allow or Deny. | **Tools.** 34 small power tools on Windows, from text grab to window layouts. Fewer on Mac and Linux. |
 | <img src="docs/media/panel-calendar.webp" alt="Calendar panel"> | <img src="docs/media/panel-ai-usage.webp" alt="AI usage panel"> |
 | **Calendar.** Every calendar in one list, with one-click Join. | **AI usage.** Claude and Codex limits before you hit them. |
 | <img src="docs/media/window-inbox.webp" alt="Inbox window"> | <img src="docs/media/window-money.webp" alt="Money window"> |

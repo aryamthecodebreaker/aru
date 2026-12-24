@@ -31,6 +31,8 @@ jobs:
           workspaces: src-tauri
       - name: Build aru.exe (debug)
         run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - name: Move a real Chrome's tabs to the side and back
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib chrome_tabs::tests::real_chrome -- --ignored --nocapture
       - name: OCR reads a picture of text
         shell: powershell
         run: |

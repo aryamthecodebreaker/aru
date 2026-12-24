@@ -568,6 +568,23 @@ await scenario("tools-ranking", "w=notch", async (page) => {
   return "";
 });
 
+await check("tools-chrome-tabs", async (page) => {
+  await openBoard(page, "Tools");
+  await page.locator('[data-tool="chrome-tabs"]').click();
+  const sw = (name) => page.getByRole("switch", { name, exact: true });
+  const on = async (name) => (await sw(name).getAttribute("aria-checked")) === "true";
+  if (await on("All Gmails")) return "All Gmails is on while one is off";
+  await sw("All Gmails").click();
+  if (!(await on("All Gmails")) || !(await on("Side tabs for alex.photos.demo@gmail.com"))) return "All Gmails didn't turn every Gmail on";
+  if (await on("Side tabs for alex.studio@example.com")) return "All Gmails changed another account";
+  if ((await page.getByText("Moves when you next open it").count()) !== 1) return "the closed profile doesn't say it waits";
+  await sw("All other accounts").click();
+  await sw("Side tabs for Side projects").click();
+  if (await on("All other accounts")) return "the group stays on with one of it off";
+  await page.screenshot({ path: `${OUT}/chrome-tabs.png` });
+  return "";
+}, "w=notch", undefined, SYSTEMS.windows);
+
 await scenario("sound-fade-return", "w=notch", async (page) => {
   await openBoard(page, "Sounds");
   const fade = page.getByRole("group", { name: "Fade out after" }).getByText("30 min", { exact: true });
@@ -1278,6 +1295,29 @@ await check("W02-devices-wait-their-turn", async (page) => {
   if ((await shown()) !== "Battery low: 12% left") return `the mouse should be next, not "${await shown()}"`;
   await page.waitForTimeout(6100);
   return (await shown()) === "Battery low: 9% left" ? "" : `the keyboard should be last, not "${await shown()}"`;
+}, "w=notch");
+
+// W03: headphones are announced as they connect, and today's battery level
+// takes the place of last time's, on show or still waiting its turn.
+await check("W03-device-level-corrects-itself", async (page) => {
+  const alert = (kind, title, body, about) => page.evaluate((x) => window.__aruEmit("notch:alert", x), { kind, title, body, art: null, about });
+  const shown = async () => (await page.locator(".peek-body").allInnerTexts()).join();
+  await alert("device", "Studio Headphones", "Connected, 50% battery last time", "a");
+  await page.waitForTimeout(400);
+  if ((await shown()) !== "Connected, 50% battery last time") return `connecting should show at once, not "${await shown()}"`;
+  await page.screenshot({ path: `${OUT}/device-last-time.png` });
+  await alert("device", "Studio Headphones", "Connected, 40% battery", "a");
+  await page.waitForTimeout(400);
+  if ((await shown()) !== "Connected, 40% battery") return `the new level should replace the old, not "${await shown()}"`;
+  await page.waitForTimeout(6000);
+  if (await shown()) return "it should be told once, not twice";
+  await alert("meeting", "Standup", "Starts in 5 min");
+  await alert("device", "Studio Headphones", "Connected, 50% battery last time", "a");
+  await alert("device", "Studio Headphones", "Connected, 40% battery", "a");
+  await page.waitForTimeout(6400);
+  if ((await shown()) !== "Connected, 40% battery") return `behind a meeting only the new level should wait, not "${await shown()}"`;
+  await page.waitForTimeout(6100);
+  return (await shown()) ? `nothing should be left, but "${await shown()}" is` : "";
 }, "w=notch");
 
 // C01: World clock. Ten countries to start, add one by typing its name,

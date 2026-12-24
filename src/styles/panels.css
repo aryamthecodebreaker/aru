@@ -2393,6 +2393,51 @@ button.dropzone:hover {
   color: var(--ink);
 }
 
+/* tool: chrome-tabs */
+.ctabs {
+  display: grid;
+  gap: 12px;
+}
+.ctabs-group {
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--panel);
+  overflow: hidden;
+}
+.ctabs-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+.ctabs-row + .ctabs-row {
+  border-top: 1px solid var(--rule);
+}
+.ctabs-row:hover {
+  background: var(--panel-2);
+}
+.ctabs-row .faint {
+  font-size: 12px;
+}
+.ctabs-row .bay-h {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.ctabs-row[aria-busy="true"] {
+  opacity: 0.6;
+}
+.ctabs-who {
+  display: grid;
+  min-width: 0;
+}
+.ctabs-note {
+  flex: none;
+}
+
 /* tool: text-grab */
 .grab-tool {
   display: grid;
