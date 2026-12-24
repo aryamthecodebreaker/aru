@@ -308,7 +308,8 @@ pub mod coreaudio {
     }
 
     /// Sends `()` each time one of the properties it is attached to changes.
-    /// Never freed: macOS may still be calling it as it is taken off.
+    /// Never freed: macOS may still be calling it as it is taken off, and on
+    /// more than one thread, which a `Sender` allows (it is `Sync`).
     #[derive(Clone, Copy)]
     pub struct Bell(&'static Sender<()>);
 
@@ -531,6 +532,14 @@ mod tests {
 
     fn vol(value: i32, muted: bool) -> Reading {
         Reading::Volume { value, muted }
+    }
+
+    /// Windows and macOS call back on their own threads, several at a time.
+    #[test]
+    fn callbacks_may_share_a_sender() {
+        fn shared<T: Sync>() {}
+        shared::<Sender<Reading>>();
+        shared::<Sender<()>>();
     }
 
     #[test]

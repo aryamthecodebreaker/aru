@@ -278,6 +278,48 @@ html.notch #root {
   font-size: 12px;
 }
 
+.notif-peek {
+  gap: 14px;
+  padding: 10px 18px 12px 16px;
+}
+.notif-peek .app-face {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  font-size: 19px;
+}
+.notif-peek .app-face svg {
+  width: 20px;
+  height: 20px;
+}
+.notif-peek-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.notif-peek-head b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.notif-peek-head .faint {
+  flex: 0 1 auto;
+  min-width: 48px;
+  font-size: 12px;
+}
+.notif-peek-head .notif-count {
+  margin-left: auto;
+}
+.notif-peek-body {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 @keyframes face-in {
   from {
     opacity: 0;

@@ -21,6 +21,10 @@ pub struct NowPlaying {
     /// When `position_s` was true (unix ms), so a page opened later can still
     /// work out where the song is. Set by the background loop as it sends.
     pub at_ms: Option<i64>,
+    /// How many seconds of `position_s` were counted on from the player's
+    /// own last report, for `Tracker` to check.
+    #[serde(skip)]
+    pub counted_s: Option<f64>,
 }
 
 impl NowPlaying {
@@ -56,6 +60,12 @@ pub struct Tracker {
     last_key: String,
     art: std::collections::VecDeque<Art>,
     alerted: std::collections::VecDeque<(String, std::time::Instant)>,
+    /// The last reading's time, and whether it was this track, playing.
+    seen: Option<(std::time::Instant, String, bool)>,
+    /// The latest moment this track was known not to be playing yet.
+    not_before: Option<std::time::Instant>,
+    /// When a small drift was last put right.
+    nudged: Option<std::time::Instant>,
 }
 
 /// A track's cover, as far as it's known.
@@ -72,6 +82,10 @@ const ART_KEEP: usize = 4;
 const ART_TRIES: u32 = 3;
 const ART_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 const SEEK_SECS: f64 = 2.0;
+/// Off by less than a seek but enough to put lyrics ahead of the voice: put
+/// right too, but not over and over for a player whose clock is unsteady.
+const DRIFT_SECS: f64 = 0.4;
+const DRIFT_AGAIN: std::time::Duration = std::time::Duration::from_secs(10);
 const ALERT_AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Tracker {
@@ -106,6 +120,7 @@ impl Tracker {
             };
             n
         });
+        let np = np.map(|n| self.settle(n, now));
         let key = np.as_ref().map(NowPlaying::track_key).unwrap_or_default();
         if key != self.last_key {
             self.last_key = key.clone();
@@ -122,26 +137,53 @@ impl Tracker {
             .last_at
             .map(|t| now.duration_since(t).as_secs_f64())
             .unwrap_or(0.0);
-        if differs(self.last.as_ref(), np.as_ref(), elapsed) {
+        let mut changed = differs(self.last.as_ref(), np.as_ref(), elapsed, SEEK_SECS);
+        if !changed && self.nudged.is_none_or(|t| now.duration_since(t) >= DRIFT_AGAIN) && differs(self.last.as_ref(), np.as_ref(), elapsed, DRIFT_SECS) {
+            self.nudged = Some(now);
+            changed = true;
+        }
+        if changed {
             self.last = np.clone();
             self.last_at = Some(now);
             out.emit = Some(np);
         }
         out
     }
+
+    /// Takes back time that was counted before the song was playing. Spotify
+    /// repeats a paused position every 4.5 s with a new time on it, so just
+    /// after Play that time is up to 4.5 s before the music started.
+    fn settle(&mut self, mut n: NowPlaying, now: std::time::Instant) -> NowPlaying {
+        let key = n.track_key();
+        if let Some((at, was, playing)) = &self.seen {
+            if *was != key || !*playing {
+                self.not_before = Some(*at);
+            }
+        }
+        self.seen = Some((now, key, n.playing));
+        if let (true, Some(pos), Some(counted), Some(start)) = (n.playing, n.position_s, n.counted_s, self.not_before) {
+            let early = counted - now.duration_since(start).as_secs_f64();
+            if early > 0.0 {
+                n.position_s = Some((pos - early * n.rate.unwrap_or(1.0)).max(0.0));
+            }
+        }
+        n
+    }
 }
 
 /// Whether `new` shows something the pages don't have yet. `elapsed`:
-/// seconds since `old` was sent.
-fn differs(old: Option<&NowPlaying>, new: Option<&NowPlaying>, elapsed: f64) -> bool {
+/// seconds since `old` was sent; `slack`: how far off the playhead may be.
+fn differs(old: Option<&NowPlaying>, new: Option<&NowPlaying>, elapsed: f64, slack: f64) -> bool {
     match (old, new) {
         (None, None) => false,
         (Some(a), Some(b)) => {
             let same_but_playhead = NowPlaying {
                 position_s: None,
+                counted_s: None,
                 ..a.clone()
             } == NowPlaying {
                 position_s: None,
+                counted_s: None,
                 ..b.clone()
             };
             if !same_but_playhead {
@@ -152,7 +194,7 @@ fn differs(old: Option<&NowPlaying>, new: Option<&NowPlaying>, elapsed: f64) -> 
                     let expected = if a.playing { p + elapsed * a.rate.unwrap_or(1.0) } else { p };
                     // The very same number again is a player that doesn't
                     // say when it read it, not a seek.
-                    p != q && (q - expected).abs() > SEEK_SECS
+                    p != q && (q - expected).abs() > slack
                 }
                 (None, None) => false,
                 _ => true,
@@ -254,15 +296,16 @@ mod imp {
         let timeline = s.GetTimelineProperties().ok();
         let secs = |d: windows::Foundation::TimeSpan| d.Duration as f64 / 10_000_000.0;
         let duration_s = timeline.as_ref().and_then(|t| t.EndTime().ok()).map(secs).filter(|d| *d > 0.0);
+        let reported = timeline.as_ref().and_then(|t| t.Position().ok()).map(secs);
         let position_s = timeline.as_ref().and_then(|t| {
             let at = secs(t.Position().ok()?);
             if !playing {
                 return Some(at);
             }
-            let reported = t.LastUpdatedTime().map(|d| d.UniversalTime).unwrap_or(0);
+            let reported_at = t.LastUpdatedTime().map(|d| d.UniversalTime).unwrap_or(0);
             // Unix time to Windows time.
             let now = chrono::Utc::now().timestamp_micros() * 10 + 116_444_736_000_000_000;
-            Some(live_position(at, reported, now, rate.unwrap_or(1.0), duration_s))
+            Some(live_position(at, reported_at, now, rate.unwrap_or(1.0), duration_s))
         });
         Some(NowPlaying {
             title,
@@ -275,6 +318,7 @@ mod imp {
             duration_s,
             rate: rate.filter(|r| *r != 1.0),
             at_ms: None,
+            counted_s: position_s.zip(reported).filter(|_| playing).map(|(live, at)| (live - at) / rate.unwrap_or(1.0)),
         })
     }
 
@@ -631,6 +675,38 @@ mod tests {
         assert_eq!(live_position(190.0, ago(60), now, 1.0, Some(200.0)), 200.0, "never past the end");
         assert_eq!(live_position(10.0, 0, now, 1.0, None), 10.0, "never said when");
         assert_eq!(live_position(10.0, ago(-3), now, 1.0, None), 10.0, "a clock set back");
+    }
+
+    /// 24 Dec 2026: lyrics ran ahead of the voice. Spotify's numbers, as read
+    /// on a laptop: paused at 74.57 s, repeated every 4.5 s.
+    #[test]
+    fn a_pause_is_never_counted_as_music() {
+        use std::time::{Duration, Instant};
+        let (mut t, t0) = (Tracker::default(), Instant::now());
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        t.step(Some(NowPlaying { playing: false, ..track("One", 74.57) }), || None, t0);
+        t.step(Some(NowPlaying { playing: false, ..track("One", 74.57) }), || None, at(1000));
+        // Play pressed at 1.8 s; the position on offer is 4.4 s old by now.
+        let live = |counted: f64| NowPlaying { counted_s: Some(counted), ..track("One", 74.57 + counted) };
+        let pos = t.step(Some(live(4.4)), || None, at(2000)).emit.unwrap().unwrap().position_s.unwrap();
+        assert!((74.57..=75.6).contains(&pos), "{pos}");
+        // Still the old report a second later: nothing new to say.
+        assert_eq!(t.step(Some(live(5.4)), || None, at(3000)).emit, None);
+        // Spotify's next report is right, and the last bit is put right too.
+        let next = NowPlaying { counted_s: Some(0.2), ..track("One", 74.57 + 2.2) };
+        let fixed = t.step(Some(next), || None, at(4000)).emit.unwrap().unwrap().position_s.unwrap();
+        assert!((fixed - 76.77).abs() < 0.01, "{fixed}");
+    }
+
+    #[test]
+    fn tracker_corrects_a_small_drift_but_not_every_second() {
+        use std::time::{Duration, Instant};
+        let (mut t, t0) = (Tracker::default(), Instant::now());
+        t.step(Some(track("One", 10.0)), || None, t0);
+        assert!(t.step(Some(track("One", 13.5)), || None, t0 + Duration::from_secs(5)).emit.is_some(), "1.5 s ahead of the voice");
+        // An unsteady clock, a second out each way: at most one every 10 s.
+        let sent = (6..66).filter(|i| t.step(Some(track("One", 8.5 + *i as f64 + (i % 2) as f64)), || None, t0 + Duration::from_secs(*i)).emit.is_some()).count();
+        assert!(sent <= 6, "{sent}");
     }
 
     #[test]

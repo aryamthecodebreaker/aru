@@ -445,7 +445,7 @@ pub const STATUS_FLAG: &str = "--aru-statusline";
 /// (seen on a real laptop, 18 Dec). So on Windows Aru runs itself instead.
 fn status_command(data_dir: &Path, exe: &str, windows: bool) -> String {
     if windows {
-        format!("\"{}\" {STATUS_FLAG}", fwd(Path::new(exe)))
+        format!("\"{}\" {STATUS_FLAG}", in_quotes(&fwd(Path::new(exe))))
     } else {
         format!("bash \"{}\"", in_quotes(&fwd(&status_script(data_dir))))
     }
@@ -1042,6 +1042,25 @@ mod tests {
         assert_eq!(fs::read_to_string(claude_status_file(&data)).unwrap(), "{}");
         assert!(!root.join("oops").exists());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The Windows kind, which Git Bash runs there.
+    #[cfg(unix)]
+    #[test]
+    fn aru_in_a_folder_with_shell_characters() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("aru-slw-{}", std::process::id()));
+        let exe = root.join("a $(touch oops) `touch oops` $HOME").join("aru.exe");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, "#!/bin/sh\necho \"$1\"\n").unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        let ours = status_command(&root, exe.to_str().unwrap(), true);
+        assert!(is_our_status(&ours, &root));
+        let out = std::process::Command::new("sh").current_dir(&root).args(["-c", &ours]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), STATUS_FLAG);
+        assert!(!root.join("oops").exists());
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(status_command(&root, "C:\\Users\\Jo O'Neil\\aru.exe", true), "\"C:/Users/Jo O'Neil/aru.exe\" --aru-statusline");
     }
 
     #[cfg(unix)]
