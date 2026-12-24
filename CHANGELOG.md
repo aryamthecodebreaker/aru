@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.28](docs/releases/v0.3.28.md)
+
 - **Aru uses less of your processor and battery.** Moving text on the pill asks for one picture per step instead of two or three, and the rainbow turns a little slower. The song's bar in Now playing no longer redraws the notch 60 times a second.
 - With nobody at the computer for a minute, Aru looks at the pointer and for music less often, and the light for a waiting agent stays lit instead of breathing.
 - When Windows' battery saver is on, the pill holds still. Only text too long to fit keeps moving, so you can read it.
