@@ -76,6 +76,7 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 | W04 | Weather at the smallest board, °C and °F | All 12 hours fit, wheel doesn't move the board | Demo `W04-weather-hours-*` | Passes (issue #4) |
 | N02 | The closed pill: each message effect, nobody at the computer, battery saver, a song playing | One frame per new picture; still when nobody is there; in battery saver only text that has to crawl moves; the song's bar doesn't glide | Demo `N02-pill-redraws`, Rust `looks_at_the_pointer_only_as_often_as_it_must` | Automated |
 | C01-world-clock | World clock: add a country by name, type a time, convert from another clock | Ten clocks to start, typed country added, New York reads the right converted time, clicking a clock makes it the source | Demo `C01-world-clock` + `src/lib/worldclock.test.ts` | Passes |
+| W05 | Chrome side tabs: one profile, all Gmails, a profile that is closed | Every open window of that profile moves at once, others stay; a closed one waits and moves on opening | Demo `tools-chrome-tabs`, Rust `chrome_tabs::tests`, and `real_chrome` drives the real Chrome in tools-smoke.yml | Automated; a signed-in, syncing Google account is not |
 | L01 | Translate: tool and `translate hello to tamil` | Indian languages first, opens Google Translate in the browser with the text filled in; nothing leaves Aru before the click | Demo `L01-translate` + `src/lib/translate.test.ts` | Passes |
 
 Store evidence by case ID, platform and commit: the `demo-check` artifact

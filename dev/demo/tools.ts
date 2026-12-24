@@ -196,6 +196,14 @@ function shot() {
   return { w: c.width, h: c.height, url: c.toDataURL() };
 }
 
+/** Chrome's profiles: two open, one closed (its change waits). */
+const CHROME = [
+  { dir: "Default", name: "Alex", email: "alex.demo@gmail.com", color: "#1a73e8", gmail: true, side: true, open: true },
+  { dir: "Profile 1", name: "Photos", email: "alex.photos.demo@gmail.com", color: "#a142f4", gmail: true, side: false, open: false },
+  { dir: "Profile 2", name: "Studio", email: "alex.studio@example.com", color: "#e8710a", gmail: false, side: false, open: true },
+  { dir: "Profile 3", name: "Side projects", email: null, color: "#188038", gmail: false, side: false, open: false },
+].map((p) => ({ ...p, picture: null, pending: false, old: false }));
+
 export function toolAnswers(settings: Record<string, string>): Answers {
   const key = (id: string, combo: string) => ({ key: settings[id] || combo, default: combo, active: true, setting: id });
   const share = () => {
@@ -213,6 +221,15 @@ export function toolAnswers(settings: Record<string, string>): Answers {
       return { ...w };
     },
     "pin-on-top:toggle_front": () => ({ ...WINDOWS[0], pinned: true }),
+
+    "chrome-tabs:list": () => CHROME.map((p) => ({ ...p })),
+    "chrome-tabs:set": ({ dirs, on }) => {
+      for (const p of CHROME.filter((c) => dirs.includes(c.dir) && c.side !== on)) {
+        p.side = on;
+        p.pending = !p.open && !p.pending;
+      }
+      return CHROME.map((p) => ({ ...p }));
+    },
 
     "screen-ruler:status": () => ({ shortcut: key("tool.screen-ruler.key", "win+alt+l") }),
     "screen-ruler:open": () => null,
