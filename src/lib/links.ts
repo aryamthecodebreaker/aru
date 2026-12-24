@@ -1,7 +1,9 @@
 /** Links in event text: split text into plain and URL parts, and find a
  *  video-call link (Meet, Zoom, Teams, Webex, Jitsi) in any field. */
 
-const URL_RE = /https?:\/\/[^\s<>"'()\]’“”]+/gi;
+// A URL body is anything but space and quotes, or one level of balanced ( ),
+// so Wikipedia-style "Mercury_(planet)" stays whole while "(see https://a.com)" does not take the ")".
+const URL_RE = /(?:https?:\/\/|\bwww\.(?=[^\s.]))(?:[^\s<>"'()\]’“”]|\([^\s<>"'()\]’“”]*\))+/gi;
 
 export type Part = { text: string; url?: string };
 
@@ -14,11 +16,12 @@ export function splitLinks(text: string): Part[] {
   const out: Part[] = [];
   let at = 0;
   for (const m of text.matchAll(URL_RE)) {
-    const url = trimUrl(m[0]);
+    const raw = trimUrl(m[0]);
+    const url = /^www\./i.test(raw) ? `https://${raw}` : raw;
     const i = m.index ?? 0;
     if (i > at) out.push({ text: text.slice(at, i) });
-    out.push({ text: url, url });
-    at = i + url.length;
+    out.push({ text: raw, url });
+    at = i + raw.length;
   }
   if (at < text.length) out.push({ text: text.slice(at) });
   return out;

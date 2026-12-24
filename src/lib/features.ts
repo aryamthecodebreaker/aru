@@ -36,6 +36,8 @@ export const TRACKERS: { id: string; label: string; hint: string }[] = [
   { id: "track.ai_usage", label: "AI usage activity", hint: "Indexes Claude Code's local logs for the AI usage view" },
   { id: "track.agents.claude", label: "Claude Code sessions", hint: "Live sessions and Allow on the notch" },
   { id: "track.agents.codex", label: "Codex sessions", hint: "Live sessions and \"Codex finished\" alerts" },
+  { id: "track.agents.copilot", label: "Copilot sessions", hint: "Reads Copilot CLI's session logs for the Agents panel" },
+  { id: "track.agents.opencode", label: "OpenCode sessions", hint: "Reads OpenCode's local database for the Agents panel" },
   { id: "track.agents.antigravity", label: "Antigravity sessions", hint: "Reads Antigravity's conversation files for the Agents panel" },
   { id: "track.agents.t3code", label: "T3 Code sessions", hint: "Reads T3 Code's local database for the Agents panel" },
   { id: "track.agents.zcode", label: "ZCode sessions", hint: "Reads ZCode's local database for the Agents panel" },

@@ -384,14 +384,14 @@ type R<T> = Result<T, String>;
 
 /// Windows is asked on a thread that may wait.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> R<T> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|_| "Windows didn't answer".to_string())
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|_| "Windows didn't answer. Try again.".to_string())
 }
 
 fn snapshot(app: &AppHandle) -> R<NotifState> {
     let st = app.state::<AppState>();
     let support = imp::support();
     let on = is_on(&*st.db.lock().map_err(|_| "database busy")?);
-    let mut items = if on && support == Support::Ok { imp::read().map_err(|_| "Windows didn't hand over its notifications")? } else { vec![] };
+    let mut items = if on && support == Support::Ok { imp::read().map_err(|_| "Couldn't get your notifications from Windows. Try again.")? } else { vec![] };
     let conn = st.db.lock().map_err(|_| "database busy")?;
     remember(&conn, &items);
     let off: HashSet<String> = list(&conn, OFF).into_iter().collect();
@@ -452,7 +452,7 @@ pub async fn notifs_set_app(app: AppHandle, id: String, shown: bool) -> R<NotifS
 #[tauri::command]
 pub async fn notifs_dismiss(app: AppHandle, ids: Vec<u32>) -> R<NotifState> {
     blocking(move || {
-        imp::dismiss(&ids).map_err(|_| "Windows didn't remove it")?;
+        imp::dismiss(&ids).map_err(|_| "Couldn't clear that. Try again.")?;
         snapshot(&app)
     })
     .await?

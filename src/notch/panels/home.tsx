@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { joinableCalls, nowOrNext, revalidate, type Call } from "../../lib/calls";
 import { TOOLS } from "../tools";
 import { runsHere } from "../tools/types";
-import { AGENT_APP, api } from "../../lib/api";
+import { agentLabel, AGENT_APP, api } from "../../lib/api";
 import { duration, money, relative, time } from "../../lib/format";
 import { dayBounds, todayMoney } from "../../lib/moneytoday";
 import { homeCurrency } from "../../lib/convert";
@@ -14,9 +14,9 @@ import { useNotch } from "../data";
 import { mailCopy } from "../../lib/mailsummary";
 import { needsAttention } from "./google";
 import type { PanelProps } from "./index";
-import { IS_LINUX, IS_MAC } from "../../lib/platform";
+import { IS_LINUX, IS_MAC, OS } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
-import { CLICK_OPEN_KEY, WAVE_KEY } from "../look";
+import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, WAVE_KEY } from "../look";
 import { useFeatures } from "../../lib/features";
 import { ShareAsk, useShareAsk } from "../../ui/ShareAsk";
 
@@ -136,9 +136,9 @@ export function HomePanel({ go }: PanelProps) {
         // Something is waiting on you: that beats any reading in this spot.
         <button className="bay home-ask" onClick={() => go("agents")}>
           <h2 className="bay-h">Needs you</h2>
-          <Led text={waiting.length === 1 ? waiting[0].project.toUpperCase() : `${waiting.length} AGENTS`} dot={2.6} />
+          <Led text={waiting.length === 1 ? agentLabel(waiting[0]).toUpperCase() : `${waiting.length} AGENTS`} dot={2.6} />
           <p className="muted truncate">
-            {waiting.length === 1 ? `${AGENT_APP[waiting[0].tool] ?? "Agent"} · waiting ${duration(now / 1000 - waiting[0].since)}` : waiting.map((a) => a.project).join(", ")}
+            {waiting.length === 1 ? `${AGENT_APP[waiting[0].tool] ?? "Agent"} · waiting ${duration(now / 1000 - waiting[0].since)}` : waiting.map(agentLabel).join(", ")}
           </p>
         </button>
       ) : (
@@ -189,6 +189,12 @@ export function HomePanel({ go }: PanelProps) {
             <span>Colour wave</span>
             <span className="faint">colour round the rim</span>
           </label>
+          {OS === "windows" && (
+            <label title="Keeps the small notch in sight over videos, games and presentations">
+              <Switch on={settings[OVER_FULLSCREEN_KEY] === "1"} onChange={(v) => void setSetting(OVER_FULLSCREEN_KEY, v ? "1" : "0")} label="Stay on top of full screen" />
+              <span>Stay on top of full screen</span>
+            </label>
+          )}
         </div>
       )}
     </div>

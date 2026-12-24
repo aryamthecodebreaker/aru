@@ -1,6 +1,6 @@
 import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Check, Minus, MoveDiagonal, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { api, errText, type Account } from "../lib/api";
 import { AddAccount, CalendarLink } from "./AddAccount";
@@ -10,29 +10,29 @@ import { setupOpen } from "./EmailSetup";
 import { useAsync, useEvent, useJsonSetting, usePoll, useSettings } from "../lib/hooks";
 import { prettyHotkey } from "../notch/command";
 import { ConnectClaude } from "../notch/panels/ai";
-import { CODEX_TRUST, useAgentApprove, useCodexApprove } from "../notch/panels/agents";
+import { CODEX_TRUST, linkNote, useAgentApprove, useCodexApprove, useLinkApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
-import { CLICK_OPEN_KEY, WAVE_KEY } from "../notch/look";
+import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, SCALE_KEY, SCALE_MAX, SCALE_MIN, SCALE_STEP, WAVE_KEY, scaleOf, stepScale } from "../notch/look";
 import { TRACKERS, panelId, toolId, useFeatures } from "../lib/features";
 import { PANELS } from "../notch/panels";
 import { TOOLS } from "../notch/tools";
 import { listedHere } from "../notch/tools/types";
 import { NotifApps } from "../ui/NotifApps";
-import { NOTIF_TEXT_KEY, NOTIF_WHY, useNotifs } from "../lib/notifs";
+import { NOTIF_TEXT_KEY, NOTIF_TWICE, NOTIF_WHY, useNotifs } from "../lib/notifs";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
 import { friendlyGoogleSignInError } from "../lib/syncerror";
 import { SHARE_HIDE_KEY } from "../lib/share";
 import { REPO_URL } from "../lib/star";
-import { IS_LINUX, IS_MAC, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
+import { IS_LINUX, IS_MAC, OS, SECRET_STORE, THIS_COMPUTER } from "../lib/platform";
 import { LYRICS_KEY, LYRICS_NOTE } from "../lib/lyrics";
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, RING_OPTIONS, ringSecondsOf, volumeOf, type ChimeSetting } from "../lib/chime";
 
 const ALERTS: { kind: string; label: string; hint: string }[] = [
   { kind: "media", label: "New track", hint: "The pill grows for a few seconds when the song changes" },
   { kind: "meeting", label: "Meetings", hint: "Five minutes before it starts" },
-  { kind: "agent", label: "Claude Code and Codex", hint: "When an agent finishes its turn" },
+  { kind: "agent", label: "Coding agents", hint: "When an agent finishes its turn" },
   { kind: "agent-ask", label: "Agent needs you", hint: "When Claude Code asks for permission or waits on your answer" },
   { kind: "money", label: "Money", hint: "When money comes in" },
   { kind: "timer", label: "Timers", hint: "When a countdown or focus block ends" },
@@ -45,10 +45,10 @@ const ALERTS: { kind: string; label: string; hint: string }[] = [
 ];
 
 /** The groups, in page order: the list down the side jumps to each. */
-const ALL_SECTIONS = ["Email accounts", "Notch", "Command bar", "Features", "Alerts", "Notifications", "Claude Code", "Codex", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
+const ALL_SECTIONS = ["Email accounts", "Notch", "Command bar", "Features", "Alerts", "App notifications", "Claude Code", "Codex", "Copilot, OpenCode", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
 type Section = (typeof ALL_SECTIONS)[number];
 /** Only Windows lets Aru read other apps' notifications. */
-const SECTIONS = ALL_SECTIONS.filter((x) => x !== "Notifications" || !(IS_MAC || IS_LINUX));
+const SECTIONS = ALL_SECTIONS.filter((x) => x !== "App notifications" || !(IS_MAC || IS_LINUX));
 const sectionId = (s: Section) => `set-${s.toLowerCase().replace(/ /g, "-")}`;
 
 /** Which group the page is scrolled to: the last one whose top has passed. */
@@ -77,10 +77,12 @@ export function SettingsView() {
   const usage = useAsync(() => api.usage(), []);
   const approve = useAgentApprove();
   const codex = useCodexApprove();
+  const copilot = useLinkApprove("copilot");
+  const opencode = useLinkApprove("opencode");
   const [city, setCity] = useState(false);
+  const [resizing, setResizing] = useState(false);
   const [tested, setTested] = useState(false);
   const [startErr, setStartErr] = useState<string | null>(null);
-  const scale = Math.round((Number(s["notch.scale"]) || 1) * 100);
   let place = "";
   try {
     place = s["weather.place"] ? (JSON.parse(s["weather.place"]) as { name: string }).name : "";
@@ -92,7 +94,20 @@ export function SettingsView() {
     <div className="settings">
       <header className="view-head">
         <h1>Settings</h1>
+        <button className={`btn view-head-end ${resizing ? "on" : ""}`} aria-expanded={resizing} aria-controls="resize-bar" onClick={() => setResizing(!resizing)}>
+          <MoveDiagonal aria-hidden />
+          Resize
+        </button>
       </header>
+      {resizing && (
+        <section className="resize-bar" id="resize-bar" aria-label="Resize the notch">
+          <div className="grow">
+            <div className="srow-l">Notch size</div>
+            <div className="faint srow-h">Watch the notch at the top of the screen as you change it</div>
+          </div>
+          <SizeControl />
+        </section>
+      )}
       <div className="settings-main">
       <nav className="settings-nav" aria-label="Settings sections">
         {SECTIONS.map((x) => (
@@ -133,16 +148,7 @@ export function SettingsView() {
           </Row>
           <ScreenRow />
           <Row label="Size" hint={IS_MAC ? "Also: pinch, or hold Control and scroll, over the notch" : "Also: hold Ctrl (or Alt) and scroll over the notch"}>
-            <div className="row">
-              <Range
-                label="Notch size"
-                min={80}
-                max={130}
-                value={scale}
-                onChange={(v) => void set("notch.scale", String(v / 100))}
-              />
-              <span className="num faint">{scale}%</span>
-            </div>
+            <SizeControl />
           </Row>
           <Row label="Open on click" hint="Hovering the pill makes it wiggle and glow; click it to open the board">
             <Switch on={s[CLICK_OPEN_KEY] === "1"} onChange={(v) => void set(CLICK_OPEN_KEY, v ? "1" : "0")} label="Open on click" />
@@ -150,6 +156,11 @@ export function SettingsView() {
           <Row label="Colour wave" hint="Rivers of colour flow round the inside of the notch's rim while you use it">
             <Switch on={s[WAVE_KEY] === "1"} onChange={(v) => void set(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
           </Row>
+          {OS === "windows" && (
+            <Row label="Stay on top of full screen" hint="Keeps the small notch in sight over videos, games and presentations; click it to open the board. Off, it tucks away until you leave full screen">
+              <Switch on={s[OVER_FULLSCREEN_KEY] === "1"} onChange={(v) => void set(OVER_FULLSCREEN_KEY, v ? "1" : "0")} label="Stay on top of full screen" />
+            </Row>
+          )}
           <Row wide label="Ticker" hint="What the pill cycles through when nothing else is happening">
             <div className="chips">
               {TICKER_KEYS.map((k) => {
@@ -182,9 +193,9 @@ export function SettingsView() {
           ))}
         </Group>
 
-        {SECTIONS.includes("Notifications") && <NotificationsSection />}
+        {SECTIONS.includes("App notifications") && <NotificationsSection />}
 
-        <Group title="Claude Code" note={`Aru reads your Claude limits from Claude Code's status line, activity from its local logs, and live sessions from small hooks that talk only to Aru on ${THIS_COMPUTER}. Nothing leaves ${THIS_COMPUTER}.`}>
+        <Group title="Claude Code" note={`Aru reads your Claude limits from Claude Code's status line, activity from its local logs, and live sessions from its own files. Connect it to answer Claude from the notch too, through small hooks that talk only to Aru. Nothing leaves ${THIS_COMPUTER}.`}>
           <Row label={usage.data?.claude_connected ? "Connected" : "Not connected"} hint={usage.data?.claude_connected ? `Plan: ${usage.data.claude_plan ?? "unknown"}` : "Adds a small status-line command and a few hooks to Claude Code's settings, after a backup. Your current status line is put back if you disconnect."}>
             {usage.data?.claude_connected ? (
               <Act className="btn ghost" run={() => api.claudeDisconnect().then(usage.reload)}>
@@ -200,7 +211,7 @@ export function SettingsView() {
             <>
               <Row
                 label="Approve from the notch"
-                hint={approve.err ?? "Answer Claude Code's permission requests, questions and plans on the notch. No answer in time, and it waits for you in the terminal. Try experimental Aru Judge in the Agents panel. Judge resets to Manual when Aru quits."}
+                hint={approve.err ?? "Answer Claude Code's permission requests, questions and plans on the notch. No answer in time, and it waits for you in the terminal. Aru Judge (experimental) in the Agents panel can suggest an answer."}
               >
                 <Switch on={approve.on} onChange={(v) => approve.set(v)} label="Approve from the notch" />
               </Row>
@@ -216,6 +227,15 @@ export function SettingsView() {
         <Group title="Codex" note={`Sessions show up by themselves, read from Codex's own files. Approving from the notch adds a few small hooks to Codex, which talk only to Aru on ${THIS_COMPUTER}.`}>
           <Row label="Approve Codex from the notch" hint={codex.err ?? (codex.on ? (codex.heard ? "Working. Codex asks in its own window if you don't answer in time." : CODEX_TRUST) : "Allow or Deny Codex's permission requests on the notch.")}>
             <Switch on={codex.on} onChange={codex.set} label="Approve Codex from the notch" />
+          </Row>
+        </Group>
+
+        <Group title="Copilot, OpenCode" note={`Sessions show up by themselves, read from each app's own files. Approving from the notch adds one small file to that app's folder, which talks only to Aru on ${THIS_COMPUTER}. Switching it off removes the file.`}>
+          <Row label="Approve Copilot from the notch" hint={copilot.err ?? (copilot.on ? `${linkNote("copilot")} Copilot asks in its own window if you don't answer in time.` : "Allow or Deny Copilot CLI's permission requests on the notch.")}>
+            <Switch on={copilot.on} onChange={copilot.set} label="Approve Copilot from the notch" />
+          </Row>
+          <Row label="Approve OpenCode from the notch" hint={opencode.err ?? (opencode.on ? `${linkNote("opencode")} You can still answer in OpenCode instead.` : "Allow or Deny OpenCode's permission requests on the notch, and see when it has a question.")}>
+            <Switch on={opencode.on} onChange={opencode.set} label="Approve OpenCode from the notch" />
           </Row>
         </Group>
 
@@ -325,6 +345,28 @@ export function SettingsView() {
 
 const HOTKEYS = ["auto", "alt+space", "ctrl+space", "ctrl+alt+space", "off"];
 
+/** Makes the notch bigger or smaller; it changes on screen straight away. */
+function SizeControl() {
+  const { s, set } = useSettings();
+  const size = scaleOf(s[SCALE_KEY]);
+  const save = (pct: number) => void set(SCALE_KEY, String(pct / 100));
+  return (
+    <div className="row size-control">
+      <button className="icon-btn" aria-label="Smaller notch" disabled={size <= SCALE_MIN} onClick={() => save(stepScale(size, -1))}>
+        <Minus />
+      </button>
+      <Range label="Notch size" min={SCALE_MIN} max={SCALE_MAX} step={SCALE_STEP} value={size} onChange={save} />
+      <button className="icon-btn" aria-label="Bigger notch" disabled={size >= SCALE_MAX} onClick={() => save(stepScale(size, 1))}>
+        <Plus />
+      </button>
+      <span className="num faint">{size}%</span>
+      <button className="btn ghost sm" aria-label="Reset the notch to 100%" disabled={size === 100} onClick={() => save(100)}>
+        Reset
+      </button>
+    </div>
+  );
+}
+
 /** Which screen the notch hangs on; only worth showing with a choice to make. */
 function ScreenRow() {
   const { s, set } = useSettings();
@@ -431,16 +473,16 @@ function NotificationsSection() {
   const { s, set } = useSettings();
   const { st, err, run } = useNotifs();
   return (
-    <Group title="Notifications" note="What your other apps tell you, on the notch. Aru stays quiet while Do not disturb is on or an app is full screen. What they say is never saved and never leaves this computer.">
-      <Row label="Show Windows notifications" hint={err ?? (st && NOTIF_WHY[st.support]) ?? "Windows still shows its own pop-ups. To see an app only on the notch, turn off its banners in Windows Settings > System > Notifications."}>
-        {!st ? !err && <Spinner /> : (st.on || st.support !== "old") && <Switch on={st.on} onChange={(v) => run(api.notifsSetOn(v))} label="Show Windows notifications" />}
+    <Group title="App notifications" note="When an app like WhatsApp or Discord sends you a notification, see it on the notch too. It stays quiet while Do not disturb is on or an app is full screen. Your messages stay on this computer and are never saved by Aru.">
+      <Row label="Show app notifications on the notch" hint={err ?? (st && NOTIF_WHY[st.support]) ?? (st?.on ? NOTIF_TWICE : "Point at the notch to read the ones you missed")}>
+        {!st ? !err && <Spinner /> : (st.on || st.support !== "old") && <Switch on={st.on} onChange={(v) => run(api.notifsSetOn(v))} label="Show app notifications on the notch" />}
       </Row>
       {st?.on && (
         <>
-          <Row label="Show what they say" hint="Off: the pill only names the app. The Notifications panel still shows everything.">
-            <Switch on={s[NOTIF_TEXT_KEY] !== "0"} onChange={(v) => void set(NOTIF_TEXT_KEY, v ? "1" : "0")} label="Show what they say" />
+          <Row label="Show the message" hint="Switch this off to see only the app's name when one pops up, for example when others can see your screen. You can still read it in the App notifications panel.">
+            <Switch on={s[NOTIF_TEXT_KEY] !== "0"} onChange={(v) => void set(NOTIF_TEXT_KEY, v ? "1" : "0")} label="Show the message" />
           </Row>
-          <Row wide label="Apps" hint="New apps show until you switch them off">
+          <Row wide label="Apps" hint="Click an app to show or hide its notifications. New apps show until you hide them.">
             <NotifApps apps={st.apps} run={run} />
           </Row>
         </>
