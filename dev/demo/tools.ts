@@ -177,7 +177,7 @@ function setVar({ scope, old_name, var: next }: { scope: "user" | "system"; old_
 
 const PACKAGES: Record<string, string> = { jq: "jqlang.jq", rg: "BurntSushi.ripgrep.MSVC", git: "Git.Git", ffmpeg: "Gyan.FFmpeg", node: "OpenJS.NodeJS.LTS" };
 const helper = { shells: [{ name: "PowerShell 7", path: `${HOME}/Documents/PowerShell/profile.ps1`, on: false }, { name: "Windows PowerShell", path: `${HOME}/Documents/WindowsPowerShell/profile.ps1`, on: false }], blocked: null };
-const mouse = { rings: false, cross: false, clickLock: false };
+const mouse = { clickLock: false };
 
 /** The frozen screenshot the ruler and zoom draw on: a made-up desktop. */
 function shot() {
@@ -221,8 +221,6 @@ export function toolAnswers(settings: Record<string, string>): Answers {
     "window-crop:status": () => ({ shortcut: key("tool.window-crop.key", "win+alt+c") }),
     "window-crop:open": () => null,
     "mouse-helpers:status": () => ({ ...mouse, windows: true, keys: { jump: key("tool.mouse-helpers.jump-key", "win+alt+j"), rings: key("tool.mouse-helpers.rings-key", "win+alt+h"), cross: key("tool.mouse-helpers.cross-key", "win+alt+x") } }),
-    "mouse-helpers:rings": () => ({ on: (mouse.rings = !mouse.rings) }),
-    "mouse-helpers:cross": () => ({ on: (mouse.cross = !mouse.cross) }),
     "mouse-helpers:click-lock": ({ on }) => ({ on: (mouse.clickLock = on) }),
     "mouse-helpers:jump": () => null,
     "mouse-helpers:spotlight": () => null,
