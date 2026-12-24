@@ -381,7 +381,10 @@ try:
         time.sleep(0.25)
         seen[(x, y)] = ring_at(x, y)
     shot("ring-follows")
+    move(W - 200, H - 200)  # far enough that the ring can't reach the spot
+    time.sleep(0.25)
     gone = ring_at(250, 260)
+    move(400, 350)
     check("Ctrl twice, then Shift: the ring stays on the pointer", on and all(n > 150 for n in seen.values()) and gone < 60, f"amber px {seen}, left behind {gone}")
 
     before = len(heard())
