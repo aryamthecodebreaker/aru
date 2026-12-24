@@ -332,6 +332,8 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
     if let Ok(dir) = app.path().app_data_dir() {
         let _ = std::fs::write(dir.join(QUIET_RELAUNCH), chrono::Utc::now().timestamp().to_string());
     }
+    #[cfg(target_os = "macos")]
+    crate::secrets::before_update();
     if let Err(e) = update.install(bytes) {
         if let Ok(dir) = app.path().app_data_dir() {
             let _ = std::fs::remove_file(dir.join(QUIET_RELAUNCH));
@@ -342,6 +344,11 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
         return Err(e.to_string());
     }
     // Reached only where install doesn't exit the process itself.
+    #[cfg(target_os = "macos")]
+    match crate::secrets::update_installed() {
+        Ok(()) => log("saved sign-ins handed to the new version"),
+        Err(e) => log(&format!("saved sign-ins not handed over, so the Mac will ask once: {e}")),
+    }
     app.restart();
 }
 

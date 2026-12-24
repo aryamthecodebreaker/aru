@@ -22,8 +22,6 @@ pub fn call(app: &AppHandle, action: &str, args: Value) -> Result<Value, String>
             kit::spotlight();
             Ok(json!({ "ok": true }))
         }
-        "rings" => Ok(json!({ "on": kit::toggle_rings() })),
-        "cross" => Ok(json!({ "on": kit::toggle_cross() })),
         "jump" => kit::jump(),
         "click-lock" => click_lock(args.get("on").and_then(Value::as_bool).unwrap_or(false)),
         _ => Err(super::unknown("mouse-helpers", action)),
@@ -42,14 +40,11 @@ fn click_lock(_on: bool) -> Result<Value, String> {
 }
 
 fn status(app: &AppHandle) -> Value {
-    let fx = kit::fx();
     #[cfg(windows)]
     let click_lock = kit::win::click_lock_get();
     #[cfg(not(windows))]
     let click_lock = false;
     json!({
-        "rings": fx.rings,
-        "cross": fx.cross,
         "find": kit::on(app, "tool.mouse-helpers.find", false),
         "wrap": kit::on(app, "tool.mouse-helpers.wrap", false),
         "hide": kit::on(app, "tool.mouse-helpers.hide", false),

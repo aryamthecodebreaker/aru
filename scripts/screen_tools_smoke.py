@@ -37,6 +37,15 @@ class MOUSEINPUT(ctypes.Structure):
     _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
 
 
+class DEVMODEW(ctypes.Structure):
+    _fields_ = [
+        ("dmDeviceName", ctypes.c_wchar * 32), ("dmSpecVersion", wintypes.WORD), ("dmDriverVersion", wintypes.WORD), ("dmSize", wintypes.WORD),
+        ("dmDriverExtra", wintypes.WORD), ("dmFields", wintypes.DWORD), ("dmPosition", ctypes.c_byte * 16), ("dmColor", ctypes.c_short * 5),
+        ("dmFormName", ctypes.c_wchar * 32), ("dmLogPixels", wintypes.WORD), ("dmBitsPerPel", wintypes.DWORD), ("dmPelsWidth", wintypes.DWORD),
+        ("dmPelsHeight", wintypes.DWORD), ("dmRest", wintypes.DWORD * 10),
+    ]  # fmt: skip
+
+
 class _U(ctypes.Union):
     _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT), ("pad", ctypes.c_byte * 32)]
 
@@ -150,6 +159,22 @@ def rect(h):
     return r.left, r.top, r.right, r.bottom
 
 
+def overlay_window():
+    return next((h for h, t, _, v in windows() if t == "Aru overlay" and v), None)
+
+
+def amber(x0, y0, x1, y1):
+    """How many pixels in this part of the screen are Aru's amber."""
+    img = ImageGrab.grab(bbox=(int(x0), int(y0), int(x1), int(y1))).convert("RGB")
+    return sum(1 for r, g, b in img.getdata() if r > 200 and 110 < g < 215 and b < 130)
+
+
+def warmth(x, y, by=45):
+    """How amber each pixel around this point is (red minus blue)."""
+    img = ImageGrab.grab(bbox=(int(x - by), int(y - by), int(x + by), int(y + by))).convert("RGB")
+    return [r - b for r, _, b in img.getdata()]
+
+
 def shot(name):
     ImageGrab.grab(all_screens=True).save(os.path.join(SHOTS, f"{name}.png"))
 
@@ -249,6 +274,48 @@ try:
     chord(VK_LWIN, VK_MENU, ord("H"))
     off = wait(lambda: not overlay_visible(), 4, "click rings off")
     check("click rings toggle", ok and off)
+
+    # ---- click rings and crosshairs stay as they were left over a restart
+    chord(VK_LWIN, VK_MENU, ord("H"))
+    chord(VK_LWIN, VK_MENU, ord("X"))
+    ok = wait(overlay_visible, 8, "both on")
+    time.sleep(1)
+    stop(aru)
+    aru = start()
+    back = wait(overlay_visible, 20, "both back after a restart")
+    move(W / 3, H / 3)
+    time.sleep(1)
+    cold = warmth(W / 3, H / 3)
+    mouse(0x0002)
+    time.sleep(0.3)
+    # The see-through disc under a held button, and what's left of the ring.
+    lit = sum(1 for a, b in zip(cold, warmth(W / 3, H / 3)) if b - a > 40)
+    shot("rings-after-restart")
+    mouse(0x0004)
+    line = amber(W / 3 + 200, H / 3 - 4, W / 3 + 300, H / 3 + 4)
+    check("click rings and crosshairs are back after a restart", ok and back and lit > 500 and line > 100, f"ring px={lit} line px={line}")
+
+    # ---- the overlay fits the screen when its size changes
+    dm = DEVMODEW()
+    dm.dmSize = ctypes.sizeof(DEVMODEW)
+    dm.dmFields, dm.dmPelsWidth, dm.dmPelsHeight = 0x80000 | 0x100000, 1280, 720
+    if (W, H) == (1280, 720) or user32.ChangeDisplaySettingsW(ctypes.byref(dm), 0) != 0:
+        print("SKIP  overlay follows a new screen size  this machine can't change its screen size")
+    else:
+        fits = wait(lambda: rect(overlay_window())[2:] == (1280, 719), 15, "overlay to fit the new size")
+        check("overlay follows a new screen size", fits, f"{rect(overlay_window())}")
+        user32.ChangeDisplaySettingsW(None, 0)
+        back = wait(lambda: rect(overlay_window())[2:] == (W, H - 1), 15, "overlay to fit the old size")
+        check("and back again", back, f"{rect(overlay_window())}")
+
+    # ---- switched off, they stay off
+    chord(VK_LWIN, VK_MENU, ord("H"))
+    chord(VK_LWIN, VK_MENU, ord("X"))
+    off = wait(lambda: not overlay_visible(), 4, "both off")
+    stop(aru)
+    aru = start()
+    time.sleep(5)
+    check("switched off, they stay off after a restart", off and not overlay_visible())
 
     # ---- find my pointer: Ctrl twice
     move(W / 2, H / 2)

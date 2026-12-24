@@ -18,7 +18,7 @@ import { IS_LINUX, IS_MAC, OS } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
 import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, WAVE_KEY } from "../look";
 import { useFeatures } from "../../lib/features";
-import { ShareAsk, useShareAsk } from "../../ui/ShareAsk";
+import { SHARE_HIDE_KEY } from "../../lib/share";
 
 /** Glance at everything live, then jump in. */
 export function HomePanel({ go }: PanelProps) {
@@ -29,13 +29,13 @@ export function HomePanel({ go }: PanelProps) {
   const next = nowOrNext(d.events, now);
   const ongoing = next && !next.all_day && next.start * 1000 <= now;
   const calls = joinableCalls(d.events, now);
-  const askShare = useShareAsk(calls.length);
   const mail = mailCopy(d.mail, time);
   const newest = d.latestMail.messages?.[0];
   // The whole local day from the database, refreshed when money changes,
   // when the date rolls over and when the notch comes back into focus.
   const { s: settings, set: setSetting } = useSettings();
   const features = useFeatures();
+  const canHide = useAsync(() => api.screensInfo(), []).data?.can_hide;
   const [from, to] = dayBounds(now);
   const daySum = useAsync(() => api.moneySummary(from, to), [from]);
   // A day without money still shows in the currency your money is in.
@@ -175,28 +175,28 @@ export function HomePanel({ go }: PanelProps) {
           {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id)).length} small tools for your desktop
         </p>
       </button>
-      {askShare ? (
-        <ShareAsk />
-      ) : (
-        <div className="home-look" role="group" aria-label="Notch style">
-          <label>
-            <Switch on={settings[CLICK_OPEN_KEY] === "1"} onChange={(v) => void setSetting(CLICK_OPEN_KEY, v ? "1" : "0")} label="Open on click" />
-            <span>Open on click</span>
-            <span className="faint">hover just wiggles</span>
+      <div className="home-look" role="group" aria-label="Notch style">
+        <label title="Click the notch to open it. Hovering just makes it wiggle.">
+          <Switch on={settings[CLICK_OPEN_KEY] === "1"} onChange={(v) => void setSetting(CLICK_OPEN_KEY, v ? "1" : "0")} label="Open on click" />
+          <span>Open on click</span>
+        </label>
+        <label title="Colour flows round the notch's rim while it's open">
+          <Switch on={settings[WAVE_KEY] === "1"} onChange={(v) => void setSetting(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
+          <span>Colour wave</span>
+        </label>
+        {OS === "windows" && (
+          <label title="Keeps the small notch in sight over videos, games and presentations">
+            <Switch on={settings[OVER_FULLSCREEN_KEY] === "1"} onChange={(v) => void setSetting(OVER_FULLSCREEN_KEY, v ? "1" : "0")} label="Stay on top of full screen" />
+            <span>Stay on top of full screen</span>
           </label>
-          <label>
-            <Switch on={settings[WAVE_KEY] === "1"} onChange={(v) => void setSetting(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
-            <span>Colour wave</span>
-            <span className="faint">colour round the rim</span>
+        )}
+        {canHide && (
+          <label title="People you share your screen with can't see Aru. It's missing from your own screenshots too.">
+            <Switch on={settings[SHARE_HIDE_KEY] === "1"} onChange={(v) => void setSetting(SHARE_HIDE_KEY, v ? "1" : "0")} label="Hide in screen sharing" />
+            <span>Hide in screen sharing</span>
           </label>
-          {OS === "windows" && (
-            <label title="Keeps the small notch in sight over videos, games and presentations">
-              <Switch on={settings[OVER_FULLSCREEN_KEY] === "1"} onChange={(v) => void setSetting(OVER_FULLSCREEN_KEY, v ? "1" : "0")} label="Stay on top of full screen" />
-              <span>Stay on top of full screen</span>
-            </label>
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

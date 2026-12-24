@@ -155,12 +155,12 @@ fn path_from_uri(uri: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(b) = u8::from_str_radix(&rest[i + 1..i + 3], 16) {
-                out.push(b);
-                i += 3;
-                continue;
-            }
+        // By bytes: the two after a "%" may be the middle of another letter.
+        let hex = |at: usize| bytes.get(at).and_then(|b| (*b as char).to_digit(16));
+        if let (b'%', Some(a), Some(b)) = (bytes[i], hex(i + 1), hex(i + 2)) {
+            out.push((a * 16 + b) as u8);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -447,6 +447,15 @@ mod tests {
     }
     fn user_payload(text: &str) -> Vec<u8> {
         [int_f(1, 14), int_f(4, 3), msg_f(19, &[msg_f(2, text.as_bytes()), msg_f(3, &msg_f(1, text.as_bytes()))].concat())].concat()
+    }
+
+    #[test]
+    fn folder_addresses_with_a_percent_sign() {
+        assert_eq!(path_from_uri("file:///c%3A/Users/me/app"), "c:/Users/me/app");
+        assert_eq!(path_from_uri("file:///home/caf%C3%A9"), "/home/café");
+        for odd in ["/a/%中", "/a/% é", "/a/%é", "/a/%4é", "/a/%😀", "/a/%", "/a/%4", "/a/%+5"] {
+            assert_eq!(path_from_uri(&format!("file://{odd}")), odd);
+        }
     }
 
     #[test]

@@ -7,8 +7,6 @@ import type { ToolCtx, ToolDef } from "./types";
 import { Switch } from "../../ui/controls";
 
 type Status = {
-  rings: boolean;
-  cross: boolean;
   clickLock: boolean;
   windows: boolean;
   keys: { jump: KeyStatus; rings: KeyStatus; cross: KeyStatus };
@@ -58,10 +56,10 @@ function MouseScreen({ fail }: ToolCtx) {
         <Helper icon={Expand} name="Wrap around the edges" {...saved("wrap")}>
           Push past the left edge to come back on the right.
         </Helper>
-        <Helper icon={MousePointerClick} name="Click rings" on={d?.rings} onChange={() => void run("rings")} status={d?.keys.rings}>
+        <Helper icon={MousePointerClick} name="Click rings" {...saved("rings")} status={d?.keys.rings}>
           A ring on every click, for recordings and calls.
         </Helper>
-        <Helper icon={Crosshair} name="Crosshairs" on={d?.cross} onChange={() => void run("cross")} status={d?.keys.cross}>
+        <Helper icon={Crosshair} name="Crosshairs" {...saved("cross")} status={d?.keys.cross}>
           Lines across the screen through the pointer.
         </Helper>
         <Helper icon={Navigation} name="Pointer jump" action={tryIt("jump")} status={d?.keys.jump}>

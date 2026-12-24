@@ -1,0 +1,111 @@
+# A real self-update on a real Mac: does the new version get the saved
+# sign-ins without "Aru wants to use your confidential information stored in
+# ... in your keychain"? This branch is built twice, as 0.0.1 and 0.0.2, which
+# macOS takes for two different apps, as it does with any two releases. 0.0.1
+# is installed, given a sign-in, and updates itself from a local server.
+name: Mac update smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - src-tauri/src/updater.rs
+      - src-tauri/src/secrets.rs
+      - src-tauri/src/signins.rs
+      - .github/workflows/mac-update.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: Self-update on a Mac
+    # Not macos-latest: GitHub often has none of those free for hours.
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build 0.0.1 and 0.0.2
+        run: |
+          set -euo pipefail
+          # Install once idle for a second, not a quarter of an hour.
+          sed -i '' 's/^const APPLY_WHEN_IDLE_SECS: u64 = .*/const APPLY_WHEN_IDLE_SECS: u64 = 1;/' src-tauri/src/updater.rs
+          grep -q 'APPLY_WHEN_IDLE_SECS: u64 = 1;' src-tauri/src/updater.rs
+          mkdir -p "$RUNNER_TEMP/t/www"
+          npx tauri signer generate --ci -p test -w "$RUNNER_TEMP/t/key"
+          for v in 0.0.1 0.0.2; do
+            python3 - "$v" "$RUNNER_TEMP/t/key.pub" > "$RUNNER_TEMP/t/$v.json" <<'PY'
+          import json, sys
+          print(json.dumps({"version": sys.argv[1], "plugins": {"updater": {
+              "pubkey": open(sys.argv[2]).read().strip(),
+              "endpoints": ["http://127.0.0.1:8765/latest.json"],
+              "dangerousInsecureTransportProtocol": True}}}))
+          PY
+            npx tauri build --bundles app --config "$RUNNER_TEMP/t/$v.json"
+            mkdir "$RUNNER_TEMP/t/$v"
+            cp -R src-tauri/target/release/bundle/macos/Aru.app "$RUNNER_TEMP/t/$v/"
+          done
+          cd "$RUNNER_TEMP/t"
+          COPYFILE_DISABLE=1 tar -czf www/Aru.app.tar.gz -C 0.0.2 Aru.app
+          (cd "$GITHUB_WORKSPACE" && npx tauri signer sign -f "$RUNNER_TEMP/t/key" -p test "$RUNNER_TEMP/t/www/Aru.app.tar.gz")
+          python3 - > www/latest.json <<'PY'
+          import json
+          f = {"signature": open("www/Aru.app.tar.gz.sig").read(), "url": "http://127.0.0.1:8765/Aru.app.tar.gz"}
+          print(json.dumps({"version": "0.0.2", "platforms": {"darwin-x86_64": f, "darwin-aarch64": f}}))
+          PY
+
+      - name: Save a sign-in with 0.0.1; 0.0.2 may not read it yet
+        run: |
+          set -euo pipefail
+          cp -R "$RUNNER_TEMP/t/0.0.1/Aru.app" /Applications/
+          cat > "$RUNNER_TEMP/t/state.sh" <<'SH'
+          "$1/Contents/MacOS/aru" --diagnose | python3 -c 'import json,sys; print(json.load(sys.stdin)["saved_sign_ins"])'
+          SH
+          echo '{"google.rt.test@example.com":"not-a-real-token"}' | /Applications/Aru.app/Contents/MacOS/aru --adopt-signins
+          old=$(bash "$RUNNER_TEMP/t/state.sh" /Applications/Aru.app)
+          new=$(bash "$RUNNER_TEMP/t/state.sh" "$RUNNER_TEMP/t/0.0.2/Aru.app")
+          echo "0.0.1: $old, 0.0.2: $new"
+          test "$old" = ok
+          # The prompt people saw. If this ever says ok, macOS changed and the hand-over isn't needed.
+          test "$new" = "would ask"
+
+      - name: Let 0.0.1 update itself
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/t/www" && nohup python3 -m http.server 8765 --bind 127.0.0.1 > ../server.log 2>&1 &)
+          open /Applications/Aru.app
+          version() { /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" /Applications/Aru.app/Contents/Info.plist 2>/dev/null || true; }
+          for _ in $(seq 60); do [ "$(version)" = 0.0.2 ] && break; sleep 5; done
+          sleep 15
+          echo "installed: $(version)"
+          cat "$RUNNER_TEMP/t/server.log"
+          grep -rhi "update\|sign-ins" "$HOME/Library/Application Support/dev.aru.app/"*.log || true
+          test "$(version)" = 0.0.2
+          pgrep -x aru
+          state=$(bash "$RUNNER_TEMP/t/state.sh" /Applications/Aru.app)
+          echo "0.0.2 after the update: $state"
+          test "$state" = ok
+
+      - name: Screenshot
+        if: failure()
+        run: |
+          screencapture -x "$RUNNER_TEMP/s.png" && sips -s format jpeg -Z 1100 "$RUNNER_TEMP/s.png" --out "$RUNNER_TEMP/s.jpg" >/dev/null
+          echo "=====BEGIN screen"; base64 -i "$RUNNER_TEMP/s.jpg"; echo "=====END"

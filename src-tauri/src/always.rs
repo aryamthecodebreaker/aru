@@ -183,9 +183,10 @@ const RUNNERS: &[(&[&str], usize)] = &[
     (&["wsl"], 0),
 ];
 
-/// "/usr/bin/Python3.12" and "python.exe" are both "python".
+/// "/usr/bin/Python3.12" and "python.exe" are both "python", also at the start
+/// of a command in quotes: cmd /c "python x.py".
 fn program(word: &str) -> String {
-    let word = word.to_lowercase();
+    let word = word.trim_matches(['"', '\'']).to_lowercase();
     let name = word.rsplit(['/', '\\']).next().unwrap_or("");
     name.strip_suffix(".exe").unwrap_or(name).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.').to_string()
 }
@@ -286,7 +287,7 @@ mod tests {
         for c in ["npm run *", "npx lighthouse *", "docker ps *", "docker compose ps *", "kubectl get *", "uv sync *", "uv run pytest *", "env FOO=1 make *", "timeout 10 npm test *", "ssh box uptime", "7z x *"] {
             assert!(told(json!([{ "toolName": "Bash", "ruleContent": c }])).is_some(), "{c}");
         }
-        for c in ["del /f /s /q *", "rmdir /s /q *", "del /a:h *", "bash -c '*'", "python3 -c \"*\"", "A=1 sudo *", "node * --eval x", "ssh box '*'", "cmd /c del *", "cmd /c powershell -Command *", "erase *", "del /é*"] {
+        for c in ["del /f /s /q *", "rmdir /s /q *", "del /a:h *", "bash -c '*'", "python3 -c \"*\"", "A=1 sudo *", "node * --eval x", "ssh box '*'", "cmd /c del *", "cmd /c \"del *\"", "ssh box \"rm *\"", "cmd /c powershell -Command *", "erase *", "del /é*"] {
             assert_eq!(told(json!([{ "toolName": "Bash", "ruleContent": c }])), None, "{c}");
         }
         assert_eq!(told(json!([{ "toolName": "Cmd", "ruleContent": "bash *" }])), None);

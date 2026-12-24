@@ -218,9 +218,27 @@ fn b64(b: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(b)
 }
 
+/// How much one picture may take: its file, what goes to the page as it is,
+/// and the memory to unpack it (a tiny file can unpack to hundreds of MB).
+struct Room {
+    file: u64,
+    whole: usize,
+    unpacked: u64,
+}
+const MB: u64 = 1024 * 1024;
+/// One picture, opened on purpose. Fits a 100-megapixel photo.
+const PREVIEW: Room = Room { file: 200 * MB, whole: 8 * MB as usize, unpacked: 384 * MB };
+/// One of up to 60 cards, all kept by the page.
+const THUMB: Room = Room { file: 64 * MB, whole: 2 * MB as usize, unpacked: 192 * MB };
+
 /// An image for the webview: the file as-is when the webview can show it
 /// and it's small enough, otherwise decoded and re-encoded at most `max` px.
-fn image_data(path: &Path, mime: &str, max: u32, p: &mut Preview) -> Result<(), String> {
+/// `moving`: a GIF goes whole, to keep it moving; the caller limits its size.
+fn image_data(path: &Path, mime: &str, max: u32, room: &Room, moving: bool, p: &mut Preview) -> Result<(), String> {
+    const TOO_BIG: &str = "This image is too big to preview";
+    if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > room.file {
+        return Err(TOO_BIG.into());
+    }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let shown_natively = matches!(mime, "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/bmp" | "image/x-icon" | "image/avif");
     let dims = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().ok().and_then(|r| r.into_dimensions().ok());
@@ -229,12 +247,19 @@ fn image_data(path: &Path, mime: &str, max: u32, p: &mut Preview) -> Result<(), 
         p.height = Some(h);
     }
     let small = dims.map(|(w, h)| w <= max * 2 && h <= max * 2).unwrap_or(true);
-    if shown_natively && (bytes.len() < 8 * 1024 * 1024 && small || mime == "image/gif") {
+    if shown_natively && (bytes.len() < room.whole && small || (moving && mime == "image/gif")) {
         p.data = Some(b64(&bytes));
         p.mime = mime.to_string();
         return Ok(());
     }
-    let img = image::load_from_memory(&bytes).map_err(|e| format!("Couldn't read this image: {e}"))?;
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().map_err(|e| e.to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(room.unpacked);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|e| match e {
+        image::ImageError::Limits(_) => TOO_BIG.to_string(),
+        e => format!("Couldn't read this image: {e}"),
+    })?;
     let img = img.thumbnail(max, max);
     let mut out = std::io::Cursor::new(Vec::new());
     if img.color().has_alpha() {
@@ -280,11 +305,8 @@ pub fn preview(path_str: &str) -> Result<Preview, String> {
     p.lang = lang.to_string();
     match kind {
         "image" => {
-            // A GIF goes to the page whole, to keep it moving.
-            let limit = if mime == "image/gif" { EMBED_LIMIT } else { 200 * 1024 * 1024 };
-            if meta.len() > limit {
-                p.note = Some("This image is too big to preview".into());
-            } else if let Err(e) = image_data(path, mime, 1600, &mut p) {
+            // A GIF past the limit for whole files shows its first picture.
+            if let Err(e) = image_data(path, mime, 1600, &PREVIEW, meta.len() <= EMBED_LIMIT, &mut p) {
                 p.note = Some(e);
             }
         }
@@ -382,7 +404,7 @@ pub fn thumbnail(path_str: &str, size: u32) -> Result<String, String> {
         return Err("no thumbnail".into());
     }
     let mut p = Preview::default();
-    image_data(path, mime, size.clamp(16, 512), &mut p)?;
+    image_data(path, mime, size.clamp(16, 512), &THUMB, false, &mut p)?;
     // image_data passes small native images through untouched; that's fine.
     Ok(format!("data:{};base64,{}", p.mime, p.data.unwrap_or_default()))
 }
@@ -436,6 +458,36 @@ mod tests {
     }
 
     #[test]
+    fn pictures_that_need_too_much_memory_are_left_out() {
+        let dir = std::env::temp_dir().join(format!("aru-peek-big-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // The header alone claims 484 MB of pixels.
+        let header = |w: u32, h: u32| {
+            let mut d = b"IHDR".to_vec();
+            d.extend(w.to_be_bytes());
+            d.extend(h.to_be_bytes());
+            d.extend([8, 6, 0, 0, 0]);
+            let mut crc = !0u32;
+            for b in &d {
+                crc ^= *b as u32;
+                for _ in 0..8 {
+                    crc = if crc & 1 == 1 { crc >> 1 ^ 0xEDB8_8320 } else { crc >> 1 };
+                }
+            }
+            [&b"\x89PNG\r\n\x1a\n\0\0\0\x0d"[..], &d, &(!crc).to_be_bytes(), b"\0\0\0\0IDAT\x35\xaf\x06\x1e"].concat()
+        };
+        let bomb = dir.join("bomb.png").to_string_lossy().into_owned();
+        std::fs::write(&bomb, header(11000, 11000)).unwrap();
+        assert_eq!(preview(&bomb).unwrap().note.as_deref(), Some("This image is too big to preview"));
+        assert_eq!(thumbnail(&bomb, 64).unwrap_err(), "This image is too big to preview");
+        // A file too long to read for a card isn't read (sparse: no disk used).
+        let long = dir.join("long.gif");
+        std::fs::File::create(&long).unwrap().set_len(THUMB.file + 1).unwrap();
+        assert_eq!(thumbnail(&long.to_string_lossy(), 64).unwrap_err(), "This image is too big to preview");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn previews_on_disk() {
         let dir = std::env::temp_dir().join(format!("aru-peek-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -463,6 +515,12 @@ mod tests {
         assert_eq!(p.mime, "image/jpeg", "big images are downscaled");
         let t = thumbnail(&s("big.png"), 64).unwrap();
         assert!(t.starts_with("data:image/jpeg;base64,"));
+        // A big GIF moves in the preview; its card is one small picture.
+        image::RgbaImage::from_fn(400, 300, |x, y| image::Rgba([(x * y) as u8, x as u8, y as u8, 255])).save(dir.join("big.gif")).unwrap();
+        assert_eq!(preview(&s("big.gif")).unwrap().mime, "image/gif");
+        assert_ne!(preview(&s("big.gif")).unwrap().data, None);
+        assert!(!thumbnail(&s("big.gif"), 64).unwrap().starts_with("data:image/gif"));
+        std::fs::remove_file(dir.join("big.gif")).unwrap();
         let p = preview(&dir.to_string_lossy()).unwrap();
         assert_eq!(p.kind, "folder");
         assert_eq!(p.entries.as_ref().unwrap()[0].name, "sub");
