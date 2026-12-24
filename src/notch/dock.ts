@@ -11,15 +11,19 @@ export const DOCK_KEY = "dock.pins";
  * row is a lot to search through. */
 export const STARTER = ["home", "news", "agents", "media", "mail", "calendar", "timers", "clipboard", "shelf", "notes", "weather", "stats", "tools"];
 
-export type DockPins = { v: 1; ids: string[] };
+/** `more` is the order behind More, once someone has arranged it by hand.
+ * Panels it doesn't name (new ones, say) follow in their usual order. */
+export type DockPins = { v: 1; ids: string[]; more?: string[] };
 
-/** The saved list, or null when it isn't one. */
-function saved(raw: string | undefined): string[] | null {
+const strings = (x: unknown): string[] | null => (Array.isArray(x) ? x.filter((i) => typeof i === "string") : null);
+
+/** The saved lists; null for one that isn't there or isn't a list. */
+function saved(raw: string | undefined): { ids: string[] | null; more: string[] | null } {
   try {
     const parsed = raw ? JSON.parse(raw) : null;
-    return Array.isArray(parsed?.ids) ? parsed.ids.filter((x: unknown) => typeof x === "string") : null;
+    return { ids: strings(parsed?.ids), more: strings(parsed?.more) };
   } catch {
-    return null;
+    return { ids: null, more: null };
   }
 }
 
@@ -32,14 +36,40 @@ const unpinned = (raw: string | undefined, available: string[]) => (raw === "" ?
  * not drawn). Home is always reachable. */
 export function dockIds(raw: string | undefined, available: string[]): string[] {
   const known = new Set(available);
-  const out = [...new Set(saved(raw) ?? unpinned(raw, available))].filter((id) => known.has(id));
+  const out = [...new Set(saved(raw).ids ?? unpinned(raw, available))].filter((id) => known.has(id));
   if (known.has("home") && !out.includes("home")) out.unshift("home");
   return out;
+}
+
+/** The ids behind More, in order: everything the row doesn't hold. */
+export function moreIds(raw: string | undefined, available: string[]): string[] {
+  const row = new Set(dockIds(raw, available));
+  const rest = available.filter((id) => !row.has(id));
+  const first = (saved(raw).more ?? []).filter((id) => rest.includes(id));
+  return [...new Set([...first, ...rest])];
+}
+
+/** The stored lists after arranging the icons by hand. Ids that can't be shown
+ * right now (another system's, or switched off) keep their place after the
+ * icon they followed. */
+export function arrange(raw: string | undefined, available: string[], row: string[], more: string[]): DockPins {
+  const shown = new Set(available);
+  const old = saved(raw);
+  const keep = (list: string[], before: string[] | null) => {
+    const out = [...list];
+    (before ?? []).forEach((id, i, all) => {
+      if (shown.has(id) || out.includes(id)) return;
+      out.splice(i ? out.indexOf(all[i - 1]) + 1 : 0, 0, id);
+    });
+    return out;
+  };
+  return { v: 1, ids: keep(row, old.ids), more: keep(more, old.more) };
 }
 
 /** The stored list after pinning or unpinning one panel. Ids the current
  * platform can't show are kept, so a Mac doesn't erase a Windows-only pin. */
 export function togglePin(raw: string | undefined, available: string[], id: string): DockPins {
-  const ids = [...new Set(saved(raw) ?? unpinned(raw, available))];
-  return { v: 1, ids: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] };
+  const { more } = saved(raw);
+  const ids = [...new Set(saved(raw).ids ?? unpinned(raw, available))];
+  return { v: 1, ids: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id], ...(more && { more }) };
 }

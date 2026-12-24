@@ -4,6 +4,7 @@ python scripts/desktop_win.py notch            centre of the pill, "x y"
 python scripts/desktop_win.py move X Y         move the pointer there
 python scripts/desktop_win.py key esc          press a key
 python scripts/desktop_win.py click 400 14     move there and click
+python scripts/desktop_win.py drag X Y X Y ...  press at the first spot, carry past the others, let go at the last
 python scripts/desktop_win.py front            print the title of the window with the keyboard
 python scripts/desktop_win.py shot FILE.jpg    picture of the whole screen
 """
@@ -51,6 +52,17 @@ def click(x, y):
     user32.mouse_event(0x0004, 0, 0, 0, 0)
 
 
+def drag(spots):
+    move(*spots[0])
+    time.sleep(0.15)
+    user32.mouse_event(0x0002, 0, 0, 0, 0)
+    for x, y in spots[1:]:
+        move(x, y)
+        # Long enough for the notch to close, if it is going to.
+        time.sleep(0.7)
+    user32.mouse_event(0x0004, 0, 0, 0, 0)
+
+
 def front():
     t = ctypes.create_unicode_buffer(256)
     user32.GetWindowTextW(user32.GetForegroundWindow(), t, 256)
@@ -70,6 +82,9 @@ elif cmd == "move":
     move(int(args[0]), int(args[1]))
 elif cmd == "click":
     click(int(args[0]), int(args[1]))
+elif cmd == "drag":
+    n = [int(a) for a in args]
+    drag(list(zip(n[::2], n[1::2])))
 elif cmd == "front":
     front()
 elif cmd == "key":

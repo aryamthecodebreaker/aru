@@ -158,11 +158,12 @@ try {
   }
 
   // ---- More in the bottom row: point with the real mouse, then one click
-  const mouseTo = async (sel) => {
+  const onScreen = async (sel) => {
     const box = await sel.boundingBox();
     const at = await notch.evaluate(() => [window.screenX, window.screenY, window.devicePixelRatio]);
-    desktop("move", Math.round((at[0] + box.x + box.width / 2) * at[2]), Math.round((at[1] + box.y + box.height / 2) * at[2]));
+    return [Math.round((at[0] + box.x + box.width / 2) * at[2]), Math.round((at[1] + box.y + box.height / 2) * at[2])];
   };
+  const mouseTo = async (sel) => desktop("move", ...(await onScreen(sel)));
   await step("04-more", notch, ".board", async () => {
     await mouseTo(notch.locator(".dock-more"));
     await until(3000, "More to open by pointing", () => notch.locator(".more-line").count());
@@ -173,6 +174,29 @@ try {
     desktop("shot", `${OUT}/04-more-on-screen.jpg`);
     await emoji.click();
     await until(3000, "Emoji after one click", async () => (await notch.locator(".board-title h1").innerText()) === "Emoji");
+    desktop("move", x, y);
+  });
+
+  // ---- carry an icon out of More into the row, by way of the desktop below
+  // the board (which must stay open), then carry it back
+  await step("04-arrange", notch, ".board", async () => {
+    const inRow = notch.locator('.dock-btn[aria-label="Emoji"]');
+    const inMore = notch.locator('.more-btn[aria-label="Emoji"]');
+    await mouseTo(notch.locator(".dock-more"));
+    await until(3000, "More", () => inMore.count());
+    await sleep(400);
+    const [mx, my] = await onScreen(inMore);
+    const [rx, ry] = await onScreen(notch.locator('.dock-btn[aria-label="Calendar"]'));
+    desktop("drag", mx, my, rx, ry + 150, rx, ry);
+    await sleep(600);
+    desktop("shot", `${OUT}/04-arranged-on-screen.jpg`);
+    if (!(await notch.locator(".board").count())) throw new Error("the board closed while an icon was being carried");
+    if (!(await inRow.count())) throw new Error("the icon carried out of More isn't in the row");
+    if ((await notch.locator(".board-title h1").innerText()) === "Calendar") throw new Error("letting go also clicked");
+    const [bx, by] = await onScreen(inRow);
+    desktop("drag", bx, by, mx, my);
+    await sleep(600);
+    if (await inRow.count()) throw new Error("the icon carried into More is still in the row");
     desktop("move", x, y);
   });
 

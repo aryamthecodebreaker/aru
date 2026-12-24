@@ -609,12 +609,7 @@ button.ver:not(.ready):hover:not(:disabled) {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 2px;
-  max-height: 320px;
   padding: 8px 12px;
-  overflow-y: auto;
-  border-top: 1px solid var(--rule-2);
-  background: var(--panel);
-  box-shadow: 0 -14px 30px rgba(0, 0, 0, 0.45);
   animation: more-in 140ms var(--ease);
 }
 @keyframes more-in {
@@ -622,6 +617,24 @@ button.ver:not(.ready):hover:not(:disabled) {
     opacity: 0;
     transform: translateY(6px);
   }
+}
+/* The panel behind the icons, on its own so it can grow without them. */
+.more-back {
+  position: absolute;
+  inset: 0;
+  border-top: 1px solid var(--rule-2);
+  background: var(--panel);
+  box-shadow: 0 -14px 30px rgba(0, 0, 0, 0.45);
+  transform-origin: 50% 100%;
+}
+.more-empty {
+  position: relative;
+  grid-column: 1 / -1;
+  align-self: center;
+  height: 52px;
+  line-height: 52px;
+  color: var(--ink-3);
+  text-align: center;
 }
 .more-btn {
   position: relative;
@@ -653,6 +666,81 @@ button.ver:not(.ready):hover:not(:disabled) {
 }
 .more-btn .dock-lamp {
   right: calc(50% - 16px);
+}
+
+/* An icon being carried. Its place is held by a quiet slot; the tile under the
+   pointer is a copy, raised off the board. */
+.dock-btn,
+.more-btn {
+  touch-action: none;
+  user-select: none;
+}
+.dock.arranging,
+.dock.arranging button {
+  cursor: grabbing;
+}
+.dock.arranging button:hover:not(.on, .carried, .open) {
+  background: transparent;
+  color: var(--ink-3);
+}
+.dock-btn.carried,
+.more-btn.carried {
+  background: var(--panel-2);
+}
+.carried > * {
+  opacity: 0;
+}
+.dock-btn.carried::after {
+  opacity: 0;
+}
+.carry {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  color: var(--ink);
+  pointer-events: none;
+  will-change: transform;
+}
+.carry::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 1px solid var(--rule-2);
+  border-radius: 12px;
+  background: var(--panel-3);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+  animation: carry-up 180ms cubic-bezier(0.25, 1, 0.5, 1);
+  transition: opacity 250ms ease-in;
+}
+.carry svg {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  transform: scale(1.15);
+  transition: transform 200ms cubic-bezier(0.25, 1, 0.5, 1);
+  animation: carry-icon 180ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+.carry.settling::before {
+  opacity: 0;
+}
+.carry.settling svg {
+  transform: none;
+}
+@keyframes carry-up {
+  from {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+}
+@keyframes carry-icon {
+  from {
+    transform: none;
+  }
 }
 
 .apps-grid {

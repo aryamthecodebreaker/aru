@@ -42,7 +42,7 @@ import { BackToSearch, CommandBar, prettyHotkey } from "./command";
 import { NotchDataProvider, useNotch } from "./data";
 import { useHang } from "./hang";
 import { PANELS, panelById } from "./panels";
-import { DOCK_KEY, STARTER, dockIds, togglePin } from "./dock";
+import { DOCK_KEY, STARTER, arrange, dockIds, moreIds, togglePin } from "./dock";
 import { IconRow } from "./iconrow";
 import { droppedFiles } from "./panels/tools";
 import { toolTakesFiles } from "./tools";
@@ -708,8 +708,7 @@ function Board(props: {
   const panels = PANELS.filter((x) => features.panelOn(x.id));
   const ids = panels.map((x) => x.id);
   const docked = dockIds(settings[DOCK_KEY], ids);
-  const row = docked.map((id) => panelById(id)!).filter(Boolean);
-  const rest = panels.filter((x) => !docked.includes(x.id));
+  const rest = moreIds(settings[DOCK_KEY], ids);
   // A lamp on the row where something is happening right now.
   const sounds = soundState.use();
   const live = new Set<string>();
@@ -777,7 +776,7 @@ function Board(props: {
               })}
             </div>
             <div className="row apps-foot">
-              <span className="faint grow">Pin the panels you use to the bottom row. The rest are under More, here and in search.</span>
+              <span className="faint grow">Pin the panels you use, or drag icons between the bottom row and More.</span>
               <button className="btn ghost sm" onClick={() => saveRow(STARTER)} disabled={docked.join() === dockIds(undefined, ids).join()}>
                 Usual row
               </button>
@@ -790,7 +789,14 @@ function Board(props: {
           <Comp go={props.onPanel} pickColor={props.onPickColor} pickFont={props.onPickFont} />
         )}
       </main>
-      <IconRow row={row} rest={rest} current={props.apps ? null : p.id} live={live} onPanel={props.onPanel} />
+      <IconRow
+        row={docked}
+        rest={rest}
+        current={props.apps ? null : p.id}
+        live={live}
+        onPanel={props.onPanel}
+        onArrange={(row, more) => void setSetting(DOCK_KEY, JSON.stringify(arrange(settings[DOCK_KEY], ids, row, more)))}
+      />
     </div>
   );
 }
