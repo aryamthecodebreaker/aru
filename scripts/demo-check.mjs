@@ -847,6 +847,60 @@ await scenario("N01-click-open-and-colour-wave", "w=notch", async (page) => {
   return "";
 });
 
+// N02: the pill is on screen all day, so it may only redraw when its picture
+// changes; with nobody there it holds still, and in battery saver only text
+// that has to crawl still moves.
+await scenario("N02-pill-redraws", "w=notch", async (page) => {
+  const set = (key, value) => page.evaluate(([key, value]) => window.__TAURI_INTERNALS__.invoke("settings_set", { key, value }), [key, value]);
+  await page.evaluate(() => {
+    window.__n = { frames: 0, draws: 0, lamp: 0 };
+    const raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = (f) => (window.__n.frames++, raf(f));
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...a) {
+      if (this.canvas.closest?.(".pill-face")) window.__n.draws++;
+      return clear.apply(this, a);
+    };
+    new MutationObserver((m) => (window.__n.lamp += m.filter((x) => x.target.matches?.(".pill-lamp")).length)).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["style"] });
+  });
+  const over3s = async () => {
+    await page.clock.runFor(1500);
+    await page.waitForTimeout(100); // the browser tells a new sign its size in its own time
+    await page.evaluate(() => Object.assign(window.__n, { frames: 0, draws: 0, lamp: 0 }));
+    await page.clock.runFor(3000);
+    return page.evaluate(() => ({ ...window.__n }));
+  };
+  await set("message.text", "HELLO");
+  await set("message.on", "1");
+  for (const effect of ["rainbow", "pulse", "scroll", "bounce"]) {
+    await set("message.effect", effect);
+    const n = await over3s();
+    if (n.draws < 20) return `${effect} hardly moves: ${n.draws} pictures in 3 s`;
+    if (n.frames > n.draws * 1.15 + 2) return `${effect} asks for ${n.frames} frames to draw ${n.draws} pictures`;
+  }
+  if (!(await over3s()).lamp) return "the lamp doesn't breathe while an agent waits";
+  await page.evaluate(() => window.__aruEmit("notch:resting", true));
+  const still = await over3s();
+  if (still.draws || still.lamp) return `nobody there, yet ${still.draws} pictures and ${still.lamp} lamp steps in 3 s`;
+  await page.evaluate(() => window.__aruEmit("notch:resting", false));
+  // Battery saver: the notch hears of it with the next machine reading.
+  await page.evaluate(() => {
+    const t = window.__TAURI_INTERNALS__;
+    const ask = t.invoke;
+    t.invoke = async (cmd, ...a) => (cmd === "stats_now" ? { ...(await ask(cmd, ...a)), saver: true } : ask(cmd, ...a));
+  });
+  await page.clock.runFor(61_000);
+  await set("message.effect", "rainbow");
+  if ((await over3s()).draws) return "a short rainbow keeps moving in battery saver";
+  await set("message.text", "A LONG MESSAGE THAT HAS TO CRAWL TO BE READ");
+  if (!(await over3s()).draws) return "text too long for the pill doesn't crawl in battery saver, so it can't be read";
+  await set("message.on", "0");
+  await openBoard(page, "Now playing");
+  await page.clock.runFor(1500);
+  const gliding = await page.evaluate(() => document.getAnimations().filter((a) => a.effect?.target?.closest?.(".np-bar")).length);
+  return gliding ? "the song's bar never stops gliding, which redraws the whole notch 60 times a second" : "";
+});
+
 // X01: Settings, Features. A panel or tool switched off disappears from the
 // Apps grid, the bottom row, the Tools panel and the command bar; the rest stay.
 await scenario("X01-features-off", "w=notch", async (page) => {

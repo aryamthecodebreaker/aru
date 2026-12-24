@@ -377,7 +377,8 @@ mod tests {
         put("killed", &t[..6]);
         put("finished", &t);
         put("old", &t[..6]);
-        let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+        // A day before the time this test pretends it is, not before today.
+        let day_ago = std::time::UNIX_EPOCH + std::time::Duration::from_millis(at(30) as u64 - 86_400_000);
         fs::File::options().write(true).open(home.join("session-state/old/events.jsonl")).unwrap().set_modified(day_ago).unwrap();
         let host = Host { pid: 7, started: 1 };
         let mut live = live_in(&home, at(30), |d| (d.ends_with("runs") || d.ends_with("old")).then_some(host));
