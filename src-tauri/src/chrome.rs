@@ -47,6 +47,7 @@ pub fn profile_dir(dir: &str) -> Option<PathBuf> {
 }
 
 /// Chrome's program, when it's installed.
+#[cfg(windows)]
 pub fn binary() -> Option<PathBuf> {
     imp::chrome_binary()
 }
