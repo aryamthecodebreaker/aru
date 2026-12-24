@@ -52,3 +52,8 @@ export function besidePointer(p: { x: number; y: number }, w: number, h: number,
 export function rectOf(a: { x: number; y: number }, b: { x: number; y: number }) {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
 }
+
+/** Whether something this far around a point (CSS px) shows on the screen. */
+export function nearScreen(m: Mon, p: { x: number; y: number }, by: number) {
+  return p.x > -by && p.y > -by && p.x < m.w / m.unit + by && p.y < m.h / m.unit + by;
+}
