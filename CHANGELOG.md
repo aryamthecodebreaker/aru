@@ -4,6 +4,7 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **The yellow ring can stay on your pointer.** Tap Ctrl twice to find the pointer, then Shift, and the pulsing ring follows it across every screen. Shift, Esc or Ctrl twice ends it. Switch on **Ring follows the pointer** in Tools › Mouse helpers. Typing capitals doesn't end it, clicks go through it, and that Esc doesn't reach the app you're in.
 - **Click rings and Crosshairs stay on.** Both switched themselves off whenever Aru updated or the computer restarted. They now stay the way you left them, and keep covering the whole screen when you plug in another one or change its size.
 - Click rings no longer do any work while you only move the mouse.
 

@@ -316,7 +316,7 @@ fn keep_out_of_alt_tab(_w: &WebviewWindow) {}
 /// Bring the notch to the front of the always-on-top band. Numa's notch is
 /// topmost too; whichever was raised last draws on top where they overlap.
 #[cfg(windows)]
-fn raise(w: &WebviewWindow) {
+pub(crate) fn raise(w: &WebviewWindow) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         SetWindowPos, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
@@ -400,7 +400,7 @@ mod lift {
 }
 
 #[cfg(target_os = "macos")]
-fn raise(w: &WebviewWindow) {
+pub(crate) fn raise(w: &WebviewWindow) {
     let w2 = w.clone();
     let _ = w.run_on_main_thread(move || {
         let Ok(ptr) = w2.ns_window() else { return };
@@ -414,7 +414,7 @@ fn raise(w: &WebviewWindow) {
 }
 
 #[cfg(target_os = "linux")]
-fn raise(w: &WebviewWindow) {
+pub(crate) fn raise(w: &WebviewWindow) {
     let w2 = w.clone();
     let _ = w.run_on_main_thread(move || {
         use gtk::prelude::WidgetExt;
@@ -425,7 +425,7 @@ fn raise(w: &WebviewWindow) {
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn raise(_w: &WebviewWindow) {}
+pub(crate) fn raise(_w: &WebviewWindow) {}
 
 /// Let clicks fall through to the windows below. On Linux the pill itself
 /// keeps taking the pointer: on Wayland desktops Aru only learns where the

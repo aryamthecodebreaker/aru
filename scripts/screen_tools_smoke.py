@@ -13,6 +13,7 @@ import sys
 import time
 from ctypes import wintypes
 
+import psutil
 from PIL import ImageGrab
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -116,7 +117,7 @@ def cursor():
     return p.x, p.y
 
 
-VK_LWIN, VK_MENU, VK_LCONTROL, VK_ESCAPE, VK_SPACE = 0x5B, 0x12, 0xA2, 0x1B, 0x20
+VK_LWIN, VK_MENU, VK_LCONTROL, VK_ESCAPE, VK_SPACE, VK_LSHIFT = 0x5B, 0x12, 0xA2, 0x1B, 0x20, 0xA0
 
 # ---------------------------------------------------------------- windows
 
@@ -320,6 +321,133 @@ try:
     shot("spotlight")
     gone = wait(lambda: not overlay_visible(), 5, "spotlight to end")
     check("find my pointer (Ctrl twice)", ok and gone)
+
+    # ---- the ring that follows the pointer: Ctrl twice, then Shift
+    def ring_at(x, y):
+        """The ring is around this point. It pulses, so look a few times."""
+        best = 0
+        for _ in range(8):
+            best = max(best, amber(max(0, x - 90), max(0, y - 90), min(W, x + 90), min(H, y + 90)))
+            time.sleep(0.07)
+        return best
+
+    def ctrl_twice():
+        tap(VK_LCONTROL)
+        time.sleep(0.12)
+        tap(VK_LCONTROL)
+
+    def start_ring():
+        ctrl_twice()
+        time.sleep(0.25)
+        tap(VK_LSHIFT)
+        time.sleep(2.2)  # longer than the find-my-pointer flash lasts
+        return overlay_visible()
+
+    move(W / 2, H / 2)
+    check("Shift does nothing while the ring's switch is off", not start_ring())
+    db = sqlite3.connect(os.path.join(DATA, "aru.db"), timeout=10)
+    db.execute("INSERT INTO settings(key, value) VALUES ('tool.mouse-helpers.follow', '1') ON CONFLICT(key) DO UPDATE SET value = '1'")
+    db.commit()
+    db.close()
+    time.sleep(1.5)
+
+    ctrl_twice()
+    time.sleep(0.3)
+    chord(VK_LSHIFT, ord("A"))
+    check("typing a capital after Ctrl twice doesn't start it", wait(lambda: not overlay_visible(), 4, "the flash to end"))
+
+    target_log = os.path.join(SHOTS, "target.txt")
+    here = os.path.dirname(os.path.abspath(__file__))
+    target = subprocess.Popen([sys.executable, os.path.join(here, "ring_target.py"), target_log])
+    wait(lambda: any(t == "Ring target" and v for _, t, _, v in windows()), 10, "the test window")
+    time.sleep(1)
+    click(400, 350)
+
+    def heard():
+        return open(target_log, encoding="utf-8").read().split("\n")[:-1]
+
+    on = start_ring()
+    seen = {}
+    for x, y in ((400, 350), (250, 260), (W - 200, H - 200), (W - 3, 300), (400, 350)):
+        move(x, y)
+        time.sleep(0.25)
+        seen[(x, y)] = ring_at(x, y)
+    shot("ring-follows")
+    gone = ring_at(250, 260)
+    check("Ctrl twice, then Shift: the ring stays on the pointer", on and all(n > 150 for n in seen.values()) and gone < 60, f"amber px {seen}, left behind {gone}")
+
+    before = len(heard())
+    click(400, 350)
+    chord(VK_LSHIFT, ord("H"))
+    tap(ord("I"))
+    key(VK_LSHIFT)
+    click(400, 350)
+    key(VK_LSHIFT, True)
+    time.sleep(0.5)
+    got = [x for x in heard()[before:] if "Shift" not in x]
+    check("clicks and typing go through, and capitals don't end it", overlay_visible() and got == ["click", "key H", "key i", "click"], f"{got}")
+
+    before = len(heard())
+    tap(VK_ESCAPE)
+    ended = wait(lambda: not overlay_visible(), 2, "Esc to end the ring")
+    time.sleep(0.3)
+    kept = "key Escape" not in heard()[before:]
+    tap(VK_ESCAPE)
+    time.sleep(0.3)
+    check("Esc ends it without reaching the app; the next Esc does", ended and kept and "key Escape" in heard()[before:], f"{heard()[before:]}")
+
+    on = start_ring()
+    tap(VK_LSHIFT)
+    check("Shift ends it", on and wait(lambda: not overlay_visible(), 2, "Shift to end the ring"))
+    on = start_ring()
+    ctrl_twice()
+    ended = wait(lambda: not overlay_visible(), 1.2, "Ctrl twice to end the ring")
+    check("Ctrl twice ends it", on and ended)
+
+    # An always-on-top full-screen window that opens over the ring.
+    on = start_ring()
+    full = subprocess.Popen([sys.executable, os.path.join(here, "ring_target.py"), target_log + ".full", "full"])
+    time.sleep(4)
+    move(W / 2, H / 2)
+    time.sleep(0.4)
+    n = ring_at(W / 2, H / 2)
+    shot("ring-over-full-screen")
+    check("the ring shows over a full-screen app", on and overlay_visible() and n > 150, f"amber px {n}")
+    full.kill()
+    target.kill()
+
+    # What it costs. This machine draws without a graphics card, so compare
+    # these with each other, not with a real PC.
+    def cpu(secs, moving):
+        p = psutil.Process(aru.pid)
+        def used():
+            total = 0
+            for q in [p, *p.children(recursive=True)]:
+                try:
+                    t = q.cpu_times()
+                    total += t.user + t.system
+                except psutil.Error:
+                    pass
+            return total
+        t0, u0, i = time.time(), used(), 0
+        while time.time() - t0 < secs:
+            if moving:
+                i += 1
+                user32.SetCursorPos(300 + (i * 7) % 500, 300 + (i * 3) % 200)
+            time.sleep(0.016)
+        return 100 * (used() - u0) / (time.time() - t0)
+
+    time.sleep(2)
+    cost = {"ring still": cpu(8, False), "ring moving": cpu(8, True)}
+    tap(VK_ESCAPE)
+    time.sleep(2)
+    cost |= {"no ring, still": cpu(8, False), "no ring, moving": cpu(8, True)}
+    chord(VK_LWIN, VK_MENU, ord("X"))
+    time.sleep(2)
+    cost["crosshairs moving"] = cpu(8, True)
+    chord(VK_LWIN, VK_MENU, ord("X"))
+    print("CPU, % of one core:", ", ".join(f"{k} {v:.1f}" for k, v in cost.items()))
+    wait(lambda: not overlay_visible(), 4, "crosshairs off")
 
     # ---- pointer jump: click right of centre on the map
     move(W / 2, H / 2)

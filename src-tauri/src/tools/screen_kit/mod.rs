@@ -49,6 +49,8 @@ pub struct Fx {
     pub rings: bool,
     pub cross: bool,
     pub spot: bool,
+    /// The pulsing ring that stays on the pointer.
+    pub follow: bool,
     /// Accent picker strip: (choices, highlighted).
     pub accent: Option<(Vec<String>, usize)>,
     /// The screen the accent strip shows on (the pointer's).
@@ -57,7 +59,7 @@ pub struct Fx {
 
 impl Fx {
     fn any(&self) -> bool {
-        self.rings || self.cross || self.spot || self.accent.is_some()
+        self.rings || self.cross || self.spot || self.follow || self.accent.is_some()
     }
 }
 
@@ -327,6 +329,8 @@ pub fn set_mode(i: usize, mode: Mode) {
             s.modes.remove(&i);
             s.shots.remove(&i);
         } else {
+            // The ring would sit on top of the tool and take its first Esc.
+            s.fx.follow = false;
             s.modes.insert(i, mode);
         }
     });
@@ -474,6 +478,35 @@ pub fn spotlight() {
     wake_watch();
 }
 
+/// Keep the pulsing ring on the pointer, or take it off. It isn't saved: it
+/// is for now, not a switch. The watcher ends it on Shift, Esc or a double Ctrl.
+pub fn follow(on: bool) {
+    let changed = with(|s| {
+        let on = on && s.modes.is_empty();
+        if on {
+            s.fx.spot = false;
+            s.spot_until = None;
+        }
+        std::mem::replace(&mut s.fx.follow, on) != on
+    });
+    if changed {
+        refresh();
+        emit_overlays("screen-kit:cursor", &input::cursor());
+        wake_watch();
+    }
+}
+
+/// Put the overlays back in front: another always-on-top window (a full
+/// screen video, say) may have opened over them.
+fn raise() {
+    let Some(app) = app() else { return };
+    for i in 0..monitors().len() {
+        if let Some(w) = app.get_webview_window(&label(i)) {
+            crate::notch::raise(&w);
+        }
+    }
+}
+
 /// Show or hide the click rings and crosshairs to match their switches.
 fn follow_switches(want: &Wants) {
     let changed = with(|s| {
@@ -545,6 +578,8 @@ fn wake_watch() {
 
 struct Wants {
     find: bool,
+    /// Shift after a double Ctrl keeps the ring on the pointer.
+    follow: bool,
     wrap: bool,
     hide: bool,
     rings: bool,
@@ -554,12 +589,18 @@ struct Wants {
 fn wants(app: &AppHandle) -> Wants {
     Wants {
         find: on(app, "tool.mouse-helpers.find", false),
+        follow: on(app, "tool.mouse-helpers.find", false) && on(app, "tool.mouse-helpers.follow", false),
         wrap: on(app, "tool.mouse-helpers.wrap", false),
         hide: on(app, "tool.mouse-helpers.hide", false),
         rings: on(app, RINGS, false),
         cross: on(app, CROSS, false),
     }
 }
+
+/// How long after a double Ctrl a tap of Shift still keeps the ring.
+const SHIFT_WITHIN: Duration = Duration::from_secs(2);
+/// A pointer this still doesn't need the quick look.
+const STILL: Duration = Duration::from_millis(400);
 
 /// The pointer watcher: double-tap Ctrl spotlight, edge wrap, hide while
 /// typing, and pointer/click updates for rings and crosshairs. Sleeps when
@@ -573,10 +614,15 @@ fn watch() {
     let mut btn = (false, false);
     let mut last_input = input::last_input();
     let mut looked = Instant::now();
+    let mut shift = geom::Tap::default();
+    let mut shift_until: Option<Instant> = None;
+    let mut esc_ours = false;
+    let mut moved = Instant::now();
+    let mut raised = Instant::now();
     follow_switches(&want);
     loop {
         let fx = fx();
-        let busy = want.find || want.wrap || want.hide || fx.rings || fx.cross || fx.spot;
+        let busy = want.find || want.wrap || want.hide || fx.rings || fx.cross || fx.spot || fx.follow || esc_ours;
         if !busy {
             let g = WATCH.0.lock().unwrap_or_else(|e| e.into_inner());
             // Woken since the settings were read? Then don't wait.
@@ -588,16 +634,20 @@ fn watch() {
             continue;
         }
         // Following the pointer needs a quick look; spotting a tap doesn't.
-        let follow = want.wrap || fx.rings || fx.cross || fx.spot;
-        std::thread::sleep(Duration::from_millis(if follow { 12 } else { 25 }));
+        let quick = want.wrap || fx.rings || fx.cross || fx.spot || (fx.follow && moved.elapsed() < STILL);
+        std::thread::sleep(Duration::from_millis(if quick { 12 } else { 25 }));
         if checked.elapsed() > Duration::from_millis(700) || std::mem::take(&mut *WATCH.0.lock().unwrap_or_else(|e| e.into_inner())) {
+            let had = want.follow;
             want = wants(app);
             follow_switches(&want);
+            if had && !want.follow {
+                follow(false);
+            }
             checked = Instant::now();
         }
         // These stay on for days: keep up with screens that are plugged in,
         // unplugged, resized, or not there yet right after a restart.
-        if (fx.rings || fx.cross) && looked.elapsed() > Duration::from_secs(4) {
+        if (fx.rings || fx.cross || fx.follow) && looked.elapsed() > Duration::from_secs(4) {
             looked = Instant::now();
             let mons = monitors();
             if !mons.is_empty() && with(|s| s.laid != mons) {
@@ -608,14 +658,50 @@ fn watch() {
         let pos = input::cursor();
         let b = input::buttons();
 
-        if want.find {
+        if fx.follow && raised.elapsed() > Duration::from_secs(1) {
+            raised = Instant::now();
+            raise();
+        }
+        if want.find || fx.follow {
             let ctrl = input::ctrl_down();
             // Checking every other key takes some 250 calls to Windows, so
             // only while a double tap could be on its way.
             let other = (ctrl || !tap.idle()) && input::other_down();
             if tap.feed(ctrl, other, now) {
-                spotlight();
+                if fx.follow {
+                    follow(false);
+                } else {
+                    spotlight();
+                    shift_until = want.follow.then(|| now + SHIFT_WITHIN);
+                }
             }
+        }
+        // Only a tap of Shift by itself counts, so capitals, shortcuts and
+        // Shift-clicks neither start the ring nor end it.
+        if fx.follow || shift_until.is_some() {
+            let down = input::shift_down();
+            let other = (down || !shift.idle()) && input::other_down_than_shift();
+            if shift.feed(down, other, now) {
+                follow(!fx.follow);
+                shift_until = None;
+            }
+            // (A tap that began in time may end just after.)
+            if shift_until.is_some_and(|t| now >= t) && shift.idle() {
+                shift_until = None;
+            }
+        } else {
+            shift = geom::Tap::default();
+        }
+        // Esc ends the ring without also reaching the app in front. If
+        // another app owns the key, look at it directly instead.
+        if fx.follow && !hotkeys::esc_held() && input::esc_down() {
+            follow(false);
+        }
+        // Given back only once it's up, so holding it doesn't leak through.
+        let esc_wanted = fx.follow || (esc_ours && input::esc_down());
+        if esc_wanted != esc_ours {
+            esc_ours = esc_wanted;
+            hotkeys::hold_esc(esc_ours);
         }
         if fx.spot && with(|s| s.spot_until.is_some_and(|t| now >= t)) {
             with(|s| {
@@ -627,7 +713,7 @@ fn watch() {
         if want.wrap && !b.0 && !b.1 {
             if let Some((x, y)) = geom::wrap(&monitors(), pos.0, pos.1) {
                 input::set_cursor(x, y);
-                last = (x, y);
+                // `last` stays behind, so what follows the pointer hears of it.
                 continue;
             }
         }
@@ -649,11 +735,14 @@ fn watch() {
         // Click rings only need the pointer while a button is down, so moving
         // the mouse costs nothing while they're just switched on.
         let pressed = fx.rings && (b.0 || b.1);
-        if (fx.cross || fx.spot || pressed) && (pos != last || b != btn) {
+        if (fx.cross || fx.spot || fx.follow || pressed) && (pos != last || b != btn) {
             emit_overlays("screen-kit:cursor", &pos);
         }
         if fx.rings && b != btn {
             emit_overlays("screen-kit:click", &json!({ "x": pos.0, "y": pos.1, "left": b.0, "right": b.1 }));
+        }
+        if pos != last {
+            moved = now;
         }
         last = pos;
         btn = b;
