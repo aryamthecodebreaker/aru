@@ -13,6 +13,7 @@ const stats: Stats = {
   charging: true,
   net_down: 0,
   net_up: 0,
+  saver: false,
   uptime_secs: 1,
 };
 const ev = (title: string, inMin: number, allDay = false): CalEvent => ({

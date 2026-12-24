@@ -17,6 +17,8 @@ type Props = {
   label?: string;
   /** Never move, even when the text overflows (e.g. a paused track). */
   frozen?: boolean;
+  /** Hold still unless the text is too long to read without crawling. */
+  calm?: boolean;
   /** Size the sign to its text instead of its container, so it never crawls. */
   fit?: boolean;
 };
@@ -26,8 +28,8 @@ const TAPE_MAX = 8192;
 /** Columns in one whole turn of the rainbow, at 9 degrees each. */
 const TURN = 40;
 /** How often each effect changes, a second. The rainbow moves on by a whole
-    column each time (120 degrees a second), like everything else on the sign. */
-const FPS: Partial<Record<LedEffect, number>> = { rainbow: 120 / 9, pulse: 15, wave: 20, sparkle: 12 };
+    column each time (90 degrees a second), like everything else on the sign. */
+const FPS: Partial<Record<LedEffect, number>> = { rainbow: 10, pulse: 15, wave: 20, sparkle: 12 };
 
 const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -40,7 +42,7 @@ function cssVar(el: Element, name: string, fallback: string) {
  * left one column at a time, the way indicator boards do, pausing at the
  * start of each pass.
  */
-export function Led({ text, dot = 3, color, effect = "static", speed = 22, align = "left", className, label, frozen, fit }: Props) {
+export function Led({ text, dot = 3, color, effect = "static", speed = 22, align = "left", className, label, frozen, calm, fit }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -53,7 +55,8 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
     const on = v ? cssVar(canvas, v[1], "#85858e") : (color ?? cssVar(canvas, "--led-on", "#ffb23f"));
     const off = cssVar(canvas, "--led-off", "#2a2118");
     const cols = columns(text);
-    const still = frozen || reduced();
+    const held = frozen || reduced();
+    let still = held;
     let raf = 0;
     let timer = 0;
     let width = 0;
@@ -71,6 +74,7 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
       // clientWidth is rounded, so a sign sized to its text can read as up to
       // half a pixel too narrow: without this it would crawl for no reason.
       fit = Math.max(1, Math.floor((width + 0.5) / dot));
+      still = held || (!!calm && !overflow());
       canvas.width = Math.round(fit * dot * dpr);
       canvas.height = Math.round(7 * dot * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -196,14 +200,17 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
     // Come back when the picture next changes, not on every screen refresh:
     // even a frame that draws nothing keeps the whole notch being redrawn.
     const again = (seconds: number) => {
-      if (!moving()) return;
-      timer = window.setTimeout(() => (raf = requestAnimationFrame(draw)), Math.max(0, seconds * 1000));
+      if (!moving() || seconds === Infinity) return;
+      // Not the frame's own time: that can be from just before the timer went
+      // off, when the step isn't due yet, and then every step took two or
+      // three frames instead of one. The extra ms is for timers a hair early.
+      timer = window.setTimeout(() => (raf = requestAnimationFrame(() => draw(performance.now()))), Math.max(0, seconds * 1000) + 1);
     };
 
     const draw = (now: number) => {
       const t = (now - start) / 1000;
-      // Seconds until the text moves again.
-      let next = 1 / speed;
+      // Seconds until the picture changes: never, unless something below moves it.
+      let next = Infinity;
       // Offset of the text's first column from the left edge.
       let shift = 0;
       const span = cols.length + gap;
@@ -221,6 +228,7 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
       } else if (!still && effect === "bounce" && cols.length < fit) {
         const room = fit - cols.length;
         const p = (t * speed) % (room * 2 || 1);
+        next = 1 / speed;
         shift = Math.floor(p < room ? p : room * 2 - p);
       } else if (align === "center" && cols.length < fit) {
         shift = Math.floor((fit - cols.length) / 2);
@@ -314,7 +322,7 @@ export function Led({ text, dot = 3, color, effect = "static", speed = 22, align
       ro.disconnect();
       dprQuery?.removeEventListener("change", onDpr);
     };
-  }, [text, dot, color, effect, speed, align, frozen]);
+  }, [text, dot, color, effect, speed, align, frozen, calm]);
 
   return (
     <canvas

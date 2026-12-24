@@ -36,14 +36,35 @@ fn collecting(app: &AppHandle, mode_key: &str, pause_key: &str) -> bool {
 }
 
 fn spawn_loop(name: &'static str, every: Duration, mut f: impl FnMut() + Send + 'static) {
+    spawn_paced(name, every, move || {
+        f();
+        every
+    });
+}
+
+/// A loop whose ticks say how long to wait for the next one, so it can look
+/// less often while there's nothing to see. `every` is the wait after a panic.
+fn spawn_paced(name: &'static str, every: Duration, mut f: impl FnMut() -> Duration + Send + 'static) {
     std::thread::Builder::new()
         .name(name.into())
         .spawn(move || loop {
+            let mut wait = every;
             // A panic in one tick is logged and the loop carries on.
-            crate::life::guarded(&mut f);
-            std::thread::sleep(every);
+            crate::life::guarded(|| wait = f());
+            std::thread::sleep(wait);
         })
         .expect("spawn background thread");
+}
+
+/// How long until the next look at what's playing. Asking costs the most on
+/// Linux and macOS, where it can mean starting a small program.
+fn media_wait(playing: bool, idle_secs: u64) -> Duration {
+    match (playing, idle_secs) {
+        (true, _) => Duration::from_secs(1),
+        // Nobody at the computer to press Play.
+        (_, 60..) => Duration::from_secs(5),
+        _ => Duration::from_secs(2),
+    }
 }
 
 fn rupees(minor: i64, currency: &str) -> String {
@@ -112,7 +133,7 @@ pub fn start(app: &AppHandle) {
         let app = app.clone();
         let mut tracker = media::Tracker::default();
         let mut was_on = true;
-        spawn_loop("aru-media", Duration::from_millis(1000), move || {
+        spawn_paced("aru-media", Duration::from_secs(1), move || {
             // Switched off in Settings: stop asking the OS what's playing,
             // and clear what the notch shows once.
             if !features::on(&app, features::MEDIA) {
@@ -123,10 +144,11 @@ pub fn start(app: &AppHandle) {
                     }
                     let _ = app.emit("media:changed", Option::<media::NowPlaying>::None);
                 }
-                return;
+                return Duration::from_secs(5);
             }
             was_on = true;
             let probe = media::now_playing(false);
+            let playing = probe.as_ref().is_some_and(|n| n.playing);
             let read_at = chrono::Utc::now().timestamp_millis();
             let step = tracker.step(probe, || media::now_playing(true).and_then(|n| n.art), Instant::now());
             if let Some(mut np) = step.emit {
@@ -143,6 +165,7 @@ pub fn start(app: &AppHandle) {
                 let body = if n.artist.is_empty() { n.app.clone() } else { n.artist.clone() };
                 alert(&app, "media", n.title.clone(), body, n.art.clone());
             }
+            media_wait(playing, if playing || cfg!(target_os = "linux") { 0 } else { screentime::idle_secs() })
         });
     }
 
@@ -186,7 +209,7 @@ pub fn start(app: &AppHandle) {
             let list = app.state::<AppState>().timers.lock().map(|t| t.list.clone()).unwrap_or_default();
             let _ = app.emit("timers:changed", &list);
         }
-        spawn_loop("aru-timers", Duration::from_millis(500), move || {
+        spawn_paced("aru-timers", Duration::from_millis(500), move || {
             let st = app.state::<AppState>();
             let done = st.timers.lock().map(|mut t| t.tick(chrono::Utc::now().timestamp_millis())).unwrap_or_default();
             if !done.is_empty() {
@@ -218,6 +241,9 @@ pub fn start(app: &AppHandle) {
             } else {
                 last_water = Instant::now();
             }
+            // With no timer counting down there's only the water reminder.
+            let running = st.timers.lock().map_or(true, |t| t.running());
+            Duration::from_millis(if running { 500 } else { 1000 })
         });
     }
 

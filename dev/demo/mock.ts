@@ -496,7 +496,7 @@ const responses: Record<string, (a: any) => unknown> = {
   vault_tree: () => VAULT_TREE,
   vault_read: () => NOTE,
   vault_search: (a) => NOTE.split("\n").filter((line) => line.toLowerCase().includes(String(a.q).toLowerCase())).map((line) => ({ rel: "Projects/Launch plan.md", line })),
-  stats_now: () => ({ cpu: 14 + Math.random() * 8, mem_used: 9.6e9, mem_total: 16e9, disk_used: 312e9, disk_total: 512e9, battery: 86, charging: false, net_down: 2.4e6 * (0.5 + Math.random()), net_up: 3.1e5 * (0.5 + Math.random()), uptime_secs: 5 * H + 1320 }),
+  stats_now: () => ({ cpu: 14 + Math.random() * 8, mem_used: 9.6e9, mem_total: 16e9, disk_used: 312e9, disk_total: 512e9, battery: 86, charging: false, saver: false, net_down: 2.4e6 * (0.5 + Math.random()), net_up: 3.1e5 * (0.5 + Math.random()), uptime_secs: 5 * H + 1320 }),
   bluetooth_devices: () => [
     { id: "a", name: "Studio Headphones", battery: 80, parts: null },
     { id: "b", name: "Travel Buds", battery: 62, parts: "Left 62%, right 70%, case 45%" },
