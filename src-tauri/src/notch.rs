@@ -1643,6 +1643,8 @@ pub struct Alert {
     pub art: Option<String>,
     /// The app another app's notification came from.
     pub from: Option<String>,
+    /// What it is about. A newer alert about the same thing takes its place.
+    pub about: Option<String>,
 }
 
 /// Whether an alert type is switched on (Settings, Alerts). They all start on.
@@ -1658,15 +1660,19 @@ pub fn alert(app: &AppHandle, kind: &str, title: impl Into<String>, body: impl I
 }
 
 pub fn alert_from(app: &AppHandle, kind: &str, title: impl Into<String>, body: impl Into<String>, art: Option<String>, from: Option<String>) {
-    if alert_on(app, kind) {
+    show_alert(app, Alert { kind: kind.into(), title: title.into(), body: body.into(), art, from, about: None });
+}
+
+pub fn alert_about(app: &AppHandle, kind: &str, title: impl Into<String>, body: impl Into<String>, about: String) {
+    show_alert(app, Alert { kind: kind.into(), title: title.into(), body: body.into(), art: None, from: None, about: Some(about) });
+}
+
+fn show_alert(app: &AppHandle, a: Alert) {
+    if alert_on(app, &a.kind) {
         if let Some(w) = app.get_webview_window(LABEL) {
             raise(&w);
         }
-        let _ = app.emit_to(
-            LABEL,
-            "notch:alert",
-            Alert { kind: kind.into(), title: title.into(), body: body.into(), art, from },
-        );
+        let _ = app.emit_to(LABEL, "notch:alert", a);
     }
 }
 

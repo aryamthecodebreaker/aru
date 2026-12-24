@@ -298,7 +298,7 @@ export type Agent = {
 /** What to call a session everywhere: its own name, else its folder. The
  *  alerts, which Rust writes, use the same. */
 export const agentLabel = (a: Pick<Agent, "title" | "project">): string => a.title || a.project;
-export type Alert = { kind: string; title: string; body: string; art: string | null; /** The app a Windows notification came from. */ from?: string | null };
+export type Alert = { kind: string; title: string; body: string; art: string | null; /** The app a Windows notification came from. */ from?: string | null; /** What it is about: a newer one about the same thing takes its place. */ about?: string | null };
 export type HitRect = { x: number; y: number; w: number; h: number };
 /** An app from the Start menu, for the command bar. */
 export type LauncherApp = { name: string; id: string };

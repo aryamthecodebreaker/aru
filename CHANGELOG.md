@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Headphones show up on the notch about a second after they connect.** Aru used to wait up to 20 seconds for Windows to give a fresh battery level. Now it says they're connected right away, with the level from last time marked as such, and changes the number when the headphones report a new one.
+
 ## [0.3.28](docs/releases/v0.3.28.md)
 
 - **Aru uses less of your processor and battery.** Moving text on the pill asks for one picture per step instead of two or three, and the rainbow turns a little slower. The song's bar in Now playing no longer redraws the notch 60 times a second.
