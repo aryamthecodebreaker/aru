@@ -30,6 +30,16 @@ const JOBS = Number(arg("--jobs", "1"));
 if (JOBS > 1) {
   const { spawn } = await import("node:child_process");
   mkdirSync(OUT, { recursive: true });
+  // A dev server that has just started builds each page on its first visit and
+  // reloads it when it finds more to build. Get that over with in one browser.
+  const first = await chromium.launch();
+  for (const q of ["w=notch", ""]) {
+    const page = await first.newPage();
+    await page.goto(`${BASE}/dev/demo/?${q}`, { waitUntil: "networkidle" });
+    await page.locator(q ? ".pill-led, .hang" : "nav.rail").first().waitFor();
+    await page.waitForTimeout(2000);
+  }
+  await first.close();
   const parts = [...Array(JOBS).keys()];
   const codes = await Promise.all(parts.map((i) => new Promise((done) => spawn(process.execPath, [...process.argv.slice(1).filter((a, n, all) => a !== "--jobs" && all[n - 1] !== "--jobs"), "--part", `${i}/${JOBS}`], { stdio: "inherit" }).on("exit", (c) => done(c ?? 1)))));
   const files = parts.map((i) => `${OUT}/results-${i}.json`).filter((f) => existsSync(f));
@@ -72,7 +82,9 @@ async function open(query, viewport = { width: 1280, height: 800 }, os) {
   page.on("console", (m) => {
     // The fixed clock above is itself a script, which an email's sandboxed
     // frame rightly refuses to run.
-    if (m.type() === "error" && !/Blocked script execution in 'about:srcdoc'/.test(m.text())) errors.push(m.text());
+    // The made-up newsletter has a tracking picture that Aru must block; the
+    // browser says so when it got that far before the next message was picked.
+    if (m.type() === "error" && !/Blocked script execution in 'about:srcdoc'|Loading the image 'https:\/\/news\.example\.com\/open\.gif/.test(m.text())) errors.push(m.text());
   });
   const q = new URLSearchParams(query);
   if (!LOOSE) q.set("strict", "");
@@ -634,7 +646,9 @@ async function collision(page) {
 }
 const c1 = await scenario("P01-collision", "w=notch&fixture=collision", collision);
 const c2 = await scenario("P01-collision-repeat", "w=notch&fixture=collision", collision);
-if (c1 || c2) record("P01-deterministic", c1 === c2, c1 === c2 ? "" : "two runs rendered different accessibility trees");
+// How many seconds went by depends on the machine, everything else must match.
+const [t1, t2] = [c1, c2].map((t) => t.replace(/\b\d+s\b/g, "Ns"));
+if (c1 || c2) record("P01-deterministic", t1 === t2, t1 === t2 ? "" : "two runs rendered different accessibility trees");
 
 // P02: Allow clicked, but Claude never took the answer. The notch says so
 // instead of claiming it was sent. A Claude desktop app request offers Allow
