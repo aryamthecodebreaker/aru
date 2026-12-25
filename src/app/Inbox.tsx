@@ -171,7 +171,7 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
     try {
       const p = await api.mailList(accounts, query, {});
       if (n !== seq.current) return;
-      setPage({ key, msgs: p.messages, pages: p.pages });
+      setPage((c) => keepFailed(c, { key, msgs: p.messages, pages: p.pages }, p.errors));
       setErrors(p.errors);
     } catch (e) {
       if (n === seq.current) setErrors({ "": errText(e) });
@@ -447,6 +447,15 @@ const SHORTCUTS = [
 const sameMail = (a: MessageSummary, b: MessageSummary) => a.id === b.id && a.account === b.account;
 const bodyKey = (m: MessageSummary) => `mail:${m.account}:${m.id}`;
 const byDate = (list: MessageSummary[]) => list.sort((a, b) => b.date - a.date);
+
+/** An account that couldn't be reached answers with an error and no mail: keep
+ *  what this list last showed of it, and its place for "Load older mail". */
+function keepFailed(last: Page, next: Page, errors: Record<string, string>): Page {
+  const kept = last.key === next.key ? last.msgs.filter((m) => m.account in errors) : [];
+  if (!kept.length) return next;
+  const places = Object.entries(last.pages).filter(([account]) => account in errors);
+  return { ...next, msgs: byDate([...next.msgs, ...kept]), pages: { ...next.pages, ...Object.fromEntries(places) } };
+}
 
 /** Row-shaped placeholders, so the list doesn't jump when mail arrives. */
 function MailSkeleton() {

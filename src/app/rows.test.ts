@@ -89,3 +89,32 @@ it("draws only the mail that was opened or left", async () => {
   expect(rows()[5].querySelector(".star")).toBeTruthy();
   expect(drawn.mails).toBe(1);
 });
+
+it("keeps the mail it has when a refresh can't reach the server", async () => {
+  answers.accounts = ["alex@example.com", "sam@example.com"].map((email) => ({ email, color: "#5aa9ff" }));
+  const other = mail.map((m) => ({ ...m, account: "sam@example.com" }));
+  const place = { "alex@example.com": "2" };
+  answers.mailList = { messages: [...mail, ...other], pages: place, errors: {} };
+  const both = () => createElement(InboxView, { ...inbox().props, account: "all" });
+  await show(both());
+  const rows = () => host.querySelectorAll("button.mail-row").length;
+  expect(rows()).toBe(2 * N);
+
+  // One account is out of reach, and the other lost a mail.
+  answers.mailList = { messages: other.slice(1), pages: {}, errors: { "alex@example.com": "offline" } };
+  await refresh();
+  expect(rows()).toBe(2 * N - 1);
+  expect(host.textContent).toContain("Load older mail");
+
+  // Both, and again after a visit elsewhere.
+  answers.mailList = { messages: [], pages: {}, errors: { "alex@example.com": "offline", "sam@example.com": "offline" } };
+  await refresh();
+  await show(null);
+  await show(both());
+  expect(rows()).toBe(2 * N - 1);
+
+  // Back online, an empty inbox is empty.
+  answers.mailList = { messages: [], pages: {}, errors: {} };
+  await refresh();
+  expect(rows()).toBe(0);
+});
