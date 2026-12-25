@@ -426,13 +426,110 @@ mod imp {
 }
 
 /// Linux: every MPRIS player on the session bus (Spotify, browsers, VLC,
-/// Rhythmbox...), read and driven with `gdbus`, which ships with GLib.
+/// Rhythmbox...), read over one kept connection. Whatever that can't answer
+/// is asked with `gdbus`, which ships with GLib and also drives the players.
 #[cfg(target_os = "linux")]
 mod imp {
     use super::*;
     use crate::system::linux::run;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+    use std::time::Duration;
+    use zbus::blocking::{connection::Builder, Connection};
+    use zbus::zvariant::{OwnedValue, Value};
 
     const PREFIX: &str = "org.mpris.MediaPlayer2.";
+    /// How long a player that doesn't answer is waited for.
+    const PATIENCE: Duration = Duration::from_secs(2);
+
+    static BUS: Mutex<Option<Connection>> = Mutex::new(None);
+    static CONNECTING: AtomicBool = AtomicBool::new(false);
+
+    /// The kept connection, if there is one. Else one is made on its own
+    /// thread for a later look, so a bus that is gone or silent holds up nobody.
+    fn bus() -> Option<Connection> {
+        let kept = BUS.lock().ok()?.clone().filter(|c| !c.is_closed());
+        if kept.is_none() && !CONNECTING.swap(true, Ordering::SeqCst) {
+            let made = std::thread::Builder::new().name("aru-media-bus".into()).spawn(|| {
+                let new = Builder::session().and_then(|b| b.method_timeout(PATIENCE).build()).ok();
+                if let Ok(mut b) = BUS.lock() {
+                    *b = new;
+                }
+                CONNECTING.store(false, Ordering::SeqCst);
+            });
+            if made.is_err() {
+                CONNECTING.store(false, Ordering::SeqCst);
+            }
+        }
+        kept
+    }
+
+    fn timed_out(e: &zbus::Error) -> bool {
+        matches!(e, zbus::Error::InputOutput(e) if e.kind() == std::io::ErrorKind::TimedOut)
+    }
+
+    /// `players` over the connection. None: ask with gdbus.
+    fn names(bus: &Connection) -> Option<Vec<String>> {
+        let reply = bus.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "ListNames", &());
+        let all = match reply {
+            Ok(m) => m.body().deserialize::<Vec<String>>().ok()?,
+            Err(e) => {
+                if let Ok(mut b) = BUS.lock() {
+                    *b = None;
+                }
+                // Already waited; gdbus would wait again for the same silence.
+                return timed_out(&e).then(Vec::new);
+            }
+        };
+        Some(all.into_iter().filter(|n| n.starts_with(PREFIX)).collect())
+    }
+
+    /// Everything about one player in one question. None: ask with gdbus.
+    fn look(bus: &Connection, dest: &str) -> Option<Option<NowPlaying>> {
+        let reply = bus.call_method(Some(dest), "/org/mpris/MediaPlayer2", Some("org.freedesktop.DBus.Properties"), "GetAll", &("org.mpris.MediaPlayer2.Player",));
+        let mut all = match reply {
+            Ok(m) => m.body().deserialize::<HashMap<String, OwnedValue>>().ok()?,
+            Err(e) => return timed_out(&e).then_some(None),
+        };
+        let status = text(all.get("PlaybackStatus")?)?;
+        if status.contains("Stopped") {
+            return Some(None);
+        }
+        let meta = HashMap::<String, OwnedValue>::try_from(all.remove("Metadata")?).ok()?;
+        let position = whole(all.get("Position")?)?;
+        let get = |key| meta.get(key).and_then(|v| text(v)).filter(|t| !t.is_empty());
+        let Some(title) = get("xesam:title") else { return Some(None) };
+        Some(Some(NowPlaying {
+            title,
+            artist: get("xesam:artist").unwrap_or_default(),
+            album: get("xesam:album").unwrap_or_default(),
+            playing: status.contains("Playing"),
+            art: get("mpris:artUrl"),
+            position_s: Some(position as f64 / 1e6),
+            duration_s: meta.get("mpris:length").and_then(|v| whole(v)).map(|us| us as f64 / 1e6).filter(|d| *d > 0.0),
+            ..Default::default()
+        }))
+    }
+
+    /// One string, or the first of a list, on one line.
+    fn text(v: &Value) -> Option<String> {
+        match v {
+            Value::Str(s) => Some(s.replace(['\n', '\r', '\t'], " ")),
+            Value::Array(a) => a.first().filter(|v| matches!(v, Value::Str(_))).and_then(text),
+            _ => None,
+        }
+    }
+
+    fn whole(v: &Value) -> Option<i64> {
+        match *v {
+            Value::I64(n) => Some(n),
+            Value::U64(n) => n.try_into().ok(),
+            Value::I32(n) => Some(n.into()),
+            Value::U32(n) => Some(n.into()),
+            _ => None,
+        }
+    }
 
     fn call(dest: &str, method: &str, args: &[&str]) -> Result<String, String> {
         let mut a = vec!["call", "--session", "--timeout", "2", "--dest", dest, "--object-path", "/org/mpris/MediaPlayer2", "--method", method];
@@ -454,7 +551,8 @@ mod imp {
         call(dest, "org.freedesktop.DBus.Properties.Get", &["org.mpris.MediaPlayer2.Player", name]).ok()
     }
 
-    fn read(dest: &str, with_art: bool) -> Option<NowPlaying> {
+    /// One player with gdbus, a question at a time.
+    fn ask(dest: &str) -> Option<NowPlaying> {
         let status = prop(dest, "PlaybackStatus")?;
         if status.contains("Stopped") {
             return None;
@@ -462,8 +560,13 @@ mod imp {
         let meta = prop(dest, "Metadata")?;
         let mut np = parse_mpris(&meta)?;
         np.playing = status.contains("Playing");
-        np.app = app_label(dest.trim_start_matches(PREFIX).split('.').next().unwrap_or(""));
         np.position_s = prop(dest, "Position").and_then(|p| super::gvariant_int(&p)).map(|us| us as f64 / 1e6);
+        Some(np)
+    }
+
+    fn read(bus: Option<&Connection>, dest: &str, with_art: bool) -> Option<NowPlaying> {
+        let mut np = bus.and_then(|b| look(b, dest)).unwrap_or_else(|| ask(dest))?;
+        np.app = app_label(dest.trim_start_matches(PREFIX).split('.').next().unwrap_or(""));
         if !with_art {
             np.art = None;
         } else if let Some(path) = np.art.as_deref().filter(|a| a.starts_with("file://")).and_then(|a| url::Url::parse(a).ok()?.to_file_path().ok()) {
@@ -481,9 +584,13 @@ mod imp {
     }
 
     pub fn now_playing(with_art: bool) -> Option<NowPlaying> {
+        now_playing_on(bus().as_ref(), with_art)
+    }
+
+    fn now_playing_on(bus: Option<&Connection>, with_art: bool) -> Option<NowPlaying> {
         let mut paused = None;
-        for p in players() {
-            let Some(np) = read(&p, with_art) else { continue };
+        for p in bus.and_then(names).unwrap_or_else(players) {
+            let Some(np) = read(bus, &p, with_art) else { continue };
             if np.playing {
                 return Some(np);
             }
@@ -507,6 +614,75 @@ mod imp {
             .or_else(|| list.iter().find(|p| prop(p, "PlaybackStatus").is_some_and(|s| s.contains("Paused"))))
             .ok_or("Nothing is playing.")?;
         call(target, method, &[]).map(|_| ())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::Arc;
+
+        struct Player {
+            status: &'static str,
+            title: &'static str,
+            asked: Arc<AtomicUsize>,
+        }
+
+        #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
+        impl Player {
+            #[zbus(property)]
+            fn playback_status(&self) -> &str {
+                self.asked.fetch_add(1, Ordering::SeqCst);
+                self.status
+            }
+            #[zbus(property)]
+            fn metadata(&self) -> HashMap<String, Value<'_>> {
+                HashMap::from([
+                    ("xesam:title".into(), self.title.into()),
+                    ("xesam:artist".into(), vec!["Band", "Guest"].into()),
+                    ("mpris:length".into(), 200_000_000i64.into()),
+                    ("mpris:artUrl".into(), "https://example.com/a.png".into()),
+                ])
+            }
+            #[zbus(property)]
+            fn position(&self) -> i64 {
+                1_500_000
+            }
+        }
+
+        /// On a bus of its own that `gdbus` isn't told about, so an answer
+        /// can only have come over the connection, with no program started.
+        #[test]
+        fn a_look_starts_no_program() {
+            use std::io::BufRead;
+            let daemon = std::process::Command::new("dbus-daemon").args(["--session", "--nofork", "--print-address"]).stdout(std::process::Stdio::piped()).spawn();
+            let Ok(mut daemon) = daemon else { return eprintln!("skipped: no dbus-daemon here") };
+            let mut address = String::new();
+            std::io::BufReader::new(daemon.stdout.take().unwrap()).read_line(&mut address).unwrap();
+            let connect = || Builder::address(address.trim()).unwrap();
+            let asked = Arc::new(AtomicUsize::new(0));
+            let player = |name: &str, status, title| {
+                let p = Player { status, title, asked: asked.clone() };
+                connect().name(format!("{PREFIX}{name}")).unwrap().serve_at("/org/mpris/MediaPlayer2", p).unwrap().build().unwrap()
+            };
+            let bus = connect().method_timeout(PATIENCE).build().unwrap();
+            assert_eq!(now_playing_on(Some(&bus), true), None);
+            let _stopped = player("vlc", "Stopped", "Old");
+            let _paused = player("firefox.instance_1", "Paused", "Later");
+            assert_eq!(now_playing_on(Some(&bus), true).map(|n| (n.app, n.title, n.playing)), Some(("Firefox".into(), "Later".into(), false)));
+            let playing = player("spotify", "Playing", "It's\nOn \\ \"air\"");
+            let np = now_playing_on(Some(&bus), true).unwrap();
+            assert_eq!((np.app.as_str(), np.title.as_str(), np.artist.as_str(), np.playing), ("Spotify", "It's On \\ \"air\"", "Band", true));
+            assert_eq!((np.position_s, np.duration_s, np.art.as_deref()), (Some(1.5), Some(200.0), Some("https://example.com/a.png")));
+            assert_eq!(now_playing_on(Some(&bus), false).unwrap().art, None);
+            // One question a look, not one a detail.
+            asked.store(0, Ordering::SeqCst);
+            look(&bus, &format!("{PREFIX}spotify")).unwrap().unwrap();
+            assert_eq!(asked.load(Ordering::SeqCst), 1);
+            drop(playing);
+            let _ = daemon.kill();
+            let _ = daemon.wait();
+        }
     }
 }
 
@@ -540,6 +716,11 @@ fn gvariant_str(meta: &str, key: &str) -> Option<String> {
             (_, None) => out.push(c),
             (_, Some('n' | 'r' | 't')) => out.push(' '),
             (_, Some(e @ ('\\' | '\'' | '"'))) => out.push(e),
+            // An unprintable character, such as the joiner inside many emoji.
+            (_, Some(e @ ('u' | 'U'))) => {
+                let hex: String = chars.by_ref().take(if e == 'u' { 4 } else { 8 }).collect();
+                out.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
+            }
             (_, Some(e)) => out.extend(['\\', e]),
         }
     }
@@ -596,6 +777,7 @@ mod tests {
         assert!(parse_mpris("(<@a{sv} {}>,)").is_none());
         let quoted = r#"{'xesam:title': <'C:\\ and \\\'x\' \n2'>}"#;
         assert_eq!(gvariant_str(quoted, "xesam:title").as_deref(), Some(r"C:\ and \'x'  2"));
+        assert_eq!(gvariant_str(r"{'xesam:title': <'a\u200db\U000e0001 \\u200d'>}", "xesam:title").as_deref(), Some("a\u{200d}b\u{e0001} \\u200d"));
     }
 
     #[test]
