@@ -15,6 +15,7 @@ use async_imap::types::{Fetch, NameAttribute};
 use mail_parser::MimeHeaders;
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
+use async_imap::types::Mailbox;
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::rustls::pki_types::ServerName;
@@ -460,12 +461,12 @@ async fn folders(s: &mut Session) -> Folders {
 }
 
 /// The folder message ids live in: Gmail's All Mail (ids survive archiving)
-/// or the inbox everywhere else.
-async fn home_folder(cfg: &Config, s: &mut Session) -> Result<(String, Folders), String> {
+/// or the inbox everywhere else. Returned as the server described it.
+async fn home_folder(cfg: &Config, s: &mut Session) -> Result<(Mailbox, Folders), String> {
     let f = folders(s).await;
     let home = if cfg.is_gmail() { f.all.clone().unwrap_or_else(|| "[Gmail]/All Mail".into()) } else { "INBOX".into() };
-    s.select(&home).await.map_err(|e| format!("Could not open {home}: {e}"))?;
-    Ok((home, f))
+    let mailbox = s.select(&home).await.map_err(|e| format!("Could not open {home}: {e}"))?;
+    Ok((mailbox, f))
 }
 
 /// An IMAP quoted string. Non-ASCII is dropped: servers only promise ASCII
@@ -521,6 +522,44 @@ fn page_of(mut uids: Vec<u32>, below: Option<u32>, max: usize) -> (Vec<u32>, Opt
     uids.truncate(max);
     let next = if more { uids.last().map(|u| u.to_string()) } else { None };
     (uids, next)
+}
+
+/// What a session runs over: TLS in the app, a plain socket in the tests.
+trait Wire: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + std::fmt::Debug {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + std::fmt::Debug> Wire for T {}
+
+/// A folder with no more mail than this is searched whole.
+const BIG_FOLDER: u32 = 10_000;
+/// About how many of the newest mails a search of a bigger one covers first.
+const NEWEST: u32 = 2_000;
+
+/// Search for one page. The server answers with the id of every match, over a
+/// megabyte in a big folder, so there the newest mail is searched first, and
+/// the rest only if that doesn't fill the page. The page is the same as from
+/// searching the whole folder.
+async fn search_page<T: Wire>(s: &mut async_imap::Session<T>, mailbox: &Mailbox, keys: &str, below: Option<u32>, max: usize) -> Result<(Vec<u32>, Option<String>), String> {
+    let failed = |e| format!("Search failed: {e}");
+    let newest = mailbox.uid_next.map_or(0, |n| n.saturating_sub(1));
+    // Ids only grow, so a folder can't hold more mail than its newest id. A
+    // server that says otherwise, or doesn't say, is searched whole.
+    if mailbox.exists > BIG_FOLDER && newest >= mailbox.exists {
+        let top = below.map_or(newest, |b| newest.min(b.saturating_sub(1)));
+        // Deleted mail leaves gaps, so the range is wider where ids are sparse.
+        let low = top.saturating_sub(newest / mailbox.exists * NEWEST) + 1;
+        if low > 1 {
+            // No upper end on the first page, so mail that just came in counts.
+            let end = if top == newest { "*".to_string() } else { top.to_string() };
+            let found = s.uid_search(format!("UID {low}:{end} {keys}")).await.map_err(failed)?;
+            // "low:*" always includes the newest mail, even when its id is
+            // below `low`: only ids inside the range count towards a full page.
+            if found.iter().filter(|u| **u >= low && below.is_none_or(|b| **u < b)).count() > max {
+                return Ok(page_of(found.into_iter().collect(), below, max));
+            }
+            // Too few, or nothing because the server won't search by id.
+        }
+    }
+    let found = s.uid_search(keys).await.map_err(failed)?;
+    Ok(page_of(found.into_iter().collect(), below, max))
 }
 
 fn uid_set(uids: &[u32]) -> String {
@@ -621,9 +660,12 @@ pub async fn list(cfg: &Config, account: &str, q: &str, page: Option<&str>, max:
     let account = account.to_string();
     with_session(cfg, move |s| {
         Box::pin(async move {
-            home_folder(&cfg2, s).await?;
-            let found = s.uid_search(&keys).await.map_err(|e| format!("Search failed: {e}"))?;
-            let (uids, next) = page_of(found.into_iter().collect(), below, max);
+            let (mut mailbox, _) = home_folder(&cfg2, s).await?;
+            if cfg2.is_gmail() {
+                // Gmail's own search is always asked about the whole folder.
+                mailbox = Mailbox::default();
+            }
+            let (uids, next) = search_page(s, &mailbox, &keys, below, max).await?;
             if uids.is_empty() {
                 return Ok(ListPage { messages: vec![], next_page_token: None });
             }
@@ -891,6 +933,17 @@ pub async fn modify(cfg: &Config, id: &str, add: &[String], remove: &[String]) -
     .await
 }
 
+/// How much of the inbox is unread. The server knows the number; searching
+/// instead downloads the id of every unread mail, so that is only for a
+/// server that doesn't give it.
+async fn inbox_unread<T: Wire>(s: &mut async_imap::Session<T>) -> Result<i64, String> {
+    if let Some(n) = s.status("INBOX", "(UNSEEN)").await.ok().and_then(|m| m.unseen) {
+        return Ok(n as i64);
+    }
+    s.examine("INBOX").await.map_err(|e| e.to_string())?;
+    Ok(s.uid_search("UNSEEN").await.map_err(|e| e.to_string())?.len() as i64)
+}
+
 /// Unread counts for the notch: Gmail's Primary tab and the whole inbox.
 pub async fn unread(cfg: &Config, account: &str) -> Unread {
     let cfg2 = cfg.clone();
@@ -902,8 +955,7 @@ pub async fn unread(cfg: &Config, account: &str) -> Unread {
                 let inbox = s.uid_search("X-GM-RAW \"in:inbox is:unread\"").await.map_err(|e| e.to_string())?.len();
                 Ok((primary as i64, inbox as i64))
             } else {
-                s.examine("INBOX").await.map_err(|e| e.to_string())?;
-                let n = s.uid_search("UNSEEN").await.map_err(|e| e.to_string())?.len() as i64;
+                let n = inbox_unread(s).await?;
                 Ok((n, n))
             }
         })
@@ -1011,6 +1063,116 @@ pub async fn money_mail(
 
 #[cfg(test)]
 mod tests {
+
+    /// A made-up mail server on a plain socket: `uids` in the inbox, those
+    /// divisible by `unread` unread. Keeps every command it was sent.
+    struct Fake {
+        uids: Vec<u32>,
+        /// How many newer mails were deleted: their ids are not used again.
+        deleted: u32,
+        unread: u32,
+        /// Commands starting with this get a "BAD".
+        refuse: &'static str,
+    }
+
+    type Log = Arc<std::sync::Mutex<Vec<String>>>;
+
+    async fn fake(f: Fake) -> (async_imap::Session<TcpStream>, Mailbox, Log) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let log = Log::default();
+        let seen = log.clone();
+        tokio::spawn(async move {
+            let (tcp, _) = l.accept().await.unwrap();
+            let (r, mut w) = tcp.into_split();
+            let mut lines = tokio::io::BufReader::new(r).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let (tag, cmd) = line.split_once(' ').unwrap();
+                seen.lock().unwrap().push(cmd.to_string());
+                let last = f.uids.last().copied().unwrap_or(0);
+                let unread = |u: &u32| u.is_multiple_of(f.unread);
+                let body = if !f.refuse.is_empty() && cmd.starts_with(f.refuse) {
+                    w.write_all(format!("{tag} BAD no\r\n").as_bytes()).await.unwrap();
+                    continue;
+                } else if cmd.starts_with("SELECT") {
+                    format!("* {} EXISTS\r\n* OK [UIDNEXT {}] ok\r\n", f.uids.len(), last + f.deleted + 1)
+                } else if cmd.starts_with("STATUS") {
+                    format!("* STATUS INBOX (UNSEEN {})\r\n", f.uids.iter().filter(|u| unread(u)).count())
+                } else if let Some(keys) = cmd.strip_prefix("UID SEARCH ") {
+                    let (low, high) = match keys.strip_prefix("UID ").map(|k| k.split(' ').next().unwrap().split_once(':').unwrap()) {
+                        // RFC 3501: * is the newest mail, and a range may be written either way round.
+                        Some((a, "*")) => (a.parse::<u32>().unwrap().min(last), last),
+                        Some((a, b)) => (a.parse().unwrap(), b.parse().unwrap()),
+                        None => (1, u32::MAX),
+                    };
+                    let ids = f.uids.iter().filter(|u| (low..=high).contains(*u) && (!keys.ends_with("UNSEEN") || unread(u)));
+                    format!("* SEARCH{}\r\n", ids.map(|u| format!(" {u}")).collect::<String>())
+                } else {
+                    String::new()
+                };
+                w.write_all(format!("{body}{tag} OK done\r\n").as_bytes()).await.unwrap();
+            }
+        });
+        let client = async_imap::Client::new(TcpStream::connect(addr).await.unwrap());
+        let mut s = client.login("me", "x").await.map_err(|e| e.0).unwrap();
+        let mailbox = s.select("INBOX").await.unwrap();
+        log.lock().unwrap().clear();
+        (s, mailbox, log)
+    }
+
+    #[tokio::test]
+    async fn unread_asks_for_the_number_not_every_id() {
+        let inbox = |refuse| Fake { uids: (1..=3000).collect(), deleted: 0, unread: 3, refuse };
+        let (mut s, _, log) = fake(inbox("")).await;
+        assert_eq!(inbox_unread(&mut s).await, Ok(1000));
+        assert_eq!(*log.lock().unwrap(), ["STATUS \"INBOX\" (UNSEEN)"]);
+        // A server without it is searched, as before.
+        let (mut s, _, log) = fake(inbox("STATUS")).await;
+        assert_eq!(inbox_unread(&mut s).await, Ok(1000));
+        assert_eq!(log.lock().unwrap().last().unwrap(), "UID SEARCH UNSEEN");
+    }
+
+    /// Every page, for full, gappy and nearly empty folders and searches, is
+    /// what searching the whole folder gives.
+    #[tokio::test]
+    async fn pages_match_a_search_of_the_whole_folder() {
+        let gappy: Vec<u32> = (1..=9_000).chain(60_000..60_010).chain((100_000..=140_000).step_by(9)).chain([900_000]).collect();
+        // Mails, how many of the newest were deleted, 1 in how many is unread, what the server refuses.
+        for (uids, deleted, unread, refuse) in [
+            ((1..=12_000).collect(), 0, 1, ""),
+            ((1..=12_000).collect(), 0, 997, ""),
+            ((1..=12_000).collect(), 0, 1, "UID SEARCH UID"),
+            ((1..=12_000).collect(), 5_000, 1, ""),
+            (gappy, 0, 1, ""),
+            ((1..=30).collect(), 0, 1, ""),
+            (vec![], 0, 1, ""),
+        ] {
+            let matches: Vec<u32> = uids.iter().copied().filter(|u| u.is_multiple_of(unread)).collect();
+            let (mut s, mailbox, _) = fake(Fake { uids, deleted, unread, refuse }).await;
+            for (below, max) in [(None, 1), (None, 2), (None, 25), (Some(1), 25), (Some(2), 25), (Some(2_002), 25), (Some(2_027), 25), (Some(100_000), 25), (Some(u32::MAX), 25)] {
+                let page = search_page(&mut s, &mailbox, "UNSEEN", below, max).await.unwrap();
+                assert_eq!(page, page_of(matches.clone(), below, max), "{} mails, 1 in {unread}, below {below:?}, {max} a page", mailbox.exists);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_page_searches_the_newest_mail_first() {
+        let asked = |uids: Vec<u32>, unread, keys: &'static str, below| async move {
+            let (mut s, mailbox, log) = fake(Fake { uids, deleted: 0, unread, refuse: "" }).await;
+            search_page(&mut s, &mailbox, keys, below, 25).await.unwrap();
+            let log = log.lock().unwrap().clone();
+            log
+        };
+        let big = || (1..=50_000).collect::<Vec<u32>>();
+        assert_eq!(asked(big(), 1, "ALL", None).await, ["UID SEARCH UID 48001:* ALL"]);
+        assert_eq!(asked(big(), 1, "ALL", Some(49_976)).await, ["UID SEARCH UID 47976:49975 ALL"]);
+        assert_eq!(asked(big().iter().map(|u| u * 10).collect(), 1, "ALL", None).await, ["UID SEARCH UID 480001:* ALL"]);
+        // Never more than one extra question, and none in an ordinary folder.
+        assert_eq!(asked(big(), 997, "UNSEEN", None).await, ["UID SEARCH UID 48001:* UNSEEN", "UID SEARCH UNSEEN"]);
+        assert_eq!(asked((1..=10_000).collect(), 1, "ALL", None).await, ["UID SEARCH ALL"]);
+    }
 
     #[test]
     fn paper_clip_for_files_past_the_first_part() {
