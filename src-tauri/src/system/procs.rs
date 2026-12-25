@@ -363,7 +363,7 @@ pub fn end(pids: &[u32]) -> Result<usize, String> {
 }
 
 #[cfg(windows)]
-mod imp {
+pub mod imp {
     use super::*;
     use windows::core::{BOOL, PCWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM};
@@ -482,7 +482,7 @@ mod imp {
 }
 
 #[cfg(target_os = "macos")]
-mod imp {
+pub mod imp {
     use super::*;
 
     pub fn windowed_pids() -> HashSet<u32> {
@@ -501,7 +501,7 @@ mod imp {
 }
 
 #[cfg(target_os = "linux")]
-mod imp {
+pub mod imp {
     use super::*;
 
     pub fn windowed_pids() -> HashSet<u32> {
@@ -517,7 +517,7 @@ mod imp {
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-mod imp {
+pub mod imp {
     use super::*;
 
     pub fn windowed_pids() -> HashSet<u32> {

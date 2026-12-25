@@ -122,7 +122,7 @@ pub mod imp {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    fn holders_of(files: &[String]) -> Result<Vec<(u32, String, bool)>, String> {
+    pub fn holders_of(files: &[String]) -> Result<Vec<(u32, String, bool)>, String> {
         unsafe {
             let mut session = 0u32;
             let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];

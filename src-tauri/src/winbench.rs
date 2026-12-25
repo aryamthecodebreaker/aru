@@ -46,6 +46,7 @@ fn winbench() {
     if part("db") { db(&base); }
     if part("shot") { shot(); }
     if part("vault") { vault(&base); }
+    if part("two") { two(&base); }
     if part("poll") { pollers(&base); }
 }
 
@@ -63,7 +64,12 @@ fn launcher() {
     }
     let t = Instant::now();
     std::thread::scope(|s| for a in apps.iter().rev().take(12) { s.spawn(|| l::icon(&a.id)); });
-    println!("BENCH 12 icons at once: {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+    println!("BENCH 12 icons at once, never seen: {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+    for _ in 0..3 {
+        let t = Instant::now();
+        std::thread::scope(|s| for a in apps.iter().rev().take(12) { s.spawn(|| l::imp::icon_png(&a.id, 64)); });
+        println!("BENCH 12 icons at once, known to Windows: {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
 }
 
 fn small() {
@@ -328,4 +334,104 @@ fn pollers(base: &Path) {
     let mut pend = crate::tools::chrome_tabs::Pending::new();
     pend.insert("Profile 1".into(), true);
     b("chrome_tabs::settle", 10, || crate::tools::chrome_tabs::settle(&mut pend));
+}
+
+#[link(name = "ntdll", kind = "raw-dylib")]
+extern "system" { fn NtQueryInformationFile(h: HANDLE, io: *mut [usize; 2], buf: *mut u8, len: u32, class: u32) -> i32; }
+
+/// Who has one file open, asked of the file system itself.
+fn users_of(p: &str) -> Vec<u32> {
+    use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle};
+    let _ = std::ffi::OsStr::new(p).encode_wide();
+    let Ok(f) = fs::OpenOptions::new().access_mode(0x80).share_mode(7).custom_flags(0x0200_0000).open(p) else { return vec![] };
+    let mut buf = vec![0usize; 512];
+    let mut io = [0usize; 2];
+    let r = unsafe { NtQueryInformationFile(HANDLE(f.as_raw_handle()), &mut io, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32, 47) };
+    if r != 0 { println!("  NtQueryInformationFile {r:#x}"); return vec![]; }
+    buf[1..1 + (buf[0] as u32 as usize).min(511)].iter().map(|p| *p as u32).collect()
+}
+
+fn peak_mb(h: HANDLE) -> f64 {
+    use windows::Win32::System::ProcessStatus::*;
+    let mut m = PROCESS_MEMORY_COUNTERS::default();
+    unsafe { let _ = GetProcessMemoryInfo(h, &mut m, std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32); }
+    m.PeakWorkingSetSize as f64 / 1048576.0
+}
+
+fn two(base: &Path) {
+    use crate::system::procs as pr;
+    use crate::tools::{file_in_use as f, registry_viewer as r};
+    // Task manager's first look, in its parts.
+    {
+        use sysinfo::*;
+        let kind = ProcessRefreshKind::nothing().with_cpu().with_memory().with_disk_usage().with_exe(UpdateKind::OnlyIfNotSet);
+        let mut sys = System::new_with_specifics(RefreshKind::nothing());
+        b("tm: refresh_cpu_all", 1, || sys.refresh_cpu_all());
+        b("tm: first refresh_processes", 1, || sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind));
+        println!("  sysinfo waits {:?}", sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+        let mut exes: Vec<String> = sys.processes().values().filter_map(|p| p.exe().map(|e| e.to_string_lossy().into_owned())).collect();
+        exes.sort(); exes.dedup();
+        println!("  {} programs", exes.len());
+        b("tm: display_name of every program (first, then again)", 5, || exes.iter().filter_map(|e| pr::imp::display_name(e)).count());
+        b("tm: windowed_pids", 5, || pr::imp::windowed_pids().len());
+    }
+    b("tm: snapshot (first, then again)", 5, pr::snapshot);
+    for kb in [256usize, 512, 1024] {
+        let mut s = String::from("Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\AruBench]\r\n\"Blob\"=hex:");
+        let lines = kb * 1024 / 25;
+        for i in 0..lines { s.push_str(&"0a,".repeat(24)); s.push_str("ff"); s.push_str(if i + 1 < lines { ",\\\r\n  " } else { "\r\n" }); }
+        let ser = |p: &r::Parsed| serde_json::to_string(p).unwrap();
+        r::NEW_WAY.store(false, std::sync::atomic::Ordering::Relaxed);
+        let old = ser(&r::parse(&s));
+        b(&format!("reg {kb} KB old"), 3, || r::parse(&s));
+        r::NEW_WAY.store(true, std::sync::atomic::Ordering::Relaxed);
+        println!("  same result: {}", ser(&r::parse(&s)) == old);
+        b(&format!("reg {kb} KB new"), 10, || r::parse(&s));
+    }
+    // What a PowerShell costs in memory.
+    {
+        use std::os::windows::{io::AsRawHandle, process::CommandExt};
+        let mut c = std::process::Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop | Select-Object -First 1) | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{Timeout=1; Brightness=50} | Out-Null"]).creation_flags(0x0800_0000).stderr(std::process::Stdio::null()).spawn().unwrap();
+        let _ = c.wait();
+        println!("BENCH one brightness PowerShell: peak {:.0} MB, cpu {:.0} ms", peak_mb(HANDLE(c.as_raw_handle())), times(HANDLE(c.as_raw_handle())));
+    }
+    let dir = base.join("fiu2");
+    let files: Vec<String> = (0..200).map(|i| { let p = dir.join(format!("f{i}.txt")); put(&p, "x"); p.to_string_lossy().into_owned() }).collect();
+    let arg = [dir.to_string_lossy().into_owned()];
+    let mut kids: Vec<std::process::Child> = vec![];
+    for more in [0, 150] {
+        for _ in 0..more { kids.extend(std::process::Command::new("ping.exe").args(["-n", "600", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn()); }
+        println!("--- {} processes", pr::snapshot().processes);
+        let one = fs::File::open(&files[7]).unwrap();
+        let two = fs::OpenOptions::new().read(true).open(&files[150]).unwrap();
+        b("find: 200 files, 2 open", 4, || f::find(&arg).map(|r| r.checked));
+        b("Restart Manager, 200 files at once", 4, || f::imp::holders_of(&files).map(|v| v.len()));
+        b("Restart Manager, one file", 10, || f::imp::holders_of(&files[..1]).map(|v| v.len()));
+        b("asking the file system about 200 files", 10, || files.iter().map(|p| users_of(p).len()).sum::<usize>());
+        let me = std::process::id();
+        let by_rm: Vec<usize> = (0..200).filter(|&i| f::imp::holders_of(&files[i..i + 1]).unwrap().iter().any(|h| h.0 == me)).collect();
+        let by_fs: Vec<usize> = (0..200).filter(|&i| users_of(&files[i]).len() > 1 || !users_of(&files[i]).iter().all(|p| *p == me)).collect();
+        println!("  Restart Manager says {by_rm:?}, file system says {by_fs:?}, raw {:?} {:?}", users_of(&files[7]), users_of(&files[8]));
+        drop((one, two));
+        b("terminal::running_of 1", 30, || crate::terminal::running_of(vec![me]));
+        b("terminal::host_of", 30, || crate::terminal::host_of(me));
+        b("procs::snapshot", 10, pr::snapshot);
+    }
+    for k in &mut kids { let _ = k.kill(); let _ = k.wait(); }
+    // Ordinary pollers: a year of Antigravity chats, 3 Claude sessions.
+    let home = base.join("home2");
+    std::env::set_var("USERPROFILE", &home);
+    std::env::set_var("APPDATA", home.join("AppData/Roaming"));
+    let now = || chrono::Utc::now().timestamp();
+    let ms = now() * 1000;
+    let me = std::process::id();
+    for i in 0..3 {
+        put(&home.join(format!(".claude/sessions/{i}.json")), &format!("{{\"pid\":{me},\"sessionId\":\"s{i}\",\"cwd\":\"C:/w{i}\",\"status\":\"busy\",\"startedAt\":{ms},\"statusUpdatedAt\":{ms},\"hostSessionId\":\"local_{i}\"}}"));
+        put(&home.join(format!(".claude/projects/C--w{i}/s{i}.jsonl")), "{\"type\":\"user\",\"message\":{\"content\":\"hello there\"}}\n");
+    }
+    for i in 0..3 { put(&home.join(format!("AppData/Roaming/Claude/claude-code-sessions/acct/org{i}/x.json")), "{}"); }
+    b("claude_sessions::live, 3 sessions, 3 folders", 20, || crate::claude_sessions::live(now()).len());
+    let old = std::time::SystemTime::now() - Duration::from_secs(20 * 86_400);
+    for i in 0..300 { let p = home.join(format!(".gemini/antigravity/conversations/{i}.db")); put(&p, "x"); fs::File::options().write(true).open(&p).unwrap().set_modified(old).unwrap(); }
+    b("agent_apps::live, 300 old Antigravity chats", 20, || crate::agent_apps::live(now(), |_| true).len());
 }

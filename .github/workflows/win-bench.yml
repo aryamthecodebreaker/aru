@@ -10,6 +10,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
+      PARTS: launcher,two
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
       CARGO_INCREMENTAL: 0

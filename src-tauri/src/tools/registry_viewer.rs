@@ -210,6 +210,7 @@ fn is_hex_value(line: &str) -> bool {
     !kind.is_empty() && kind.chars().all(|c| c.is_ascii_hexdigit()) && !after.trim().is_empty()
 }
 
+pub static NEW_WAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn parse(text: &str) -> Parsed {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut p = Parsed::default();
@@ -224,8 +225,9 @@ pub fn parse(text: &str) -> Parsed {
         if let Some(stripped) = piece.strip_suffix('\\') {
             // Only unquoted hex values continue on the next line. A string or
             // comment that merely contains "=hex" does not.
+            // Once a value is known to be hex it stays so: don't read it all again.
             let hex = if buf.is_empty() { stripped } else { &buf };
-            if is_hex_value(hex) {
+            if (NEW_WAY.load(std::sync::atomic::Ordering::Relaxed) && !buf.is_empty()) || is_hex_value(hex) {
                 buf.push_str(stripped);
                 pending = Some((start, buf));
                 continue;
