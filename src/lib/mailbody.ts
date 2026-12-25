@@ -2,11 +2,15 @@
 // beacons. Pure helpers so they can be tested.
 
 const URL_START = String.raw`(?:(?:https?):)?//`;
-const REMOTE_ATTR = new RegExp(String.raw`\b(?:src|background|poster)\s*=\s*["']?\s*${URL_START}`, "i");
-const SVG_HREF = new RegExp(String.raw`<(?:image|use|feImage)\b[^>]*\b(?:xlink:)?href\s*=\s*["']?\s*${URL_START}`, "i");
-const CSS_URL = new RegExp(String.raw`\burl\(\s*["']?\s*${URL_START}`, "i");
-const CSS_IMPORT = new RegExp(String.raw`@import\s+(?:url\(\s*)?["']?\s*${URL_START}`, "i");
-const IMAGE_SET = new RegExp(String.raw`\bimage-set\s*\([^)]*${URL_START}`, "i");
+// Blank space is only taken once, not on both sides of an optional quote: two
+// takers in a row try every way to share a long run, which froze the window.
+const QUOTE = String.raw`\s*(?:["']\s*)?`;
+const REMOTE_ATTR = new RegExp(String.raw`\b(?:src|background|poster)\s*=${QUOTE}${URL_START}`, "i");
+const CSS_URL = new RegExp(String.raw`\burl\(${QUOTE}${URL_START}`, "i");
+const CSS_IMPORT = new RegExp(String.raw`@import\s+(?:url\(\s*)?(?:["']\s*)?${URL_START}`, "i");
+const SVG_TAG = /<(?:image|use|feImage)\b/i;
+const HREF = new RegExp(String.raw`\b(?:xlink:)?href\s*=${QUOTE}${URL_START}`, "i");
+const IMAGE_SET = /\bimage-set\s*\(/i;
 const SRCSET = /\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
 const SRCSET_REMOTE = /(?:^|,)\s*(?:(?:https?):)?\/\//i;
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", colon: ":", sol: "/", period: "." };
@@ -20,10 +24,21 @@ function decodeEntities(html: string): string {
   });
 }
 
+/** True when `inside` comes after `open` with no `end` between them. Reads each
+ *  part once, however many times `open` is repeated in it. */
+function opensWith(text: string, open: RegExp, end: string, inside: RegExp): boolean {
+  if (!open.test(text)) return false;
+  return text.split(end).some((part) => {
+    const at = open.exec(part);
+    return !!at && inside.test(part.slice(at.index + at[0].length));
+  });
+}
+
 /** True when the email would fetch anything from the internet when shown. */
 export function hasRemoteContent(html: string): boolean {
   const text = decodeEntities(html);
-  if (REMOTE_ATTR.test(text) || SVG_HREF.test(text) || CSS_URL.test(text) || CSS_IMPORT.test(text) || IMAGE_SET.test(text)) return true;
+  if (REMOTE_ATTR.test(text) || CSS_URL.test(text) || CSS_IMPORT.test(text)) return true;
+  if (opensWith(text, SVG_TAG, ">", HREF) || opensWith(text, IMAGE_SET, ")", /\/\//)) return true;
   for (const match of text.matchAll(SRCSET)) {
     const candidates = match[1] ?? match[2] ?? match[3] ?? "";
     if (SRCSET_REMOTE.test(candidates)) return true;
