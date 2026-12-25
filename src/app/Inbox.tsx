@@ -1,13 +1,14 @@
 import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Archive, ExternalLink, MailOpen, Paperclip, Plus, RefreshCw, Search, Star, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { api, errText, type FullMessage, type MessageSummary, type Unread } from "../lib/api";
 import { createCache } from "../lib/cache";
 import { mailHeading, runs } from "../lib/daygroups";
 import { dayShort, initials, mailDate, time } from "../lib/format";
 import { remember, useCached, useDebounced, useEvent, useNow, useSettings } from "../lib/hooks";
 import { hasRemoteContent, mailCsp } from "../lib/mailbody";
+import { sameFields } from "../lib/same";
 import { Notice, Seg, Spinner } from "../ui/controls";
 import { SyncNotice } from "./SyncNotice";
 import { friendlySyncError } from "../lib/syncerror";
@@ -304,6 +305,7 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const groups = useMemo(() => runs(msgs, (m) => mailHeading(m.date, now)), [msgs, now]);
   const errs = Object.entries(errors);
   // Still showing the last list while a new search or folder loads.
   const stale = page.key !== key;
@@ -359,28 +361,13 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
               <p>{q ? `Nothing matches “${q}”.` : "Nothing here. Inbox zero, or close to it."}</p>
             </li>
           )}
-          {runs(msgs, (m) => mailHeading(m.date, now)).map((g) => (
+          {groups.map((g) => (
             <li key={g.heading + g.items[0].account + g.items[0].id}>
               <h3 className="day-h">{g.heading}</h3>
               <ul>
-                {g.items.map((m) => {
-                  const on = !!open && sameMail(m, open);
-                  return (
-                    <li key={m.account + m.id}>
-                      <button className={`mail-row ${m.unread ? "unread" : ""} ${on ? "on" : ""}`} aria-current={on} onClick={() => setOpen(m)}>
-                        {showAccount && <span className="acct-bar" style={{ background: colors[m.account] }} title={m.account} />}
-                        <span className="mail-from truncate">{m.from_name || m.from}</span>
-                        <span className="mail-date num">{mailDate(m.date, now)}</span>
-                        <span className="mail-subj truncate">
-                          {m.starred && <Star className="star" aria-label="Starred" />}
-                          {m.has_attachment && <Paperclip className="faint clip-ic" aria-label="Has attachment" />}
-                          {m.subject || "(no subject)"}
-                        </span>
-                        <span className="mail-snip truncate">{m.snippet}</span>
-                      </button>
-                    </li>
-                  );
-                })}
+                {g.items.map((m) => (
+                  <MailRow key={m.account + m.id} m={m} on={!!open && sameMail(m, open)} bar={showAccount ? colors[m.account] : null} now={now} onOpen={setOpen} />
+                ))}
               </ul>
             </li>
           ))}
@@ -421,6 +408,31 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
     </>
   );
 }
+
+/** `bar`: its account's colour, or null when only one account is shown. */
+type RowProps = { m: MessageSummary; on: boolean; bar: string | null | undefined; now: number; onOpen: (m: MessageSummary) => void };
+
+/** Drawn again only when it would say something else: opening one mail leaves the others alone. */
+const MailRow = memo(
+  function MailRow({ m, on, bar, now, onOpen }: RowProps) {
+    return (
+      <li>
+        <button className={`mail-row ${m.unread ? "unread" : ""} ${on ? "on" : ""}`} aria-current={on} onClick={() => onOpen(m)}>
+          {bar !== null && <span className="acct-bar" style={{ background: bar }} title={m.account} />}
+          <span className="mail-from truncate">{m.from_name || m.from}</span>
+          <span className="mail-date num">{mailDate(m.date, now)}</span>
+          <span className="mail-subj truncate">
+            {m.starred && <Star className="star" aria-label="Starred" />}
+            {m.has_attachment && <Paperclip className="faint clip-ic" aria-label="Has attachment" />}
+            {m.subject || "(no subject)"}
+          </span>
+          <span className="mail-snip truncate">{m.snippet}</span>
+        </button>
+      </li>
+    );
+  },
+  (a, b) => a.on === b.on && a.bar === b.bar && a.now === b.now && a.onOpen === b.onOpen && sameFields(a.m, b.m),
+);
 
 const SHORTCUTS = [
   ["J", "next"],
