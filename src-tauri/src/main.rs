@@ -92,6 +92,11 @@ fn main() {
 /// memory, has neither problem, but Aru ends at once without the OpenGL ES
 /// library that nearly every desktop comes with. All can be overridden from
 /// outside.
+///
+/// That third way also paints each picture through OpenGL, which without a
+/// graphics card kept about 200 MB more memory for a window this small.
+/// WebKit paints it on the processor instead, which looks the same and is no
+/// slower here; OpenGL then only puts the finished layers together.
 #[cfg(target_os = "linux")]
 fn linux_env() {
     // Several threads talk to the X server (the notch's hover loop, the
@@ -117,6 +122,7 @@ fn linux_env() {
     let there = |lib: &std::ffi::CStr| unsafe { !libc::dlopen(lib.as_ptr(), libc::RTLD_LAZY).is_null() };
     if there(c"libEGL.so.1") && there(c"libGLESv2.so.2") {
         set("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
+        set("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1");
     } else {
         set("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }

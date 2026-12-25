@@ -105,4 +105,4 @@ it("adds, deletes and saves in a list longer than a page", async () => {
   } finally {
     await close();
   }
-});
+}, 20_000); // hundreds of rows drawn several times: 6 s on a busy Mac

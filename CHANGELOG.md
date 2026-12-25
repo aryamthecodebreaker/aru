@@ -4,6 +4,16 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.33](docs/releases/v0.3.33.md)
+
+- **Faster mail:** Gmail messages open at once, the Inbox is there as soon as the window opens, and large app-password inboxes are checked with a tiny request.
+- **Aru catches up in seconds** when it starts before the network, and Google calendars load together.
+- **Long clipboard copies, notes, agent histories, Bulk rename lists, hosts and .reg files, and photo folders** no longer slow Aru down.
+- **A specially made email can no longer freeze the window.**
+- News no longer repeats old alerts, and Screen time writes to disk less often.
+- **Linux: about 300 MB less memory** than 0.3.32 on computers that draw without a graphics card.
+- **Linux: following your music** no longer starts about 200 small programs a minute.
+
 ## [0.3.32](docs/releases/v0.3.32.md)
 
 - **Linux: no more doubled or ghosted notch**, and no shadow, blur or black block around it, with or without a compositor.
