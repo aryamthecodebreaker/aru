@@ -1,5 +1,7 @@
 // Formatting shared by the notch and the main window. Pure functions only.
 
+import { dateText, numberText } from "./intl";
+
 const SYMBOL: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£" };
 
 /** "1 app", "12 apps". */
@@ -13,7 +15,7 @@ export function money(minor: number, currency: string, opts: { sign?: boolean } 
   const neg = minor < 0;
   const abs = Math.abs(minor) / 100;
   const whole = Number.isInteger(abs);
-  const num = abs.toLocaleString(currency === "INR" ? "en-IN" : "en-US", {
+  const num = numberText(abs, currency === "INR" ? "en-IN" : "en-US", {
     minimumFractionDigits: whole ? 0 : 2,
     maximumFractionDigits: 2,
   });
@@ -129,37 +131,37 @@ function toDate(d: number | Date): Date {
 
 /** "Tue" */
 export function weekdayShort(d: number | Date): string {
-  return toDate(d).toLocaleDateString(DATE_LOCALE, { weekday: "short" });
+  return dateText(toDate(d), DATE_LOCALE, { weekday: "short" });
 }
 
 /** "Tuesday" */
 export function weekdayLong(d: number | Date): string {
-  return toDate(d).toLocaleDateString(DATE_LOCALE, { weekday: "long" });
+  return dateText(toDate(d), DATE_LOCALE, { weekday: "long" });
 }
 
 /** "T" */
 export function weekdayNarrow(d: number | Date): string {
-  return toDate(d).toLocaleDateString(DATE_LOCALE, { weekday: "narrow" });
+  return dateText(toDate(d), DATE_LOCALE, { weekday: "narrow" });
 }
 
 /** "3 Dec", or "3 Dec 2025" when `withYear` is true. */
 export function dayMonthShort(d: number | Date, withYear = false): string {
-  return toDate(d).toLocaleDateString(DATE_LOCALE, { day: "numeric", month: "short", ...(withYear ? { year: "numeric" } : {}) });
+  return dateText(toDate(d), DATE_LOCALE, { day: "numeric", month: "short", ...(withYear ? { year: "numeric" } : {}) });
 }
 
 /** "Tue, 3 Dec" */
 export function dayShort(d: number | Date): string {
-  return toDate(d).toLocaleDateString(DATE_LOCALE, { weekday: "short", day: "numeric", month: "short" });
+  return dateText(toDate(d), DATE_LOCALE, { weekday: "short", day: "numeric", month: "short" });
 }
 
 /** "Tuesday, 3 December" (or "Tuesday, 3 Dec" when `month` is "short"). */
 export function dayLong(d: number | Date, month: "short" | "long" = "long"): string {
-  return toDate(d).toLocaleDateString(DATE_LOCALE, { weekday: "long", day: "numeric", month });
+  return dateText(toDate(d), DATE_LOCALE, { weekday: "long", day: "numeric", month });
 }
 
 /** "December 2026" */
 export function monthYear(d: number | Date): string {
-  return toDate(d).toLocaleDateString(DATE_LOCALE, { month: "long", year: "numeric" });
+  return dateText(toDate(d), DATE_LOCALE, { month: "long", year: "numeric" });
 }
 
 /** "3 Dec", or "3 Dec 2025" when not this year. */
@@ -171,7 +173,7 @@ export function dayMonth(ms: number, nowMs = Date.now()): string {
 
 /** Clock time in the OS locale, e.g. "14:05" or "2:05 pm". */
 export function time(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return dateText(new Date(ms), undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 /** Mail list date: time if today, "Tue" within a week, else "3 Dec". */
@@ -214,7 +216,7 @@ export function initials(name: string): string {
  *  gap in the PC's own zone can shift the hour. */
 export function hourLabel(localIso: string, locale?: string): string {
   const [y, mo, d, h, mi] = localIso.split(/[-T:]/).map(Number);
-  return new Date(Date.UTC(y, mo - 1, d, h, mi)).toLocaleTimeString(locale, { hour: "numeric", timeZone: "UTC" });
+  return dateText(new Date(Date.UTC(y, mo - 1, d, h, mi)), locale, { hour: "numeric", timeZone: "UTC" });
 }
 
 export function tempC(c: number, unit: "C" | "F"): string {
