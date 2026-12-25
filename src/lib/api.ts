@@ -38,6 +38,8 @@ export type FullMessage = {
   text: string;
   attachments: string[];
   web_url: string;
+  /** From mailOpen: still unread at the server, for the Inbox to mark. */
+  mark_read?: boolean;
 };
 export type Unread = { account: string; primary: number; inbox: number; error: string | null };
 
@@ -363,6 +365,8 @@ export const api = {
   mailGet: (account: string, id: string) => call<FullMessage>("mail_get", { account, id }),
   mailModify: (account: string, id: string, add: string[], remove: string[]) => call<void>("mail_modify", { account, id, add, remove }),
   mailUnread: () => call<Unread[]>("mail_unread"),
+  mailOpen: (account: string, id: string) => call<FullMessage>("mail_open", { account, id }),
+  mailAhead: (account: string, id: string) => call<FullMessage | null>("mail_ahead", { account, id }),
 
   calendarEvents: (accounts: string[], from: number, to: number) => call<EventsPage>("calendar_events", { accounts, from, to }),
   calendarUpcoming: () => call<CalEvent[]>("calendar_upcoming"),
