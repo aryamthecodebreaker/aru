@@ -44,9 +44,12 @@ const FRESH_SECS: i64 = 6 * 3600;
 /// Feeds bigger than this are cut off: a feed is a few hundred KB at most.
 const MAX_BYTES: usize = 3 * 1024 * 1024;
 const MAX_SOURCES: usize = 20;
-/// Stories kept on disk (newest first), and for how long.
-const KEEP_ROWS: i64 = 300;
+/// Stories kept on disk for each source (newest first), and for how long.
+/// Each source has its own room, so a busy one can't push out another's.
+const KEEP_ROWS: usize = 300;
 const KEEP_SECS: i64 = 7 * 86_400;
+/// Stories the panel always gets from each source: its two lists show 5 and 8.
+const PER_SOURCE: i64 = 13;
 
 // ------------------------------------------------------------------ types
 
@@ -517,36 +520,87 @@ fn is_on(conn: &Connection) -> bool {
     db::get_setting(conn, ON).as_deref() == Some("1")
 }
 
-/// Store what's new (family-friendly only) and return those stories.
+/// Store what's new (family-friendly only) and return those stories. A story
+/// the feed still lists is never dropped, so it can't come back as new, and a
+/// feed with nothing new writes nothing.
 pub fn store(conn: &Connection, source: &str, items: &[Item], now: i64) -> Vec<Story> {
-    let mut out = Vec::new();
-    for it in items.iter().filter(|it| family_friendly(it)) {
+    // Without a date (or with one still to come), a story is as old as our first look at it.
+    let time = |published: Option<i64>, seen: i64| published.map_or(seen, |p| p.min(seen));
+    // Everything kept from this source: id, title, time, seen_at.
+    let kept = conn.prepare("SELECT id, title, published, seen_at FROM news_stories WHERE source = ?1 ORDER BY rowid").and_then(|mut q| {
+        let rows = q.query_map([source], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, time(r.get(2)?, r.get(3)?), r.get::<_, i64>(3)?)))?;
+        rows.collect::<Result<Vec<_>, _>>()
+    });
+    let Ok(mut kept) = kept else { return vec![] };
+    let mut by_id: HashMap<String, usize> = kept.iter().enumerate().map(|(i, k)| (k.0.clone(), i)).collect();
+    let mut by_title: HashMap<String, usize> = kept.iter().enumerate().map(|(i, k)| (k.1.clone(), i)).collect();
+    // A feed longer than the room there is: only its newest.
+    let mut items: Vec<&Item> = items.iter().collect();
+    if items.len() > KEEP_ROWS {
+        items.sort_by_key(|it| std::cmp::Reverse(time(it.published, now)));
+        items.truncate(KEEP_ROWS);
+    }
+    let mut listed = HashSet::new();
+    let mut new = Vec::new();
+    for it in items {
         // The same headline twice from one source (a repeated story, or a
         // podcast whose episodes all share a title) is shown once.
-        let dup = conn.query_row("SELECT 1 FROM news_stories WHERE source = ?1 AND title = ?2 LIMIT 1", params![source, it.title.chars().take(300).collect::<String>()], |_| Ok(())).is_ok();
-        if dup {
+        let title: String = it.title.chars().take(300).collect();
+        let id = story_id(source, it);
+        let (a, b) = (by_id.get(&id), by_title.get(&title));
+        if a.is_some() || b.is_some() {
+            listed.extend(a.into_iter().chain(b));
+            continue;
+        }
+        if !family_friendly(it) {
             continue;
         }
         let link = if it.link.starts_with("http://") || it.link.starts_with("https://") { it.link.clone() } else { String::new() };
-        let st = Story { id: story_id(source, it), source: source.into(), title: it.title.chars().take(300).collect(), link, published: it.published, kind: classify(it).into(), seen_at: now };
-        let added = conn
-            .execute(
-                "INSERT OR IGNORE INTO news_stories(id, source, title, link, published, kind, seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![st.id, st.source, st.title, st.link, st.published, st.kind, st.seen_at],
-            )
-            .unwrap_or(0);
-        if added > 0 {
-            out.push(st);
-        }
+        listed.insert(kept.len());
+        by_id.insert(id.clone(), kept.len());
+        by_title.insert(title.clone(), kept.len());
+        kept.push((id.clone(), title.clone(), time(it.published, now), now));
+        new.push(Story { id, source: source.into(), title, link, published: it.published, kind: classify(it).into(), seen_at: now });
     }
-    let _ = conn.execute("DELETE FROM news_stories WHERE seen_at < ?1", [now - KEEP_SECS]);
-    let _ = conn.execute("DELETE FROM news_stories WHERE id NOT IN (SELECT id FROM news_stories ORDER BY seen_at DESC, published DESC LIMIT ?1)", [KEEP_ROWS]);
-    out
+    // What the feed lists stays; the newest of the rest fill the room left.
+    let mut order: Vec<usize> = (0..kept.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse((listed.contains(&i), kept[i].2)));
+    let gone: Vec<&str> = order.iter().enumerate().filter(|(rank, i)| !listed.contains(*i) && (*rank >= KEEP_ROWS || kept[**i].3 < now - KEEP_SECS)).map(|(_, &i)| kept[i].0.as_str()).collect();
+    if new.is_empty() && gone.is_empty() {
+        return new;
+    }
+    // All in one write: a commit per story waits for the disk every time.
+    let write = || -> rusqlite::Result<Vec<Story>> {
+        let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+        let mut added = Vec::new();
+        {
+            let mut put = tx.prepare("INSERT OR IGNORE INTO news_stories(id, source, title, link, published, kind, seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
+            for st in new {
+                if put.execute(params![st.id, st.source, st.title, st.link, st.published, st.kind, st.seen_at])? > 0 {
+                    added.push(st);
+                }
+            }
+            let mut drop = tx.prepare("DELETE FROM news_stories WHERE id = ?1")?;
+            for id in gone {
+                drop.execute([id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(added)
+    };
+    // Nothing was saved: they are still new at the next look.
+    write().unwrap_or_default()
 }
 
+/// The newest stories, and always the newest few of each source, so a quiet
+/// local paper still shows beside busy ones.
 pub fn recent(conn: &Connection, limit: i64) -> Vec<Story> {
-    let Ok(mut q) = conn.prepare("SELECT id, source, title, link, published, kind, seen_at FROM news_stories ORDER BY COALESCE(published, seen_at) DESC LIMIT ?1") else { return vec![] };
-    q.query_map([limit], |r| Ok(Story { id: r.get(0)?, source: r.get(1)?, title: r.get(2)?, link: r.get(3)?, published: r.get(4)?, kind: r.get(5)?, seen_at: r.get(6)? }))
+    let sql = "WITH top AS (SELECT rowid AS r FROM news_stories ORDER BY COALESCE(published, seen_at) DESC, rowid LIMIT ?1),
+        own AS (SELECT r FROM (SELECT rowid AS r, ROW_NUMBER() OVER (PARTITION BY source ORDER BY COALESCE(published, seen_at) DESC, rowid) AS n FROM news_stories) WHERE n <= ?2)
+        SELECT id, source, title, link, published, kind, seen_at FROM news_stories
+        WHERE rowid IN (SELECT r FROM top UNION SELECT r FROM own) ORDER BY COALESCE(published, seen_at) DESC, rowid";
+    let Ok(mut q) = conn.prepare(sql) else { return vec![] };
+    q.query_map([limit, PER_SOURCE], |r| Ok(Story { id: r.get(0)?, source: r.get(1)?, title: r.get(2)?, link: r.get(3)?, published: r.get(4)?, kind: r.get(5)?, seen_at: r.get(6)? }))
         .map(|rows| rows.filter_map(Result::ok).collect())
         .unwrap_or_default()
 }
@@ -664,7 +718,8 @@ async fn tick(app: &AppHandle) {
             Err(e) => Err(e),
         };
         // Removed while it was downloading: don't bring its stories back.
-        if st.db.lock().is_ok_and(|db| !get_sources(&db).iter().any(|x| x.url == s.url)) {
+        let followed = |db: &Connection| get_sources(db).iter().any(|x| x.url == s.url);
+        if st.db.lock().is_ok_and(|db| !followed(&db)) {
             continue;
         }
         let mut p = poll().lock().unwrap_or_else(|e| e.into_inner());
@@ -680,7 +735,7 @@ async fn tick(app: &AppHandle) {
                 let feed = parse_feed(&body);
                 drop(body);
                 let now = chrono::Utc::now().timestamp();
-                if let Ok(db) = st.db.lock() {
+                if let Some(db) = st.db.lock().ok().filter(|db| followed(db)) {
                     // A feed read for the first time fills the panel quietly.
                     let seeded = has_stories(&db, &s.url);
                     let new = store(&db, &s.url, &feed.items, now);
@@ -957,6 +1012,111 @@ mod tests {
         let new = store(&conn, "src", &f.items, 1);
         let titles: Vec<&str> = new.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, vec!["Galaxy discovery casts light on stars", "Inside Science"]);
+    }
+
+    fn dated(title: &str, published: Option<i64>) -> Item {
+        Item { title: title.into(), link: format!("https://example.com/{}", title.replace(' ', "-")), published, ..Item::default() }
+    }
+
+    /// `n` ordinary stories, ten minutes apart, newest first.
+    fn feed_of(name: &str, n: i64, newest: i64) -> Vec<Item> {
+        (0..n).map(|i| dated(&format!("{name} story {i}"), Some(newest - i * 600))).collect()
+    }
+
+    fn news_db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        conn
+    }
+
+    #[test]
+    fn an_unchanged_feed_writes_nothing_and_never_pops_up_again() {
+        let conn = news_db();
+        let now = 2_000_000_000;
+        let mut feeds: Vec<(String, Vec<Item>)> = (0..20).map(|s| (format!("s{s}"), feed_of(&format!("s{s}"), 64, now - s * 60))).collect();
+        // One feed gives no dates, one lists a date to come.
+        feeds[0].1.push(dated("Breaking: bridge closed", None));
+        feeds[1].1.push(dated("Breaking: storm on its way", Some(now + 3000)));
+        let poll = |at: i64| feeds.iter().flat_map(|(s, items)| store(&conn, s, items, at)).collect::<Vec<_>>();
+        assert_eq!(poll(now).len(), 20 * 64 + 2);
+        let written = conn.total_changes();
+        // Four polls an hour, then once more after more than a week.
+        for at in [900, 1800, 2700, 3600, 8 * 86_400] {
+            let again = poll(now + at);
+            assert_eq!(alert_pick(&again, now + at), None, "an old story popped up again after {at} s");
+            assert_eq!(again.len(), 0);
+        }
+        assert_eq!(conn.total_changes(), written);
+        // Something that really is new still gets through, once.
+        let mut items = feeds[7].1.clone();
+        items.insert(0, dated("Breaking: ferry back in service", Some(now + 3700)));
+        let new = store(&conn, "s7", &items, now + 4000);
+        assert_eq!(alert_pick(&new, now + 4000).map(|s| s.title.as_str()), Some("Breaking: ferry back in service"));
+        assert!(store(&conn, "s7", &items, now + 4900).is_empty());
+    }
+
+    #[test]
+    fn a_story_that_changes_its_date_link_or_headline_isnt_new() {
+        let conn = news_db();
+        let now = 2_000_000_000;
+        let first = dated("Breaking: vote tonight", Some(now - 5 * 86_400));
+        assert_eq!(store(&conn, "a", std::slice::from_ref(&first), now).len(), 1);
+        store(&conn, "b", &feed_of("b", 400, now), now);
+        let redated = Item { published: Some(now + 60), ..first.clone() };
+        let moved = Item { link: "https://example.com/elsewhere".into(), ..redated.clone() };
+        let renamed = Item { title: "Breaking: vote is tonight".into(), ..redated.clone() };
+        for it in [redated, moved, renamed] {
+            assert_eq!(store(&conn, "a", &[it], now + 60), vec![]);
+        }
+    }
+
+    #[test]
+    fn a_busy_source_never_empties_a_quiet_one() {
+        let conn = news_db();
+        let now = 2_000_000_000;
+        store(&conn, "quiet", &feed_of("quiet", 20, now - 60 * 86_400), now);
+        for s in 0..19 {
+            store(&conn, &format!("busy{s}"), &feed_of(&format!("busy{s}"), 100, now), now);
+        }
+        assert!(has_stories(&conn, "quiet"));
+        let got = recent(&conn, 80);
+        let quiet: Vec<&str> = got.iter().filter(|s| s.source == "quiet").map(|s| s.title.as_str()).collect();
+        assert_eq!(quiet.len() as i64, PER_SOURCE);
+        assert_eq!(quiet[0], "quiet story 0");
+        assert!(got.windows(2).all(|w| w[0].published >= w[1].published), "newest first");
+    }
+
+    #[test]
+    fn a_story_that_couldnt_be_saved_is_new_at_the_next_look() {
+        let file = std::env::temp_dir().join(format!("aru-news-{}.db", rand::random::<u64>()));
+        let open = || Connection::open(&file).unwrap();
+        let (conn, other) = (open(), open());
+        conn.execute_batch(SCHEMA).unwrap();
+        conn.busy_timeout(Duration::ZERO).unwrap();
+        let items = feed_of("a", 5, 1000);
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert_eq!(store(&conn, "a", &items, 1000), vec![]);
+        other.execute_batch("COMMIT").unwrap();
+        assert_eq!(store(&conn, "a", &items, 1900).len(), 5);
+        drop((conn, other));
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn a_long_feed_keeps_its_newest_and_stays_put() {
+        let conn = news_db();
+        let now = 2_000_000_000;
+        // Oldest first, as some podcasts list theirs.
+        let mut items = feed_of("pod", 2000, now);
+        items.reverse();
+        assert_eq!(store(&conn, "pod", &items, now).len(), KEEP_ROWS);
+        assert_eq!(recent(&conn, 1)[0].title, "pod story 0");
+        assert_eq!(store(&conn, "pod", &items, now + 900), vec![]);
+        // What the feed no longer lists makes room, and goes after a week.
+        assert_eq!(store(&conn, "pod", &feed_of("pod two", 300, now + 900), now + 900).len(), KEEP_ROWS);
+        assert_eq!(recent(&conn, 10_000).len(), KEEP_ROWS);
+        store(&conn, "pod", &feed_of("pod three", 1, now + 8 * 86_400), now + 8 * 86_400);
+        assert_eq!(recent(&conn, 10_000).len(), 1);
     }
 
     #[test]
