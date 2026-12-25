@@ -221,7 +221,7 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
     if (here) setOpen(here);
     else
       void api
-        .mailGet(accounts[0], message)
+        .mailOpen(accounts[0], message)
         .then((f) => {
           remember(bodyKey(f.summary), f);
           setOpen(f.summary);
@@ -242,14 +242,42 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
     setOpen(rest[Math.min(Math.max(i, 0), rest.length - 1)] ?? null);
   };
   /** Changes show at once; one the mail server refuses is put back. */
-  const change = (m: MessageSummary, add: string[], remove: string[], undo: () => void) =>
-    api.mailModify(m.account, m.id, add, remove).catch((e) => {
+  const change = (m: MessageSummary, add: string[], remove: string[], undo: () => void, after?: Promise<void>) => {
+    const send = () => api.mailModify(m.account, m.id, add, remove);
+    return (after ? after.then(send) : send()).catch((e) => {
       undo();
       setErrors({ "": errText(e) });
     });
+  };
   const putBack = (m: MessageSummary) => () => setPage((p) => (p.key !== key || p.msgs.some((x) => sameMail(x, m)) ? p : { ...p, msgs: byDate([...p.msgs, m]) }));
   // Only Primary mail is in the counts, and only this folder is sure to be it.
   const count = (m: MessageSummary, by: number) => folder === FOLDERS[0].value && onCount(m.account, by);
+  // Mails being marked read right now. One marked unread meanwhile is taken out.
+  const marking = useRef(new Map<string, Promise<void>>());
+  const latest = useRef({ msgs, onCount });
+  latest.current = { msgs, onCount };
+  /** The text is on screen: the mail server is told behind it. The list and
+   *  the count follow when it agrees, so where it doesn't the mail stays unread. */
+  const markRead = (m: MessageSummary, f: FullMessage) => {
+    const counted = folder === FOLDERS[0].value;
+    const done = () => {
+      const { msgs, onCount } = latest.current;
+      if (counted && (msgs.find((x) => sameMail(x, m)) ?? m).unread) onCount(m.account, -1);
+      patch(m, { unread: false });
+    };
+    if (!f.mark_read) return done();
+    const id = bodyKey(m);
+    const mark: Promise<void> = api
+      .mailModify(m.account, m.id, [], ["UNREAD"])
+      .then(() => {
+        if (marking.current.get(id) === mark) done();
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (marking.current.get(id) === mark) marking.current.delete(id);
+      });
+    marking.current.set(id, mark);
+  };
   const act = {
     archive: (m: MessageSummary) => {
       drop(m);
@@ -264,13 +292,16 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
       return change(m, m.starred ? [] : ["STARRED"], m.starred ? ["STARRED"] : [], () => patch(m, { starred: m.starred }));
     },
     unread: (m: MessageSummary) => {
+      // Sent after "read", or that could arrive last and win.
+      const read = marking.current.get(bodyKey(m));
+      marking.current.delete(bodyKey(m));
       patch(m, { unread: true });
       setOpen(null);
       if (!m.unread) count(m, 1);
       return change(m, ["UNREAD"], [], () => {
         patch(m, { unread: m.unread });
         if (!m.unread) count(m, -1);
-      });
+      }, read);
     },
   };
 
@@ -399,10 +430,7 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
             key={open.account + open.id}
             m={open}
             act={act}
-            onRead={() => {
-              if (open.unread) count(open, -1);
-              patch(open, { unread: false });
-            }}
+            onRead={(f) => markRead(open, f)}
           />
         ) : (
           <div className="empty faint">
@@ -453,7 +481,7 @@ function MailSkeleton() {
 
 type Actions = Record<"archive" | "trash" | "star" | "unread", (m: MessageSummary) => unknown>;
 
-function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: () => void }) {
+function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: (f: FullMessage) => void }) {
   // Marking it unread closes the reader (and so may unmount it) before the
   // body arrives; the late answer must not mark it read again.
   const live = useRef(true);
@@ -464,8 +492,8 @@ function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: (
     };
   }, []);
   const full = useCached<FullMessage>(bodyKey(m), async () => {
-    const f = await api.mailGet(m.account, m.id);
-    if (live.current) onRead();
+    const f = await api.mailOpen(m.account, m.id);
+    if (live.current) onRead(f);
     return f;
   });
   const f = full.data;

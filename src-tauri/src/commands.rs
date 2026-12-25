@@ -399,6 +399,26 @@ pub async fn mail_unread(state: State<'_, AppState>) -> R<Vec<gmail::Unread>> {
     Ok(unread_all(&state).await)
 }
 
+#[derive(Serialize)]
+pub struct OpenedMail {
+    #[serde(flatten)]
+    pub mail: gmail::FullMessage,
+    /// Still unread at Google: the Inbox marks it read (`mail_modify`) with
+    /// the text already showing. Always false for app-password accounts.
+    pub mark_read: bool,
+}
+
+/// One mail for the Inbox to show. Google's answer to "mark it read" takes as
+/// long as the mail itself, so that isn't waited for here as in `mail_get`.
+#[tauri::command]
+pub async fn mail_open(state: State<'_, AppState>, account: String, id: String) -> R<OpenedMail> {
+    if mail::kind_of(&state, &account) == "imap" {
+        return Ok(OpenedMail { mail: mail_get(state, account, id).await?, mark_read: false });
+    }
+    let mail = gmail::get(&state, &account, &id).await?;
+    Ok(OpenedMail { mark_read: mail.summary.unread, mail })
+}
+
 // ----------------------------------------------------------------- calendar
 
 #[derive(Serialize)]
