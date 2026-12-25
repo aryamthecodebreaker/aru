@@ -10,6 +10,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_imap::imap_proto::{BodyStructure, MessageSection, SectionPath};
 use async_imap::types::{Fetch, NameAttribute};
 use mail_parser::MimeHeaders;
 use futures_util::TryStreamExt;
@@ -23,6 +24,10 @@ use tokio_rustls::TlsConnector;
 use crate::google::gmail::{sanitize, split_from, FullMessage, ListPage, MessageSummary, Unread};
 
 type Session = async_imap::Session<TlsStream<TcpStream>>;
+
+/// What a session runs over: TLS in the app, memory in the tests.
+trait Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + std::fmt::Debug {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + std::fmt::Debug> Stream for T {}
 
 const TIMEOUT: Duration = Duration::from_secs(40);
 /// Money sync downloads whole messages, so it gets longer than TIMEOUT and
@@ -581,8 +586,13 @@ fn has_attachment(m: &mail_parser::Message, read: usize) -> bool {
 }
 
 fn summary(account: &str, f: &Fetch) -> Option<MessageSummary> {
-    let uid = f.uid?;
     let raw = f.body().or_else(|| f.header())?;
+    summary_of(account, f, raw, raw.len())
+}
+
+/// `read` is how many bytes of the message `raw` stands for.
+fn summary_of(account: &str, f: &Fetch, raw: &[u8], read: usize) -> Option<MessageSummary> {
+    let uid = f.uid?;
     let parsed = mail_parser::MessageParser::default().parse(raw);
     let (unread, starred) = flags_of(f);
     let m = parsed.as_ref();
@@ -599,7 +609,7 @@ fn summary(account: &str, f: &Fetch) -> Option<MessageSummary> {
         date: date_ms(f, m),
         unread,
         starred,
-        has_attachment: m.is_some_and(|m| has_attachment(m, raw.len())),
+        has_attachment: m.is_some_and(|m| has_attachment(m, read)),
     })
 }
 
@@ -649,39 +659,190 @@ fn addresses(a: Option<&mail_parser::Address>) -> String {
         .join(", ")
 }
 
-/// A whole message, made safe to show. Marks it read.
-pub async fn get(cfg: &Config, account: &str, id: &str) -> Result<FullMessage, String> {
-    let uid: u32 = id.parse().map_err(|_| "bad message id")?;
-    let cfg2 = cfg.clone();
-    let account = account.to_string();
-    with_session(cfg, move |s| {
-        Box::pin(async move {
-            home_folder(&cfg2, s).await?;
-            let stream = s
-                .uid_fetch(uid.to_string(), "(UID FLAGS INTERNALDATE BODY.PEEK[])")
-                .await
-                .map_err(|e| format!("Could not open the message: {e}"))?;
-            let fetched: Vec<Fetch> = stream.try_collect().await.map_err(|e| format!("Could not open the message: {e}"))?;
-            let f = fetched.iter().find(|f| f.uid == Some(uid)).ok_or("That message is gone. It may have been moved or deleted.")?;
-            let summary = summary(&account, f).ok_or("That message could not be read.")?;
-            let raw = f.body().unwrap_or_default();
-            let m = mail_parser::MessageParser::default().parse(raw).ok_or("That message could not be read.")?;
-            let text = m.body_text(0).map(|t| t.into_owned()).unwrap_or_default();
-            let html = match m.body_html(0) {
-                Some(h) if m.html_body_count() > 0 && !m.html_body.iter().all(|i| m.text_body.contains(i)) => sanitize(&h),
-                _ => text_to_html(&text),
-            };
-            let attachments = m.attachments().map(|a| a.attachment_name().unwrap_or("attachment").to_string()).collect();
-            if summary.unread {
-                let _ = store(s, uid, "+FLAGS.SILENT (\\Seen)").await;
-            }
-            Ok(FullMessage { to: addresses(m.to()), cc: addresses(m.cc()), summary, html, text, attachments, web_url: String::new() })
-        })
-    })
-    .await
+/// Opening a message reads this much first. Most mail fits, so it opens in
+/// one request; only a longer one is worth asking the server about its parts.
+const OPEN_BYTES: usize = 150_000;
+/// Files smaller than this together are not worth leaving behind.
+const SKIP_BYTES: u64 = 100_000;
+/// How long a server may take to describe a message before Aru stops asking.
+const STRUCTURE_TIMEOUT: Duration = Duration::from_secs(10);
+/// A message in more parts than this is downloaded whole.
+const MAX_PARTS: usize = 60;
+
+#[derive(PartialEq, Clone, Copy, Debug)]
+enum Kind {
+    Multipart,
+    /// Text that may be the message itself: downloaded.
+    Text,
+    /// Everything else: only its headers (so its name) are downloaded.
+    File,
 }
 
-async fn store(s: &mut Session, uid: u32, what: &str) -> Result<(), String> {
+/// One part of a message, numbered as IMAP does: "2.1" is `[2, 1]`.
+type Part = (Vec<u32>, Kind);
+
+/// The parts of a message in the order they come, and how many bytes the files add up to. None for
+/// anything out of the ordinary: that message is downloaded whole.
+fn parts_of(b: &BodyStructure) -> Option<(Vec<Part>, u64)> {
+    fn walk(b: &BodyStructure, path: Vec<u32>, out: &mut Vec<Part>, skipped: &mut u64) -> Option<()> {
+        let is = |s: &str, any: &[&str]| any.iter().any(|a| s.eq_ignore_ascii_case(a));
+        if out.len() >= MAX_PARTS {
+            return None;
+        }
+        match b {
+            BodyStructure::Multipart { common, bodies, .. } => {
+                if !is(&common.ty.subtype, &["mixed", "alternative", "related"]) {
+                    return None; // signed, encrypted, a bounce...
+                }
+                out.push((path.clone(), Kind::Multipart));
+                for (i, b) in bodies.iter().enumerate() {
+                    walk(b, [&path[..], &[i as u32 + 1]].concat(), out, skipped)?;
+                }
+            }
+            BodyStructure::Text { common, other, .. } | BodyStructure::Basic { common, other, .. } => {
+                if is(&common.ty.ty, &["message", "multipart"]) || is(&common.ty.subtype, &["ms-tnef", "pkcs7-mime", "x-pkcs7-mime"]) {
+                    return None;
+                }
+                let attached = common.disposition.as_ref().is_some_and(|d| is(&d.ty, &["attachment"]));
+                let text = is(&common.ty.ty, &["text"]) && is(&common.ty.subtype, &["plain", "html"]) && !attached;
+                if !text {
+                    *skipped += u64::from(other.octets);
+                }
+                out.push((path, if text { Kind::Text } else { Kind::File }));
+            }
+            BodyStructure::Message { .. } => return None,
+        }
+        Some(())
+    }
+    let (mut out, mut skipped) = (vec![], 0);
+    walk(b, vec![], &mut out, &mut skipped)?;
+    (out[0].1 == Kind::Multipart).then_some((out, skipped))
+}
+
+fn boundary_of(headers: &[u8]) -> Option<String> {
+    let m = mail_parser::MessageParser::default().parse_headers(headers)?;
+    m.content_type()?.attribute("boundary").map(str::to_string)
+}
+
+/// The message put back together from its headers and the parts that were
+/// downloaded, its files left empty. Reading this gives the same text, names
+/// and addresses as reading the whole message, because the same code does it.
+/// None when it does not add up.
+fn without_files<'a>(head: &[u8], parts: &[Part], section: impl Fn(SectionPath) -> Option<&'a [u8]>) -> Option<Vec<u8>> {
+    let mut raw = head.to_vec();
+    let mut open = vec![boundary_of(head)?];
+    for (path, kind) in &parts[1..] {
+        while open.len() > path.len() {
+            raw.extend(format!("\r\n--{}--\r\n", open.pop()?).bytes());
+        }
+        raw.extend(format!("\r\n--{}\r\n", open.last()?).bytes());
+        let mime = section(SectionPath::Part(path.clone(), Some(MessageSection::Mime)))?.trim_ascii_end();
+        raw.extend(mime);
+        raw.extend(if mime.is_empty() { &b"\r\n"[..] } else { b"\r\n\r\n" });
+        match kind {
+            Kind::Multipart => open.push(boundary_of(&[mime, b"\r\n\r\n"].concat())?),
+            Kind::Text => raw.extend(section(SectionPath::Part(path.clone(), None))?),
+            Kind::File => {}
+        }
+    }
+    while let Some(b) = open.pop() {
+        raw.extend(format!("\r\n--{b}--\r\n").bytes());
+    }
+    // Same number of parts, and what is shown is text that was downloaded.
+    let m = mail_parser::MessageParser::default().parse(&raw)?;
+    let shown = [m.text_body.first(), m.html_body.first()];
+    let ok = m.parts.len() == parts.len()
+        && shown.iter().flatten().all(|i| parts[**i as usize].1 == Kind::Text)
+        && shown.iter().flatten().any(|i| m.part(**i).and_then(|p| p.text_contents()).is_some_and(|t| !t.trim().is_empty()));
+    ok.then_some(raw)
+}
+
+/// What `without_files` makes of message `uid`, given its first bytes.
+/// Ok(None): download it whole. Err: the server's answer could not be read,
+/// or never ended, and nothing more can be on this connection.
+async fn text_only<T: Stream>(s: &mut async_imap::Session<T>, uid: u32, start: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    let Some(end) = start.windows(4).position(|w| w == b"\r\n\r\n") else { return Ok(None) };
+    let ask = async { s.uid_fetch(uid.to_string(), "(UID BODYSTRUCTURE)").await?.try_collect::<Vec<Fetch>>().await };
+    let fetched = tokio::time::timeout(STRUCTURE_TIMEOUT, ask).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+    let structure = fetched.iter().filter(|f| f.uid == Some(uid)).find_map(|f| f.bodystructure());
+    let Some((parts, skipped)) = structure.and_then(parts_of) else { return Ok(None) };
+    if skipped < SKIP_BYTES {
+        return Ok(None);
+    }
+    let mut want = String::from("(UID");
+    for (path, kind) in &parts[1..] {
+        let n = path.iter().map(u32::to_string).collect::<Vec<_>>().join(".");
+        want += &format!(" BODY.PEEK[{n}.MIME]");
+        if *kind == Kind::Text {
+            want += &format!(" BODY.PEEK[{n}]");
+        }
+    }
+    let stream = s.uid_fetch(uid.to_string(), want + ")").await.map_err(|e| e.to_string())?;
+    let fetched: Vec<Fetch> = stream.try_collect().await.map_err(|e| e.to_string())?;
+    Ok(without_files(&start[..end + 4], &parts, |p| fetched.iter().filter(|f| f.uid == Some(uid)).find_map(|f| f.section(&p))))
+}
+
+/// `raw` as the Inbox shows it. `read` as in `summary_of`.
+fn full(account: &str, f: &Fetch, raw: &[u8], read: usize) -> Result<FullMessage, String> {
+    let summary = summary_of(account, f, raw, read).ok_or("That message could not be read.")?;
+    let m = mail_parser::MessageParser::default().parse(raw).ok_or("That message could not be read.")?;
+    let text = m.body_text(0).map(|t| t.into_owned()).unwrap_or_default();
+    let html = match m.body_html(0) {
+        Some(h) if m.html_body_count() > 0 && !m.html_body.iter().all(|i| m.text_body.contains(i)) => sanitize(&h),
+        _ => text_to_html(&text),
+    };
+    let attachments = m.attachments().map(|a| a.attachment_name().unwrap_or("attachment").to_string()).collect();
+    Ok(FullMessage { to: addresses(m.to()), cc: addresses(m.cc()), summary, html, text, attachments, web_url: String::new() })
+}
+
+/// Message `uid` of the open folder, marked read. With `whole`, all of it is
+/// downloaded; without, big files are left on the server where that shows the
+/// same, and None means to try again with `whole` on a new connection.
+async fn read<T: Stream>(s: &mut async_imap::Session<T>, account: &str, uid: u32, whole: bool) -> Result<Option<FullMessage>, String> {
+    let failed = |e| format!("Could not open the message: {e}");
+    let mut part = if whole { String::new() } else { format!("<0.{OPEN_BYTES}>") };
+    let message = loop {
+        let stream = s.uid_fetch(uid.to_string(), format!("(UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[]{part})")).await.map_err(failed)?;
+        let fetched: Vec<Fetch> = stream.try_collect().await.map_err(failed)?;
+        let f = fetched.iter().find(|f| f.uid == Some(uid)).ok_or("That message is gone. It may have been moved or deleted.")?;
+        let raw = f.body().or_else(|| f.header()).ok_or("That message could not be read.")?;
+        // The size too: a server may send less than was asked for.
+        if part.is_empty() || raw.len().max(f.size.unwrap_or(0) as usize) < OPEN_BYTES {
+            break full(account, f, raw, raw.len())?;
+        }
+        match text_only(s, uid, raw).await {
+            Ok(Some(small)) => break full(account, f, &small, OPEN_BYTES)?,
+            Ok(None) => part.clear(),
+            Err(_) => return Ok(None),
+        }
+    };
+    if message.summary.unread {
+        let _ = store(s, uid, "+FLAGS.SILENT (\\Seen)").await;
+    }
+    Ok(Some(message))
+}
+
+/// A message, made safe to show. Marks it read.
+pub async fn get(cfg: &Config, account: &str, id: &str) -> Result<FullMessage, String> {
+    let uid: u32 = id.parse().map_err(|_| "bad message id")?;
+    for whole in [false, true] {
+        let cfg2 = cfg.clone();
+        let account = account.to_string();
+        let message = with_session(cfg, move |s| {
+            Box::pin(async move {
+                home_folder(&cfg2, s).await?;
+                read(s, &account, uid, whole).await
+            })
+        })
+        .await?;
+        if let Some(m) = message {
+            return Ok(m);
+        }
+    }
+    Err("That message could not be read.".into())
+}
+
+async fn store<T: Stream>(s: &mut async_imap::Session<T>, uid: u32, what: &str) -> Result<(), String> {
     let stream = s.uid_store(uid.to_string(), what).await.map_err(|e| e.to_string())?;
     let _: Vec<Fetch> = stream.try_collect().await.map_err(|e| e.to_string())?;
     Ok(())
@@ -1039,5 +1200,201 @@ mod tests {
         let raw = b"From: a@b.c\r\nSubject: x\r\nContent-Type: text/html\r\n\r\n<p>Paid <b>Rs. 50</b></p>";
         let m = mail_parser::MessageParser::default().parse(&raw[..]).unwrap();
         assert!(plain_text(&m).contains("Rs. 50"));
+    }
+
+    /// A made-up message: its bytes, and what a mail server says about its parts.
+    enum Made {
+        /// headers, body
+        One(String, Vec<u8>),
+        /// extra headers, kind, boundary, parts
+        Many(&'static str, &'static str, &'static str, Vec<Made>),
+    }
+    use Made::{Many, One};
+
+    impl Made {
+        fn headers(&self) -> String {
+            match self {
+                One(h, _) => h.clone(),
+                Many(h, kind, b, _) => format!("{h}Content-Type: multipart/{kind};\r\n boundary=\"{b}\"\r\n"),
+            }
+        }
+        fn body(&self) -> Vec<u8> {
+            match self {
+                One(_, b) => b.clone(),
+                Many(_, _, b, parts) => {
+                    let mut out = b"A message in several parts.\r\n".to_vec();
+                    for p in parts {
+                        out.extend(format!("\r\n--{b}\r\n{}\r\n", p.headers()).bytes());
+                        out.extend(p.body());
+                    }
+                    out.extend(format!("\r\n--{b}--\r\n").bytes());
+                    out
+                }
+            }
+        }
+        fn structure(&self) -> String {
+            match self {
+                Many(_, kind, _, parts) => format!("({} \"{kind}\" NIL NIL NIL NIL)", parts.iter().map(Made::structure).collect::<String>()),
+                One(h, b) => {
+                    let h = h.to_ascii_lowercase();
+                    let kind = h.split("content-type: ").nth(1).map_or("text/plain", |t| t.split([';', '\r']).next().unwrap());
+                    let (a, z) = kind.split_once('/').unwrap();
+                    let lines = if a == "text" { " 1" } else { "" };
+                    let to = if h.contains("disposition: attachment") { "(\"attachment\" NIL)" } else { "NIL" };
+                    format!("(\"{a}\" \"{z}\" NIL NIL NIL \"7bit\" {}{lines} NIL {to} NIL NIL)", b.len())
+                }
+            }
+        }
+        fn part(&self, path: &[usize]) -> &Made {
+            match (self, path) {
+                (Many(_, _, _, parts), [n, rest @ ..]) => parts[n - 1].part(rest),
+                _ => self,
+            }
+        }
+        fn section(&self, name: &str) -> Vec<u8> {
+            let path: Vec<usize> = name.split('.').filter_map(|n| n.parse().ok()).collect();
+            let p = self.part(&path);
+            if name.ends_with("MIME") { format!("{}\r\n", p.headers()).into_bytes() } else { p.body() }
+        }
+    }
+
+    /// Opens `m` as message 7 on a small mail server that says `structure`
+    /// about it. Also returns what was asked and how many bytes were sent.
+    async fn open_made(m: &Made, structure: &str, whole: bool) -> (Result<Option<FullMessage>, String>, Vec<String>, usize) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let raw = [format!("{}\r\n", m.headers()).into_bytes(), m.body()].concat();
+        let (ours, theirs) = tokio::io::duplex(1 << 16);
+        let server = async move {
+            let (r, mut w) = tokio::io::split(theirs);
+            let mut lines = tokio::io::BufReader::new(r).lines();
+            let (mut asked, mut sent) = (vec![], 0);
+            while let Ok(Some(l)) = lines.next_line().await {
+                let (tag, cmd) = l.split_once(' ').unwrap();
+                let mut out = vec![];
+                if cmd.starts_with("UID FETCH") {
+                    out.extend(b"* 1 FETCH (UID 7 FLAGS () INTERNALDATE \"17-Dec-2026 10:00:00 +0000\"");
+                    if cmd.contains("BODYSTRUCTURE") {
+                        out.extend(format!(" BODYSTRUCTURE {structure}").bytes());
+                    }
+                    for item in cmd.split("BODY.PEEK[").skip(1) {
+                        let (name, after) = item.split_once(']').unwrap();
+                        let (body, from) = match after.strip_prefix("<0.") {
+                            Some(n) => (raw[..raw.len().min(n.split('>').next().unwrap().parse().unwrap())].to_vec(), "<0>"),
+                            None if name.is_empty() => (raw.clone(), ""),
+                            None => (m.section(name), ""),
+                        };
+                        out.extend(format!(" BODY[{name}]{from} {{{}}}\r\n", body.len()).bytes());
+                        out.extend(body);
+                    }
+                    out.extend(b")\r\n");
+                }
+                out.extend(format!("{tag} OK done\r\n").bytes());
+                sent += out.len();
+                asked.push(cmd.to_string());
+                if w.write_all(&out).await.is_err() {
+                    break;
+                }
+            }
+            (asked, sent)
+        };
+        let client = async move {
+            let mut s = async_imap::Client::new(ours).login("me", "x").await.map_err(|(e, _)| e).unwrap();
+            read(&mut s, "me@example.com", 7, whole).await
+        };
+        let (got, (asked, sent)) = tokio::join!(client, server);
+        (got, asked, sent)
+    }
+
+    fn top(parts: Vec<Made>) -> Made {
+        Many("From: =?UTF-8?Q?Zo=C3=AB?= <zoe@example.com>\r\nTo: Me <me@example.com>, b@example.com\r\nCc: c@example.com\r\nSubject: =?ISO-8859-1?Q?Caf=E9?= plans\r\nMIME-Version: 1.0\r\n", "mixed", "top", parts)
+    }
+    fn one(h: &str, b: &[u8]) -> Made {
+        One(h.into(), b.to_vec())
+    }
+    fn file(names: &str) -> Made {
+        One(format!("Content-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\n{names}"), "QUJD".repeat(19).into_bytes().iter().copied().chain(*b"\r\n").collect::<Vec<u8>>().repeat(4_000))
+    }
+    const PDF: &str = "Content-Disposition: attachment; filename=\"a b.pdf\"\r\n";
+
+    /// Opening mail with a big file used to download the file too. It must
+    /// not, and must show exactly what reading the whole message shows.
+    #[tokio::test]
+    async fn opens_without_downloading_files() {
+        let plain = || one("Content-Type: text/plain; charset=utf-8\r\n", "Total ₹50 & <thanks>\r\n".as_bytes());
+        let html = || one("Content-Type: text/html; charset=utf-8\r\n", "<p>Hello <b>you</b> <img src=\"cid:p1\"></p>".as_bytes());
+        let image = || One("Content-Type: image/png; name=p.png\r\nContent-ID: <p1>\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: inline; filename=p.png\r\n".into(), b"iVBORw0KGgo=\r\n".repeat(20_000));
+        let made = [
+            ("plain", top(vec![plain(), file(PDF)])),
+            ("only HTML", top(vec![html(), file(PDF)])),
+            ("alternative", top(vec![Many("", "alternative", "in", vec![plain(), html()]), file(PDF)])),
+            ("related, nested", top(vec![Many("", "alternative", "in", vec![plain(), Many("", "related", "deep", vec![html(), image()])]), file(PDF), file("")])),
+            ("image between texts", top(vec![plain(), image(), plain()])),
+            ("no text headers", top(vec![one("", b"Just words"), file(PDF)])),
+            ("base64 text", top(vec![one("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n", b"4oK5NTAgcGFpZA==\r\n"), file(PDF)])),
+            ("quoted-printable, Latin", top(vec![one("Content-Type: text/plain; charset=ISO-8859-1\r\nContent-Transfer-Encoding: quoted-printable\r\n", b"Caf=E9 =\r\nau lait"), file(PDF)])),
+            ("8bit, Latin", top(vec![one("Content-Type: text/plain; charset=ISO-8859-1\r\nContent-Transfer-Encoding: 8bit\r\n", b"Caf\xe9"), file(PDF)])),
+            ("unknown charset and encoding", top(vec![one("Content-Type: text/plain; charset=x-made-up\r\nContent-Transfer-Encoding: x-uuencode\r\n", b"Hi \xff"), file(PDF)])),
+            ("flowed", top(vec![one("Content-Type: text/plain; format=flowed; delsp=yes\r\n", b"One long \r\nline.\r\n\r\n"), file(PDF)])),
+            ("file names", top(vec![
+                plain(),
+                file("Content-Disposition: attachment; filename=\"=?UTF-8?B?w6kucGRm?=\"\r\n"),
+                file("Content-Disposition: attachment; filename*=UTF-8''%E2%82%B9%20bill.pdf\r\n"),
+                file("Content-Disposition: attachment;\r\n filename*0=\"part one \";\r\n filename*1=\"two.pdf\"\r\n"),
+                one("Content-Type: text/html; name=page.html\r\nContent-Disposition: attachment; filename=page.html\r\n", b"<p>a file"),
+                one("Content-Type: text/calendar; method=REQUEST\r\n", b"BEGIN:VCALENDAR"),
+            ])),
+        ];
+        for (name, m) in &made {
+            let (small, asked, sent) = open_made(m, &m.structure(), false).await;
+            let (all, _, before) = open_made(m, &m.structure(), true).await;
+            let (small, all) = (small.unwrap().unwrap(), all.unwrap().unwrap());
+            assert_eq!(serde_json::to_string(&small).unwrap(), serde_json::to_string(&all).unwrap(), "{name}");
+            assert!(small.summary.has_attachment && small.summary.unread, "{name}");
+            assert!(sent < OPEN_BYTES + 10_000 && before > 280_000, "{name}: {sent} bytes, was {before}");
+            assert!(asked.last().unwrap().contains("+FLAGS.SILENT (\\Seen)"), "{name}: marked read");
+        }
+    }
+
+    /// Anything unusual is downloaded whole, as before, and a short message
+    /// still takes one request.
+    #[tokio::test]
+    async fn odd_mail_is_downloaded_whole() {
+        let plain = || one("Content-Type: text/plain\r\n", b"Hello");
+        let small = top(vec![plain(), one(PDF, b"tiny")]);
+        let (got, asked, _) = open_made(&small, "", false).await;
+        assert_eq!(got.unwrap().unwrap().attachments, ["a b.pdf"]);
+        assert_eq!(asked.iter().filter(|a| a.contains("FETCH")).count(), 1);
+
+        let usual = top(vec![plain(), file(PDF)]);
+        let signed = Many("Subject: x\r\n", "signed", "s", vec![plain(), file(PDF)]);
+        let forward = top(vec![plain(), one("Content-Type: message/rfc822\r\n", &[&b"Subject: inner\r\n\r\n"[..], &b"words\r\n".repeat(50_000)].concat())]);
+        let empty = top(vec![one("Content-Type: text/plain\r\n", b" \r\n"), file(PDF)]);
+        let long = top(vec![one("Content-Type: text/plain\r\n", &b"words\r\n".repeat(50_000)), one(PDF, b"tiny")]);
+        let winmail = top(vec![plain(), one("Content-Type: application/ms-tnef; name=winmail.dat\r\n", &b"x".repeat(300_000))]);
+        for (name, m, structure) in [
+            ("signed", &signed, signed.structure()),
+            ("forwarded message", &forward, forward.structure()),
+            ("no text", &empty, empty.structure()),
+            ("long text, small file", &long, long.structure()),
+            ("winmail", &winmail, winmail.structure()),
+            ("no structure", &usual, "NIL".into()),
+            ("unreadable structure", &usual, "(oops)".into()),
+            ("structure cut short", &usual, "((".into()),
+        ] {
+            let (got, asked, _) = open_made(m, &structure, false).await;
+            let (all, ..) = open_made(m, &structure, true).await;
+            // An answer that can't be read ends the connection: `get` opens another.
+            match got.unwrap() {
+                Some(got) => assert_eq!(serde_json::to_string(&got).unwrap(), serde_json::to_string(&all.unwrap()).unwrap(), "{name}"),
+                None => assert_eq!(name, "structure cut short"),
+            }
+            assert_eq!(asked.iter().any(|a| a.contains("BODY.PEEK[])")), name != "structure cut short", "{name}: {asked:?}");
+        }
+        // The server counts the parts differently from the message.
+        let parts = [(vec![], Kind::Multipart), (vec![1], Kind::Text), (vec![2], Kind::File)];
+        let head = format!("{}\r\n", usual.headers());
+        let wrong = |p: SectionPath| match p { SectionPath::Part(_, Some(_)) => Some(&b"Content-Type: multipart/mixed; boundary=zz"[..]), _ => Some(&b"--zz\r\n\r\na\r\n--zz--"[..]) };
+        assert!(without_files(head.as_bytes(), &parts, wrong).is_none());
+        assert!(without_files(head.as_bytes(), &parts, |_| None).is_none());
     }
 }
