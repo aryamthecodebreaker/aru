@@ -233,8 +233,6 @@ jobs:
           python3 /tmp/ui.py key 13 100000; sleep 5  # Cmd+W
           screencapture -x shots/10-closed-full-screen.png
           [ "$(screen)" = 0 ] || { fail=1; echo "::error::Aru's window is still there"; }
-          # An empty full-screen Space has no Dock and no menu bar.
-          osascript -l JavaScript -e 'ObjC.import("AppKit"); var s = $.NSScreen.mainScreen; s.frame.size.height - s.visibleFrame.size.height' | tee /tmp/bars.txt
           open /Applications/Aru.app; sleep 4
           [ "$(screen)" = "$windowed" ] || { fail=1; echo "::error::Aru's window came back another size: $(screen), not $windowed"; }
           # Finder, and Lock Mac, from the command bar.

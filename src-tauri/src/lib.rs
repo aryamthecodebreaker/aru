@@ -237,8 +237,8 @@ fn fit_on_screen(w: &tauri::WebviewWindow) {
 /// Hide the main window; Aru and its notch keep running. On a Mac the Dock
 /// icon goes too.
 pub fn hide_main(app: &tauri::AppHandle) {
-    // Hidden in full screen, a Mac window leaves its empty black screen
-    // behind, so it leaves full screen first.
+    // Hidden in full screen, a Mac window comes back the wrong size and
+    // without its buttons, so it leaves full screen first.
     #[cfg(target_os = "macos")]
     if let Some(w) = app.get_webview_window(MAIN).filter(system::macos::in_full_screen) {
         let _ = w.set_fullscreen(false);
