@@ -274,7 +274,12 @@ jobs:
             install: pacman -Syu --noconfirm xorg-server-xvfb dbus xdotool imagemagick feh xterm bspwm i3-wm openbox xfwm4 picom mesa ttf-dejavu procps-ng
           - name: Fedora
             image: fedora:latest
-            install: dnf install -y xorg-x11-server-Xvfb dbus-daemon xdotool ImageMagick feh xterm bspwm i3 openbox xfwm4 picom mesa-dri-drivers mesa-libEGL mesa-libGL dejavu-sans-fonts procps-ng util-linux
+            install: dnf install -y xorg-x11-server-Xvfb dbus-daemon xdotool ImageMagick feh xterm bspwm i3 openbox xfwm4 picom mesa-dri-drivers mesa-libEGL mesa-libGL libglvnd-gles dejavu-sans-fonts procps-ng util-linux
+          # Seen here first: Aru ended at once without this library.
+          - name: Fedora without OpenGL ES
+            image: fedora:latest
+            install: dnf install -y xorg-x11-server-Xvfb dbus-daemon xdotool ImageMagick feh xterm bspwm mesa-dri-drivers mesa-libEGL mesa-libGL dejavu-sans-fonts procps-ng util-linux
+            only: bspwm
           - name: Debian
             image: debian:testing
             install: apt-get update && apt-get install -y --no-install-recommends xvfb dbus-daemon xdotool imagemagick feh xterm bspwm i3-wm openbox xfwm4 metacity picom libgl1-mesa-dri libegl1 libgl1 fonts-dejavu-core procps
@@ -293,6 +298,6 @@ jobs:
         shell: bash
         run: |
           chmod +x /tmp/aru/Aru.AppImage
-          status=0; scripts/verify/desktops.sh /tmp/aru/Aru.AppImage || status=1
+          status=0; scripts/verify/desktops.sh /tmp/aru/Aru.AppImage ${{ matrix.only }} || status=1
           if [ $status = 1 ]; then for f in /tmp/aru-desktops/*-[1235]-*.png; do echo "=====BEGIN $(basename "$f" .png)"; base64 -w0 "$f"; echo; echo "=====END"; done; fi
           exit $status
