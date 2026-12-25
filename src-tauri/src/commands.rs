@@ -909,15 +909,32 @@ pub async fn media_control(action: String) -> R<()> {
 
 // --------------------------------------------------------------- screentime
 
+/// Write what the screen-time loop has counted since its last write.
+/// (Always the database's lock first, then this one.)
+fn write_held(db: &rusqlite::Connection) {
+    if let Ok(mut held) = screentime::HELD.lock() {
+        let _ = held.write(db);
+    }
+}
+
+pub fn write_screentime(state: &AppState) {
+    if let Ok(db) = state.db.lock() {
+        write_held(&db);
+    }
+}
+
 #[tauri::command]
 pub fn screentime_week(state: State<AppState>, day: String) -> R<Vec<screentime::DayTotal>> {
     let db = state.db.lock().map_err(|_| "database busy")?;
+    write_held(&db);
     sql(screentime::days(&db, &day, 7))
 }
 
 #[tauri::command]
 pub fn screentime_clear(state: State<AppState>) -> R<()> {
     let db = state.db.lock().map_err(|_| "database busy")?;
+    // What is still waiting goes too, or it would come back.
+    write_held(&db);
     sql(screentime::clear(&db))
 }
 
@@ -931,6 +948,7 @@ pub struct AppTimePretty {
 #[tauri::command]
 pub fn screentime_day(state: State<AppState>, day: String) -> R<Vec<AppTimePretty>> {
     let db = state.db.lock().map_err(|_| "database busy")?;
+    write_held(&db);
     Ok(sql(screentime::day(&db, &day))?
         .into_iter()
         .map(|a| AppTimePretty { name: screentime::pretty(&a.app), app: a.app, seconds: a.seconds })
