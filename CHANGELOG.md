@@ -4,6 +4,10 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.31](docs/releases/v0.3.31.md)
+
+- **Aru opens on every Windows PC.** It needed Microsoft's Visual C++ runtime, which Windows doesn't include and the installer didn't add. On a PC without it, Aru installed but couldn't start. The runtime is now part of Aru.
+
 ## [0.3.30](docs/releases/v0.3.30.md)
 
 - **Always allow is stricter with options in the middle.** Rules such as `docker compose -f dev.yml exec web *` or `kubectl *` would let an agent run anything inside a container, so the notch no longer offers them.

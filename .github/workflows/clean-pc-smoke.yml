@@ -1,0 +1,69 @@
+# Starts Aru on Windows with the Visual C++ runtime taken away, like a PC that
+# never had it. GitHub's machines come with it, so no other test notices when
+# aru.exe needs it. 0.3.28 did, and must fail here: that shows the test works.
+name: Clean PC smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - .github/workflows/clean-pc-smoke.yml
+      - src-tauri/.cargo/config.toml
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Start Aru without the Visual C++ runtime
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build aru.exe
+        run: npx tauri build --no-bundle
+      - name: Install 0.3.28, which needs the runtime
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/aryamthecodebreaker/aru/releases/download/v0.3.28/Aru_0.3.28_x64-setup.exe -OutFile old.exe
+          Start-Process ./old.exe /S -Wait
+      - name: Start both without the runtime
+        shell: pwsh
+        run: |
+          foreach ($n in 'vcruntime140', 'vcruntime140_1', 'msvcp140') {
+            $dll = "$env:windir\System32\$n.dll"
+            if (Test-Path $dll) {
+              takeown /f $dll | Out-Null
+              icacls $dll /grant "${env:USERNAME}:F" | Out-Null
+              Rename-Item $dll "$n.dll.away" -ErrorAction Stop
+            }
+          }
+          # Other programs' copies are on PATH; a clean PC has only Windows' own.
+          $env:Path = "$env:windir\System32;$env:windir"
+          # Without this, Windows shows a "DLL was not found" window and the
+          # program counts as running until someone closes it.
+          Add-Type -Namespace Win -Name Err -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          $null = [Win.Err]::SetErrorMode(1)
+          function Start-Aru($exe) {
+            $p = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{ FileName = $exe; UseShellExecute = $false })
+            if ($p.WaitForExit(20000)) { return '0x{0:X8}' -f $p.ExitCode }
+            'running'
+          }
+          $old = Start-Aru "$env:LOCALAPPDATA\Aru\aru.exe"
+          "0.3.28: $old"
+          if ($old -ne '0xC0000135') { throw "0.3.28 should stop with 0xC0000135 (DLL not found); this test isn't testing anything" }
+          $new = Start-Aru "$PWD\src-tauri\target\release\aru.exe"
+          "this build: $new"
+          Get-Content "$env:APPDATA\dev.aru.app\aru.log" -ErrorAction SilentlyContinue
+          if ($new -ne 'running') { throw "Aru didn't stay open: $new" }
+          Get-Process aru | Stop-Process -Force
