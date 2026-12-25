@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowUp, File, FolderOpen, FileSearch, Folder, Music, Film, 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAsync, useJsonSetting } from "../../lib/hooks";
 import { Notice, Seg, Spinner } from "../../ui/controls";
+import { inBatches, lanes } from "./files/batches";
 import { baseName, errText, fmtSize, ft, pickFiles } from "./files/shared";
 import { Details, FileActions, PreviewView, Stepper, type Preview } from "./quick-look";
 import type { ToolCtx, ToolDef } from "./types";
@@ -12,7 +13,7 @@ import type { ToolCtx, ToolDef } from "./types";
 
 type Card = { name: string; path: string; dir: boolean; size: number; modified_ms: number; kind: string; lang: string; ext: string };
 type Gallery = { path: string; parent: string | null; cards: Card[]; total: number };
-type Faces = { thumbs: Record<string, string>; snippets: Record<string, string> };
+type Faces = { thumbs: Record<string, string>; snippets: Record<string, string>; later?: string[] };
 type Filter = "all" | "images" | "docs" | "code";
 
 const PAGE = 60;
@@ -49,6 +50,9 @@ function FilePreviews(_: ToolCtx) {
   const [open, setOpen] = useState<Preview | null>(null);
   const [homes, setHomes] = useState<[string, string][]>([]);
   const [localErr, setLocalErr] = useState<string | null>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  /** Pictures that have yet to be unpacked, or have only the camera's small one so far. */
+  const later = useRef(new Set<string>());
 
   useEffect(() => void ft<[string, string][]>("file-previews", "home").then(setHomes).catch(() => {}), []);
   const gallery = useAsync(() => (folder ? ft<Gallery>("file-previews", "gallery", { path: folder }) : Promise.resolve(null)), [folder]);
@@ -56,6 +60,7 @@ function FilePreviews(_: ToolCtx) {
     setOpen(null);
     setShown(PAGE);
     setFaces({ thumbs: {}, snippets: {} });
+    later.current.clear();
     setLocalErr(null);
   }, [folder]);
   const g = folder ? (gallery.data ?? null) : null;
@@ -70,24 +75,34 @@ function FilePreviews(_: ToolCtx) {
   }, [g]);
   const visible = cards.slice(0, shown);
 
-  // Thumbnails and first lines for the cards on screen, a page at a time.
+  // Thumbnails and first lines for the cards on screen, a few at a time: first
+  // what is quick to get, then the pictures that have to be unpacked.
   useEffect(() => {
-    const need = visible.filter((c) => !c.dir && !(c.path in faces.thumbs) && !(c.path in faces.snippets)).map((c) => c.path);
-    if (!need.length) return;
+    if (!g || g.path !== folder) return;
+    const paths = visible.filter((c) => !c.dir).map((c) => c.path);
+    const need = paths.filter((p) => !(p in faces.thumbs) && !(p in faces.snippets) && !later.current.has(p));
     let live = true;
-    ft<Faces>("file-previews", "faces", { paths: need.slice(0, PAGE), size: 220 })
-      .then((f) => {
-        if (!live) return;
-        // Mark the ones with no face so they aren't asked for again.
-        const blank = Object.fromEntries(need.slice(0, PAGE).filter((p) => !(p in f.thumbs) && !(p in f.snippets)).map((p) => [p, ""]));
-        setFaces((x) => ({ thumbs: { ...x.thumbs, ...f.thumbs }, snippets: { ...x.snippets, ...blank, ...f.snippets } }));
-      })
-      .catch(() => {});
+    const get = async (batch: string[], quick?: [number, number]) => {
+      const f = await ft<Faces>("file-previews", "faces", { paths: batch, size: 220, quick });
+      if (!live) return;
+      for (const p of batch) later.current.delete(p);
+      for (const p of f.later ?? []) later.current.add(p);
+      // Mark the ones with no face so they aren't asked for again.
+      const blank = Object.fromEntries(batch.filter((p) => !(p in f.thumbs) && !(p in f.snippets) && !later.current.has(p)).map((p) => [p, ""]));
+      setFaces((x) => ({ thumbs: { ...x.thumbs, ...f.thumbs }, snippets: { ...x.snippets, ...blank, ...f.snippets } }));
+    };
+    void (async () => {
+      const box = grid.current?.querySelector(".fp-face")?.getBoundingClientRect();
+      const px = (n: number) => Math.round(n * window.devicePixelRatio);
+      await inBatches(need, 6, lanes(4), () => live, (b) => get(b, [px(box?.width ?? 130), px(box?.height ?? 96)]));
+      // Two at once at most: a photo takes some 40 MB while it is unpacked.
+      await inBatches(paths.filter((p) => later.current.has(p)), 1, lanes(2), () => live, (b) => get(b));
+    })();
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible.length, g, filter]);
+  }, [visible.length, g, filter, folder]);
 
   const files = useMemo(() => cards.filter((c) => !c.dir).map((c) => c.path), [cards]);
   // Stepping fast: only the last file asked for may open.
@@ -169,7 +184,7 @@ function FilePreviews(_: ToolCtx) {
         <Spinner />
       ) : (
         <div className="ft-scroll">
-          <div className="fp-grid">
+          <div className="fp-grid" ref={grid}>
             {visible.map((c) => (
               <button key={c.path} className="fp-card" onClick={() => (c.dir ? void setFolder(c.path) : void look(c.path))} title={c.name}>
                 <div className="fp-face">

@@ -1,9 +1,12 @@
 //! Google Calendar: calendars and events for every account, and new events
 //! saved to an account's main calendar.
 
-use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{get_json, post_json};
+use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
+
+use super::{get_json, post_json, rate_limited};
 use crate::AppState;
 
 const BASE: &str = "https://www.googleapis.com/calendar/v3";
@@ -112,6 +115,10 @@ fn page_url(url: &str, token: Option<&str>) -> String {
     token.map_or_else(|| url.to_string(), |t| format!("{url}&pageToken={}", enc(t)))
 }
 
+/// Calendars that may be waiting for an answer at the same moment, over all
+/// the accounts of one refresh.
+pub const AT_ONCE: usize = 8;
+
 async fn calendars(state: &AppState, email: &str) -> Result<Vec<CalItem>, String> {
     let url = format!("{BASE}/users/me/calendarList?minAccessRole=reader");
     let (mut out, mut token) = (vec![], None::<String>);
@@ -141,21 +148,55 @@ async fn all_events(state: &AppState, email: &str, url: &str) -> Result<Vec<RawE
 }
 
 /// Events in [from, to) for one account across its visible calendars, with
-/// public holidays only when asked for.
-pub async fn events(state: &AppState, email: &str, account_color: &str, holidays: bool, from: i64, to: i64) -> Result<Vec<Event>, String> {
-    let mut out = vec![];
-    for cal in calendars(state, email).await? {
-        let holiday = is_holiday_calendar(&cal.id);
-        if holiday && !holidays {
-            continue;
-        }
+/// public holidays only when asked for. The calendars are asked together, as
+/// far as `turns` (shared by the accounts of one refresh) allows.
+pub async fn events(state: &AppState, email: &str, account_color: &str, holidays: bool, from: i64, to: i64, turns: &Semaphore) -> Result<Vec<Event>, String> {
+    let mut cals = {
+        let _turn = turns.acquire().await;
+        calendars(state, email).await?
+    };
+    cals.retain(|c| holidays || !is_holiday_calendar(&c.id));
+    let ask = |cal: &CalItem| {
         let url = format!(
             "{BASE}/calendars/{}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin={}&timeMax={}",
             enc(&cal.id),
             enc(&rfc3339(from)),
             enc(&rfc3339(to))
         );
-        let list = match all_events(state, email, &url).await {
+        async move { all_events(state, email, &url).await }
+    };
+    // Once Google says this is too much at once, no more are asked together:
+    // None is asked again below, one after another.
+    let too_much = AtomicBool::new(false);
+    let answers = futures_util::future::try_join_all(cals.iter().map(|cal| {
+        let (answer, too_much) = (ask(cal), &too_much);
+        async move {
+            let _turn = turns.acquire().await;
+            if too_much.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
+            match answer.await {
+                Err(e) if rate_limited(&e) => {
+                    too_much.store(true, Ordering::Relaxed);
+                    Ok(None)
+                }
+                Err(e) if cal.primary.unwrap_or(false) => Err(e),
+                r => Ok(Some(r)),
+            }
+        }
+    }))
+    .await?;
+    let mut out = vec![];
+    for (cal, answer) in cals.iter().zip(answers) {
+        let holiday = is_holiday_calendar(&cal.id);
+        let answer = match answer {
+            Some(r) => r,
+            None => {
+                let _turn = turns.acquire().await;
+                ask(cal).await
+            }
+        };
+        let list = match answer {
             Ok(l) => l,
             Err(e) if cal.primary.unwrap_or(false) => return Err(e),
             Err(_) => continue, // a broken shared calendar shouldn't hide the rest

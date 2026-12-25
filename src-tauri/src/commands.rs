@@ -309,6 +309,9 @@ pub fn account_remove(app: AppHandle, state: State<AppState>, email: String) -> 
         mail::forget(&email);
     }
     oauth::remove_account(&state, &email)?;
+    if let Ok(mut c) = state.cache.lock() {
+        c.mail.forget(&email);
+    }
     let _ = app.emit("accounts:changed", &email);
     Ok(())
 }
@@ -336,6 +339,7 @@ pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: Str
     let st: &AppState = &state;
     let max = limit.unwrap_or(MAIL_PAGE).clamp(1, MAIL_PAGE);
     let started = std::time::Instant::now();
+    let asked = st.cache.lock().map(|mut c| c.mail.asked()).unwrap_or_default();
     let results = join_all(accounts.iter().map(|a| {
         let page = pages.get(a).cloned();
         let q = q.clone();
@@ -369,18 +373,41 @@ pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: Str
     if took >= SLOW_MAIL {
         crate::life::log(&format!("mail list was slow: {:.1} s for {} messages from {} accounts, {} failed", took.as_secs_f32(), out.messages.len(), accounts.len(), out.errors.len()));
     }
+    if let Ok(mut c) = st.cache.lock() {
+        c.mail.settle(asked, &q, &mut out.messages, &mut out.pages);
+        if limit.is_none() && pages.is_empty() {
+            c.mail.keep(asked, &accounts, &q, &out.messages, &out.pages, &out.errors.keys().collect());
+        }
+    }
     Ok(out)
+}
+
+/// What the Inbox last showed of this view, for a new window to show while
+/// `mail_list` asks the server. Nothing is asked for here.
+#[tauri::command]
+pub fn mail_last(state: State<AppState>, accounts: Vec<String>, q: String) -> Option<MailPage> {
+    let (messages, pages) = state.cache.lock().ok()?.mail.last(&accounts, &q)?;
+    Some(MailPage { messages, pages, errors: HashMap::new() })
+}
+
+/// Mail dealt with must not come back with a new window, or a list asked for before.
+fn note_change(state: &AppState, account: &str, id: &str, add: &[String], remove: &[String]) -> u64 {
+    state.cache.lock().map(|mut c| c.mail.changed(account, id, add, remove)).unwrap_or_default()
 }
 
 #[tauri::command]
 pub async fn mail_get(state: State<'_, AppState>, account: String, id: String) -> R<gmail::FullMessage> {
-    if let Some(cfg) = mail::imap_config_for(&state, &account)? {
-        return mail::imap::get(&cfg, &account, &id).await;
-    }
-    let m = gmail::get(&state, &account, &id).await?;
-    if m.summary.unread {
-        let _ = gmail::modify(&state, &account, &id, &[], &["UNREAD".into()]).await;
-    }
+    let read = ["UNREAD".to_string()];
+    let m = if let Some(cfg) = mail::imap_config_for(&state, &account)? {
+        mail::imap::get(&cfg, &account, &id).await?
+    } else {
+        let m = gmail::get(&state, &account, &id).await?;
+        if m.summary.unread {
+            let _ = gmail::modify(&state, &account, &id, &[], &read).await;
+        }
+        m
+    };
+    note_change(&state, &account, &id, &[], &read);
     Ok(m)
 }
 
@@ -390,10 +417,19 @@ pub async fn mail_modify(state: State<'_, AppState>, account: String, id: String
     if add.iter().chain(remove.iter()).any(|l| !OK.contains(&l.as_str())) {
         return Err("unsupported label".into());
     }
-    if let Some(cfg) = mail::imap_config_for(&state, &account)? {
-        return mail::imap::modify(&cfg, &id, &add, &remove).await;
+    // Before, for a list that answers meanwhile; and after, for one asked for meanwhile.
+    let change = note_change(&state, &account, &id, &add, &remove);
+    let done = match mail::imap_config_for(&state, &account) {
+        Ok(Some(cfg)) => mail::imap::modify(&cfg, &id, &add, &remove).await,
+        Ok(None) => gmail::modify(&state, &account, &id, &add, &remove).await,
+        Err(e) => Err(e),
+    };
+    if done.is_ok() {
+        note_change(&state, &account, &id, &add, &remove);
+    } else if let Ok(mut c) = state.cache.lock() {
+        c.mail.refused(change);
     }
-    gmail::modify(&state, &account, &id, &add, &remove).await
+    done
 }
 
 pub async fn unread_all(state: &AppState) -> Vec<gmail::Unread> {
@@ -414,6 +450,39 @@ pub async fn mail_unread(state: State<'_, AppState>) -> R<Vec<gmail::Unread>> {
     Ok(unread_all(&state).await)
 }
 
+#[derive(Serialize)]
+pub struct OpenedMail {
+    #[serde(flatten)]
+    pub mail: gmail::FullMessage,
+    /// Still unread at Google: the Inbox marks it read (`mail_modify`) with
+    /// the text already showing. Always false for app-password accounts.
+    pub mark_read: bool,
+}
+
+/// One mail for the Inbox to show. Google's answer to "mark it read" takes as
+/// long as the mail itself, so that isn't waited for here as in `mail_get`.
+#[tauri::command]
+pub async fn mail_open(state: State<'_, AppState>, account: String, id: String) -> R<OpenedMail> {
+    if mail::kind_of(&state, &account) == "imap" {
+        return Ok(OpenedMail { mail: mail_get(state, account, id).await?, mark_read: false });
+    }
+    let mail = gmail::get(&state, &account, &id).await?;
+    Ok(OpenedMail { mark_read: mail.summary.unread, mail })
+}
+
+/// The mail after the open one, so moving on shows it at once. Only a guess,
+/// so it never gets in the way: one at a time, not while Google refuses or
+/// can't be reached, not for app-password accounts. It isn't marked read.
+#[tauri::command]
+pub async fn mail_ahead(state: State<'_, AppState>, account: String, id: String) -> R<Option<OpenedMail>> {
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Ok(_one) = ONE.try_lock() else { return Ok(None) };
+    if mail::kind_of(&state, &account) == "imap" || !crate::google::calm() {
+        return Ok(None);
+    }
+    mail_open(state, account, id).await.map(Some)
+}
+
 // ----------------------------------------------------------------- calendar
 
 #[derive(Serialize)]
@@ -430,8 +499,24 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
         .collect();
     // Off unless switched on in Calendar: they crowd out the user's own events.
     let holidays = setting(state, "calendar.holidays").as_deref() == Some("true");
+    let turns = tokio::sync::Semaphore::new(calendar::AT_ONCE);
+    // Together, so one slow account doesn't hold up the others.
+    let answers = futures_util::future::join_all(accounts.iter().filter(|a| *a != mycal::ACCOUNT).map(|a| {
+        let (color, turns) = (colors.get(a).map_or("#7c9cff", String::as_str), &turns);
+        async move {
+            if mail::kind_of(state, a) == "imap" {
+                let _turn = turns.acquire().await;
+                mail::events(state, a, color, from, to).await
+            } else {
+                calendar::events(state, a, color, holidays, from, to, turns).await
+            }
+        }
+    }))
+    .await;
+    let mut answers = answers.into_iter();
     let mut out = EventsPage { events: vec![], errors: HashMap::new() };
     for a in accounts {
+        // Read last: one may have been added while Google was answering.
         if a == mycal::ACCOUNT {
             match state.db.lock().map_err(|_| "database busy".to_string()).and_then(|db| sql(mycal::events(&db, from, to))) {
                 Ok(ev) => out.events.extend(ev),
@@ -441,12 +526,7 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
             }
             continue;
         }
-        let color = colors.get(a).cloned().unwrap_or_else(|| "#7c9cff".into());
-        let r = if mail::kind_of(state, a) == "imap" {
-            mail::events(state, a, &color, from, to).await
-        } else {
-            calendar::events(state, a, &color, holidays, from, to).await
-        };
+        let Some(r) = answers.next() else { continue };
         match r {
             Ok(ev) => out.events.extend(ev),
             Err(e) => {
@@ -536,8 +616,8 @@ pub fn calendar_upcoming(state: State<AppState>) -> Vec<calendar::Event> {
 
 /// Put the user's own events straight into the notch's cache, so a new or
 /// changed event shows on the notch (and alerts) without waiting for the
-/// next background refresh.
-fn refresh_my_events_cache(state: &AppState) {
+/// next background refresh, and is there from the start without a network.
+pub fn refresh_my_events_cache(state: &AppState) {
     if setting(state, "calendar.hidden").is_some_and(|h| serde_json::from_str::<Vec<String>>(&h).is_ok_and(|v| v.iter().any(|x| x == mycal::ACCOUNT))) {
         return;
     }
@@ -913,15 +993,32 @@ pub async fn media_control(action: String) -> R<()> {
 
 // --------------------------------------------------------------- screentime
 
+/// Write what the screen-time loop has counted since its last write.
+/// (Always the database's lock first, then this one.)
+fn write_held(db: &rusqlite::Connection) {
+    if let Ok(mut held) = screentime::HELD.lock() {
+        let _ = held.write(db);
+    }
+}
+
+pub fn write_screentime(state: &AppState) {
+    if let Ok(db) = state.db.lock() {
+        write_held(&db);
+    }
+}
+
 #[tauri::command]
 pub fn screentime_week(state: State<AppState>, day: String) -> R<Vec<screentime::DayTotal>> {
     let db = state.db.lock().map_err(|_| "database busy")?;
+    write_held(&db);
     sql(screentime::days(&db, &day, 7))
 }
 
 #[tauri::command]
 pub fn screentime_clear(state: State<AppState>) -> R<()> {
     let db = state.db.lock().map_err(|_| "database busy")?;
+    // What is still waiting goes too, or it would come back.
+    write_held(&db);
     sql(screentime::clear(&db))
 }
 
@@ -935,6 +1032,7 @@ pub struct AppTimePretty {
 #[tauri::command]
 pub fn screentime_day(state: State<AppState>, day: String) -> R<Vec<AppTimePretty>> {
     let db = state.db.lock().map_err(|_| "database busy")?;
+    write_held(&db);
     Ok(sql(screentime::day(&db, &day))?
         .into_iter()
         .map(|a| AppTimePretty { name: screentime::pretty(&a.app), app: a.app, seconds: a.seconds })
@@ -1537,6 +1635,29 @@ pub async fn fx_rates(state: State<'_, AppState>) -> R<Option<fx::Rates>> {
 #[cfg(test)]
 mod cal_status_tests {
     use super::*;
+
+    /// What the notch is told at the start, before any calendar has answered.
+    #[test]
+    fn own_events_show_before_anything_answers() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&conn).unwrap();
+        let state = AppState {
+            db: std::sync::Mutex::new(conn),
+            data_dir: std::env::temp_dir(),
+            http: reqwest::Client::new(),
+            tokens: Default::default(),
+            timers: Default::default(),
+            media: Default::default(),
+            cache: Default::default(),
+        };
+        let soon = chrono::Utc::now().timestamp() + 3600;
+        let event = serde_json::json!({ "id": 0, "title": "Dentist", "start": soon, "end": soon + 1800, "all_day": false });
+        mycal::save(&state.db.lock().unwrap(), serde_json::from_value(event).unwrap()).unwrap();
+        refresh_my_events_cache(&state);
+        let c = state.cache.lock().unwrap();
+        assert_eq!(c.events.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Dentist"]);
+        assert_eq!(c.cal_status.refreshed_at, 0, "no calendar has answered yet");
+    }
 
     fn ev(account: &str, id: &str, start: i64) -> calendar::Event {
         calendar::Event {

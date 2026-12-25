@@ -4,6 +4,7 @@ import { CalendarPlus, ChevronLeft, ChevronRight, ExternalLink, MapPin, Pencil, 
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { api, errText, MY_EVENTS, type Account, type CalEvent, type EventsPage, type MyEvent } from "../lib/api";
 import { addDays, dayMonthShort, mondayOf, relative, startOfDay, time, wallHours, weekDays, weekdayShort } from "../lib/format";
+import { dateText } from "../lib/intl";
 import { useAsync, useCached, useEvent, useJsonSetting, useNow } from "../lib/hooks";
 import { calendarShortcut } from "../lib/calendar-shortcuts";
 import { eventDescriptionText, isWebUrl, meetingUrl } from "../lib/links";
@@ -270,7 +271,7 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
           <div className="hours" aria-hidden>
             {Array.from({ length: 24 }, (_, h) => (
               <span key={h} style={{ top: h * HOUR_PX }}>
-                {h === 0 ? "" : new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: "numeric" })}
+                {h === 0 ? "" : dateText(new Date(2000, 0, 1, h), undefined, { hour: "numeric" })}
               </span>
             ))}
           </div>

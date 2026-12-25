@@ -63,6 +63,7 @@ pub struct Cache {
     pub weather: Option<system::weather::Weather>,
     pub events: Vec<google::calendar::Event>,
     pub cal_status: commands::CalStatus,
+    pub mail: mail::kept::Kept,
 }
 
 pub struct AppState {
@@ -483,9 +484,12 @@ pub fn run() {
             commands::clipboard_app_password,
             commands::clipboard_calendar_link,
             commands::mail_list,
+            commands::mail_last,
             commands::mail_get,
             commands::mail_modify,
             commands::mail_unread,
+            commands::mail_open,
+            commands::mail_ahead,
             commands::calendar_events,
             commands::calendar_upcoming,
             commands::calendar_status,
@@ -615,6 +619,12 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = _event {
             show_main(_app);
+        }
+        // Quit, or restart from another thread (an update).
+        if let tauri::RunEvent::Exit = _event {
+            if let Some(state) = _app.try_state::<AppState>() {
+                commands::write_screentime(&state);
+            }
         }
     });
 }
