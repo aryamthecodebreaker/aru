@@ -18,7 +18,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { canDraw, useEmoji } from "../../lib/emoji";
 import { api, errText, type Clip, type Converted, type FontInfo } from "../../lib/api";
 import { fontCss, fontDetail, fontStyle } from "../../lib/font";
@@ -57,15 +57,31 @@ export function ClipboardPanel({ go }: PanelProps) {
   const { copied, copy: copyText, error: copyError } = useCopyFeedback();
   const now = useNow(30_000);
   const needle = q.trim().toLowerCase();
-  const items = (list.data ?? []).filter((c) => {
-    if (kind === "links" && !isUrl(c.text)) return false;
-    if (kind === "text" && isUrl(c.text)) return false;
-    return !needle || c.text.toLowerCase().includes(needle);
-  });
+  // Kept between redraws: the open board is drawn again every 2 s.
+  const items = useMemo(
+    () =>
+      (list.data ?? []).filter((c) => {
+        if (kind === "links" && !isUrl(c.text)) return false;
+        if (kind === "text" && isUrl(c.text)) return false;
+        return !needle || c.text.toLowerCase().includes(needle);
+      }),
+    [list.data, kind, needle],
+  );
   const copy = async (c: Clip, text = c.text) => {
     setErr(null);
     if (await copyText(text)) setCopiedId(c.id);
   };
+  const latest = useRef<ClipAct>(() => {});
+  latest.current = (what, c) => {
+    if (what === "copy") return void copy(c);
+    if (what === "clean") return void api.clipClean(c.text).then((clean) => (clean ? copy(c, clean) : setErr("Nothing to clean in that link.")));
+    if (what === "pin") return void api.clipPin(c.id, !c.pinned).then(list.reload).catch((e) => setErr(errText(e)));
+    if (what === "delete") return void api.clipDelete(c.id).then(list.reload).catch((e) => setErr(errText(e)));
+    pasteSource.set(c.text);
+    openTool.set("paste-as");
+    go("tools");
+  };
+  const act = useCallback<ClipAct>((what, c) => latest.current(what, c), []);
 
   return (
     <div className="clipp">
@@ -92,53 +108,9 @@ export function ClipboardPanel({ go }: PanelProps) {
         <p className="muted" role="status">{list.data.length ? "No copies match. Try another search or filter." : "Clipboard history is empty."}</p>
       )}
       <ul className="list clip-list">
-        {items.map((c) => {
-          const m = textMeta(c.text);
-          const link = isUrl(c.text);
-          return (
-            <li key={c.id} className="clip">
-              <button className="clip-body" onClick={() => void copy(c)} title="Copy again">
-                {COLOUR.test(c.text.trim()) && <span className="clip-swatch" style={{ background: c.text.trim() }} aria-hidden />}
-                <span className={`clip-text ${link ? "link" : ""}`}>{c.text.slice(0, 400)}</span>
-                <span className="faint clip-meta" title={link ? "Link" : `${plural(m.words, "word")} · ${plural(m.chars, "char")}`}>
-                  {copied != null && copiedId === c.id ? <span className="amber">Copied</span> : relative(c.at * 1000, now)}
-                </span>
-              </button>
-              <div className="clip-actions">
-                {link && (
-                  <button
-                    className="icon-btn"
-                    aria-label="Copy without tracking"
-                    title="Copy without tracking"
-                    onClick={() =>
-                      void api.clipClean(c.text).then((clean) => (clean ? copy(c, clean) : setErr("Nothing to clean in that link.")))
-                    }
-                  >
-                    <Wand2 />
-                  </button>
-                )}
-                <button
-                  className="icon-btn"
-                  aria-label="Paste as…"
-                  title="Paste as plain text, JSON, another case…"
-                  onClick={() => {
-                    pasteSource.set(c.text);
-                    openTool.set("paste-as");
-                    go("tools");
-                  }}
-                >
-                  <ClipboardType />
-                </button>
-                <button className="icon-btn" aria-label={c.pinned ? "Unpin" : "Pin"} title={c.pinned ? "Unpin" : "Pin"} onClick={() => void api.clipPin(c.id, !c.pinned).then(list.reload).catch((e) => setErr(errText(e)))}>
-                  {c.pinned ? <PinOff /> : <Pin />}
-                </button>
-                <button className="icon-btn" aria-label="Delete" title="Delete" onClick={() => void api.clipDelete(c.id).then(list.reload).catch((e) => setErr(errText(e)))}>
-                  <Trash2 />
-                </button>
-              </div>
-            </li>
-          );
-        })}
+        {items.map((c) => (
+          <ClipRow key={c.id} c={c} when={copied != null && copiedId === c.id ? null : relative(c.at * 1000, now)} act={act} />
+        ))}
       </ul>
       <div className="row clip-foot">
         <span className="faint grow">Kept only on this computer. Passwords you copy can be saved too: pause first, or delete them. Clearing keeps pinned items.</span>
@@ -149,6 +121,55 @@ export function ClipboardPanel({ go }: PanelProps) {
     </div>
   );
 }
+
+type ClipAct = (what: "copy" | "clean" | "paste-as" | "pin" | "delete", c: Clip) => void;
+
+/** One copy. A long one takes a while to draw and count, so it's drawn again
+ *  only when it says something else. `when` is null just after copying it. */
+const ClipRow = memo(
+  function ClipRow({ c, when, act }: { c: Clip; when: string | null; act: ClipAct }) {
+    const meta = useRef<HTMLSpanElement>(null);
+    const link = isUrl(c.text);
+    // The words are counted when the row is pointed at or focused. Set on the
+    // element itself: Aru's tooltip reads the title in this same event.
+    const counted = useRef<string | null>(null);
+    const count = () => {
+      if (!meta.current || counted.current === c.text) return;
+      counted.current = c.text;
+      const m = link ? null : textMeta(c.text);
+      meta.current.title = m ? `${plural(m.words, "word")} · ${plural(m.chars, "char")}` : "Link";
+    };
+    return (
+      <li className="clip">
+        <button className="clip-body" onClick={() => act("copy", c)} onFocus={count} title="Copy again">
+          {COLOUR.test(c.text.trim()) && <span className="clip-swatch" style={{ background: c.text.trim() }} aria-hidden />}
+          <span className={`clip-text ${link ? "link" : ""}`}>{c.text.slice(0, 400)}</span>
+          <span className="faint clip-meta" ref={meta} onPointerEnter={count}>
+            {when ?? <span className="amber">Copied</span>}
+          </span>
+        </button>
+        <div className="clip-actions">
+          {link && (
+            <button className="icon-btn" aria-label="Copy without tracking" title="Copy without tracking" onClick={() => act("clean", c)}>
+              <Wand2 />
+            </button>
+          )}
+          <button className="icon-btn" aria-label="Paste as…" title="Paste as plain text, JSON, another case…" onClick={() => act("paste-as", c)}>
+            <ClipboardType />
+          </button>
+          <button className="icon-btn" aria-label={c.pinned ? "Unpin" : "Pin"} title={c.pinned ? "Unpin" : "Pin"} onClick={() => act("pin", c)}>
+            {c.pinned ? <PinOff /> : <Pin />}
+          </button>
+          <button className="icon-btn" aria-label="Delete" title="Delete" onClick={() => act("delete", c)}>
+            <Trash2 />
+          </button>
+        </div>
+      </li>
+    );
+  },
+  // Each reload brings new objects for the same copies.
+  (a, b) => a.when === b.when && a.c.id === b.c.id && a.c.pinned === b.c.pinned && a.c.text === b.c.text && a.act === b.act,
+);
 
 // -------------------------------------------------------------------- shelf
 

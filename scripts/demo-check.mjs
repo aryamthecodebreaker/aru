@@ -542,6 +542,46 @@ await scenario("write-undo", "w=notch", async (page) => {
   return (await pad.inputValue()) === before ? "" : "Undo didn't bring the scratchpad back";
 });
 
+// Reading the Clipboard panel must not cost more the more you copied: words are
+// counted for the copy you point at, not for all of them each time, and the
+// copies aren't gone through again with every machine reading.
+await scenario("clipboard-counts-one", "w=notch", async (page) => {
+  await page.evaluate(() => {
+    window.__n = { counted: 0, looked: 0 };
+    const S = Intl.Segmenter;
+    Intl.Segmenter = class extends S {
+      constructor(...a) {
+        super(...a);
+        window.__n.counted++;
+      }
+    };
+    const trim = String.prototype.trim;
+    String.prototype.trim = function () {
+      if (String(this).startsWith("Does Tuesday")) window.__n.looked++;
+      return trim.call(this);
+    };
+  });
+  await openBoard(page, "Clipboard");
+  await page.getByLabel("Search clipboard").fill("e");
+  if (await page.evaluate(() => window.__n.counted)) return `opening and searching counted the words of ${await page.evaluate(() => window.__n.counted)} copies`;
+  // The Text filter looks at every copy each time the panel is drawn.
+  await page.getByRole("button", { name: "Text", exact: true }).click();
+  await page.evaluate(() => (window.__n.looked = 0));
+  await page.clock.runFor(20_000);
+  const looked = await page.evaluate(() => window.__n.looked);
+  if (looked > 5) return `redrawn with the machine readings: ${looked} looks at one copy in 20 s`;
+  const row = page.locator(".clip").first();
+  await row.locator(".clip-meta").hover();
+  await page.clock.runFor(1000);
+  const tip = await page.locator(".tip").innerText();
+  if (!/^\d+ words? · \d+ chars?$/.test(tip)) return `the tooltip says "${tip}"`;
+  await page.mouse.move(5, 700);
+  if ((await row.locator(".clip-meta").getAttribute("title")) !== tip) return "the title was lost";
+  await page.locator(".clip-body").nth(1).focus();
+  if (!(await page.locator(".clip-meta").nth(1).getAttribute("title"))) return "no word count for a copy reached with the keyboard";
+  return "";
+});
+
 await scenario("system-delete-in-search", "w=notch", async (page) => {
   await openBoard(page, "System");
   await page.locator("button.tm-row", { hasText: "Browser" }).first().click();
