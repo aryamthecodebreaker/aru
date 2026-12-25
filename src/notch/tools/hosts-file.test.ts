@@ -84,4 +84,4 @@ it("draws a huge list a page at a time, and still finds, adds and saves everythi
     host.remove();
     vi.unstubAllGlobals();
   }
-});
+}, 20_000); // hundreds of rows drawn several times: 6 s on a busy Mac
