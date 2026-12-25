@@ -2,6 +2,8 @@
 //! agent alerts (fast local polls on threads) and Google sync (async).
 
 use std::collections::HashSet;
+use std::future::Future;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -289,86 +291,162 @@ pub fn start(app: &AppHandle) {
         });
     }
 
-    // Google and other accounts: unread counts and upcoming events (2 min),
-    // meeting alerts (20 s), money sync (20 min) with "money received" alerts.
-    // Each is its own loop, so a mail server that never answers can't hold up
-    // the calendar or an alert; a loop never overlaps itself.
-    let alerted: Arc<Mutex<HashSet<String>>> = Arc::default();
-    // The user's own events need no network: there before the notch first asks.
-    commands::refresh_my_events_cache(&app.state::<AppState>());
-    // The notch says when the computer is back online (data.tsx).
-    let (back, online) = tokio::sync::watch::channel(());
-    app.listen("net:online", move |_| {
-        let _ = back.send(());
-    });
+    // Google: unread counts + upcoming events (2 min), meeting alerts (20 s),
+    // money sync (20 min) with "money received" alerts.
     {
-        let app = app.clone();
-        tauri::async_runtime::spawn(keep_up("mail", SYNC_EVERY, online.clone(), move || mail_round(app.clone())));
-    }
-    {
-        let (app, alerted) = (app.clone(), alerted.clone());
-        tauri::async_runtime::spawn(keep_up("calendar", SYNC_EVERY, online.clone(), move || calendar_round(app.clone(), alerted.clone())));
-    }
-    {
-        let (app, alerted) = (app.clone(), alerted.clone());
-        let mut tick: u64 = 0;
-        tauri::async_runtime::spawn(keep_up("money", TICK, online.clone(), move || {
-            tick += 1;
-            money_round(app.clone(), tick - 1, alerted.clone())
-        }));
-    }
-    {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            // After the notch has loaded, or an alert would go nowhere.
-            tokio::time::sleep(Duration::from_secs(8)).await;
-            keep_up("meeting alerts", TICK, online, move || meeting_alerts(app.clone(), alerted.clone())).await;
+        // The user's own events need no network: there before the notch first asks.
+        commands::refresh_my_events_cache(&app.state::<AppState>());
+        // The notch says when the computer is back online (data.tsx).
+        let online: Arc<AtomicU64> = Arc::default();
+        let heard = online.clone();
+        app.listen("net:online", move |_| {
+            heard.fetch_add(1, Ordering::Relaxed);
         });
+        let alerted: Arc<Mutex<HashSet<String>>> = Arc::default();
+        let (a, al) = (app.clone(), alerted.clone());
+        let mail = Job::new("mail and money", move |t| mail_and_money(a.clone(), t, al.clone()));
+        let (a, al) = (app.clone(), alerted.clone());
+        let calendar = Job::new("calendar", move |t| calendar_turn(a.clone(), t, al.clone()));
+        let app = app.clone();
+        tauri::async_runtime::spawn(google_loop(mail, calendar, online, move || meeting_alerts(app.clone(), alerted.clone())));
     }
 }
 
-const SYNC_EVERY: Duration = Duration::from_secs(120);
 const TICK: Duration = Duration::from_secs(20);
+/// Pauses before asking again when a round first finds no network. After
+/// these it is one round per normal wait (2 min) again.
+const QUICK: [u64; 4] = [2, 5, 10, 20];
+/// The most rounds a job may add in an hour, on a line that comes and goes.
+const EARLY_PER_HOUR: usize = 20;
 
-/// How long to wait after `fails` rounds in a row found no network: 2, 5, 10,
-/// 20, 40... seconds, never longer than the normal wait. Offline for hours is
-/// then one try per normal wait.
-fn retry_wait(fails: u32, every: Duration) -> Duration {
-    let secs = match fails {
-        0 => return every,
-        1 => 2,
-        2 => 5,
-        n => 10 << (n - 3).min(16),
-    };
-    Duration::from_secs(secs).min(every)
+/// Every 20 s: start mail (then money) and the calendars if they aren't still
+/// busy, then look for meetings to alert about. A mail server that never
+/// answers holds up neither the calendars nor an alert.
+async fn google_loop<M, C, A>(mut mail: Job<M>, mut calendar: Job<C>, online: Arc<AtomicU64>, alerts: impl Fn() -> A)
+where
+    M: Future<Output = Round> + Send + 'static,
+    C: Future<Output = Round> + Send + 'static,
+    A: Future<Output = ()> + Send + 'static,
+{
+    let mut first = true;
+    loop {
+        let heard = online.load(Ordering::Relaxed);
+        mail.tick(heard).await;
+        calendar.tick(heard).await;
+        if std::mem::take(&mut first) {
+            // Until the notch has loaded, an alert would go nowhere.
+            tokio::time::sleep(Duration::from_secs(8)).await;
+        } else {
+            // Normally the calendars answer at once, and alerts go by what they say now.
+            calendar.settle(Duration::from_secs(5)).await;
+        }
+        if tokio::spawn(alerts()).await.is_err() {
+            crate::life::log("meeting alerts failed; continuing");
+        }
+        tokio::time::sleep(TICK).await;
+    }
 }
 
-/// Runs `round` for as long as Aru runs, `every` apart, and sooner after one
-/// that found no network (it answers false). Each round is its own task, so a
+/// What a job does this tick. `ask`: its two minutes are up. `quick`: how many
+/// times it may ask again soon if there is no network.
+#[derive(Clone, Copy)]
+struct Turn {
+    tick: u64,
+    ask: bool,
+    quick: usize,
+}
+
+/// How a turn went: was there no network (None: it didn't ask), and how many
+/// extra times it asked.
+struct Round {
+    offline: Option<bool>,
+    early: usize,
+}
+
+/// Work started from the tick, one at a time. Each turn is its own task, so a
 /// panic in one (a malformed email, an odd calendar) is logged and the loop
 /// carries on, like the thread loops above.
-async fn keep_up<F>(name: &'static str, every: Duration, mut online: tokio::sync::watch::Receiver<()>, mut round: impl FnMut() -> F)
-where
-    F: std::future::Future<Output = bool> + Send + 'static,
-{
-    let mut fails = 0;
-    loop {
-        online.mark_unchanged();
-        let ok = tauri::async_runtime::spawn(round()).await.unwrap_or_else(|_| {
-            crate::life::log(&format!("{name} background round failed; continuing"));
-            true
-        });
-        fails = if ok { 0 } else { fails + 1 };
-        let wait = tokio::time::sleep(retry_wait(fails, every));
-        if ok {
-            wait.await;
-            continue;
-        }
-        tokio::select! {
-            _ = wait => {}
-            Ok(()) = online.changed() => fails = 0,
+struct Job<F> {
+    name: &'static str,
+    start: Box<dyn Fn(Turn) -> F + Send>,
+    running: Option<tokio::task::JoinHandle<Round>>,
+    tick: u64,
+    offline: bool,
+    heard: u64,
+    early: Vec<tokio::time::Instant>,
+}
+
+impl<F: Future<Output = Round> + Send + 'static> Job<F> {
+    fn new(name: &'static str, start: impl Fn(Turn) -> F + Send + 'static) -> Self {
+        Job { name, start: Box::new(start), running: None, tick: 0, offline: false, heard: 0, early: vec![] }
+    }
+
+    /// Give a running turn this long to end, and note how it went.
+    async fn settle(&mut self, wait: Duration) {
+        let Some(running) = &mut self.running else { return };
+        let Ok(done) = tokio::time::timeout(wait, running).await else { return };
+        self.running = None;
+        match done {
+            Ok(r) => {
+                self.offline = r.offline.unwrap_or(self.offline);
+                self.early.extend(std::iter::repeat_n(tokio::time::Instant::now(), r.early));
+            }
+            Err(_) => {
+                self.offline = false;
+                crate::life::log(&format!("{} background turn failed; continuing", self.name));
+            }
         }
     }
+
+    /// Start the next turn, unless the last one is still going.
+    /// `heard`: how often the computer has come back online.
+    async fn tick(&mut self, heard: u64) {
+        self.settle(Duration::ZERO).await;
+        if self.running.is_some() {
+            return;
+        }
+        self.early.retain(|t| t.elapsed() < Duration::from_secs(3600));
+        let left = EARLY_PER_HOUR.saturating_sub(self.early.len());
+        let due = self.tick.is_multiple_of(6);
+        let early = !due && self.offline && heard != self.heard && left > 0;
+        if early {
+            self.early.push(tokio::time::Instant::now());
+        }
+        let ask = due || early;
+        if ask {
+            self.heard = heard;
+        }
+        let quick = if self.offline { 0 } else { left.min(QUICK.len()) };
+        self.running = Some(tokio::spawn((self.start)(Turn { tick: self.tick, ask, quick })));
+        self.tick += 1;
+    }
+}
+
+/// Runs `round` if it's time, and a few more times soon after while there is
+/// no network (it answers false).
+async fn ask<F: Future<Output = bool>>(turn: Turn, round: impl Fn() -> F) -> Round {
+    let mut early = 0;
+    if !turn.ask {
+        return Round { offline: None, early };
+    }
+    loop {
+        let offline = !round().await;
+        if !offline || early >= turn.quick {
+            return Round { offline: Some(offline), early };
+        }
+        tokio::time::sleep(Duration::from_secs(QUICK[early])).await;
+        early += 1;
+    }
+}
+
+async fn mail_and_money(app: AppHandle, turn: Turn, alerted: Arc<Mutex<HashSet<String>>>) -> Round {
+    let round = ask(turn, || mail_round(app.clone())).await;
+    money_round(app, turn.tick, alerted).await;
+    round
+}
+
+async fn calendar_turn(app: AppHandle, turn: Turn, alerted: Arc<Mutex<HashSet<String>>>) -> Round {
+    ask(turn, || calendar_round(app.clone(), alerted.clone())).await
 }
 
 /// True when none of the `asked` accounts answered because there is no network
@@ -437,7 +515,7 @@ async fn calendar_round(app: AppHandle, alerted: Arc<Mutex<HashSet<String>>>) ->
     answered
 }
 
-async fn money_round(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<String>>>) -> bool {
+async fn money_round(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<String>>>) {
     let st = app.state::<AppState>();
     let accounts = commands::list_accounts(&st).unwrap_or_default();
     // A newly added account is read right away instead of within 20 minutes
@@ -462,10 +540,9 @@ async fn money_round(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
             }
         }
     }
-    true
 }
 
-async fn meeting_alerts(app: AppHandle, alerted: Arc<Mutex<HashSet<String>>>) -> bool {
+async fn meeting_alerts(app: AppHandle, alerted: Arc<Mutex<HashSet<String>>>) {
     let st = app.state::<AppState>();
     let lead: i64 = setting(&app, "meeting.minutes").and_then(|s| s.parse().ok()).unwrap_or(5);
     let now = chrono::Utc::now().timestamp();
@@ -487,23 +564,11 @@ async fn meeting_alerts(app: AppHandle, alerted: Arc<Mutex<HashSet<String>>>) ->
             alert(&app, "meeting", e.title.clone(), format!("Starts in {mins} min"), None);
         }
     }
-    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    #[test]
-    fn a_start_without_network_is_made_up_for_quickly_and_costs_little() {
-        let mut waits = (1..).map(|n| retry_wait(n, SYNC_EVERY).as_secs());
-        assert_eq!(waits.by_ref().take(7).collect::<Vec<_>>(), [2, 5, 10, 20, 40, 80, 120]);
-        // Six hours offline: the six early tries, then one per normal wait.
-        assert!(waits.take(200).all(|w| w == 120));
-        assert_eq!(retry_wait(u32::MAX, SYNC_EVERY), SYNC_EVERY);
-        assert_eq!(retry_wait(0, SYNC_EVERY), SYNC_EVERY);
-    }
 
     #[test]
     fn only_a_missing_network_is_retried_early() {
@@ -517,45 +582,109 @@ mod tests {
         assert!(!no_network(0, &[]));
     }
 
-    /// One loop stuck on a silent server leaves the others running, and never
-    /// starts a second round of its own; coming back online ends a wait.
-    #[tokio::test]
-    async fn a_stuck_round_holds_up_nobody_else() {
-        let (back, online) = tokio::sync::watch::channel(());
-        let count = || Arc::new(AtomicUsize::new(0));
-        let (stuck, free, offline) = (count(), count(), count());
-        let (s, f, o) = (stuck.clone(), free.clone(), offline.clone());
-        let loops = [
-            tokio::spawn(keep_up("stuck", Duration::from_millis(5), online.clone(), move || {
-                s.fetch_add(1, Ordering::SeqCst);
-                std::future::pending()
-            })),
-            tokio::spawn(keep_up("free", Duration::from_millis(5), online.clone(), move || {
-                f.fetch_add(1, Ordering::SeqCst);
-                std::future::ready(true)
-            })),
-            tokio::spawn(keep_up("offline", SYNC_EVERY, online, move || {
-                o.fetch_add(1, Ordering::SeqCst);
-                std::future::ready(false)
-            })),
-        ];
-        let wait_for = async |n: &AtomicUsize, at_least| {
-            let seen = async {
-                while n.load(Ordering::SeqCst) < at_least {
-                    tokio::time::sleep(Duration::from_millis(2)).await;
+    const HOUR: u64 = 3600;
+    type Log = Arc<Mutex<Vec<u64>>>;
+
+    /// Runs the real loop on a simulated clock. `up(s)`: is there a network
+    /// in second `s`; an answer or refusal takes `slow` seconds. Returns when
+    /// mail and the calendars were asked, and when alerts were looked for.
+    async fn simulate(secs: u64, slow: u64, up: fn(u64) -> bool, online_every: Option<u64>) -> (Vec<u64>, Vec<u64>, Vec<u64>) {
+        let t0 = tokio::time::Instant::now();
+        let logs: [Log; 3] = Default::default();
+        let job = |name, log: &Log| {
+            let (log, busy) = (log.clone(), Arc::new(AtomicU64::new(0)));
+            Job::new(name, move |t| {
+                let (log, busy) = (log.clone(), busy.clone());
+                async move {
+                    assert_eq!(busy.fetch_add(1, Ordering::SeqCst), 0, "two {name} turns at once");
+                    let round = ask(t, || async {
+                        log.lock().unwrap().push(t0.elapsed().as_secs());
+                        tokio::time::sleep(Duration::from_secs(slow)).await;
+                        up(t0.elapsed().as_secs())
+                    })
+                    .await;
+                    busy.fetch_sub(1, Ordering::SeqCst);
+                    round
                 }
-            };
-            tokio::time::timeout(Duration::from_secs(30), seen).await.expect("the round never ran");
+            })
         };
-        wait_for(&free, 5).await;
-        wait_for(&offline, 1).await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert_eq!((stuck.load(Ordering::SeqCst), offline.load(Ordering::SeqCst)), (1, 1));
-        back.send(()).unwrap();
-        let asked = Instant::now();
-        wait_for(&offline, 2).await;
-        assert!(asked.elapsed() < Duration::from_millis(1500), "waited out the pause instead");
-        loops.iter().for_each(|l| l.abort());
+        let online: Arc<AtomicU64> = Arc::default();
+        let looked = logs[2].clone();
+        let main = tokio::spawn(google_loop(job("mail", &logs[0]), job("calendar", &logs[1]), online.clone(), move || {
+            looked.lock().unwrap().push(t0.elapsed().as_secs());
+            std::future::ready(())
+        }));
+        if let Some(every) = online_every {
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(every)).await;
+                    online.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+        tokio::time::sleep(Duration::from_secs(secs)).await;
+        assert!(!main.is_finished());
+        main.abort();
+        let [m, c, a] = logs.map(|l| l.lock().unwrap().clone());
+        (m, c, a)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_network_that_comes_late_is_noticed_in_seconds() {
+        let (mail, cal, _) = simulate(100, 0, |s| s >= 5, None).await;
+        assert_eq!((mail, cal), (vec![0, 2, 7], vec![0, 2, 7]));
+        // Later than the quick tries: the next tick after "online".
+        let (mail, ..) = simulate(110, 0, |s| s >= 50, Some(50)).await;
+        assert!(mail.len() == 6 && (50..=70).contains(mail.last().unwrap()), "{mail:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bad_line_costs_at_most_twenty_more_rounds_an_hour() {
+        let normal = simulate(6 * HOUR, 0, |_| true, Some(30)).await.0.len();
+        assert_eq!(normal, 180);
+        // Offline for six hours: only the first four extra.
+        assert!(simulate(6 * HOUR, 0, |_| false, None).await.0.len() <= normal + 4);
+        // Coming and going, with every round failing, or every other minute.
+        for up in [|_| false, |s| s / 60 % 2 == 0, |s| s / 150 % 2 == 0] {
+            let (mail, cal, _) = simulate(6 * HOUR, 0, up, Some(30)).await;
+            for asked in [mail, cal] {
+                let busiest = asked.iter().map(|t| asked.iter().filter(|x| (*t..*t + HOUR).contains(*x)).count()).max().unwrap();
+                assert!(busiest <= 30 + EARLY_PER_HOUR + 1, "{busiest} in an hour");
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_network_holds_up_no_alert() {
+        // Each round waits out 75 s; simulate() fails if two ever overlap.
+        let (mail, _, alerts) = simulate(HOUR, 75, |_| false, Some(30)).await;
+        assert!(mail.len() < 40, "{}", mail.len());
+        assert!(alerts[0] <= 8 && alerts.windows(2).all(|w| w[1] - w[0] <= 28), "{alerts:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_panic_in_one_stops_nobody() {
+        let count: [Arc<AtomicU64>; 3] = Default::default();
+        let [m, c, a] = count.clone();
+        let mail = Job::new("mail", move |t| {
+            m.fetch_add(1, Ordering::SeqCst);
+            async move {
+                assert!(t.tick % 2 == 1, "a malformed email");
+                Round { offline: None, early: 0 }
+            }
+        });
+        let calendar = Job::new("calendar", move |_| {
+            c.fetch_add(1, Ordering::SeqCst);
+            std::future::pending()
+        });
+        let main = tokio::spawn(google_loop(mail, calendar, Arc::default(), move || {
+            let n = a.fetch_add(1, Ordering::SeqCst);
+            async move { assert!(n % 2 == 1, "an odd event") }
+        }));
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        main.abort();
+        let [m, c, a] = count.map(|n| n.load(Ordering::SeqCst));
+        assert!(m > 20 && c == 1 && a > 20, "{m} {c} {a}");
     }
 
     #[test]

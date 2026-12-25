@@ -157,7 +157,7 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
     // Back online: ask again now for what failed, here and in Rust (mail and
     // calendar). A moment later, as the network is rarely ready at once and
     // often drops again first, and not every Aru in an office together. A line
-    // that comes and goes counts once a minute.
+    // that comes and goes counts once per 30 seconds.
     let soon: number | undefined;
     let last = 0;
     const online = () => {
@@ -166,7 +166,7 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
         last = Date.now();
         weatherKeeper.online();
         void emit("net:online").catch(() => {});
-      }, Math.max(500 + Math.random() * 1000, Math.min(last + 60_000 - Date.now(), 60_000)));
+      }, Math.max(500 + Math.random() * 1000, Math.min(last + 30_000 - Date.now(), 30_000)));
     };
     window.addEventListener("online", online);
     return () => {

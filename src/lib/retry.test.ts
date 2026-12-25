@@ -59,6 +59,20 @@ it("coming back online asks once, only after a failure, never twice at a time", 
   k.stop();
 });
 
+it("a line that comes and goes costs at most 20 extra tries an hour", async () => {
+  const at: number[] = [];
+  const k = keepFresh(() => (at.push(Date.now()), Promise.reject("offline")), EVERY);
+  k.run();
+  for (let s = 0; s < 4 * 3600; s += 30) {
+    await vi.advanceTimersByTimeAsync(30_000);
+    k.online();
+  }
+  const busiest = Math.max(...at.map((t) => at.filter((x) => x >= t && x < t + 3600_000).length));
+  expect(busiest).toBeLessThanOrEqual(22);
+  expect(busiest).toBeGreaterThan(15);
+  k.stop();
+});
+
 it("a forced run replaces the one in flight", async () => {
   const answers: ((ok: boolean) => void)[] = [];
   const job = vi.fn((_force: boolean) => new Promise<void>((yes, no) => answers.push((ok) => (ok ? yes() : no("offline")))));
