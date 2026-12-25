@@ -411,6 +411,8 @@ def leaks(rounds):
     check()
     if grew > 40:
         fail(f"{line}: it keeps growing")
+    if marks[-1] > 550:  # about 400 with the web pages painted on the processor, 700 through OpenGL without a graphics card
+        fail(f"{line}: too much for a notch")
     print(f"PASS  {line}")
 
 
