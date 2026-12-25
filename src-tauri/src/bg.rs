@@ -519,7 +519,6 @@ async fn calendar_round(app: AppHandle, alerted: Arc<Mutex<HashSet<String>>>) ->
 
 async fn money_round(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<String>>>) {
     let st = app.state::<AppState>();
-    let accounts = commands::list_accounts(&st).unwrap_or_default();
     // A newly added account is read right away instead of within 20 minutes
     // (once: a failed first read waits for the next round).
     let first_read = commands::money_accounts(&st)
