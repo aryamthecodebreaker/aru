@@ -11,6 +11,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - **GNOME:** the notch hangs below the top bar, the board closes when you leave it, and the command bar uses Ctrl+Alt+Space, because Alt+Space is GNOME's window menu.
 - **Linux: typing goes where you expect**, in the command bar on KDE and back in your app after it closes.
 - **Linux: links and apps opened from the AppImage** no longer inherit its libraries and settings.
+- **Linux: the AppImage starts on small installs** (Void, Debian, Fedora) that lack some system libraries.
 
 ## [0.3.31](docs/releases/v0.3.31.md)
 

@@ -255,7 +255,8 @@ jobs:
           exit $status
 
   # The same AppImage on other systems, with their newer libraries and the
-  # window managers people use there. See scripts/verify/desktops.sh.
+  # window managers people use there. See scripts/verify/desktops.sh. If Aru
+  # can't start for want of a library, tauri.linux.conf.json can add it.
   desktops:
     name: Use it on ${{ matrix.name }}
     needs: smoke
