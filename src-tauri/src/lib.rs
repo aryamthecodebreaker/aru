@@ -597,3 +597,6 @@ pub fn run() {
         }
     });
 }
+
+#[cfg(all(test, windows))]
+mod winbench;

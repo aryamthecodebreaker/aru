@@ -176,7 +176,7 @@ pub fn reload_hotkey() {
 pub use imp::{add_hotkey_handler, hotkey_manager};
 
 #[cfg(windows)]
-mod imp {
+pub mod imp {
     use super::*;
     use windows::core::{Interface, HSTRING, PWSTR};
     use windows::Win32::Foundation::{LPARAM, SIZE, WPARAM};
@@ -360,7 +360,7 @@ mod imp {
 /// macOS and Linux share the shortcut code (the global-hotkey crate: Carbon
 /// on a Mac, X11 key grabs on Linux); the app lists differ.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-mod imp {
+pub mod imp {
     use super::*;
     use global_hotkey::hotkey::{Code, HotKey, Modifiers};
     use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -607,7 +607,7 @@ mod linux_apps {
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-mod imp {
+pub mod imp {
     use super::*;
     pub fn list_apps() -> Vec<App> {
         Vec::new()

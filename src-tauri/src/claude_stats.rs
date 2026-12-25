@@ -178,7 +178,7 @@ pub fn index(db: &std::sync::Mutex<Connection>) {
     }
 }
 
-fn index_dir(db: &std::sync::Mutex<Connection>, dir: &Path) {
+pub fn index_dir(db: &std::sync::Mutex<Connection>, dir: &Path) {
     for (path, len) in recent_logs(dir) {
         let key = path.to_string_lossy().to_string();
         let (offset, last_id): (u64, Option<String>) = {

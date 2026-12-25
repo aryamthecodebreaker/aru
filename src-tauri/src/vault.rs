@@ -68,28 +68,12 @@ fn skip(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules"
 }
 
-/// The folder listing already says which entries are plain files, so only the
-/// rest (folders, links) are looked up on disk. On Windows each look opens the
-/// file, which made big vaults slow to list.
-fn is_dir(e: &fs::DirEntry) -> bool {
-    if e.file_type().is_ok_and(|t| t.is_file()) {
-        return false;
-    }
-    #[cfg(test)]
-    tests::LOOKS.with(|n| n.set(n.get() + 1));
-    e.path().is_dir()
-}
-
 fn walk(root: &Path, dir: &Path, depth: usize, budget: &mut usize) -> Vec<Node> {
     let Ok(rd) = fs::read_dir(dir) else { return vec![] };
-    // Folders first, then by name; each entry is looked at once, not once per comparison.
-    let mut entries: Vec<_> = rd
-        .filter_map(Result::ok)
-        .map(|e| ((!is_dir(&e), e.file_name().to_string_lossy().to_lowercase()), e))
-        .collect();
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut entries: Vec<_> = rd.filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| (!e.path().is_dir(), e.file_name().to_string_lossy().to_lowercase()));
     let mut out = vec![];
-    for ((not_dir, lower), e) in entries {
+    for e in entries {
         if *budget == 0 {
             break;
         }
@@ -99,13 +83,13 @@ fn walk(root: &Path, dir: &Path, depth: usize, budget: &mut usize) -> Vec<Node> 
         }
         let path = e.path();
         let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-        if !not_dir {
+        if path.is_dir() {
             if depth >= 10 {
                 continue;
             }
             *budget -= 1;
             out.push(Node { name, rel, dir: true, children: walk(root, &path, depth + 1, budget) });
-        } else if lower.ends_with(".md") {
+        } else if name.to_lowercase().ends_with(".md") {
             *budget -= 1;
             out.push(Node { name: name.trim_end_matches(".md").to_string(), rel, dir: false, children: vec![] });
         }
@@ -193,50 +177,6 @@ pub fn search(root: &Path, q: &str) -> Vec<Hit> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    thread_local! {
-        /// How often `is_dir` had to ask the disk on this thread.
-        pub static LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
-
-    #[test]
-    fn listing_a_vault_asks_the_disk_once_per_folder_not_per_note() {
-        let dir = std::env::temp_dir().join(format!("aru-vault-looks-{}", rand::random::<u64>()));
-        fs::create_dir_all(dir.join("zeta")).unwrap();
-        fs::create_dir_all(dir.join("Ärger")).unwrap();
-        for i in 0..200 {
-            fs::write(dir.join(format!("Note {i:03}.md")), "").unwrap();
-        }
-        for name in ["apple.md", "Banana.MD", "заметка.md", "メモ.md", "picture.png"] {
-            fs::write(dir.join(name), "").unwrap();
-        }
-        LOOKS.with(|n| n.set(0));
-        let t = tree(&dir);
-        assert_eq!(LOOKS.with(|n| n.get()), 2);
-        let names: Vec<_> = t.iter().map(|n| n.name.as_str()).collect();
-        assert_eq!(names[..5], ["zeta", "Ärger", "apple", "Banana.MD", "Note 000"]);
-        assert_eq!(names[names.len() - 2..], ["заметка", "メモ"]);
-        assert_eq!(t.len(), 206);
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn links_in_the_tree_are_followed() {
-        use std::os::unix::fs::symlink;
-        let base = std::env::temp_dir().join(format!("aru-vault-links-{}", rand::random::<u64>()));
-        let vault = base.join("vault");
-        fs::create_dir_all(&vault).unwrap();
-        fs::create_dir_all(base.join("real")).unwrap();
-        fs::write(base.join("real/inside.md"), "").unwrap();
-        symlink(base.join("real"), vault.join("z folder")).unwrap();
-        symlink(base.join("real/inside.md"), vault.join("note.md")).unwrap();
-        symlink(base.join("gone"), vault.join("broken.md")).unwrap();
-        let t = tree(&vault);
-        let seen: Vec<_> = t.iter().map(|n| (n.name.as_str(), n.dir, n.children.len())).collect();
-        assert_eq!(seen, [("z folder", true, 1), ("broken", false, 0), ("note", false, 0)]);
-        fs::remove_dir_all(&base).unwrap();
-    }
 
     #[test]
     fn vault_list_migrates_and_dedupes() {

@@ -1,0 +1,39 @@
+# THROWAWAY: measures Windows-only code. Never merge.
+name: win bench (throwaway)
+on:
+  push:
+    branches: [claude/project-thread-v775sd-scratch]
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: winbench-${{ hashFiles('src-tauri/Cargo.lock') }}-1
+      - run: mkdir -p dist && echo '<html></html>' > dist/index.html
+        shell: bash
+      - name: Build
+        run: cargo test --release --lib --no-run --manifest-path src-tauri/Cargo.toml
+      - name: Machine
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_Processor | Select Name,NumberOfLogicalProcessors | Format-List
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          Get-MpComputerStatus | Select RealTimeProtectionEnabled,AntivirusEnabled | Format-List
+          $d="$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Bench"; mkdir $d,"C:\benchapps" | Out-Null
+          $sh = New-Object -ComObject WScript.Shell
+          1..150 | % { Copy-Item C:\Windows\System32\notepad.exe "C:\benchapps\app$_.exe"; $l=$sh.CreateShortcut("$d\Bench App $_.lnk"); $l.TargetPath="C:\benchapps\app$_.exe"; $l.Save() }
+        continue-on-error: true
+      - name: Measure
+        run: cargo test --release --lib --manifest-path src-tauri/Cargo.toml winbench -- --ignored --nocapture --test-threads 1

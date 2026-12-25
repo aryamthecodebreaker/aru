@@ -474,7 +474,7 @@ pub fn covers(r: (i32, i32, i32, i32), s: Area) -> bool {
 /// Aru, and not an ordinary maximised window (which only covers the whole
 /// screen when the taskbar auto-hides).
 #[cfg(windows)]
-fn fullscreen_app(s: Area) -> bool {
+pub fn fullscreen_app(s: Area) -> bool {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsZoomed,
@@ -523,7 +523,7 @@ fn fullscreen_app(s: Area) -> bool {
 // On a Mac the notch already floats over full-screen apps on purpose (it
 // lives in the menu bar), and the menu bar hides with them.
 #[cfg(not(windows))]
-fn fullscreen_app(_s: Area) -> bool {
+pub fn fullscreen_app(_s: Area) -> bool {
     false
 }
 

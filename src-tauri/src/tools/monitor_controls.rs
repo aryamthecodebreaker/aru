@@ -128,7 +128,7 @@ pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String
 pub fn start(_app: &AppHandle) {}
 
 #[cfg(windows)]
-mod imp {
+pub mod imp {
     use super::*;
     use windows::core::BOOL;
     use windows::Win32::Devices::Display::{
@@ -274,7 +274,7 @@ mod imp {
 }
 
 #[cfg(not(windows))]
-mod imp {
+pub mod imp {
     use super::*;
     pub fn list() -> Result<Vec<Screen>, String> {
         Err("Monitor controls are Windows only for now".into())

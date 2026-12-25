@@ -29,7 +29,7 @@ const PENDING: &str = "tool.chrome-tabs.pending";
 const OLD: &str = "This Chrome can't put tabs on the side yet. Update Chrome, then try again.";
 
 /// Profile folder -> whether its tabs should be on the side once it opens.
-type Pending = BTreeMap<String, bool>;
+pub type Pending = BTreeMap<String, bool>;
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Row {
@@ -117,7 +117,7 @@ fn wait_for_windows(app: &AppHandle) {
 }
 
 /// Every profile and where its tabs are. `None` when Chrome isn't installed.
-fn list(pending: &Pending) -> Option<Vec<Row>> {
+pub fn list(pending: &Pending) -> Option<Vec<Row>> {
     let profiles = chrome::profiles()?;
     let mut windows = imp::windows();
     let rows = profiles.into_iter().map(|p| {
@@ -165,7 +165,7 @@ fn set(dirs: &[String], on: bool, pending: &mut Pending) -> Result<(), String> {
 }
 
 /// Does what was waiting for profiles that are open now. True if any was done.
-fn settle(pending: &mut Pending) -> bool {
+pub fn settle(pending: &mut Pending) -> bool {
     let before = pending.len();
     // This runs every two seconds, for days if need be, so it asks for the
     // profile's folder rather than reading the whole list and its pictures.
@@ -262,13 +262,13 @@ fn profile_in(relaunch: &str, chrome: &Path) -> Option<String> {
 
 /// The "Show tabs vertically / horizontally" item of a window's menu.
 #[cfg_attr(not(windows), allow(dead_code))]
-struct Item {
+pub struct Item {
     id: u32,
     text: String,
 }
 
 #[cfg(windows)]
-mod imp {
+pub mod imp {
     use super::*;
     use crate::tools::wk::win;
     use windows::core::{BOOL, PWSTR};
@@ -352,7 +352,7 @@ mod imp {
 }
 
 #[cfg(not(windows))]
-mod imp {
+pub mod imp {
     use super::*;
     pub fn windows() -> HashMap<String, Vec<isize>> {
         HashMap::new()

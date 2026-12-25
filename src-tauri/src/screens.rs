@@ -142,7 +142,7 @@ pub fn list(w: &WebviewWindow) -> Vec<Screen> {
 }
 
 #[cfg(windows)]
-mod win {
+pub mod win {
     use super::Screen;
     use windows::core::PCWSTR;
     use windows::Win32::Devices::Display::{

@@ -112,7 +112,7 @@ pub fn parse_lsof(out: &str) -> Vec<Holder> {
 }
 
 #[cfg(windows)]
-mod imp {
+pub mod imp {
     use super::Holder;
     use windows::core::{PCWSTR, PWSTR};
     use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS, WIN32_ERROR};
@@ -206,7 +206,7 @@ mod imp {
 }
 
 #[cfg(not(windows))]
-mod imp {
+pub mod imp {
     use super::{parse_lsof, Holder};
     use std::path::Path;
 

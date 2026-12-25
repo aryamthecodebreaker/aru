@@ -241,7 +241,7 @@ pub fn start(app: &AppHandle) {
 }
 
 #[cfg(windows)]
-mod imp {
+pub mod imp {
     use super::*;
     use std::sync::Mutex;
     use windows::core::{w, Result};
@@ -416,7 +416,7 @@ mod imp {
 }
 
 #[cfg(not(windows))]
-mod imp {
+pub mod imp {
     use super::*;
     pub fn quiet() -> Option<bool> {
         None
