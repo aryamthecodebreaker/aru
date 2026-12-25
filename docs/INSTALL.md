@@ -42,7 +42,8 @@ Updates install by themselves: the AppImage replaces itself while you're away; t
 
 What's different on Linux:
 
-- **Wayland:** Aru runs through XWayland (on by default in GNOME and KDE), because Wayland doesn't let apps place their own windows or follow the pointer. On GNOME, Aru adds its command bar shortcut to Settings → Keyboard → Custom Shortcuts so it works in every app (Ctrl+Alt+Space, as Alt+Space opens GNOME's window menu). Elsewhere you can bind any key to `aru --command-bar` (or the AppImage's path with `--command-bar`).
+- **Wayland:** Aru runs through XWayland (on by default in GNOME and KDE), because Wayland doesn't let apps place their own windows or follow the pointer. On GNOME, Aru adds its command bar shortcut to Settings → Keyboard → Custom Shortcuts so it works in every app (Ctrl+Alt+Space, as Alt+Space opens GNOME's window menu). On KDE Plasma the shortcut works in every app too, and shows in System Settings → Shortcuts. Sway, Hyprland and others let only you set shortcuts: have a key run the command that Settings → Command bar shows (`aru --command-bar`, or the AppImage's path with `--command-bar`).
+- **Open at login** uses the desktop's autostart folder. Window managers that don't read it (i3, bspwm, Sway, Hyprland) need a line in their own config, such as `exec ~/.local/bin/Aru.AppImage --background`.
 - **Now playing** follows every player that shows in your desktop's media controls (Spotify, Firefox, Chrome, VLC, Rhythmbox...). **Volume** works with PipeWire or PulseAudio and has a per-app list.
 - **Passwords** live in your keyring (GNOME Keyring or KWallet), unlocked when you log in.
 - **Startup apps** lists and switches your XDG autostart entries. **Screen time** reads the window in front (X11 apps only on Wayland, where GNOME also reports idle time).

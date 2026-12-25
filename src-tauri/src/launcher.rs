@@ -408,6 +408,12 @@ mod imp {
 
     /// (Re)register the shortcut. AppKit wants this on the main thread.
     fn apply(app: &AppHandle) {
+        // Wayland gives an X11 app no keys while another app has the keyboard,
+        // so a shortcut registered below would only seem to work.
+        #[cfg(target_os = "linux")]
+        if super::linux_apps::own_keys_wayland() {
+            return super::wayland_keys::apply(app, &hotkey_setting(app));
+        }
         let manager = match hotkey_manager() {
             Ok(m) => m,
             Err(e) => {
@@ -491,6 +497,100 @@ mod imp {
             let _ = app.run_on_main_thread(move || apply(&a));
         }
     }
+}
+
+/// The shortcut on Wayland desktops other than GNOME.
+#[cfg(target_os = "linux")]
+mod wayland_keys {
+    use super::*;
+    use crate::system::linux;
+    use zbus::blocking::{Connection, Proxy};
+
+    /// What KDE calls the shortcut: app, action, and both as people read them.
+    const ACTION: [&str; 4] = ["aru", "command-bar", "Aru", "Open the command bar"];
+    const DEST: &str = "org.kde.kglobalaccel";
+
+    /// One change at a time, off the main thread.
+    pub fn apply(app: &AppHandle, setting: &str) {
+        static TURN: Mutex<()> = Mutex::new(());
+        let (app, setting) = (app.clone(), setting.to_string());
+        std::thread::spawn(move || {
+            let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+            let tries = candidates(&setting);
+            let got = if linux::desktop().contains("kde") { kde(&app, &tries).inspect_err(|e| crate::life::log(&format!("command bar shortcut: KDE said {e}"))).ok().flatten() } else { None };
+            match &got {
+                Some(g) => crate::life::log(&format!("command bar shortcut: {g}")),
+                None if !tries.is_empty() => crate::life::log("command bar shortcut: none; this desktop wants it set in its own settings"),
+                None => {}
+            }
+            *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = got;
+        });
+    }
+
+    fn bus() -> zbus::Result<&'static Connection> {
+        static BUS: std::sync::OnceLock<Connection> = std::sync::OnceLock::new();
+        if BUS.get().is_none() {
+            let _ = BUS.set(zbus::blocking::connection::Builder::session()?.method_timeout(Duration::from_secs(3)).build()?);
+        }
+        BUS.get().ok_or(zbus::Error::Failure("no session bus".into()))
+    }
+
+    /// Ask KDE for the first of `tries` that nothing else has (KRunner has
+    /// Alt+Space, as KDE comes), and listen for it.
+    fn kde(app: &AppHandle, tries: &[&str]) -> zbus::Result<Option<String>> {
+        let bus = bus()?;
+        let keys = Proxy::new(bus, DEST, "/kglobalaccel", "org.kde.KGlobalAccel")?;
+        if tries.is_empty() {
+            keys.call_method("setInactive", &(&ACTION[..],))?;
+            return Ok(None);
+        }
+        keys.call_method("doRegister", &(&ACTION[..],))?;
+        listen(app)?;
+        for t in tries {
+            let Some(code) = parse_hotkey(t).map(qt_key) else { continue };
+            // 2: Aru is running and wants it. 4: this key, not one from before.
+            let given: Vec<i32> = keys.call("setShortcut", &(&ACTION[..], &[code][..], 6u32))?;
+            if given.contains(&code) {
+                return Ok(Some(t.to_string()));
+            }
+        }
+        Ok(None)
+    }
+
+    /// A key as Qt numbers them.
+    pub(super) fn qt_key(k: Hotkey) -> i32 {
+        const SPACE: i32 = 0x20;
+        [(k.shift, 0x0200_0000), (k.ctrl, 0x0400_0000), (k.alt, 0x0800_0000), (k.win, 0x1000_0000)].iter().filter(|m| m.0).fold(SPACE, |all, m| all | m.1)
+    }
+
+    fn listen(app: &AppHandle) -> zbus::Result<()> {
+        static LISTENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if LISTENING.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        let ours = Proxy::new(bus()?, DEST, "/component/aru", "org.kde.kglobalaccel.Component")?;
+        let presses = ours.receive_signal("globalShortcutPressed").inspect_err(|_| LISTENING.store(false, Ordering::SeqCst))?;
+        let app = app.clone();
+        std::thread::spawn(move || {
+            for m in presses {
+                if m.body().deserialize::<(String, String, i64)>().is_ok_and(|(_, action, _)| action == ACTION[1]) {
+                    let app = app.clone();
+                    crate::life::guarded(move || crate::notch::command_toggle(&app));
+                }
+            }
+        });
+        Ok(())
+    }
+}
+
+/// What a key has to be set to run where a desktop lets no app set one
+/// itself (Sway, Hyprland and others on Wayland).
+pub fn command_to_bind() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    if linux_apps::own_keys_wayland() && active_hotkey().is_none() {
+        return Some(linux_apps::command_bar_command());
+    }
+    None
 }
 
 #[cfg(target_os = "macos")]
@@ -592,6 +692,16 @@ mod linux_apps {
         linux::wayland_session() && linux::desktop().contains("gnome") && linux::has("gsettings")
     }
 
+    /// A Wayland desktop that isn't GNOME.
+    pub fn own_keys_wayland() -> bool {
+        linux::wayland_session() && !gnome_wayland()
+    }
+
+    pub fn command_bar_command() -> String {
+        let exe = std::env::var("APPIMAGE").ok().or_else(|| std::env::current_exe().ok().map(|p| p.to_string_lossy().to_string())).unwrap_or_else(|| "aru".into());
+        format!("'{exe}' --command-bar")
+    }
+
     /// GNOME on Wayland has Alt+Space for its window menu, as it comes.
     pub fn gnome_has_alt_space() -> bool {
         gnome_wayland()
@@ -612,9 +722,8 @@ mod linux_apps {
         let schema = format!("{KEYS}.custom-keybinding:{PATH}");
         match hotkey.and_then(gnome_accel) {
             Some(accel) => {
-                let exe = std::env::var("APPIMAGE").ok().or_else(|| std::env::current_exe().ok().map(|p| p.to_string_lossy().to_string())).unwrap_or_else(|| "aru".into());
                 let _ = linux::run("gsettings", &["set", &schema, "name", "Aru command bar"]);
-                let _ = linux::run("gsettings", &["set", &schema, "command", &format!("'{exe}' --command-bar")]);
+                let _ = linux::run("gsettings", &["set", &schema, "command", &command_bar_command()]);
                 let _ = linux::run("gsettings", &["set", &schema, "binding", &accel]);
                 if !had {
                     paths.push(PATH.to_string());
@@ -650,6 +759,7 @@ mod tests {
     fn gnome_accelerators() {
         assert_eq!(linux_apps::gnome_accel("ctrl+alt+space").as_deref(), Some("<Control><Alt>space"));
         assert_eq!(linux_apps::gnome_accel("off"), None);
+        assert_eq!(wayland_keys::qt_key(parse_hotkey("ctrl+alt+space").unwrap()), 0x0C00_0020);
     }
 
     #[test]

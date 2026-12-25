@@ -319,7 +319,7 @@ export function SettingsView() {
               Show the tour again
             </button>
           </Row>
-          <Row label={IS_MAC || IS_LINUX ? "Open at login" : "Start with Windows"} hint={IS_MAC ? "The notch is there after you log in. Move Aru to Applications first." : IS_LINUX ? "The notch is there after you log in" : "The notch is there after you sign in"}>
+          <Row label={IS_MAC || IS_LINUX ? "Open at login" : "Start with Windows"} hint={IS_MAC ? "The notch is there after you log in. Move Aru to Applications first." : IS_LINUX ? "The notch is there after you log in. On i3, bspwm, Sway or Hyprland, start Aru from their config instead." : "The notch is there after you sign in"}>
             {startErr && <span className="err">{startErr}</span>}
             {autostart.data == null ? <Spinner /> : <Switch on={autostart.data} onChange={(v) => void api.autostartSet(v).then(() => (setStartErr(null), autostart.set(v)), (e) => setStartErr(errText(e)))} label={IS_MAC || IS_LINUX ? "Open at login" : "Start with Windows"} />}
           </Row>
@@ -430,8 +430,10 @@ function ShareRow() {
 function CommandSection() {
   const { s, set } = useSettings();
   const status = useAsync(() => api.commandStatus(), []);
+  const [copied, setCopied] = useState(false);
   const hotkey = s["command.hotkey"] || "auto";
   const active = status.data?.hotkey === hotkey ? status.data.active : undefined;
+  const bind = hotkey === "off" ? null : status.data?.bind;
   return (
     <Group title="Command bar" note="One search box for your apps, sums, timers, panels, quick actions, snippets, notes, clipboard and emoji. It opens from the search button on the notch, or with a shortcut from anywhere.">
       <Row
@@ -441,7 +443,9 @@ function CommandSection() {
             ? "Off. Use the search button on the notch."
             : active
               ? `Press ${prettyHotkey(active)} anywhere${hotkey === "auto" && active !== "alt+space" ? ` (${prettyHotkey("alt+space")} belongs to another app here)` : ""}`
-              : active === null
+              : bind
+                ? "Your desktop lets only you set shortcuts. In its settings or config, have a key run the command below."
+                : active === null
                 ? `Another app already uses that shortcut (${IS_MAC ? "ChatGPT and Raycast" : IS_LINUX ? "the window menu and launchers like Ulauncher" : "ChatGPT and PowerToys Run"} take ${prettyHotkey("alt+space")}). Pick another.`
                 : " "
         }
@@ -453,6 +457,13 @@ function CommandSection() {
           options={HOTKEYS.map((h) => ({ value: h, label: h === "off" ? "Off" : h === "auto" ? "Automatic" : prettyHotkey(h) }))}
         />
       </Row>
+      {bind && (
+        <Row label="Command for the key" hint={<code>{bind}</code>}>
+          <button className="btn" onClick={() => void api.clipCopy(bind).then(() => setCopied(true), () => {})}>
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </Row>
+      )}
       <Row label="Web search" hint="Enter on anything that isn't an app or command searches here. Type yt, gh, g or p first to pick another.">
         <Seg
           label="Web search engine"

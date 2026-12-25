@@ -304,7 +304,7 @@ const responses: Record<string, (a: any) => unknown> = {
     agentsChanged();
     return null;
   },
-  command_status: () => ({ hotkey: "auto", active: "Alt+Space" }),
+  command_status: () => ({ hotkey: "auto", active: "Alt+Space", bind: null }),
   command_open: () => { void emit("notch:command", true); return null; },
   command_close: () => { void emit("notch:command", false); void emit("notch:hover", false); return null; },
   notch_open: () => { void emit("notch:hover", true); return null; },
