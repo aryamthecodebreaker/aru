@@ -234,15 +234,16 @@ jobs:
           screencapture -x shots/10-closed-full-screen.png
           [ "$(screen)" = 0 ] || { fail=1; echo "::error::Aru's window is still there"; }
           open /Applications/Aru.app; sleep 4
+          screencapture -x shots/11-reopened.png
           [ "$(screen)" = "$windowed" ] || { fail=1; echo "::error::Aru's window came back another size: $(screen), not $windowed"; }
           # Finder, and Lock Mac, from the command bar.
           python3 /tmp/ui.py key 49 80000; sleep 2
           for k in 3 34 45 2 14 15; do python3 /tmp/ui.py key $k 0; done; sleep 2
-          screencapture -x shots/11-finder.png
+          screencapture -x shots/12-finder.png
           python3 /tmp/ui.py key 53 0; sleep 1; python3 /tmp/ui.py key 53 0; sleep 1
           python3 /tmp/ui.py key 49 80000; sleep 2
           for k in 37 31 8 40; do python3 /tmp/ui.py key $k 0; done; sleep 2
-          screencapture -x shots/12-lock.png
+          screencapture -x shots/13-lock.png
           python3 /tmp/ui.py key 36 0; sleep 4
           ioreg -n Root -d1 -a | grep -A1 IOConsoleLocked | grep -q true || { fail=1; echo "::error::Lock Mac didn't lock"; }
           exit $fail
