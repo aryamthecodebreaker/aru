@@ -415,8 +415,24 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
         .collect();
     // Off unless switched on in Calendar: they crowd out the user's own events.
     let holidays = setting(state, "calendar.holidays").as_deref() == Some("true");
+    let turns = tokio::sync::Semaphore::new(calendar::AT_ONCE);
+    // Together, so one slow account doesn't hold up the others.
+    let answers = futures_util::future::join_all(accounts.iter().filter(|a| *a != mycal::ACCOUNT).map(|a| {
+        let (color, turns) = (colors.get(a).map_or("#7c9cff", String::as_str), &turns);
+        async move {
+            if mail::kind_of(state, a) == "imap" {
+                let _turn = turns.acquire().await;
+                mail::events(state, a, color, from, to).await
+            } else {
+                calendar::events(state, a, color, holidays, from, to, turns).await
+            }
+        }
+    }))
+    .await;
+    let mut answers = answers.into_iter();
     let mut out = EventsPage { events: vec![], errors: HashMap::new() };
     for a in accounts {
+        // Read last: one may have been added while Google was answering.
         if a == mycal::ACCOUNT {
             match state.db.lock().map_err(|_| "database busy".to_string()).and_then(|db| sql(mycal::events(&db, from, to))) {
                 Ok(ev) => out.events.extend(ev),
@@ -426,12 +442,7 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
             }
             continue;
         }
-        let color = colors.get(a).cloned().unwrap_or_else(|| "#7c9cff".into());
-        let r = if mail::kind_of(state, a) == "imap" {
-            mail::events(state, a, &color, from, to).await
-        } else {
-            calendar::events(state, a, &color, holidays, from, to).await
-        };
+        let Some(r) = answers.next() else { continue };
         match r {
             Ok(ev) => out.events.extend(ev),
             Err(e) => {
