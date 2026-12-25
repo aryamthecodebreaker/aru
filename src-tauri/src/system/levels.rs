@@ -112,6 +112,49 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// Windows' own answers about the built-in screen (its `ROOT\WMI` part).
+#[cfg(windows)]
+pub mod wmi {
+    use windows::core::{Result, BSTR, PCWSTR};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
+        RPC_C_IMP_LEVEL_IMPERSONATE,
+    };
+    use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::System::Wmi::{IEnumWbemClassObject, IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_INFINITE};
+
+    /// # Safety
+    /// COM calls: what this returns stays on the calling thread.
+    pub unsafe fn connect() -> Result<IWbemServices> {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let locator: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)?;
+        let none = BSTR::new();
+        let wmi = locator.ConnectServer(&BSTR::from("ROOT\\WMI"), &none, &none, &none, 0, &none, None)?;
+        CoSetProxyBlanket(&wmi, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, None, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE)?;
+        Ok(wmi)
+    }
+
+    /// Sleeps until there is one.
+    ///
+    /// # Safety
+    /// As for `connect`.
+    pub unsafe fn next(list: &IEnumWbemClassObject) -> Result<Option<IWbemClassObject>> {
+        let mut row = [None];
+        let mut got = 0;
+        list.Next(WBEM_INFINITE, &mut row, &mut got).ok()?;
+        Ok(row[0].take())
+    }
+
+    /// # Safety
+    /// As for `connect`.
+    pub unsafe fn number(o: &IWbemClassObject, name: PCWSTR) -> Option<i32> {
+        let mut v = VARIANT::default();
+        o.Get(name, 0, &mut v, None, None).ok()?;
+        i32::try_from(&v).ok()
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -122,15 +165,10 @@ mod imp {
         eMultimedia, eRender, EDataFlow, ERole, IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator,
         AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE,
     };
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
-        RPC_C_IMP_LEVEL_IMPERSONATE,
-    };
-    use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
-    use windows::Win32::System::Variant::VARIANT;
-    use windows::Win32::System::Wmi::{
-        IEnumWbemClassObject, IWbemClassObject, IWbemLocator, WbemLocator, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE,
-    };
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+    use windows::Win32::System::Wmi::{WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY};
+
+    use super::wmi::{connect, next, number};
 
     pub fn watch(tx: Sender<Reading>) {
         let volume = tx.clone();
@@ -225,11 +263,7 @@ mod imp {
         // SAFETY: COM calls on this thread's own apartment; every out pointer
         // points at a local that outlives the call.
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            let locator: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)?;
-            let none = BSTR::new();
-            let wmi = locator.ConnectServer(&BSTR::from("ROOT\\WMI"), &none, &none, &none, 0, &none, None)?;
-            CoSetProxyBlanket(&wmi, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, None, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE)?;
+            let wmi = connect()?;
             let flags = WBEM_FLAG_RETURN_IMMEDIATELY | WBEM_FLAG_FORWARD_ONLY;
             let wql = BSTR::from("WQL");
             let now = wmi.ExecQuery(&wql, &BSTR::from("SELECT CurrentBrightness FROM WmiMonitorBrightness"), flags, None)?;
@@ -245,20 +279,6 @@ mod imp {
             }
             Ok(())
         }
-    }
-
-    /// Sleeps until there is one.
-    unsafe fn next(list: &IEnumWbemClassObject) -> windows::core::Result<Option<IWbemClassObject>> {
-        let mut row = [None];
-        let mut got = 0;
-        list.Next(WBEM_INFINITE, &mut row, &mut got).ok()?;
-        Ok(row[0].take())
-    }
-
-    unsafe fn number(o: &IWbemClassObject, name: PCWSTR) -> Option<i32> {
-        let mut v = VARIANT::default();
-        o.Get(name, 0, &mut v, None, None).ok()?;
-        i32::try_from(&v).ok()
     }
 }
 
