@@ -21,7 +21,7 @@ from the top of your screen. Free, open source, and your data stays on your comp
   <a href="#install">Install with one line</a> ·
   <a href="https://tryaru.app/try/">Try it in your browser</a> ·
   <a href="https://tryaru.app">Website</a> ·
-  <a href="https://tryaru.app/assets/aru-launch.mp4?v=3">70-second film</a> ·
+  <a href="https://tryaru.app/assets/aru-launch.mp4?v=3">68-second film</a> ·
   <a href="docs/FEATURES.md">All features</a>
 </p>
 
