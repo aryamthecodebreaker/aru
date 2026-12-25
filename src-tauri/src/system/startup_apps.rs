@@ -462,7 +462,7 @@ mod imp {
     /// GNOME Tweaks or KDE's Autostart page when installed, else the folder.
     pub fn open_settings() -> Result<(), String> {
         use crate::system::linux::has;
-        let try_spawn = |c: &str, a: &[&str]| std::process::Command::new(c).args(a).spawn().is_ok();
+        let try_spawn = |c: &str, a: &[&str]| crate::system::linux::command(c).args(a).spawn().is_ok();
         if has("gnome-tweaks") && try_spawn("gnome-tweaks", &[]) {
             return Ok(());
         }

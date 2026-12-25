@@ -729,6 +729,9 @@ fn run_prev_status(cmd: &str, input: &[u8]) -> Option<Vec<u8>> {
             }
         }
     } else {
+        #[cfg(target_os = "linux")]
+        let mut c = crate::system::linux::command("sh");
+        #[cfg(not(target_os = "linux"))]
         let mut c = Command::new("sh");
         c.args(["-c", cmd]);
         c

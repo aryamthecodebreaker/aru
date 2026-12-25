@@ -12,10 +12,55 @@ use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, Window};
 use x11rb::rust_connection::RustConnection;
 
+/// The environment Aru was started in, without what its AppImage added. That
+/// points programs at Aru's own copies of system libraries, settings and even
+/// Python: other programs started with it fail or look wrong.
+fn outside_env() -> &'static Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    use std::os::unix::ffi::OsStringExt;
+    static ENV: OnceLock<Vec<(std::ffi::OsString, std::ffi::OsString)>> = OnceLock::new();
+    ENV.get_or_init(|| {
+        let text = |b: &[u8]| std::ffi::OsString::from_vec(b.to_vec());
+        // As it was at the start: Aru sets a few for itself (main.rs).
+        let raw = std::fs::read("/proc/self/environ").unwrap_or_default();
+        let vars = raw.split(|b| *b == 0).filter_map(|l| {
+            let at = l.iter().position(|b| *b == b'=').filter(|at| *at > 0)?;
+            Some((text(&l[..at]), text(&l[at + 1..])))
+        });
+        let appdir = std::env::var("APPDIR").ok().filter(|d| !d.is_empty());
+        vars.filter_map(|(k, v)| match (&appdir, k.to_str(), v.to_str()) {
+            (Some(dir), Some(name), Some(value)) => without_appdir(name, value, dir).map(|v| (k, v.into())),
+            _ => Some((k, v)),
+        })
+        .collect()
+    })
+}
+
+/// What a variable was before the AppImage at `dir` changed it. None: it
+/// wasn't there.
+fn without_appdir(name: &str, value: &str, dir: &str) -> Option<String> {
+    // The AppImage's own, and a theme it forces on GTK apps.
+    if ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GTK_THEME"].contains(&name) {
+        return None;
+    }
+    if !value.contains(dir) {
+        return Some(value.to_string());
+    }
+    let kept: Vec<&str> = value.split(':').filter(|p| !p.is_empty() && !p.starts_with(dir)).collect();
+    (!kept.is_empty()).then(|| kept.join(":"))
+}
+
+/// A command for another program, to run as if started from the desktop.
+/// Use this instead of `Command::new` for anything that isn't Aru itself.
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut c = Command::new(program);
+    c.env_clear().envs(outside_env().iter().map(|(k, v)| (k, v)));
+    c
+}
+
 /// Run a command and return its stdout, or an error string. Never waits
 /// for more than about five seconds.
 pub fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
-    let mut child = Command::new(cmd)
+    let mut child = command(cmd)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -170,6 +215,169 @@ pub fn activate_window(win: u32) {
         conn.send_event(false, root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, ev).ok()?;
         conn.flush().ok()
     });
+}
+
+/// The window manager's name, as it gives it ("GNOME Shell", "bspwm").
+pub fn window_manager() -> Option<String> {
+    with_x(|conn, root| {
+        let win = prop_u32(conn, root, "_NET_SUPPORTING_WM_CHECK").filter(|w| *w != 0)?;
+        let r = conn.get_property(false, win, atom(conn, "_NET_WM_NAME")?, AtomEnum::ANY, 0, 64).ok()?.reply().ok()?;
+        Some(String::from_utf8_lossy(&r.value).trim().to_string()).filter(|n| !n.is_empty())
+    })
+}
+
+/// Is a compositor running? It owns this selection while it does.
+pub fn composited() -> bool {
+    with_x(|conn, _| Some(conn.get_selection_owner(atom(conn, "_NET_WM_CM_S0")?).ok()?.reply().ok()?.owner != 0)).unwrap_or(false)
+}
+
+/// The pointer on the whole desktop. On Wayland it's only known while it's
+/// over an X11 window; anywhere else the X server repeats the last spot it
+/// saw, so that reads as `Pointer::Elsewhere`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Pointer {
+    At(i32, i32),
+    Elsewhere,
+}
+
+pub fn pointer() -> Option<Pointer> {
+    let wayland = wayland_session();
+    with_x(|conn, root| {
+        let r = conn.query_pointer(root).ok()?.reply().ok()?;
+        Some(if wayland && r.child == 0 { Pointer::Elsewhere } else { Pointer::At(r.root_x.into(), r.root_y.into()) })
+    })
+}
+
+/// A window's top left corner on the desktop.
+pub fn corner(win: u32) -> Option<(i32, i32)> {
+    with_x(|conn, root| {
+        let r = conn.translate_coordinates(win, root, 0, 0).ok()?.reply().ok()?;
+        Some((r.dst_x.into(), r.dst_y.into()))
+    })
+}
+
+/// The window the keyboard goes to, unless it is one of Aru's own.
+pub fn focus_not_ours() -> u32 {
+    with_x(|conn, _| {
+        // 0 and 1 mean "none" and "whatever the pointer is over".
+        let win = conn.get_input_focus().ok()?.reply().ok()?.focus;
+        (win > 1 && prop_u32(conn, win, "_NET_WM_PID") != Some(std::process::id())).then_some(win)
+    })
+    .unwrap_or(0)
+}
+
+/// Ask the window manager for the keyboard as a taskbar would, on the user's
+/// behalf: KDE ignores apps that ask for themselves while another is in use.
+pub fn activate(win: u32) {
+    with_x(|conn, root| {
+        use x11rb::protocol::xproto::{ClientMessageEvent, EventMask};
+        const FROM_USER: u32 = 2;
+        let ask = ClientMessageEvent::new(32, win, atom(conn, "_NET_ACTIVE_WINDOW")?, [FROM_USER, x11rb::CURRENT_TIME, 0, 0, 0]);
+        conn.send_event(false, root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, ask).ok()?;
+        conn.flush().ok()
+    });
+}
+
+/// Send the keyboard to a window directly, without the window manager.
+pub fn focus(win: u32) {
+    with_x(|conn, _| {
+        use x11rb::protocol::xproto::{InputFocus, MapState};
+        // Asking for a window that isn't on screen is an error.
+        if conn.get_window_attributes(win).ok()?.reply().ok()?.map_state != MapState::VIEWABLE {
+            return None;
+        }
+        conn.set_input_focus(InputFocus::POINTER_ROOT, win, x11rb::CURRENT_TIME).ok()?.check().ok()
+    });
+}
+
+pub fn raise(win: u32) {
+    with_x(|conn, _| {
+        use x11rb::protocol::xproto::{ConfigureWindowAux, StackMode};
+        conn.configure_window(win, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE)).ok()?;
+        conn.flush().ok()
+    });
+}
+
+/// Ask picom and compton not to draw a shadow for a window. Theirs is for the
+/// whole window, see-through parts too.
+pub fn no_shadow(win: u32) {
+    with_x(|conn, _| {
+        use x11rb::protocol::xproto::{AtomEnum, PropMode};
+        use x11rb::wrapper::ConnectionExt as _;
+        let name = atom(conn, "_COMPTON_SHADOW")?;
+        conn.change_property32(PropMode::REPLACE, win, name, AtomEnum::CARDINAL, &[0]).ok()?;
+        conn.flush().ok()
+    });
+}
+
+/// Cut a window to these rectangles (x, y, width, height), or make it whole
+/// again with None.
+pub fn set_outline(win: u32, rows: Option<Vec<(i32, i32, i32, i32)>>) {
+    with_x(|conn, _| {
+        use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
+        use x11rb::protocol::xproto::{ClipOrdering, Rectangle};
+        match rows {
+            Some(rows) => {
+                let size = |v: i32| v.clamp(0, u16::MAX.into()) as u16;
+                let rects: Vec<Rectangle> = rows.iter().map(|r| Rectangle { x: r.0 as i16, y: r.1 as i16, width: size(r.2), height: size(r.3) }).collect();
+                conn.shape_rectangles(SO::SET, SK::BOUNDING, ClipOrdering::UNSORTED, win, 0, 0, &rects).ok()?;
+            }
+            None => {
+                conn.shape_mask(SO::SET, SK::BOUNDING, win, 0, 0, x11rb::NONE).ok()?;
+            }
+        }
+        conn.flush().ok()
+    });
+}
+
+/// Is an app's window stacked above `win`? Window managers wrap app windows
+/// in frames, so it's the outermost ones that are compared.
+pub fn app_window_above(win: u32) -> bool {
+    with_x(|conn, root| {
+        let order = conn.query_tree(root).ok()?.reply().ok()?.children;
+        let above: Vec<Window> = order.into_iter().skip_while(|w| *w != win).skip(1).collect();
+        if above.is_empty() {
+            return Some(false);
+        }
+        let r = conn.get_property(false, root, atom(conn, "_NET_CLIENT_LIST")?, AtomEnum::WINDOW, 0, 4096).ok()?.reply().ok()?;
+        let apps: Vec<Window> = r.value32()?.collect();
+        let shown = |w: Window| {
+            use x11rb::protocol::xproto::MapState;
+            conn.get_window_attributes(w).ok().and_then(|c| c.reply().ok()).is_some_and(|a| a.map_state == MapState::VIEWABLE)
+        };
+        Some(apps.into_iter().filter(|w| *w != win && shown(*w)).any(|app| {
+            let mut w = app;
+            loop {
+                match conn.query_tree(w).ok().and_then(|c| c.reply().ok()).map(|t| t.parent) {
+                    Some(p) if p == root => return above.contains(&w),
+                    Some(p) if p != 0 => w = p,
+                    _ => return false,
+                }
+            }
+        }))
+    })
+    .unwrap_or(false)
+}
+
+/// Is the window in front full screen, on the screen at (x, y, width, height)?
+/// Only X11 windows can be seen on Wayland.
+pub fn fullscreen_on(screen: (i32, i32, i32, i32)) -> bool {
+    with_x(|conn, root| {
+        let win = prop_u32(conn, root, "_NET_ACTIVE_WINDOW").filter(|w| *w != 0)?;
+        if prop_u32(conn, win, "_NET_WM_PID") == Some(std::process::id()) {
+            return None;
+        }
+        let full = atom(conn, "_NET_WM_STATE_FULLSCREEN")?;
+        let r = conn.get_property(false, win, atom(conn, "_NET_WM_STATE")?, AtomEnum::ATOM, 0, 64).ok()?.reply().ok()?;
+        if !r.value32()?.any(|a| a == full) {
+            return Some(false);
+        }
+        let g = conn.get_geometry(win).ok()?.reply().ok()?;
+        let at = conn.translate_coordinates(win, root, 0, 0).ok()?.reply().ok()?;
+        let (l, t) = (i32::from(at.dst_x), i32::from(at.dst_y));
+        Some(crate::notch::covers((l, t, l + i32::from(g.width), t + i32::from(g.height)), screen))
+    })
+    .unwrap_or(false)
 }
 
 /// The name of the focused app ("firefox", "code"...).
@@ -398,16 +606,35 @@ pub fn icon_png(icon: &str) -> Option<Vec<u8>> {
 
 /// Open a .desktop file the way the app menu does.
 pub fn launch_desktop(path: &Path) -> Result<(), String> {
-    if has("gio") && Command::new("gio").arg("launch").arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok() {
+    if has("gio") && command("gio").arg("launch").arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok() {
         return Ok(());
     }
     let id = path.file_stem().map(|s| s.to_string_lossy().to_string()).ok_or("bad app")?;
-    Command::new("gtk-launch").arg(id).spawn().map(|_| ()).map_err(|e| e.to_string())
+    command("gtk-launch").arg(id).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Open a file, folder or link with its default app.
 pub fn xdg_open(target: &str) -> Result<(), String> {
-    Command::new("xdg-open").arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ()).map_err(|e| e.to_string())
+    let mut child = command("xdg-open").arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    // xdg-open can last as long as the app it opened; don't leave it a zombie.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// The page's `openUrl`, in place of the opener plugin's own, which starts
+/// the browser with the AppImage's environment (see `outside_env`). It keeps
+/// the plugin's name, so its permissions, and the kinds of link it allows.
+#[tauri::command]
+pub async fn open_url(url: String) -> Result<(), String> {
+    if !opens(&url) {
+        return Err(format!("Not allowed to open {url}"));
+    }
+    xdg_open(&url)
+}
+
+fn opens(url: &str) -> bool {
+    let url = url.to_ascii_lowercase();
+    ["https://", "http://", "mailto:", "tel:"].iter().any(|s| url.starts_with(s))
 }
 
 /// The XDG Downloads folder (localised names like ~/Téléchargements).
@@ -436,6 +663,22 @@ mod tests {
     fn an_updated_app_keeps_its_name() {
         assert_eq!(not_deleted("/usr/bin/aru (deleted)"), "/usr/bin/aru");
         assert_eq!(not_deleted("/usr/bin/aru"), "/usr/bin/aru");
+    }
+
+    #[test]
+    fn pages_can_only_open_links() {
+        assert!(opens("https://tryaru.app") && opens("mailto:a@example.com"));
+        assert!(!opens("file:///etc/passwd") && !opens("/usr/bin/true") && !opens("-h"));
+    }
+
+    #[test]
+    fn other_programs_dont_get_the_appimages_libraries() {
+        let d = "/tmp/.mount_AruXyz";
+        assert_eq!(without_appdir("LD_LIBRARY_PATH", "/tmp/.mount_AruXyz/usr/lib/:/tmp/.mount_AruXyz/lib/:", d), None);
+        assert_eq!(without_appdir("PATH", "/tmp/.mount_AruXyz/usr/bin:/usr/bin:/bin", d).as_deref(), Some("/usr/bin:/bin"));
+        assert_eq!(without_appdir("PYTHONHOME", "/tmp/.mount_AruXyz/usr/", d), None);
+        assert_eq!(without_appdir("GTK_THEME", "Adwaita:dark", d), None);
+        assert_eq!(without_appdir("LANG", "en_IN.UTF-8", d).as_deref(), Some("en_IN.UTF-8"));
     }
 
     #[test]

@@ -4,6 +4,15 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.32](docs/releases/v0.3.32.md)
+
+- **Linux: no more doubled or ghosted notch**, and no shadow, blur or black block around it, with or without a compositor.
+- **Linux: tiling window managers work** (i3, bspwm, awesome, Sway and others). The notch no longer takes room from your windows or keeps the keyboard.
+- **GNOME:** the notch hangs below the top bar, the board closes when you leave it, and the command bar uses Ctrl+Alt+Space, because Alt+Space is GNOME's window menu.
+- **Linux: typing goes where you expect**, in the command bar on KDE and back in your app after it closes.
+- **Linux: links and apps opened from the AppImage** no longer inherit its libraries and settings.
+- **Linux: the AppImage starts on small installs** (Void, Debian, Fedora) that lack some system libraries.
+
 ## [0.3.31](docs/releases/v0.3.31.md)
 
 - **Aru opens on every Windows PC.** It needed Microsoft's Visual C++ runtime, which Windows doesn't include and the installer didn't add. On a PC without it, Aru installed but couldn't start. The runtime is now part of Aru.

@@ -419,7 +419,14 @@ mod imp {
             let _ = manager.unregister(old);
         }
         let setting = hotkey_setting(app);
-        let tries = candidates(&setting);
+        #[allow(unused_mut)]
+        let mut tries = candidates(&setting);
+        // GNOME opens the window menu with Alt+Space. On Wayland nothing says
+        // that it's taken, and both would open.
+        #[cfg(target_os = "linux")]
+        if tries.len() > 1 && super::linux_apps::gnome_has_alt_space() {
+            tries.retain(|t| *t != DEFAULT_HOTKEY);
+        }
         let mut got = None;
         for t in &tries {
             let Some(k) = parse_hotkey(t) else { continue };
@@ -577,11 +584,22 @@ mod linux_apps {
         Some(s + "space")
     }
 
+    fn gnome_wayland() -> bool {
+        linux::wayland_session() && linux::desktop().contains("gnome") && linux::has("gsettings")
+    }
+
+    /// GNOME on Wayland has Alt+Space for its window menu, as it comes.
+    pub fn gnome_has_alt_space() -> bool {
+        gnome_wayland()
+            && linux::run("gsettings", &["get", "org.gnome.desktop.wm.keybindings", "activate-window-menu"])
+                .is_ok_and(|keys| keys.to_lowercase().contains("'<alt>space'"))
+    }
+
     /// Add, update or remove Aru's entry in GNOME's custom shortcuts (which
     /// runs `aru --command-bar`; the running Aru opens the bar). Only on
     /// GNOME under Wayland; elsewhere the X11 shortcut works by itself.
     pub fn sync_gnome_shortcut(hotkey: Option<&str>) {
-        if !linux::wayland_session() || !linux::desktop().contains("gnome") || !linux::has("gsettings") {
+        if !gnome_wayland() {
             return;
         }
         let Ok(list) = linux::run("gsettings", &["get", KEYS, "custom-keybindings"]) else { return };
