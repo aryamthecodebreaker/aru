@@ -399,8 +399,11 @@ pub fn app_window_above(win: u32) -> bool {
 }
 
 /// Is the window in front full screen, on the screen at (x, y, width, height)?
-/// Only X11 windows can be seen on Wayland.
+/// On Wayland that's X11 windows, and all of them where the desktop tells.
 pub fn fullscreen_on(screen: (i32, i32, i32, i32)) -> bool {
+    if wayland_session() && super::wayland::fullscreen_on((screen.0, screen.1)) {
+        return true;
+    }
     with_x(|conn, root| {
         let win = prop_u32(conn, root, "_NET_ACTIVE_WINDOW").filter(|w| *w != 0)?;
         if prop_u32(conn, win, "_NET_WM_PID") == Some(std::process::id()) {
@@ -426,7 +429,7 @@ pub fn frontmost() -> Option<String> {
             return Some(n);
         }
     }
-    None
+    if wayland_session() { super::wayland::front_app() } else { None }
 }
 
 /// Linux adds " (deleted)" to a running program's path once an update has
@@ -444,7 +447,7 @@ pub fn process_name(pid: u32) -> Option<String> {
 }
 
 /// Seconds since the last key press or mouse move. X11 screen saver
-/// extension first, then GNOME's idle monitor (works on Wayland too).
+/// extension; on Wayland, what the desktop tells, or GNOME's idle monitor.
 pub fn idle_secs() -> u64 {
     if !wayland_session() {
         let ms = with_x(|conn, root| {
@@ -454,6 +457,8 @@ pub fn idle_secs() -> u64 {
         if let Some(ms) = ms {
             return ms as u64 / 1000;
         }
+    } else if let Some(secs) = super::wayland::idle_secs() {
+        return secs;
     }
     run(
         "gdbus",
