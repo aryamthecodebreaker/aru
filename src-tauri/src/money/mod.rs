@@ -1,5 +1,6 @@
 //! Money tracking from email: sync, store, summaries, subscriptions.
 
+pub mod pace;
 pub mod parsers;
 
 use std::collections::HashSet;
@@ -357,12 +358,22 @@ async fn gmail_money_mail(state: &AppState, account: &str, since: Option<i64>) -
     let mut fresh: Vec<String> = vec![];
     let mut page: Option<String> = None;
     let mut capped = false;
+    let (started, was) = (std::time::Instant::now(), pace::of(account));
+    let most = was.map_or(BATCH, |p| p.slice);
     loop {
-        let (batch, next) = gmail::list_ids(state, account, &q, page.as_deref(), 500).await?;
+        let (batch, next) = match gmail::list_ids(state, account, &q, page.as_deref(), 500).await {
+            Ok(got) => got,
+            Err(e) => {
+                if was.is_some() || pace::refused(&e) {
+                    pace::set(account, Some(pace::go_on(was, started, 0, was.is_none())));
+                }
+                return Err(e);
+            }
+        };
         fresh.extend(batch.into_iter().filter(|id| !seen.contains(id)));
-        if fresh.len() >= BATCH {
-            capped = next.is_some() || fresh.len() > BATCH;
-            fresh.truncate(BATCH);
+        if fresh.len() >= most {
+            capped = next.is_some() || fresh.len() > most;
+            fresh.truncate(most);
             break;
         }
         match next {
@@ -371,34 +382,22 @@ async fn gmail_money_mail(state: &AppState, account: &str, since: Option<i64>) -
         }
     }
 
-    use futures_util::stream::{self, StreamExt};
-    let scanned = fresh.len();
-    let fetched: Vec<_> = stream::iter(fresh)
-        .map(|id| async move { (id.clone(), gmail::get_raw(state, account, &id, "full").await) })
-        .buffer_unordered(8)
-        .collect()
-        .await;
+    let got = pace::read_mails(fresh, |id| async move { gmail::get_raw(state, account, &id, "full").await }).await;
+    let more = capped || got.stopped.is_some();
+    let limited = got.stopped.as_deref().is_some_and(pace::refused);
+    pace::set(account, more.then(|| pace::go_on(was, started, got.mails.len(), limited)));
     let mut out = vec![];
-    let mut failed = false;
-    for (id, res) in fetched {
-        let m = match res {
-            Ok(m) => m,
-            Err(_) => {
-                // Not marked seen: the next sync tries it again.
-                failed = true;
-                continue;
-            }
-        };
+    for m in got.mails {
         let p = m.payload.as_ref();
         out.push(MoneyMail {
             from: p.map(|p| gmail::header(p, "From").to_string()).unwrap_or_default(),
             subject: p.map(|p| gmail::header(p, "Subject").to_string()).unwrap_or_default(),
             body: p.map(gmail::plain_text).unwrap_or_default(),
             date: m.internal_date.as_deref().and_then(|d| d.parse::<i64>().ok()).unwrap_or(0) / 1000,
-            id,
+            id: m.id,
         });
     }
-    Ok(Fetched { scanned, mails: out, complete: !capped && !failed })
+    Ok(Fetched { scanned: out.len(), mails: out, complete: !more && !got.failed })
 }
 
 /// The setting that says when an account's money mail was last read in full.

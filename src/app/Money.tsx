@@ -171,7 +171,7 @@ export function MoneyView() {
             </button>
           </div>
           {txns.loading && !txns.data && <Spinner />}
-          {txns.data && list.length === 0 && <p className="muted pad">{reading ? "Reading a year of receipts and bank alerts in your inbox. The first time can take a minute." : txns.data.length ? `No ${filter === "all" ? "visible" : filter === "in" ? "money in" : "money out"} transactions in ${r.label}.` : `No transactions found for ${r.label}. Aru checks your inbox every 20 minutes.`}</p>}
+          {txns.data && list.length === 0 && <p className="muted pad">{reading ? "Reading a year of receipts and bank alerts in your inbox. The first time can take a while: Aru keeps going in the background." : txns.data.length ? `No ${filter === "all" ? "visible" : filter === "in" ? "money in" : "money out"} transactions in ${r.label}.` : `No transactions found for ${r.label}. Aru checks your inbox every 20 minutes.`}</p>}
           <table className="txn-table">
             {/* Column widths live here: the first row is a day heading across all five. */}
             <colgroup>

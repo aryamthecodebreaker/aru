@@ -5,6 +5,10 @@ pub mod calendar;
 pub mod gmail;
 pub mod oauth;
 
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
 use serde::de::DeserializeOwned;
 
 use crate::AppState;
@@ -18,6 +22,13 @@ fn at(url: &str) -> &str {
 #[cfg(test)]
 fn at(url: &str) -> String {
     stand_in::at(url)
+}
+
+/// Accounts Google asked to leave alone for a while, and until when.
+static HOLD: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
+
+pub fn on_hold(email: &str, now: Instant) -> bool {
+    HOLD.lock().is_ok_and(|h| h.get(email).is_some_and(|until| *until > now))
 }
 
 /// Sign in to Gmail while the windows are still being built, so the first
@@ -50,6 +61,12 @@ pub async fn get_json<T: DeserializeOwned>(state: &AppState, email: &str, url: &
             continue;
         }
         if !status.is_success() {
+            // "Retry-After: 120": work in the background keeps to it
+            // (up to an hour, in case the number is nonsense).
+            let secs = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()?.trim().parse::<u32>().ok());
+            if let (Some(secs), Ok(mut h)) = (secs, HOLD.lock()) {
+                h.insert(email.to_string(), Instant::now() + Duration::from_secs(secs.min(3600).into()));
+            }
             let body = resp.text().await.unwrap_or_default();
             return Err(api_error(status.as_u16(), &body));
         }
@@ -83,6 +100,8 @@ pub async fn post_json(state: &AppState, email: &str, url: &str, body: &serde_js
     Err(oauth::SIGN_IN_AGAIN.into())
 }
 
+const RATE_LIMITED: &str = "Google is rate-limiting requests; try again in a minute.";
+
 fn api_error(status: u16, body: &str) -> String {
     if body.contains("accessNotConfigured") || body.contains("SERVICE_DISABLED") {
         return "This Google API is not enabled in your Cloud project. Enable the Gmail API and Google Calendar API, then try again.".into();
@@ -90,8 +109,9 @@ fn api_error(status: u16, body: &str) -> String {
     if status == 403 && body.contains("insufficient") {
         return oauth::MISSING_PERMISSION.into();
     }
-    if status == 429 {
-        return "Google is rate-limiting requests; try again in a minute.".into();
+    // Reasons rateLimitExceeded and userRateLimitExceeded come with a 403.
+    if status == 429 || (status == 403 && (body.contains("ateLimitExceeded") || body.contains("RATE_LIMIT_EXCEEDED"))) {
+        return RATE_LIMITED.into();
     }
     let msg = serde_json::from_str::<serde_json::Value>(body)
         .ok()
