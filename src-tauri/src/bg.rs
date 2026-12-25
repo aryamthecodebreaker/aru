@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Listener, Manager};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::notch::alert;
@@ -289,74 +289,157 @@ pub fn start(app: &AppHandle) {
         });
     }
 
-    // Google: unread counts + upcoming events (2 min), meeting alerts (20 s),
-    // money sync (20 min) with "money received" alerts. Each tick runs as its
-    // own task, so a panic in one (a malformed email, an odd calendar) is
-    // logged and the loop carries on, like the thread loops above.
+    // Google and other accounts: unread counts and upcoming events (2 min),
+    // meeting alerts (20 s), money sync (20 min) with "money received" alerts.
+    // Each is its own loop, so a mail server that never answers can't hold up
+    // the calendar or an alert; a loop never overlaps itself.
+    let alerted: Arc<Mutex<HashSet<String>>> = Arc::default();
+    // The user's own events need no network: there before the notch first asks.
+    commands::refresh_my_events_cache(&app.state::<AppState>());
+    // The notch says when the computer is back online (data.tsx).
+    let (back, online) = tokio::sync::watch::channel(());
+    app.listen("net:online", move |_| {
+        let _ = back.send(());
+    });
+    {
+        let app = app.clone();
+        tauri::async_runtime::spawn(keep_up("mail", SYNC_EVERY, online.clone(), move || mail_round(app.clone())));
+    }
+    {
+        let (app, alerted) = (app.clone(), alerted.clone());
+        tauri::async_runtime::spawn(keep_up("calendar", SYNC_EVERY, online.clone(), move || calendar_round(app.clone(), alerted.clone())));
+    }
+    {
+        let (app, alerted) = (app.clone(), alerted.clone());
+        let mut tick: u64 = 0;
+        tauri::async_runtime::spawn(keep_up("money", TICK, online.clone(), move || {
+            tick += 1;
+            money_round(app.clone(), tick - 1, alerted.clone())
+        }));
+    }
     {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            let alerted: Arc<Mutex<HashSet<String>>> = Arc::default();
-            let mut tick: u64 = 0;
-            loop {
-                let task = tauri::async_runtime::spawn(google_tick(app.clone(), tick, alerted.clone()));
-                if task.await.is_err() {
-                    crate::life::log("google background tick failed; continuing");
-                }
-                tick += 1;
-                tokio::time::sleep(Duration::from_secs(20)).await;
-            }
+            // After the notch has loaded, or an alert would go nowhere.
+            tokio::time::sleep(Duration::from_secs(8)).await;
+            keep_up("meeting alerts", TICK, online, move || meeting_alerts(app.clone(), alerted.clone())).await;
         });
     }
 }
 
-async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<String>>>) {
+const SYNC_EVERY: Duration = Duration::from_secs(120);
+const TICK: Duration = Duration::from_secs(20);
+
+/// How long to wait after `fails` rounds in a row found no network: 2, 5, 10,
+/// 20, 40... seconds, never longer than the normal wait. Offline for hours is
+/// then one try per normal wait.
+fn retry_wait(fails: u32, every: Duration) -> Duration {
+    let secs = match fails {
+        0 => return every,
+        1 => 2,
+        2 => 5,
+        n => 10 << (n - 3).min(16),
+    };
+    Duration::from_secs(secs).min(every)
+}
+
+/// Runs `round` for as long as Aru runs, `every` apart, and sooner after one
+/// that found no network (it answers false). Each round is its own task, so a
+/// panic in one (a malformed email, an odd calendar) is logged and the loop
+/// carries on, like the thread loops above.
+async fn keep_up<F>(name: &'static str, every: Duration, mut online: tokio::sync::watch::Receiver<()>, mut round: impl FnMut() -> F)
+where
+    F: std::future::Future<Output = bool> + Send + 'static,
+{
+    let mut fails = 0;
+    loop {
+        online.mark_unchanged();
+        let ok = tauri::async_runtime::spawn(round()).await.unwrap_or_else(|_| {
+            crate::life::log(&format!("{name} background round failed; continuing"));
+            true
+        });
+        fails = if ok { 0 } else { fails + 1 };
+        let wait = tokio::time::sleep(retry_wait(fails, every));
+        if ok {
+            wait.await;
+            continue;
+        }
+        tokio::select! {
+            _ = wait => {}
+            Ok(()) = online.changed() => fails = 0,
+        }
+    }
+}
+
+/// True when none of the `asked` accounts answered because there is no network
+/// (or it is silent). A refused password, a signed-out account or one server
+/// out of several being down is no reason to ask everyone again early.
+fn no_network(asked: usize, errors: &[&str]) -> bool {
+    let unreachable = |e: &&str| e.starts_with("offline:") || e.starts_with("Could not reach ") || e.starts_with("Could not download the calendar") || e.ends_with("took too long to answer.");
+    asked > 0 && errors.len() == asked && errors.iter().any(unreachable)
+}
+
+/// Unread counts for every account. False: there was no network.
+async fn mail_round(app: AppHandle) -> bool {
+    let st = app.state::<AppState>();
+    if commands::list_accounts(&st).unwrap_or_default().is_empty() {
+        return true;
+    }
+    let unread = commands::unread_all(&st).await;
+    let _ = app.emit("mail:unread", &unread);
+    let errors: Vec<&str> = unread.iter().filter_map(|u| u.error.as_deref()).collect();
+    !no_network(unread.len(), &errors)
+}
+
+/// Upcoming events into the notch's cache. With no accounts the user's own
+/// events (My events) still feed the notch and meeting alerts.
+/// False: there was no network.
+async fn calendar_round(app: AppHandle, alerted: Arc<Mutex<HashSet<String>>>) -> bool {
+    let st = app.state::<AppState>();
+    // Only accounts that have a calendar count: a mail-only account
+    // isn't a calendar that failed.
+    let with_cal = |a: &&commands::Account| a.kind == "google" || a.has_calendar;
+    let visible_now = |app: &AppHandle| {
+        let hidden: Vec<String> = setting(app, "calendar.hidden").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let accounts = commands::list_accounts(&app.state::<AppState>()).unwrap_or_default();
+        let mut visible: Vec<String> = accounts.iter().filter(with_cal).filter(|a| !hidden.contains(&a.email) && !a.needs_auth).map(|a| a.email.clone()).collect();
+        let signed_out: Vec<String> = accounts.iter().filter(with_cal).filter(|a| !hidden.contains(&a.email) && a.needs_auth).map(|a| a.email.clone()).collect();
+        let hidden_n = accounts.iter().filter(with_cal).filter(|a| hidden.contains(&a.email)).count() + usize::from(hidden.iter().any(|h| h == crate::mycal::ACCOUNT));
+        if !hidden.iter().any(|h| h == crate::mycal::ACCOUNT) {
+            visible.push(crate::mycal::ACCOUNT.to_string());
+        }
+        (visible, signed_out, hidden_n)
+    };
+    let (visible, _, _) = visible_now(&app);
+    let now = chrono::Utc::now().timestamp();
+    let page = commands::events_for(&st, &visible, now - 3600, now + 7 * 86_400).await;
+    let asked = visible.iter().filter(|a| *a != crate::mycal::ACCOUNT).count();
+    let errors: Vec<&str> = page.errors.iter().filter(|(a, _)| *a != crate::mycal::CALENDAR).map(|(_, e)| e.as_str()).collect();
+    let answered = !no_network(asked, &errors);
+    // Accounts can be removed or hidden while the fetch was out: judge
+    // the answer against the accounts as they are now.
+    let (still, signed_out, hidden_n) = visible_now(&app);
+    // Say once (per run of Aru) when Google signs an account out, so the
+    // calendar doesn't just go quiet. The notch Calendar has the
+    // one-click Sign in again.
+    for a in &signed_out {
+        let fresh = alerted.lock().is_ok_and(|mut s| s.insert(format!("signout:{a}")));
+        if fresh {
+            alert(&app, "meeting", "Google signed you out", format!("{a}: open Calendar on the notch and click Sign in again"), None);
+        }
+    }
+    if let Ok(mut c) = st.cache.lock() {
+        let (events, status) = commands::merge_refresh(&c.events, page, &still, &signed_out, hidden_n, now);
+        c.events = events;
+        c.cal_status = status;
+    }
+    let _ = app.emit("calendar:changed", ());
+    answered
+}
+
+async fn money_round(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<String>>>) -> bool {
     let st = app.state::<AppState>();
     let accounts = commands::list_accounts(&st).unwrap_or_default();
-    // With no accounts there's no mail or money, but the user's own events
-    // (My events) still feed the notch and meeting alerts.
-    if tick.is_multiple_of(6) {
-        if !accounts.is_empty() {
-            let unread = commands::unread_all(&st).await;
-            let _ = app.emit("mail:unread", &unread);
-        }
-
-        // Only accounts that have a calendar count: a mail-only account
-        // isn't a calendar that failed.
-        let with_cal = |a: &&commands::Account| a.kind == "google" || a.has_calendar;
-        let visible_now = |app: &AppHandle| {
-            let hidden: Vec<String> = setting(app, "calendar.hidden").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-            let accounts = commands::list_accounts(&app.state::<AppState>()).unwrap_or_default();
-            let mut visible: Vec<String> = accounts.iter().filter(with_cal).filter(|a| !hidden.contains(&a.email) && !a.needs_auth).map(|a| a.email.clone()).collect();
-            let signed_out: Vec<String> = accounts.iter().filter(with_cal).filter(|a| !hidden.contains(&a.email) && a.needs_auth).map(|a| a.email.clone()).collect();
-            let hidden_n = accounts.iter().filter(with_cal).filter(|a| hidden.contains(&a.email)).count() + usize::from(hidden.iter().any(|h| h == crate::mycal::ACCOUNT));
-            if !hidden.iter().any(|h| h == crate::mycal::ACCOUNT) {
-                visible.push(crate::mycal::ACCOUNT.to_string());
-            }
-            (visible, signed_out, hidden_n)
-        };
-        let (visible, _, _) = visible_now(&app);
-        let now = chrono::Utc::now().timestamp();
-        let page = commands::events_for(&st, &visible, now - 3600, now + 7 * 86_400).await;
-        // Accounts can be removed or hidden while the fetch was out: judge
-        // the answer against the accounts as they are now.
-        let (still, signed_out, hidden_n) = visible_now(&app);
-        // Say once (per run of Aru) when Google signs an account out, so the
-        // calendar doesn't just go quiet. The notch Calendar has the
-        // one-click Sign in again.
-        for a in &signed_out {
-            let fresh = alerted.lock().is_ok_and(|mut s| s.insert(format!("signout:{a}")));
-            if fresh {
-                alert(&app, "meeting", "Google signed you out", format!("{a}: open Calendar on the notch and click Sign in again"), None);
-            }
-        }
-        if let Ok(mut c) = st.cache.lock() {
-            let (events, status) = commands::merge_refresh(&c.events, page, &still, &signed_out, hidden_n, now);
-            c.events = events;
-            c.cal_status = status;
-        }
-        let _ = app.emit("calendar:changed", ());
-    }
     // A newly added account is read right away instead of within 20 minutes
     // (once: a failed first read waits for the next round).
     let first_read = commands::money_accounts(&st)
@@ -379,7 +462,11 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
             }
         }
     }
-    // Meeting alerts.
+    true
+}
+
+async fn meeting_alerts(app: AppHandle, alerted: Arc<Mutex<HashSet<String>>>) -> bool {
+    let st = app.state::<AppState>();
     let lead: i64 = setting(&app, "meeting.minutes").and_then(|s| s.parse().ok()).unwrap_or(5);
     let now = chrono::Utc::now().timestamp();
     let soon: Vec<_> = st
@@ -400,10 +487,77 @@ async fn google_tick(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<Strin
             alert(&app, "meeting", e.title.clone(), format!("Starts in {mins} min"), None);
         }
     }
+    true
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn a_start_without_network_is_made_up_for_quickly_and_costs_little() {
+        let mut waits = (1..).map(|n| retry_wait(n, SYNC_EVERY).as_secs());
+        assert_eq!(waits.by_ref().take(7).collect::<Vec<_>>(), [2, 5, 10, 20, 40, 80, 120]);
+        // Six hours offline: the six early tries, then one per normal wait.
+        assert!(waits.take(200).all(|w| w == 120));
+        assert_eq!(retry_wait(u32::MAX, SYNC_EVERY), SYNC_EVERY);
+        assert_eq!(retry_wait(0, SYNC_EVERY), SYNC_EVERY);
+    }
+
+    #[test]
+    fn only_a_missing_network_is_retried_early() {
+        assert!(no_network(2, &["offline: dns", "SIGN_IN_AGAIN"]));
+        assert!(no_network(1, &["Could not reach imap.example.com (refused). Check your connection, or the server under Advanced."]));
+        assert!(no_network(1, &["imap.example.com took too long to answer."]));
+        // One of three answered; a wrong password; nobody to ask.
+        assert!(!no_network(3, &["offline: dns", "offline: dns"]));
+        assert!(!no_network(1, &["The server refused this password."]));
+        assert!(!no_network(1, &["Google is rate-limiting requests; try again in a minute."]));
+        assert!(!no_network(0, &[]));
+    }
+
+    /// One loop stuck on a silent server leaves the others running, and never
+    /// starts a second round of its own; coming back online ends a wait.
+    #[tokio::test]
+    async fn a_stuck_round_holds_up_nobody_else() {
+        let (back, online) = tokio::sync::watch::channel(());
+        let count = || Arc::new(AtomicUsize::new(0));
+        let (stuck, free, offline) = (count(), count(), count());
+        let (s, f, o) = (stuck.clone(), free.clone(), offline.clone());
+        let loops = [
+            tokio::spawn(keep_up("stuck", Duration::from_millis(5), online.clone(), move || {
+                s.fetch_add(1, Ordering::SeqCst);
+                std::future::pending()
+            })),
+            tokio::spawn(keep_up("free", Duration::from_millis(5), online.clone(), move || {
+                f.fetch_add(1, Ordering::SeqCst);
+                std::future::ready(true)
+            })),
+            tokio::spawn(keep_up("offline", SYNC_EVERY, online, move || {
+                o.fetch_add(1, Ordering::SeqCst);
+                std::future::ready(false)
+            })),
+        ];
+        let wait_for = async |n: &AtomicUsize, at_least| {
+            let seen = async {
+                while n.load(Ordering::SeqCst) < at_least {
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(30), seen).await.expect("the round never ran");
+        };
+        wait_for(&free, 5).await;
+        wait_for(&offline, 1).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!((stuck.load(Ordering::SeqCst), offline.load(Ordering::SeqCst)), (1, 1));
+        back.send(()).unwrap();
+        let asked = Instant::now();
+        wait_for(&offline, 2).await;
+        assert!(asked.elapsed() < Duration::from_millis(1500), "waited out the pause instead");
+        loops.iter().for_each(|l| l.abort());
+    }
+
     #[test]
     fn money_format() {
         assert_eq!(super::rupees(75_000, "INR"), "₹750");
