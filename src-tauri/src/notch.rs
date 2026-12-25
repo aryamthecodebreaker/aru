@@ -748,6 +748,11 @@ pub fn place(app: &AppHandle) -> Result<(), String> {
     pass_through(app, &w);
     keep_out_of_alt_tab(&w);
     crate::share::apply_to(app, &w);
+    // Showing a window on a Mac also gives it Aru's keyboard, so moving the
+    // notch took the typing away from Aru's own window.
+    #[cfg(target_os = "macos")]
+    raise(&w);
+    #[cfg(not(target_os = "macos"))]
     w.show().map_err(|e| e.to_string())?;
     keep_out_of_alt_tab(&w);
     // Linux shapes the clickable area once the window is on screen.

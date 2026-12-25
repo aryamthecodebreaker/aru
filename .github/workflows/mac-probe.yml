@@ -11,18 +11,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Facts
-        run: |
-          sw_vers; whoami
-          ls -la /Applications | grep -i safari || echo "no Safari in ls"
-          python3 -c "import os; print([x for x in os.listdir('/Applications') if 'afari' in x])"
-          ls -d /System/Cryptexes/App/System/Applications/* || true
-          ls -d /System/Library/CoreServices/*.app | head -80
-          ls -d /System/Library/CoreServices/Applications/*.app
-          vm_stat; top -l 1 | grep PhysMem; sysctl hw.memsize hw.pagesize vm.swapusage
-          netstat -ibn | awk '$3 ~ /Link/'
-          pmset -g batt
-          osascript -e 'get volume settings'
       - name: The published Aru
         run: |
           curl -fsSL -o /tmp/a.tgz "$(curl -fsSL https://github.com/aryamthecodebreaker/aru/releases/latest/download/latest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["platforms"]["darwin-x86_64"]["url"])')"
@@ -38,20 +26,15 @@ jobs:
           for (var i = 0; i < arr.count; i++) { var d = ObjC.deepUnwrap(arr.objectAtIndex(i)); out.push([d.kCGWindowOwnerName, d.kCGWindowName, d.kCGWindowLayer, d.kCGWindowBounds.X, d.kCGWindowBounds.Y, d.kCGWindowBounds.Width, d.kCGWindowBounds.Height].join(" ")); }
           out.join("\n");
           JS
-          open /Applications/Aru.app; sleep 20; python3 /tmp/ui.py key 53; sleep 2
+          d="$HOME/Library/Application Support/dev.aru.app"
+          open /Applications/Aru.app; sleep 15; python3 /tmp/ui.py key 53; sleep 2
+          echo "tour.done: $(sqlite3 "$d/aru.db" "SELECT value FROM settings WHERE key = 'tour.done';")"
+          python3 /tmp/ui.py click 960 180; sleep 1; python3 /tmp/ui.py key 53; sleep 2
+          echo "tour.done after a click: $(sqlite3 "$d/aru.db" "SELECT value FROM settings WHERE key = 'tour.done';")"
           python3 /tmp/ui.py key 3 140000; sleep 4; screencapture -x shots/1-full.png; osascript -l JavaScript /tmp/w.js; echo ---
-          python3 /tmp/ui.py key 13 100000; sleep 4; screencapture -x shots/2-closed.png; osascript -l JavaScript /tmp/w.js; echo ---
+          python3 /tmp/ui.py key 13 100000; sleep 5; screencapture -x shots/2-closed.png; osascript -l JavaScript /tmp/w.js; echo ---
+          osascript -l JavaScript -e 'ObjC.import("AppKit"); var s = $.NSScreen.mainScreen; s.frame.size.height - s.visibleFrame.size.height'
           open /Applications/Aru.app; sleep 4; screencapture -x shots/3-reopened.png; osascript -l JavaScript /tmp/w.js
-      - name: Locking
-        if: always()
-        run: |
-          locked() { ioreg -n Root -d1 -a | grep -A1 -i "screenislocked\|consolelocked" || true; }
-          locked
-          pmset displaysleepnow; sleep 4; echo "after pmset"; locked
-          caffeinate -u -t 2; sleep 2
-          python3 -c '
-          import ctypes; l=ctypes.CDLL("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login"); print("SAC", l.SACLockScreenImmediate())'
-          sleep 3; echo "after SAC"; locked
       - name: Shots
         if: always()
         run: |

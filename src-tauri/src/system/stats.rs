@@ -224,8 +224,9 @@ mod imp {
         (t[libc::CPU_STATE_IDLE as usize], t.iter().sum())
     }
 
-    /// Used = what Activity Monitor calls "memory used": app (active +
-    /// wired) plus compressed.
+    /// Used = what Activity Monitor calls "Memory Used": the apps' own
+    /// memory, wired and compressed. Not "active" pages: those count files
+    /// macOS keeps around and miss apps that have been quiet for a while.
     pub fn memory() -> (u64, u64) {
         let total: u64 = sysctl("hw.memsize").unwrap_or(0);
         let mut vm: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
@@ -237,7 +238,8 @@ mod imp {
             return (0, total);
         }
         let page: u64 = sysctl::<u64>("hw.pagesize").or_else(|| sysctl::<u32>("hw.pagesize").map(u64::from)).unwrap_or(4096);
-        let used = (vm.active_count as u64 + vm.wire_count as u64 + vm.compressor_page_count as u64) * page;
+        let apps = (vm.internal_page_count as u64).saturating_sub(vm.purgeable_count as u64);
+        let used = (apps + vm.wire_count as u64 + vm.compressor_page_count as u64) * page;
         (used.min(total), total)
     }
 
@@ -287,8 +289,10 @@ mod imp {
         now.saturating_sub(boot.tv_sec as u64)
     }
 
-    /// Bytes in and out on every interface but loopback. These counters are
-    /// 32-bit and wrap; a wrapped reading shows as 0 for one tick.
+    /// Bytes in and out on the real network cards, `en0` and so on. A VPN's
+    /// or a virtual machine's traffic goes through one of those too, and would
+    /// count twice. These counters are 32-bit and wrap; a wrapped reading
+    /// shows as 0 for one tick.
     pub fn net_bytes() -> (u64, u64) {
         let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
         if unsafe { libc::getifaddrs(&mut head) } != 0 {
@@ -299,10 +303,11 @@ mod imp {
         while !p.is_null() {
             let a = unsafe { &*p };
             p = a.ifa_next;
-            if a.ifa_addr.is_null() || a.ifa_data.is_null() || a.ifa_flags & libc::IFF_LOOPBACK as u32 != 0 {
+            if a.ifa_addr.is_null() || a.ifa_data.is_null() || a.ifa_name.is_null() {
                 continue;
             }
-            if unsafe { (*a.ifa_addr).sa_family } as i32 != libc::AF_LINK {
+            let card = unsafe { std::ffi::CStr::from_ptr(a.ifa_name) }.to_bytes().starts_with(b"en");
+            if !card || unsafe { (*a.ifa_addr).sa_family } as i32 != libc::AF_LINK {
                 continue;
             }
             let d = unsafe { &*(a.ifa_data as *const libc::if_data) };

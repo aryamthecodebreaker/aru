@@ -600,7 +600,7 @@ mod mac_apps {
 
     fn app_dirs() -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> =
-            ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities"].iter().map(PathBuf::from).collect();
+            ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities", "/System/Library/CoreServices/Applications"].iter().map(PathBuf::from).collect();
         if let Some(h) = std::env::var_os("HOME") {
             dirs.push(PathBuf::from(h).join("Applications"));
         }
@@ -629,6 +629,8 @@ mod mac_apps {
         for d in app_dirs() {
             bundles_in(&d, 1, &mut out);
         }
+        // Finder lives among the system's own helpers.
+        out.push(App { name: "Finder".into(), id: "/System/Library/CoreServices/Finder.app".into() });
         out
     }
 

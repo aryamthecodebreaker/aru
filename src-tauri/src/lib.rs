@@ -237,6 +237,30 @@ fn fit_on_screen(w: &tauri::WebviewWindow) {
 /// Hide the main window; Aru and its notch keep running. On a Mac the Dock
 /// icon goes too.
 pub fn hide_main(app: &tauri::AppHandle) {
+    // Hidden in full screen, a Mac window leaves its empty black screen
+    // behind, so it leaves full screen first.
+    #[cfg(target_os = "macos")]
+    if let Some(w) = app.get_webview_window(MAIN).filter(system::macos::in_full_screen) {
+        let _ = w.set_fullscreen(false);
+        let gen = MAIN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+        let app = app.clone();
+        std::thread::spawn(move || {
+            for _ in 0..30 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if !system::macos::in_full_screen(&w) {
+                    break;
+                }
+            }
+            if MAIN_GEN.load(Ordering::SeqCst) == gen {
+                hide_main_now(&app);
+            }
+        });
+        return;
+    }
+    hide_main_now(app);
+}
+
+fn hide_main_now(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.hide();
         let gen = MAIN_GEN.fetch_add(1, Ordering::SeqCst) + 1;

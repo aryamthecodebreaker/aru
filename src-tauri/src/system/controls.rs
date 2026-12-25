@@ -226,10 +226,21 @@ mod imp {
             .map_err(|_| "macOS didn't allow the change. Allow Aru under System Settings > Privacy & Security > Automation.".to_string())
     }
 
-    /// Sleeps the display, which locks the Mac when "Require password
-    /// after screen saver begins or display is turned off" is immediate
-    /// (the default).
+    /// Locks at once, like Control-Command-Q. The call has no public name;
+    /// should a macOS drop it, sleeping the display still locks a Mac that is
+    /// set to ask for the password right away.
     pub fn lock_pc() -> Result<(), String> {
+        const LOGIN: &std::ffi::CStr = c"/System/Library/PrivateFrameworks/login.framework/Versions/Current/login";
+        // SAFETY: the function takes nothing and answers 0 when it locked.
+        let locked = unsafe {
+            let lib = libc::dlopen(LOGIN.as_ptr(), libc::RTLD_LAZY);
+            let lock = if lib.is_null() { lib } else { libc::dlsym(lib, c"SACLockScreenImmediate".as_ptr()) };
+            !lock.is_null() && std::mem::transmute::<*mut libc::c_void, extern "C" fn() -> i32>(lock)() == 0
+        };
+        if locked {
+            return Ok(());
+        }
+        crate::life::log("lock: macOS didn't take the direct way; sleeping the display");
         let status = Command::new("/usr/bin/pmset")
             .arg("displaysleepnow")
             .status()

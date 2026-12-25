@@ -264,6 +264,22 @@ pub fn screens() -> Vec<crate::screens::Screen> {
     })
 }
 
+/// Whether a window has a full-screen Space of its own, also while it is
+/// going in or out (Tauri answers for where it is going).
+pub fn in_full_screen(w: &tauri::WebviewWindow) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let w2 = w.clone();
+    let _ = w.run_on_main_thread(move || {
+        let Ok(ptr) = w2.ns_window() else { return };
+        if !ptr.is_null() {
+            // SAFETY: Tauri hands out the live NSWindow; this is the main thread.
+            let ns: &objc2_app_kit::NSWindow = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+            let _ = tx.send(ns.styleMask().contains(objc2_app_kit::NSWindowStyleMask::FullScreen));
+        }
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(1)).unwrap_or(false)
+}
+
 /// Keep Aru (and its notch) running when someone "quits" it on a Mac.
 ///
 /// Cmd+Q, Quit in the app menu and Quit in the Dock all ask AppKit to
