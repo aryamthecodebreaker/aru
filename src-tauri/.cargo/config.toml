@@ -1,0 +1,5 @@
+# Build Microsoft's C++ runtime into aru.exe. Windows doesn't come with
+# VCRUNTIME140.dll, so without this Aru can't start on a clean PC. Tauri's
+# own build step reads this; the Tauri CLI we use doesn't set it.
+[env]
+STATIC_VCRUNTIME = "true"
