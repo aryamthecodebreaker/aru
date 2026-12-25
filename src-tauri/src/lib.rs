@@ -379,12 +379,12 @@ fn after_start(app: tauri::AppHandle) {
 }
 
 /// `openUrl` for the pages. Linux has its own: see `system::linux::open_url`.
-fn opener() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+fn opener() -> impl tauri::plugin::Plugin<tauri::Wry> {
     // Still a dependency here: the permissions for the name come from it.
     #[cfg(target_os = "linux")]
     use tauri_plugin_opener as _;
     #[cfg(target_os = "linux")]
-    return tauri::plugin::Builder::new("opener").invoke_handler(tauri::generate_handler![system::linux::open_url]).build();
+    return tauri::plugin::Builder::<tauri::Wry>::new("opener").invoke_handler(tauri::generate_handler![system::linux::open_url]).build();
     #[cfg(not(target_os = "linux"))]
     tauri_plugin_opener::init()
 }

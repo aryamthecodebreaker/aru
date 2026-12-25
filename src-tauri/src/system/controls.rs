@@ -189,7 +189,7 @@ mod imp {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use std::process::Child;
+    use std::process::{Child, Command};
     use std::sync::Mutex;
 
     use crate::system::macos::osascript;
