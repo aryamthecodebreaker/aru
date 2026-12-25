@@ -616,5 +616,11 @@ pub fn run() {
         if let tauri::RunEvent::Reopen { .. } = _event {
             show_main(_app);
         }
+        // Quit, or restart from another thread (an update).
+        if let tauri::RunEvent::Exit = _event {
+            if let Some(state) = _app.try_state::<AppState>() {
+                commands::write_screentime(&state);
+            }
+        }
     });
 }

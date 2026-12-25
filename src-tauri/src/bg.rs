@@ -175,15 +175,17 @@ pub fn start(app: &AppHandle) {
     {
         let app = app.clone();
         spawn_loop("aru-screentime", Duration::from_secs(screentime::TICK_SECS as u64), move || {
-            if !collecting(&app, "screentime", "screentime_pause_until") || !features::on(&app, features::SCREENTIME) || screentime::idle_secs() > 120 {
-                return;
-            }
-            let Some(exe) = screentime::foreground_app() else { return };
-            let day = chrono::Local::now().format("%Y-%m-%d").to_string();
             let st = app.state::<AppState>();
-            if let Ok(db) = st.db.lock() {
-                let _ = screentime::add(&db, &day, &exe, screentime::TICK_SECS);
+            let off = !collecting(&app, "screentime", "screentime_pause_until") || !features::on(&app, features::SCREENTIME) || screentime::idle_secs() > 120;
+            let Some(exe) = (if off { None } else { screentime::foreground_app() }) else {
+                // Away, paused or off: nothing is left waiting.
+                return commands::write_screentime(&st);
             };
+            let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+            let due = screentime::HELD.lock().is_ok_and(|mut held| held.count(&day, &exe, screentime::TICK_SECS));
+            if due {
+                commands::write_screentime(&st);
+            }
         });
     }
 
