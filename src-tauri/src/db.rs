@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   overridden   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_txn_date ON transactions(date);
+CREATE INDEX IF NOT EXISTS idx_txn_receipt ON transactions(amount_minor, currency, date) WHERE kind = 'receipt' AND direction = 'out';
 CREATE TABLE IF NOT EXISTS money_seen (
   msg_id TEXT PRIMARY KEY
 );

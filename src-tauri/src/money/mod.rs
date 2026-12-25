@@ -3,6 +3,7 @@
 pub mod parsers;
 
 use std::collections::HashSet;
+use std::sync::Mutex;
 
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -72,7 +73,7 @@ pub fn link_duplicates(conn: &Connection) -> rusqlite::Result<usize> {
         .prepare(
             "SELECT w.id, r.id, w.source FROM transactions w JOIN transactions r
                ON r.kind = 'receipt' AND r.direction = 'out' AND r.amount_minor = w.amount_minor
-              AND r.currency = w.currency AND ABS(r.date - w.date) <= ?1
+              AND r.currency = w.currency AND r.date BETWEEN w.date - ?1 AND w.date + ?1
              WHERE w.kind = 'wallet' AND w.direction = 'out' AND w.overridden = 0
              ORDER BY ABS(r.date - w.date), w.id, r.id",
         )?
@@ -428,28 +429,89 @@ pub async fn sync(state: &AppState, account: &str) -> Result<SyncResult, String>
         None => gmail_money_mail(state, account, since).await?,
     };
 
-    let backfill = since.is_none();
-    let mut added = 0;
-    let mut new_ids = vec![];
-    let db = state.db.lock().map_err(|_| "database busy")?;
-    for m in &got.mails {
-        if let Some(parsed) = parsers::parse(&Email { from: &m.from, subject: &m.subject, body: &m.body }) {
-            if insert(&db, account, &m.id, m.date, &m.subject, &parsed).unwrap_or(false) {
+    let stored = store(&state.db, account, &got, started)?;
+    Ok(SyncResult {
+        account: account.to_string(),
+        scanned: got.scanned,
+        added: stored.added,
+        complete: stored.complete,
+        new_in: stored.new_in,
+        backfill: since.is_none(),
+    })
+}
+
+/// Mails stored in one go. The whole app waits for the database while a go
+/// is written, so a year of mail is split up.
+const STORE_CHUNK: usize = 250;
+
+struct Stored {
+    added: usize,
+    complete: bool,
+    new_in: Vec<Txn>,
+}
+
+/// Store what parses. Mails are read before the database is taken, and each
+/// chunk is saved whole or not at all: mail that was not saved is not marked
+/// seen and the sync time stays put, so the next sync does it again.
+fn store(db: &Mutex<Connection>, account: &str, got: &Fetched, started: i64) -> Result<Stored, String> {
+    let (mut added, mut new_ids, mut complete) = (0, vec![], got.complete);
+    let mut rest = got.mails.as_slice();
+    loop {
+        let (chunk, later) = rest.split_at(rest.len().min(STORE_CHUNK));
+        let parsed: Vec<_> = chunk
+            .iter()
+            .map(|m| (m, parsers::parse(&Email { from: &m.from, subject: &m.subject, body: &m.body })))
+            .collect();
+        let synced = (got.complete && later.is_empty()).then_some(started);
+        let saved = db
+            .lock()
+            .map_err(|_| "database busy".to_string())
+            .and_then(|mut db| store_chunk(&mut db, account, &parsed, synced).map_err(|e| e.to_string()));
+        match saved {
+            Ok((n, ids)) => {
+                added += n;
+                new_ids.extend(ids);
+            }
+            // Earlier chunks are saved and may hold news: tell of those.
+            Err(_) if rest.len() < got.mails.len() => {
+                complete = false;
+                break;
+            }
+            Err(e) => return Err(e),
+        }
+        if later.is_empty() {
+            break;
+        }
+        rest = later;
+    }
+    let new_in = db.lock().ok().and_then(|db| by_ids(&db, &new_ids).ok()).unwrap_or_default();
+    Ok(Stored { added, complete, new_in })
+}
+
+/// One chunk in one transaction, with the sync time when it is the last one.
+/// Returns how many rows are new, and the ids of those that are money in.
+fn store_chunk(db: &mut Connection, account: &str, mails: &[(&MoneyMail, Option<Parsed>)], synced: Option<i64>) -> rusqlite::Result<(usize, Vec<i64>)> {
+    let tx = db.transaction()?;
+    let (mut added, mut new_ids) = (0, vec![]);
+    for (m, parsed) in mails {
+        if let Some(parsed) = parsed {
+            if insert(&tx, account, &m.id, m.date, &m.subject, parsed)? {
                 added += 1;
                 if parsed.direction == parsers::Direction::In {
-                    new_ids.push(db.last_insert_rowid());
+                    new_ids.push(tx.last_insert_rowid());
                 }
             }
         }
-        let _ = db.execute("INSERT OR IGNORE INTO money_seen(msg_id) VALUES (?1)", [&m.id]);
+        tx.execute("INSERT OR IGNORE INTO money_seen(msg_id) VALUES (?1)", [&m.id])?;
     }
-    let _ = link_duplicates(&db);
-    let _ = refile_ai(&db);
-    if got.complete {
-        let _ = crate::db::set_setting(&db, &key, &started.to_string());
+    // Also when nothing is new: the user may have changed a row since.
+    link_duplicates(&tx)?;
+    refile_ai(&tx)?;
+    if let Some(at) = synced {
+        crate::db::set_setting(&tx, &synced_key(account), &at.to_string())?;
     }
-    let new_in = by_ids(&db, &new_ids).unwrap_or_default();
-    Ok(SyncResult { account: account.to_string(), scanned: got.scanned, added, complete: got.complete, new_in, backfill })
+    tx.commit()?;
+    Ok((added, new_ids))
 }
 
 #[cfg(test)]
@@ -487,6 +549,94 @@ mod tests {
         assert_eq!(link_duplicates(&c).unwrap(), 1);
         let s = summary(&c, 0, i64::MAX).unwrap();
         assert_eq!(s.totals, vec![Totals { currency: "INR".into(), income_minor: 75_000, spent_minor: 195_000 }]);
+    }
+
+    fn mails(n: usize) -> Vec<MoneyMail> {
+        (0..n)
+            .map(|i| {
+                let amt = 100 + i % 7;
+                let (from, subject, body) = match i % 4 {
+                    0 => ("FamApp <no-reply@famapp.in>", "Payment", format!("You paid ₹{amt} to Shop {i} at 10:00 PM.")),
+                    1 => ("Stripe <receipts@stripe.com>", "Your receipt from Vendor #1", format!("Amount paid ₹{amt}.00")),
+                    2 => ("FamApp <no-reply@famapp.in>", "Payment", format!("You received ₹{amt} from RAVI at 10:00 PM.")),
+                    _ => ("News <hi@news.example>", "How to invoice", "Hello".into()),
+                };
+                MoneyMail { id: format!("m{i}"), from: from.into(), subject: subject.into(), body, date: 1_790_000_000 - i as i64 * 3600 }
+            })
+            .collect()
+    }
+
+    fn count(db: &Mutex<Connection>, sql: &str) -> i64 {
+        db.lock().unwrap().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_sync_writes_in_a_few_goes_not_one_per_mail() {
+        // Each commit waits for the disk with the whole app locked out, and
+        // adds at least one page to the WAL file.
+        let dir = std::env::temp_dir().join(format!("aru-money-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = crate::db::open(&dir.join("t.db")).unwrap();
+        c.query_row("PRAGMA wal_autocheckpoint = 0", [], |_| Ok(())).unwrap();
+        c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+        let db = Mutex::new(c);
+        let got = Fetched { scanned: 400, mails: mails(400), complete: true };
+        let r = store(&db, "a", &got, 7).unwrap();
+        let used = std::fs::metadata(dir.join("t.db-wal")).unwrap().len() / 4096;
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(r.added > 100 && r.complete, "{} added", r.added);
+        assert!(used < 200, "{used} pages for 400 mails");
+    }
+
+    #[test]
+    fn a_sync_that_fails_half_way_is_done_again() {
+        let synced = |db: &Mutex<Connection>| crate::db::get_setting(&db.lock().unwrap(), &synced_key("a"));
+        let rows = |db: &Mutex<Connection>| -> Vec<String> {
+            let db = db.lock().unwrap();
+            let mut s = db.prepare("SELECT msg_id || '|' || amount_minor || '|' || direction || '|' || hidden FROM transactions ORDER BY id").unwrap();
+            let v = s.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+            v
+        };
+        let got = Fetched { scanned: 600, mails: mails(600), complete: true };
+        let good = Mutex::new(conn());
+        store(&good, "a", &got, 7).unwrap();
+        assert_eq!(synced(&good).as_deref(), Some("7"));
+        assert!(rows(&good).iter().any(|r| r.ends_with("|1")), "some lines are hidden");
+        // Mail 10 (first chunk), then 300 (second), can't be written.
+        for (bad, saved) in [(10, 0), (300, STORE_CHUNK as i64)] {
+            let db = Mutex::new(conn());
+            db.lock().unwrap().execute_batch(&format!("CREATE TRIGGER full BEFORE INSERT ON money_seen WHEN NEW.msg_id = 'm{bad}' BEGIN SELECT RAISE(ABORT, 'disk full'); END")).unwrap();
+            match store(&db, "a", &got, 7) {
+                Ok(r) => assert!(saved > 0 && !r.complete && !r.new_in.is_empty()),
+                Err(e) => assert!(saved == 0 && e.contains("disk full"), "{e}"),
+            }
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM money_seen"), saved);
+            assert_eq!(synced(&db), None);
+            db.lock().unwrap().execute_batch("DROP TRIGGER full").unwrap();
+            // The next sync skips what is seen, as sync() does.
+            let left = Fetched { scanned: 0, mails: mails(600).split_off(saved as usize), complete: true };
+            assert!(store(&db, "a", &left, 8).unwrap().complete);
+            assert_eq!(synced(&db).as_deref(), Some("8"));
+            assert_eq!(rows(&db), rows(&good));
+        }
+    }
+
+    #[test]
+    fn a_changed_row_is_paired_again_without_new_mail() {
+        let c = conn();
+        let day = 1_795_452_648;
+        insert(&c, "a", "w", day, "", &txn(50_000, Direction::Out, "Shop", Kind::Wallet, None)).unwrap();
+        insert(&c, "a", "r", day + 36 * 3600, "", &txn(50_000, Direction::Out, "Shop", Kind::Receipt, None)).unwrap();
+        let receipt = c.last_insert_rowid();
+        let db = Mutex::new(c);
+        let none = Fetched { scanned: 0, mails: vec![], complete: true };
+        store(&db, "a", &none, 1).unwrap();
+        assert_eq!(count(&db, "SELECT hidden FROM transactions WHERE msg_id = 'w'"), 1);
+        // The user says that receipt was a refund: the payment shows again.
+        set_override(&db.lock().unwrap(), receipt, "Shopping", "in", false).unwrap();
+        store(&db, "a", &none, 2).unwrap();
+        assert_eq!(count(&db, "SELECT hidden FROM transactions WHERE msg_id = 'w'"), 0);
     }
 
     #[test]
