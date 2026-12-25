@@ -366,6 +366,7 @@ const responses: Record<string, (a: any) => unknown> = {
   clipboard_calendar_link: () => (window as any).__aruCalClipboard ?? null,
   accounts_list: () => ACCOUNTS,
   mail_list: (a) => ({ messages: MAIL.filter((m) => a.accounts.includes(m.account)), pages: {}, errors: {} }),
+  mail_last: () => null,
   mail_get: (a) => {
     const m = MAIL.find((x) => x.id === a.id)!;
     const pixel = m.id === "m6" ? `<img src="https://news.example.com/open.gif?u=alex" width="1" height="1" alt="">` : "";
