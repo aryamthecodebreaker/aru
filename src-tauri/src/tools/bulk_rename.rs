@@ -3,10 +3,10 @@
 //! names, then to the final names) so swaps like a<->b and case-only changes
 //! work, and undoable.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use regex::RegexBuilder;
+use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -113,7 +113,6 @@ pub fn name_problem(name: &str) -> Option<String> {
     None
 }
 
-/// The new name for one file, or an error for a bad pattern.
 /// `$1_copy` as people mean it: group 1, then "_copy". The regex crate would
 /// look for a group called "1_copy" and put nothing. `$$` stays a plain `$`.
 fn group_refs(replace: &str) -> String {
@@ -134,52 +133,67 @@ fn group_refs(replace: &str) -> String {
     out + rest
 }
 
-pub fn new_name(name: &str, o: &Options, index: usize) -> Result<String, String> {
+/// What "Find" looks for, or an error for a bad pattern. None = nothing to find.
+/// Building it costs far more than using it, so once for the whole list.
+fn matcher(o: &Options) -> Result<Option<Regex>, String> {
+    #[cfg(test)]
+    tests::BUILT.set(tests::BUILT.get() + 1);
+    if o.find.is_empty() {
+        return Ok(None);
+    }
+    let re = if o.regex {
+        RegexBuilder::new(&o.find)
+            .case_insensitive(!o.match_case)
+            .size_limit(1 << 20)
+            .build()
+            .map_err(|e| format!("The pattern doesn't work: {}", e.to_string().lines().last().unwrap_or("")))?
+    } else {
+        RegexBuilder::new(&regex::escape(&o.find))
+            .case_insensitive(!o.match_case)
+            .build()
+            .map_err(|e| e.to_string())?
+    };
+    Ok(Some(re))
+}
+
+/// The new name for one file; `re` is `matcher(o)`.
+fn new_name(name: &str, o: &Options, re: Option<&Regex>, index: usize) -> String {
     let (stem, ext) = split_ext(name);
     let scope = if o.scope.is_empty() { "name" } else { o.scope.as_str() };
     let num = format!("{:0width$}", o.number_start as u64 + index as u64, width = o.number_pad.clamp(1, 20) as usize);
     let replacement = if o.regex { group_refs(&o.replace) } else { o.replace.clone() }.replace("{n}", &num);
 
-    let transform = |s: &str| -> Result<String, String> {
-        let mut out = if o.find.is_empty() {
-            s.to_string()
-        } else if o.regex {
-            let re = RegexBuilder::new(&o.find)
-                .case_insensitive(!o.match_case)
-                .size_limit(1 << 20)
-                .build()
-                .map_err(|e| format!("The pattern doesn't work: {}", e.to_string().lines().last().unwrap_or("")))?;
-            if o.all {
-                re.replace_all(s, replacement.as_str()).into_owned()
-            } else {
-                re.replace(s, replacement.as_str()).into_owned()
+    let transform = |s: &str| -> String {
+        let out = match re {
+            None => s.to_string(),
+            Some(re) if o.regex => {
+                if o.all {
+                    re.replace_all(s, replacement.as_str()).into_owned()
+                } else {
+                    re.replace(s, replacement.as_str()).into_owned()
+                }
             }
-        } else {
-            let re = RegexBuilder::new(&regex::escape(&o.find))
-                .case_insensitive(!o.match_case)
-                .build()
-                .map_err(|e| e.to_string())?;
-            let rep = regex::NoExpand(&replacement);
-            if o.all {
-                re.replace_all(s, rep).into_owned()
-            } else {
-                re.replace(s, rep).into_owned()
+            Some(re) => {
+                let rep = regex::NoExpand(&replacement);
+                if o.all {
+                    re.replace_all(s, rep).into_owned()
+                } else {
+                    re.replace(s, rep).into_owned()
+                }
             }
         };
-        out = apply_case(&out, &o.case);
-        Ok(out)
+        apply_case(&out, &o.case)
     };
 
     let (mut stem2, ext2) = match scope {
-        "ext" => (stem.to_string(), transform(ext)?),
+        "ext" => (stem.to_string(), transform(ext)),
         "both" => {
-            let whole = transform(name)?;
-            return Ok(add_number(whole, o, &num, true));
+            return add_number(transform(name), o, &num, true);
         }
-        _ => (transform(stem)?, ext.to_string()),
+        _ => (transform(stem), ext.to_string()),
     };
     stem2 = add_number(stem2, o, &num, false);
-    Ok(if ext2.is_empty() { stem2 } else { format!("{stem2}.{ext2}") })
+    if ext2.is_empty() { stem2 } else { format!("{stem2}.{ext2}") }
 }
 
 fn add_number(s: String, o: &Options, num: &str, whole: bool) -> String {
@@ -196,55 +210,67 @@ fn add_number(s: String, o: &Options, num: &str, whole: bool) -> String {
     format!("{s} {num}")
 }
 
-fn eq_name(a: &str, b: &str) -> bool {
-    // Windows and default macOS volumes ignore case.
-    a.to_lowercase() == b.to_lowercase()
-}
-
 /// Work out every new name and flag clashes before touching anything.
 pub fn plan(paths: &[String], o: &Options) -> Result<Vec<PlanItem>, String> {
     let mut items = Vec::with_capacity(paths.len());
+    if paths.is_empty() {
+        return Ok(items);
+    }
+    let re = matcher(o)?;
     for (i, p) in paths.iter().enumerate() {
         let path = Path::new(p);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let to_name = new_name(&name, o, i)?;
+        let to_name = new_name(&name, o, re.as_ref(), i);
         let to = path.with_file_name(&to_name).to_string_lossy().into_owned();
         let changed = to_name != name;
         let problem = if changed { name_problem(&to_name) } else { None };
         items.push(PlanItem { from: p.clone(), to, name_from: name, name_to: to_name, changed, problem });
     }
     // Two files ending up with the same name, or a new name that is taken by
-    // a file that isn't moving. A blocked item stops being a source, which can
-    // block another item that was going to move into its old name; repeat
-    // until no new clash appears.
-    loop {
-        let sources: HashSet<String> = items
-            .iter()
-            .filter(|i| i.changed && i.problem.is_none())
-            .map(|i| i.from.to_lowercase())
-            .collect();
-        let mut seen: HashMap<String, usize> = HashMap::new();
-        let mut added = false;
-        for idx in 0..items.len() {
-            if !items[idx].changed || items[idx].problem.is_some() {
-                continue;
-            }
-            let key = items[idx].to.to_lowercase();
-            if let Some(&first) = seen.get(&key) {
-                items[idx].problem = Some(format!("Same new name as {}", items[first].name_from));
-                added = true;
-                continue;
-            }
-            let only_case = eq_name(&items[idx].from, &items[idx].to);
-            if !only_case && !sources.contains(&key) && Path::new(&items[idx].to).exists() {
-                items[idx].problem = Some("A file with that name is already there".into());
-                added = true;
-                continue;
-            }
-            seen.insert(key, idx);
+    // a file that isn't moving.
+    let taken = |to: &str| {
+        #[cfg(test)]
+        tests::LOOKED.set(tests::LOOKED.get() + 1);
+        Path::new(to).exists()
+    };
+    // Windows and default macOS volumes ignore case.
+    let keys: Vec<(String, String)> = items.iter().map(|i| (i.from.to_lowercase(), i.to.to_lowercase())).collect();
+    // The old names that come free, with how many items hold each.
+    let mut sources: HashMap<&str, usize> = HashMap::new();
+    for (item, (from, _)) in items.iter().zip(&keys) {
+        if item.changed && item.problem.is_none() {
+            *sources.entry(from).or_default() += 1;
         }
-        if !added {
-            break;
+    }
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    let mut blocked = Vec::new();
+    for (idx, (from, to)) in keys.iter().enumerate() {
+        if !items[idx].changed || items[idx].problem.is_some() {
+            continue;
+        }
+        if let Some(&first) = seen.get(to.as_str()) {
+            items[idx].problem = Some(format!("Same new name as {}", items[first].name_from));
+            blocked.push(idx);
+        } else if from != to && !sources.contains_key(to.as_str()) && taken(&items[idx].to) {
+            items[idx].problem = Some("A file with that name is already there".into());
+            blocked.push(idx);
+        } else {
+            seen.insert(to, idx);
+        }
+    }
+    // A blocked item stops being a source, which can block the one item that
+    // was going to move into its old name, and so on along the chain.
+    while let Some(idx) = blocked.pop() {
+        let name = keys[idx].0.as_str();
+        let Some(left) = sources.get_mut(name) else { continue };
+        *left -= 1;
+        if *left > 0 {
+            continue;
+        }
+        let Some(&next) = seen.get(name) else { continue };
+        if items[next].problem.is_none() && keys[next].0 != keys[next].1 && taken(&items[next].to) {
+            items[next].problem = Some("A file with that name is already there".into());
+            blocked.push(next);
         }
     }
     Ok(items)
@@ -391,6 +417,17 @@ pub fn start(_app: &tauri::AppHandle) {}
 mod tests {
     use super::*;
 
+    thread_local! {
+        /// How many times this test built a pattern.
+        pub static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// How many times it asked the disk whether a new name is taken.
+        pub static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    fn name_for(name: &str, o: &Options, index: usize) -> Result<String, String> {
+        Ok(new_name(name, o, matcher(o)?.as_ref(), index))
+    }
+
     fn o() -> Options {
         Options { all: true, ..Default::default() }
     }
@@ -398,39 +435,39 @@ mod tests {
     #[test]
     fn replace_plain_keeps_extension() {
         let opts = Options { find: "IMG".into(), replace: "Trip".into(), ..o() };
-        assert_eq!(new_name("IMG_001.jpg", &opts, 0).unwrap(), "Trip_001.jpg");
+        assert_eq!(name_for("IMG_001.jpg", &opts, 0).unwrap(), "Trip_001.jpg");
         // Case-insensitive by default.
-        assert_eq!(new_name("img_002.JPG", &opts, 0).unwrap(), "Trip_002.JPG");
+        assert_eq!(name_for("img_002.JPG", &opts, 0).unwrap(), "Trip_002.JPG");
         // `$1` in a plain replacement is literal.
         let opts = Options { find: "a".into(), replace: "$1".into(), ..o() };
-        assert_eq!(new_name("a.txt", &opts, 0).unwrap(), "$1.txt");
+        assert_eq!(name_for("a.txt", &opts, 0).unwrap(), "$1.txt");
     }
 
     #[test]
     fn regex_groups_and_numbering() {
         let opts = Options { find: r"(\d+)-(\d+)".into(), replace: "$2-$1".into(), regex: true, ..o() };
-        assert_eq!(new_name("12-34.txt", &opts, 0).unwrap(), "34-12.txt");
+        assert_eq!(name_for("12-34.txt", &opts, 0).unwrap(), "34-12.txt");
         let opts = Options { find: ".*".into(), replace: "Photo {n}".into(), regex: true, all: false, number_start: 1, number_pad: 3, ..Default::default() };
-        assert_eq!(new_name("DSC8812.jpg", &opts, 4).unwrap(), "Photo 005.jpg");
+        assert_eq!(name_for("DSC8812.jpg", &opts, 4).unwrap(), "Photo 005.jpg");
         // Text and the number may follow a group directly.
         for (replace, want) in [("$1_copy", "DSC_copy.jpg"), ("$1{n}", "DSC007.jpg"), ("$$1 $2", "$1 8812.jpg"), ("${2}a", "8812a.jpg")] {
             let opts = Options { find: r"([A-Z]+)(\d+)".into(), replace: replace.into(), regex: true, number_start: 7, number_pad: 3, ..o() };
-            assert_eq!(new_name("DSC8812.jpg", &opts, 0).unwrap(), want, "{replace}");
+            assert_eq!(name_for("DSC8812.jpg", &opts, 0).unwrap(), want, "{replace}");
         }
-        assert!(new_name("x", &Options { find: "(".into(), regex: true, ..o() }, 0).is_err());
+        assert!(name_for("x", &Options { find: "(".into(), regex: true, ..o() }, 0).is_err());
     }
 
     #[test]
     fn case_and_scope() {
         let opts = Options { case: "title".into(), ..o() };
-        assert_eq!(new_name("my holiday-pics.PNG", &opts, 0).unwrap(), "My Holiday-Pics.PNG");
+        assert_eq!(name_for("my holiday-pics.PNG", &opts, 0).unwrap(), "My Holiday-Pics.PNG");
         let opts = Options { case: "lower".into(), scope: "ext".into(), ..o() };
-        assert_eq!(new_name("Report.PDF", &opts, 0).unwrap(), "Report.pdf");
+        assert_eq!(name_for("Report.PDF", &opts, 0).unwrap(), "Report.pdf");
         let opts = Options { case: "upper".into(), scope: "both".into(), ..o() };
-        assert_eq!(new_name("a.txt", &opts, 0).unwrap(), "A.TXT");
-        assert_eq!(new_name(".gitignore", &Options { case: "upper".into(), ..o() }, 0).unwrap(), ".GITIGNORE");
+        assert_eq!(name_for("a.txt", &opts, 0).unwrap(), "A.TXT");
+        assert_eq!(name_for(".gitignore", &Options { case: "upper".into(), ..o() }, 0).unwrap(), ".GITIGNORE");
         let opts = Options { number: true, number_start: 1, ..o() };
-        assert_eq!(new_name("a.txt", &opts, 1).unwrap(), "a 2.txt");
+        assert_eq!(name_for("a.txt", &opts, 1).unwrap(), "a 2.txt");
     }
 
     #[test]
@@ -447,7 +484,7 @@ mod tests {
     #[test]
     fn huge_padding_is_capped() {
         let opts = Options { number: true, number_start: 1, number_pad: u32::MAX, ..o() };
-        assert!(new_name("a.txt", &opts, 0).unwrap().len() < 40);
+        assert!(name_for("a.txt", &opts, 0).unwrap().len() < 40);
     }
 
     #[test]
@@ -577,6 +614,37 @@ mod tests {
         let names: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert!(names.contains(&"A.txt".to_string()), "{names:?}");
         assert!(!names.iter().any(|n| n.contains("aru-rename")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_long_list_builds_the_pattern_once() {
+        for (find, regex) in [("img", false), (r"^(\w+)_(\d+)$", true), ("(", true)] {
+            let paths: Vec<String> = (0..300).map(|i| format!("/nowhere/IMG_{i}.jpg")).collect();
+            BUILT.set(0);
+            let _ = plan(&paths, &Options { find: find.into(), regex, ..o() });
+            assert_eq!(BUILT.get(), 1, "{find}");
+        }
+        // No files: a half-typed pattern isn't an error yet.
+        assert_eq!(plan(&[], &Options { find: "(".into(), regex: true, ..o() }), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_blocked_chain_asks_the_disk_once_per_file() {
+        let dir = std::env::temp_dir().join(format!("aru-rename-long-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 1 -> 2, 2 -> 3 ... 40 -> 41, and 41 is taken by a file left out.
+        // After them, 40 files that move to free names.
+        let file = |name: String| dir.join(name + ".txt").to_string_lossy().into_owned();
+        let paths: Vec<String> = (1..=40).map(|i| file(i.to_string())).chain((1..=40).map(|i| file(format!("p{i}")))).collect();
+        for p in paths.iter().chain([&file("41".into())]) {
+            std::fs::write(p, "").unwrap();
+        }
+        LOOKED.set(0);
+        let items = plan(&paths, &Options { find: r"^\w+$".into(), replace: "{n}".into(), regex: true, number_start: 2, ..o() }).unwrap();
+        assert!(items[..40].iter().all(|i| i.problem.is_some()));
+        assert!(items[40..].iter().all(|i| i.problem.is_none()));
+        assert_eq!(LOOKED.get(), 80);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
