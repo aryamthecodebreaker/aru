@@ -42,9 +42,9 @@ class StandIn(BaseHTTPRequestHandler):
         if "count_tokens" in self.path:
             return self.send(json.dumps({"input_tokens": 1}).encode(), "application/json")
         text = json.dumps(body.get("messages", []))
-        steps = re.search(r"STEPS:([0-9a-f]+)", text)
+        plan = re.findall(r"STEPS:([0-9a-f]+)", text)
         done = text.count('"tool_result"')
-        commands = json.loads(bytes.fromhex(steps[1])) if steps else []
+        commands = json.loads(bytes.fromhex(plan[-1])) if plan else []
         if commands and body.get("tools") and done < len(commands):
             go.wait(60)
             block = {"type": "tool_use", "id": f"toolu_{time.time_ns()}", "name": "Bash", "input": {}}
@@ -77,15 +77,26 @@ class StandIn(BaseHTTPRequestHandler):
 sessions = []
 
 
-def claude(project, *commands, ask="Tidy up the build"):
-    """A Claude Code session in `project` that will ask to run `commands`."""
+def steps(ask, commands):
+    return f"{ask}\n\nSTEPS:{json.dumps(commands).encode().hex()}" if commands else ask
+
+
+def say(p, ask, *commands):
+    """One more message in a session started with `chat`."""
+    p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": steps(ask, commands)}}) + "\n")
+    p.stdin.flush()
+
+
+def claude(project, *commands, ask="Tidy up the build", chat=False):
+    """A Claude Code session in `project` that will ask to run `commands`.
+    With `chat` it stays open and waits for what `say` tells it."""
     folder = PROJECTS / project
     folder.mkdir(parents=True, exist_ok=True)
     env = {**app.env(), "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{PORT}", "ANTHROPIC_API_KEY": "stand-in", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "NO_PROXY": "127.0.0.1"}
     for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
         env.pop(k, None)
-    prompt = f"{ask}\n\nSTEPS:{json.dumps(commands).encode().hex()}"
-    p = subprocess.Popen(["claude", "-p", prompt], cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    what = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] if chat else [steps(ask, commands)]
+    p = subprocess.Popen(["claude", "-p", *what], cwd=folder, env=env, stdin=subprocess.PIPE if chat else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     sessions.append(p)
     return p, folder
 
@@ -179,6 +190,33 @@ def check_judge_auto():
         return "Auto never allowed the project's own `npm test`"
     ended(p)
     return "" if (folder / "keep").exists() else "Auto let a folder be deleted"
+
+
+def check_disconnect():
+    """Disconnected in Settings, then a session that was done gets more to do:
+    its hooks are silent, so its own file has to say that it works again. Keep
+    this one last: the others need the hooks."""
+    p, _ = claude("shop", chat=True)
+    say(p, "Sort the shelves", "true")
+    agents()
+    app.until(15, "the session to work", lambda: any("WORKING" in r for r in rows()))
+    go.set()
+    app.until(15, "the session to be done", lambda: any("DONE" in r for r in rows()))
+    app.close()
+    app.main_window("Settings", quiet=True)
+    app.click("Claude Code", "main")
+    app.click("Disconnect", "main")
+    settings = app.HOME / ".claude/settings.json"
+    app.until(8, "Aru's hooks to go", lambda: "--aru-hook" not in settings.read_text())
+    app.click("Close to tray", "main")
+    go.clear()
+    say(p, "Now the window", "true", "true")  # the first of them is done already
+    time.sleep(5)
+    agents()
+    app.shot("claude-disconnected")
+    seen = rows()
+    go.set()
+    return "" if any("WORKING" in r for r in seen) else f"it works again, the list says {seen}"
 
 
 CHECKS = {k.removeprefix("check_").replace("_", "-"): v for k, v in list(globals().items()) if k.startswith("check_")}

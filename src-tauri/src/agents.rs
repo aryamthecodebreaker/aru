@@ -562,6 +562,18 @@ fn end(map: &mut HashMap<String, Agent>, id: &str) {
     }
 }
 
+/// Aru's hooks are out of Claude Code's settings: from now on only the
+/// sessions' own files tell how they're doing. One with a request still open
+/// stays until that is over.
+pub fn forget_hooked(app: &AppHandle) {
+    drop_unasked(&mut lock(&hub().claude));
+    changed(app);
+}
+
+fn drop_unasked(map: &mut HashMap<String, Agent>) {
+    map.retain(|_, a| a.ask.is_some());
+}
+
 /// Whether a session still belongs on the list.
 fn kept(a: &Agent, at: i64) -> bool {
     if a.over {
@@ -1863,6 +1875,16 @@ mod tests {
         let mut v = json!({ "session_id": "s1", "cwd": "C:\\Users\\me\\code\\aru", "hook_event_name": name });
         v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         v
+    }
+
+    #[test]
+    fn disconnecting_leaves_only_open_requests() {
+        let mut m = HashMap::new();
+        apply(&mut m, &ev("UserPromptSubmit", json!({ "prompt": "fix it" })), 1);
+        apply(&mut m, &ev("UserPromptSubmit", json!({ "session_id": "s2", "prompt": "ship it" })), 1);
+        m.get_mut("s2").unwrap().ask = Some(ask(1, "Bash", &json!({ "command": "ls" })));
+        drop_unasked(&mut m);
+        assert_eq!(m.keys().collect::<Vec<_>>(), ["s2"]);
     }
 
     #[test]

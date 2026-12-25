@@ -836,7 +836,9 @@ pub fn agents_set_approve(app: AppHandle, state: State<AppState>, on: bool, hold
 #[tauri::command]
 pub fn claude_disconnect(app: AppHandle, state: State<AppState>) -> R<()> {
     crate::agents::judge_reset(&app);
-    usage::disconnect_claude(&state.data_dir)
+    usage::disconnect_claude(&state.data_dir)?;
+    crate::agents::forget_hooked(&app);
+    Ok(())
 }
 
 // ---------------------------------------------------------------- clipboard

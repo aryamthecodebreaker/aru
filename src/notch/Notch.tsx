@@ -400,7 +400,7 @@ function Notch() {
     // A song doesn't push a waiting question off the notch.
     if (!mayShow) return;
     // Cut off before it could be read: it comes back afterwards.
-    if (cur?.kind === "notif" && cur.from && Date.now() - peekSince.current < TURN_MS) waiting.current = [cur, ...waiting.current];
+    if (cur && (cur.kind === "device" || (cur.kind === "notif" && cur.from)) && Date.now() - peekSince.current < TURN_MS) waiting.current = [cur, ...waiting.current];
     // A question from an agent stays up longer: it's waiting on you.
     showPeek(a, a.kind === "media" ? 4500 : a.kind === "agent-ask" ? 20_000 : 6000);
   });
