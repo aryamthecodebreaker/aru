@@ -409,6 +409,79 @@ pub fn thumbnail(path_str: &str, size: u32) -> Result<String, String> {
     Ok(format!("data:{};base64,{}", p.mime, p.data.unwrap_or_default()))
 }
 
+/// The most of a photo that is read to find the small picture inside it. The
+/// notes a camera writes come first and take at most 64 KB.
+const CAMERA_HEAD: u64 = 128 * 1024;
+
+/// The small picture a camera or phone stores inside each JPEG, as a data URL,
+/// and its size: a card without reading or unpacking the photo itself. None,
+/// and so a job for `thumbnail`, when there isn't one, it is damaged, it has
+/// another shape than the photo (black bars, or cropped since), or the photo
+/// is small enough to be shown as it is.
+pub fn camera_thumbnail(path_str: &str, size: u32) -> Option<(String, u32, u32)> {
+    use image::ImageDecoder;
+    let path = Path::new(path_str);
+    if classify(&path.file_name()?.to_string_lossy()).1 != "image/jpeg" || std::fs::metadata(path).ok()?.len() > THUMB.file {
+        return None;
+    }
+    let size = size.clamp(16, 512);
+    let mut head = Vec::new();
+    std::fs::File::open(path).ok()?.take(CAMERA_HEAD).read_to_end(&mut head).ok()?;
+    let mut photo = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(&head)).ok()?;
+    let (w, h) = photo.dimensions();
+    if w <= size * 2 && h <= size * 2 {
+        return None;
+    }
+    let exif = photo.exif_metadata().ok()??;
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(exif_thumbnail(&exif)?), image::ImageFormat::Jpeg);
+    let mut limits = image::Limits::default();
+    (limits.max_image_width, limits.max_image_height) = (Some(1024), Some(1024));
+    reader.limits(limits);
+    let img = reader.decode().ok()?;
+    // The same shape, give or take a rounded pixel.
+    let (a, b) = (img.width() as u64 * h as u64, img.height() as u64 * w as u64);
+    if img.width().max(img.height()) < 100 || a.abs_diff(b) * 50 > a.max(b) {
+        return None;
+    }
+    let img = if img.width() > size || img.height() > size { img.thumbnail(size, size) } else { img };
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.to_rgb8().write_to(&mut out, image::ImageFormat::Jpeg).ok()?;
+    Some((format!("data:image/jpeg;base64,{}", b64(&out.into_inner())), img.width(), img.height()))
+}
+
+/// The JPEG that a photo's EXIF block points at from its second list of
+/// notes (IFD1). Every offset comes from the file, so each one is checked.
+fn exif_thumbnail(tiff: &[u8]) -> Option<&[u8]> {
+    let le = match tiff.get(..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let num = |at: usize, len: usize| -> Option<usize> {
+        let b = tiff.get(at..at.checked_add(len)?)?;
+        let add = |n: usize, x: &u8| n << 8 | *x as usize;
+        Some(if le { b.iter().rev().fold(0, add) } else { b.iter().fold(0, add) })
+    };
+    let first = num(4, 4)?;
+    let second = num(first.checked_add(2 + 12 * num(first, 2)?)?, 4)?;
+    if second == 0 {
+        return None;
+    }
+    let (mut at, mut len) = (None, None);
+    for i in 0..num(second, 2)? {
+        let entry = second.checked_add(2 + 12 * i)?;
+        match num(entry, 2)? {
+            0x201 => at = num(entry.checked_add(8)?, 4),
+            0x202 => len = num(entry.checked_add(8)?, 4),
+            _ => {}
+        }
+    }
+    let jpeg = tiff.get(at?..at?.checked_add(len?)?)?;
+    // Some cameras pad it with zeros. One that was cut short has no end mark.
+    let end = jpeg.iter().rposition(|&b| b != 0)? + 1;
+    (jpeg.starts_with(&[0xFF, 0xD8]) && jpeg[..end].ends_with(&[0xFF, 0xD9])).then_some(jpeg)
+}
+
 // ------------------------------------------------------------------ UI calls
 
 fn arg<T: serde::de::DeserializeOwned>(args: &serde_json::Value, key: &str) -> Result<T, String> {
@@ -485,6 +558,106 @@ mod tests {
         std::fs::File::create(&long).unwrap().set_len(THUMB.file + 1).unwrap();
         assert_eq!(thumbnail(&long.to_string_lossy(), 64).unwrap_err(), "This image is too big to preview");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A JPEG of w x h whose EXIF block holds `thumb`. `cut`: only its first
+    /// part is there, so nothing can come from the photo itself.
+    fn photo(w: u32, h: u32, thumb: &[u8], le: bool, cut: bool) -> Vec<u8> {
+        let n16 = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let n32 = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let mut t = if le { b"II*\0".to_vec() } else { b"MM\0*".to_vec() };
+        t.extend(n32(8));
+        t.extend(n16(0));
+        t.extend(n32(14));
+        t.extend(n16(2));
+        for (tag, v) in [(0x201, 44), (0x202, thumb.len() as u32)] {
+            t.extend([&n16(tag)[..], &n16(4), &n32(1), &n32(v)].concat());
+        }
+        t.extend(n32(0));
+        assert_eq!(t.len(), 44);
+        t.extend(thumb);
+        let mut jpg = jpeg(w, h, [0, 0, 200]);
+        if cut {
+            let scan = jpg.windows(2).position(|m| m == [0xFF, 0xDA]).unwrap();
+            jpg.truncate(scan + 20);
+        }
+        [&jpg[..2], &[0xFF, 0xE1], &(t.len() as u16 + 8).to_be_bytes(), b"Exif\0\0", &t, &jpg[2..]].concat()
+    }
+
+    fn jpeg(w: u32, h: u32, color: [u8; 3]) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(w, h, image::Rgb(color)).write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn a_photo_shows_the_small_picture_its_camera_stored() {
+        let dir = std::env::temp_dir().join(format!("aru-camera-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let take = |bytes: &[u8]| {
+            let p = dir.join("p.jpg");
+            std::fs::write(&p, bytes).unwrap();
+            camera_thumbnail(&p.to_string_lossy(), 220)
+        };
+        let thumb = jpeg(160, 120, [200, 0, 0]);
+        for le in [true, false] {
+            // The photo itself is missing: only the small picture can have been used.
+            let (url, w, h) = take(&photo(1600, 1200, &thumb, le, true)).unwrap();
+            assert_eq!((w, h), (160, 120));
+            let jpg = base64::engine::general_purpose::STANDARD.decode(url.strip_prefix("data:image/jpeg;base64,").unwrap()).unwrap();
+            let px = *image::load_from_memory(&jpg).unwrap().to_rgb8().get_pixel(80, 60);
+            assert!(px[0] > 180 && px[2] < 20, "{px:?}");
+        }
+        // Enough for a card on an ordinary screen. On a 2x one it shows at
+        // once, and the sharper one is still to come.
+        std::fs::write(dir.join("p.jpg"), photo(1600, 1200, &thumb, true, false)).unwrap();
+        let path = [dir.join("p.jpg").to_string_lossy().into_owned()];
+        for (card, later) in [((110, 96), 0), ((220, 192), 1)] {
+            let f = super::super::file_previews::faces(&path, 220, Some(card));
+            assert_eq!((f.thumbs.len(), f.later.len()), (1, later), "{card:?}");
+        }
+        // A large one is made as small as any other card.
+        assert_eq!(take(&photo(1600, 1200, &jpeg(512, 384, [9; 3]), true, false)).unwrap().1, 220);
+        // Each of these is left to the photo itself.
+        assert!(take(&jpeg(1600, 1200, [0; 3])).is_none(), "nothing stored");
+        assert!(take(&photo(1600, 900, &thumb, true, false)).is_none(), "black bars");
+        assert!(take(&photo(1200, 1600, &thumb, true, false)).is_none(), "turned since");
+        assert!(take(&photo(400, 300, &thumb, true, false)).is_none(), "small enough to show as it is");
+        assert!(take(&photo(1600, 1200, &jpeg(40, 30, [0; 3]), true, false)).is_none(), "too small to use");
+        assert!(take(&photo(1600, 1200, &thumb[..thumb.len() / 2], true, false)).is_none(), "cut short");
+        assert!(take(b"not a photo").is_none());
+        assert!(camera_thumbnail(&dir.join("gone.jpg").to_string_lossy(), 220).is_none());
+        // It says it is 60000 x 60000: refused before any memory is taken.
+        let mut bomb = thumb.clone();
+        let sof = bomb.windows(2).position(|m| m == [0xFF, 0xC0]).unwrap();
+        bomb[sof + 5..sof + 9].copy_from_slice(&[0xEA, 0x60, 0xEA, 0x60]);
+        assert!(take(&photo(1600, 1200, &bomb, true, false)).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn damaged_exif_never_breaks_a_card() {
+        for le in [true, false] {
+            let whole = photo(1600, 1200, &jpeg(100, 75, [1, 2, 3]), le, true);
+            let len = u16::from_be_bytes([whole[4], whole[5]]) as usize;
+            let tiff = &whole[12..4 + len];
+            assert!(exif_thumbnail(tiff).is_some());
+            for cut in 0..tiff.len() {
+                assert_eq!(exif_thumbnail(&tiff[..cut]), None, "cut at {cut}");
+            }
+            // Any byte of the lists wrong, and any number in them huge or
+            // pointing back at itself: an answer or none, never a crash.
+            for at in 0..44 {
+                for v in [0, 1, 8, 14, 0x7F, 0xFF] {
+                    let mut bad = tiff.to_vec();
+                    bad[at] = v;
+                    let _ = exif_thumbnail(&bad);
+                    let end = (at + 4).min(44);
+                    bad[at..end].fill(v);
+                    let _ = exif_thumbnail(&bad);
+                }
+            }
+        }
     }
 
     #[test]

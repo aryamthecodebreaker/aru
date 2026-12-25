@@ -1,13 +1,14 @@
 import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Archive, ExternalLink, MailOpen, Paperclip, Plus, RefreshCw, Search, Star, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { api, errText, type FullMessage, type MessageSummary, type Unread } from "../lib/api";
 import { createCache } from "../lib/cache";
 import { mailHeading, runs } from "../lib/daygroups";
 import { dayShort, initials, mailDate, time } from "../lib/format";
-import { remember, useCached, useDebounced, useEvent, useNow, useSettings } from "../lib/hooks";
+import { haveAnswer, remember, useCached, useDebounced, useEvent, useNow, useSettings } from "../lib/hooks";
 import { hasRemoteContent, mailCsp } from "../lib/mailbody";
+import { sameFields } from "../lib/same";
 import { Notice, Seg, Spinner } from "../ui/controls";
 import { SyncNotice } from "./SyncNotice";
 import { friendlySyncError } from "../lib/syncerror";
@@ -164,13 +165,16 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
     if (page.msgs.length || lists.get(page.key)) lists.set(page.key, page);
   }, [page]);
 
-  const load = async () => {
+  /** `last`: what Aru kept of this list, to show until the answer is here. */
+  const load = async (last?: ReturnType<typeof api.mailLast>) => {
     const n = ++seq.current;
     setLoading(true);
+    const shown = last?.then((p) => p && n === seq.current && setPage({ key, msgs: p.messages, pages: p.pages })).catch(() => {});
     try {
       const p = await api.mailList(accounts, query, {});
+      await shown;
       if (n !== seq.current) return;
-      setPage({ key, msgs: p.messages, pages: p.pages });
+      setPage((c) => keepFailed(c, { key, msgs: p.messages, pages: p.pages }, p.errors));
       setErrors(p.errors);
     } catch (e) {
       if (n === seq.current) setErrors({ "": errText(e) });
@@ -181,7 +185,8 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
   useEffect(() => {
     const seen = lists.get(key);
     if (seen) setPage(seen);
-    void load();
+    // A new window has seen nothing yet, but Aru remembers.
+    void load(seen ? undefined : api.mailLast(accounts, query));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
@@ -221,7 +226,7 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
     if (here) setOpen(here);
     else
       void api
-        .mailGet(accounts[0], message)
+        .mailOpen(accounts[0], message)
         .then((f) => {
           remember(bodyKey(f.summary), f);
           setOpen(f.summary);
@@ -242,14 +247,67 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
     setOpen(rest[Math.min(Math.max(i, 0), rest.length - 1)] ?? null);
   };
   /** Changes show at once; one the mail server refuses is put back. */
-  const change = (m: MessageSummary, add: string[], remove: string[], undo: () => void) =>
-    api.mailModify(m.account, m.id, add, remove).catch((e) => {
+  const change = (m: MessageSummary, add: string[], remove: string[], undo: () => void, after?: Promise<void>) => {
+    const send = () => api.mailModify(m.account, m.id, add, remove);
+    return (after ? after.then(send) : send()).catch((e) => {
       undo();
       setErrors({ "": errText(e) });
     });
+  };
   const putBack = (m: MessageSummary) => () => setPage((p) => (p.key !== key || p.msgs.some((x) => sameMail(x, m)) ? p : { ...p, msgs: byDate([...p.msgs, m]) }));
   // Only Primary mail is in the counts, and only this folder is sure to be it.
   const count = (m: MessageSummary, by: number) => folder === FOLDERS[0].value && onCount(m.account, by);
+  // The mail after the open one, read ahead: just that one, forgotten with this
+  // pane. Opening it uses it up, so a mail is still asked for only once.
+  const ahead = useRef<{ id: string; at: number; mail?: FullMessage; asked: Promise<FullMessage | null> } | null>(null);
+  const readAhead = (m: MessageSummary) => {
+    const id = bodyKey(m);
+    if (ahead.current?.id === id) return;
+    const slot: NonNullable<typeof ahead.current> = { id, at: Date.now(), asked: api.mailAhead(m.account, m.id).catch(() => null) };
+    ahead.current = slot;
+    void slot.asked.then((f) => (slot.mail = f ?? undefined));
+  };
+  const fetchMail = async (m: MessageSummary) => {
+    const slot = ahead.current;
+    if (slot?.id === bodyKey(m)) {
+      ahead.current = null;
+      const age = Date.now() - slot.at;
+      // One not here yet may be stuck on a dead connection: not waited for long.
+      const late = new Promise<null>((r) => window.setTimeout(() => r(null), AHEAD_WAIT - age));
+      const f = slot.mail ?? (await Promise.race([slot.asked, late]));
+      // An older one may have changed: it shows, and is asked for again behind that.
+      if (f && age < AHEAD_FRESH) return f;
+    }
+    return api.mailOpen(m.account, m.id);
+  };
+  // What "j" opens next.
+  const after = open && msgs[msgs.findIndex((x) => sameMail(x, open)) + 1];
+  // Mails being marked read right now. One marked unread meanwhile is taken out.
+  const marking = useRef(new Map<string, Promise<void>>());
+  const latest = useRef({ msgs, onCount });
+  latest.current = { msgs, onCount };
+  /** The text is on screen: the mail server is told behind it. The list and
+   *  the count follow when it agrees, so where it doesn't the mail stays unread. */
+  const markRead = (m: MessageSummary, f: FullMessage) => {
+    const counted = folder === FOLDERS[0].value;
+    const done = () => {
+      const { msgs, onCount } = latest.current;
+      if (counted && (msgs.find((x) => sameMail(x, m)) ?? m).unread) onCount(m.account, -1);
+      patch(m, { unread: false });
+    };
+    if (!f.mark_read) return done();
+    const id = bodyKey(m);
+    const mark: Promise<void> = api
+      .mailModify(m.account, m.id, [], ["UNREAD"])
+      .then(() => {
+        if (marking.current.get(id) === mark) done();
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (marking.current.get(id) === mark) marking.current.delete(id);
+      });
+    marking.current.set(id, mark);
+  };
   const act = {
     archive: (m: MessageSummary) => {
       drop(m);
@@ -264,13 +322,16 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
       return change(m, m.starred ? [] : ["STARRED"], m.starred ? ["STARRED"] : [], () => patch(m, { starred: m.starred }));
     },
     unread: (m: MessageSummary) => {
+      // Sent after "read", or that could arrive last and win.
+      const read = marking.current.get(bodyKey(m));
+      marking.current.delete(bodyKey(m));
       patch(m, { unread: true });
       setOpen(null);
       if (!m.unread) count(m, 1);
       return change(m, ["UNREAD"], [], () => {
         patch(m, { unread: m.unread });
         if (!m.unread) count(m, -1);
-      });
+      }, read);
     },
   };
 
@@ -304,6 +365,7 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const groups = useMemo(() => runs(msgs, (m) => mailHeading(m.date, now)), [msgs, now]);
   const errs = Object.entries(errors);
   // Still showing the last list while a new search or folder loads.
   const stale = page.key !== key;
@@ -359,28 +421,13 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
               <p>{q ? `Nothing matches “${q}”.` : "Nothing here. Inbox zero, or close to it."}</p>
             </li>
           )}
-          {runs(msgs, (m) => mailHeading(m.date, now)).map((g) => (
+          {groups.map((g) => (
             <li key={g.heading + g.items[0].account + g.items[0].id}>
               <h3 className="day-h">{g.heading}</h3>
               <ul>
-                {g.items.map((m) => {
-                  const on = !!open && sameMail(m, open);
-                  return (
-                    <li key={m.account + m.id}>
-                      <button className={`mail-row ${m.unread ? "unread" : ""} ${on ? "on" : ""}`} aria-current={on} onClick={() => setOpen(m)}>
-                        {showAccount && <span className="acct-bar" style={{ background: colors[m.account] }} title={m.account} />}
-                        <span className="mail-from truncate">{m.from_name || m.from}</span>
-                        <span className="mail-date num">{mailDate(m.date, now)}</span>
-                        <span className="mail-subj truncate">
-                          {m.starred && <Star className="star" aria-label="Starred" />}
-                          {m.has_attachment && <Paperclip className="faint clip-ic" aria-label="Has attachment" />}
-                          {m.subject || "(no subject)"}
-                        </span>
-                        <span className="mail-snip truncate">{m.snippet}</span>
-                      </button>
-                    </li>
-                  );
-                })}
+                {g.items.map((m) => (
+                  <MailRow key={m.account + m.id} m={m} on={!!open && sameMail(m, open)} bar={showAccount ? colors[m.account] : null} now={now} onOpen={setOpen} />
+                ))}
               </ul>
             </li>
           ))}
@@ -399,10 +446,11 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
             key={open.account + open.id}
             m={open}
             act={act}
-            onRead={() => {
-              if (open.unread) count(open, -1);
-              patch(open, { unread: false });
-            }}
+            fetchMail={fetchMail}
+            early={ahead.current?.id === bodyKey(open) ? ahead.current.mail : undefined}
+            next={after || null}
+            readAhead={readAhead}
+            onRead={(f) => markRead(open, f)}
           />
         ) : (
           <div className="empty faint">
@@ -422,6 +470,31 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
   );
 }
 
+/** `bar`: its account's colour, or null when only one account is shown. */
+type RowProps = { m: MessageSummary; on: boolean; bar: string | null | undefined; now: number; onOpen: (m: MessageSummary) => void };
+
+/** Drawn again only when it would say something else: opening one mail leaves the others alone. */
+const MailRow = memo(
+  function MailRow({ m, on, bar, now, onOpen }: RowProps) {
+    return (
+      <li>
+        <button className={`mail-row ${m.unread ? "unread" : ""} ${on ? "on" : ""}`} aria-current={on} onClick={() => onOpen(m)}>
+          {bar !== null && <span className="acct-bar" style={{ background: bar }} title={m.account} />}
+          <span className="mail-from truncate">{m.from_name || m.from}</span>
+          <span className="mail-date num">{mailDate(m.date, now)}</span>
+          <span className="mail-subj truncate">
+            {m.starred && <Star className="star" aria-label="Starred" />}
+            {m.has_attachment && <Paperclip className="faint clip-ic" aria-label="Has attachment" />}
+            {m.subject || "(no subject)"}
+          </span>
+          <span className="mail-snip truncate">{m.snippet}</span>
+        </button>
+      </li>
+    );
+  },
+  (a, b) => a.on === b.on && a.bar === b.bar && a.now === b.now && a.onOpen === b.onOpen && sameFields(a.m, b.m),
+);
+
 const SHORTCUTS = [
   ["J", "next"],
   ["K", "previous"],
@@ -435,6 +508,15 @@ const SHORTCUTS = [
 const sameMail = (a: MessageSummary, b: MessageSummary) => a.id === b.id && a.account === b.account;
 const bodyKey = (m: MessageSummary) => `mail:${m.account}:${m.id}`;
 const byDate = (list: MessageSummary[]) => list.sort((a, b) => b.date - a.date);
+
+/** An account that couldn't be reached answers with an error and no mail: keep
+ *  what this list last showed of it, and its place for "Load older mail". */
+function keepFailed(last: Page, next: Page, errors: Record<string, string>): Page {
+  const kept = last.key === next.key ? last.msgs.filter((m) => m.account in errors) : [];
+  if (!kept.length) return next;
+  const places = Object.entries(last.pages).filter(([account]) => account in errors);
+  return { ...next, msgs: byDate([...next.msgs, ...kept]), pages: { ...next.pages, ...Object.fromEntries(places) } };
+}
 
 /** Row-shaped placeholders, so the list doesn't jump when mail arrives. */
 function MailSkeleton() {
@@ -453,7 +535,25 @@ function MailSkeleton() {
 
 type Actions = Record<"archive" | "trash" | "star" | "unread", (m: MessageSummary) => unknown>;
 
-function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: () => void }) {
+type ReaderProps = {
+  m: MessageSummary;
+  act: Actions;
+  onRead: (f: FullMessage) => void;
+  fetchMail: (m: MessageSummary) => Promise<FullMessage>;
+  /** Its text, if it was read ahead. */
+  early?: FullMessage;
+  next: MessageSummary | null;
+  readAhead: (m: MessageSummary) => void;
+};
+
+/** A mail open this long is being read, not skipped past (ms). */
+const SETTLED = 500;
+/** A mail read ahead this recently needn't be asked for again (ms). */
+const AHEAD_FRESH = 60_000;
+/** Opened while still being read ahead: asked for again if it isn't here this long after it was asked for (ms). */
+const AHEAD_WAIT = 3000;
+
+function Reader({ m, act, onRead, fetchMail, early, next, readAhead }: ReaderProps) {
   // Marking it unread closes the reader (and so may unmount it) before the
   // body arrives; the late answer must not mark it read again.
   const live = useRef(true);
@@ -463,12 +563,21 @@ function Reader({ m, act, onRead }: { m: MessageSummary; act: Actions; onRead: (
       live.current = false;
     };
   }, []);
+  const [first] = useState(early);
   const full = useCached<FullMessage>(bodyKey(m), async () => {
-    const f = await api.mailGet(m.account, m.id);
-    if (live.current) onRead();
+    const f = await fetchMail(m);
+    if (live.current) onRead(f);
     return f;
   });
-  const f = full.data;
+  const f = full.data ?? first;
+  const ready = !!f && !full.loading;
+  const nextId = next && bodyKey(next);
+  useEffect(() => {
+    if (!ready || !next || haveAnswer(bodyKey(next))) return;
+    const t = window.setTimeout(() => readAhead(next), SETTLED);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, nextId]);
   return (
     <article className="msg">
       <header className="msg-head">

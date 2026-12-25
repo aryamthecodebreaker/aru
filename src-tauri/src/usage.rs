@@ -133,7 +133,86 @@ pub(crate) fn tail(path: &Path, max: u64) -> String {
 }
 
 pub fn codex_limits() -> Option<Limits> {
-    codex_limits_in(&home()?.join(".codex").join("sessions"))
+    static READ: Mutex<Option<LimitLogs>> = Mutex::new(None);
+    let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
+    codex_limits_in(&home()?.join(".codex").join("sessions"), read.get_or_insert_default())
+}
+
+/// How far back a log is searched for a limit reading.
+const LIMITS_TAIL: u64 = 4 * 1024 * 1024;
+/// How much of a log is compared to tell that it only grew.
+const MARK: usize = 1024;
+
+/// A session log as last searched for a limit reading.
+struct LimitLog {
+    size: u64,
+    saved: Option<SystemTime>,
+    /// Where its last whole line ends, and the bytes just before that.
+    whole: u64,
+    mark: Vec<u8>,
+    /// The newest reading, and where its line starts.
+    reading: Option<(u64, Limits)>,
+}
+
+/// The logs the last search went through (at most 40). The notch asks every
+/// minute, so only what was added to a log since then is read.
+#[derive(Default)]
+struct LimitLogs {
+    logs: HashMap<PathBuf, LimitLog>,
+    #[cfg(test)]
+    bytes: usize,
+}
+
+impl LimitLogs {
+    /// `known` brought up to date with the file. A log that didn't just grow
+    /// is read again like a new one.
+    fn read(&mut self, path: &Path, m: &fs::Metadata, known: Option<LimitLog>) -> Option<LimitLog> {
+        let (size, saved) = (m.len(), m.modified().ok());
+        let first = size.saturating_sub(LIMITS_TAIL);
+        let known = match known {
+            Some(k) if k.size == size && k.saved == saved => return Some(k),
+            k => k.filter(|k| size > k.size && k.whole >= first),
+        };
+        let mut f = fs::File::open(path).ok()?;
+        let mut load = |from: u64| {
+            let mut buf = Vec::with_capacity((size - from) as usize);
+            f.seek(SeekFrom::Start(from)).ok()?;
+            f.by_ref().take(size - from).read_to_end(&mut buf).ok()?;
+            #[cfg(test)]
+            {
+                self.bytes += buf.len();
+            }
+            Some(buf)
+        };
+        let grown = known.and_then(|k| {
+            let from = k.whole - k.mark.len() as u64;
+            let buf = load(from)?;
+            buf.starts_with(&k.mark).then_some((from, buf, k.mark.len(), k.reading))
+        });
+        let (from, buf, seen, old) = match grown {
+            Some(g) => g,
+            None => (first, load(first)?, 0, None),
+        };
+        let mut end = buf.len();
+        let mut found = None;
+        for line in buf[seen..].rsplit(|b| *b == b'\n') {
+            let start = end - line.len();
+            if let Some(l) = parse_codex_line(&String::from_utf8_lossy(line)) {
+                found = Some((from + start as u64, l));
+                break;
+            }
+            end = start.saturating_sub(1);
+        }
+        // The last line may still be half written: it's read again next time.
+        let whole = buf[seen..].iter().rposition(|b| *b == b'\n').map_or(seen, |i| seen + i + 1);
+        Some(LimitLog {
+            size: from + buf.len() as u64,
+            saved,
+            whole: from + whole as u64,
+            mark: buf[whole.saturating_sub(MARK)..whole].to_vec(),
+            reading: found.or(old.filter(|o| o.0 >= first)),
+        })
+    }
 }
 
 /// The newest Codex limit reading in a sessions folder. Codex also writes
@@ -141,12 +220,14 @@ pub fn codex_limits() -> Option<Limits> {
 /// no limits, so a fixed "newest 6 files" can miss the one session that does.
 /// Instead walk files newest first and stop once a file is older than the
 /// best reading found: nothing in it can be newer.
-fn codex_limits_in(dir: &Path) -> Option<Limits> {
+fn codex_limits_in(dir: &Path, read: &mut LimitLogs) -> Option<Limits> {
+    let mut before = std::mem::take(&mut read.logs);
     let mut best: Option<Limits> = None;
     for file in newest_files(dir, "jsonl", 40) {
+        let Ok(m) = fs::metadata(&file) else { continue };
         if let Some(b) = &best {
-            let mtime = fs::metadata(&file)
-                .and_then(|m| m.modified())
+            let mtime = m
+                .modified()
                 .ok()
                 .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs() as i64);
@@ -154,8 +235,16 @@ fn codex_limits_in(dir: &Path) -> Option<Limits> {
                 break;
             }
         }
-        let text = tail(&file, 4 * 1024 * 1024);
-        if let Some(l) = text.lines().rev().find_map(parse_codex_line) {
+        let asked = now();
+        let known = before.remove(&file);
+        let Some(log) = read.read(&file, &m, known) else { continue };
+        let found = log.reading.as_ref().map(|r| r.1.clone());
+        // A reading without a time of its own counts as made when it's read,
+        // so that log isn't remembered.
+        if found.as_ref().is_none_or(|l| l.read_at < asked) {
+            read.logs.insert(file, log);
+        }
+        if let Some(l) = found {
             if best.as_ref().is_none_or(|b| l.read_at > b.read_at) {
                 best = Some(l);
             }
@@ -729,6 +818,9 @@ fn run_prev_status(cmd: &str, input: &[u8]) -> Option<Vec<u8>> {
             }
         }
     } else {
+        #[cfg(target_os = "linux")]
+        let mut c = crate::system::linux::command("sh");
+        #[cfg(not(target_os = "linux"))]
         let mut c = Command::new("sh");
         c.args(["-c", cmd]);
         c
@@ -1123,8 +1215,69 @@ mod tests {
         for i in 0..8 {
             fs::write(day.join(format!("rollout-guardian-{i}.jsonl")), "{\"type\":\"session_meta\"}\n").unwrap();
         }
-        let l = codex_limits_in(&root).expect("reading found");
+        let l = codex_limits_in(&root, &mut LimitLogs::default()).expect("reading found");
         assert_eq!(l.read_at, 1_796_301_285);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn codex_limits_read_only_what_was_added() {
+        use std::io::Write;
+        let root = std::env::temp_dir().join(format!("aru-codex-added-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let log = root.join("a.jsonl");
+        let reading = |used: u32| CODEX_LINE.replace("2026", "2020").replace("100.0", &format!("{used}.0"));
+        let other = |n: usize| format!("{{\"timestamp\":\"2020-12-03T12:00:00Z\",\"payload\":\"{n:0200}\"}}\n");
+        let filler: String = (0..5000).map(other).collect();
+        let add = |text: &str| fs::OpenOptions::new().append(true).open(&log).unwrap().write_all(text.as_bytes()).unwrap();
+        let mut read = LimitLogs::default();
+        // What was found, checked against a search that remembers nothing,
+        // and how many bytes were read for it.
+        let mut look = || {
+            let before = read.bytes;
+            let used = |l: Option<Limits>| l.map(|l| l.five_hour.unwrap().used_percent);
+            let of = |r: &mut LimitLogs| used(r.read(&log, &fs::metadata(&log).unwrap(), None).unwrap().reading.map(|r| r.1));
+            let fresh = of(&mut LimitLogs::default());
+            codex_limits_in(&root, &mut read);
+            let kept = used(read.logs[&log].reading.clone().map(|r| r.1));
+            assert_eq!(kept, fresh);
+            (kept, read.bytes - before)
+        };
+
+        // An API key's log carries no limits at all.
+        fs::write(&log, &filler).unwrap();
+        assert_eq!(look(), (None, filler.len()));
+        assert_eq!(look(), (None, 0), "nothing changed");
+        add(&other(1));
+        let (none, bytes) = look();
+        assert!(none.is_none() && bytes < 2 * MARK, "{bytes}");
+        // A line still being written counts once it's whole.
+        let line = reading(7);
+        add(&line[..90]);
+        assert_eq!(look().0, None);
+        add(&line[90..]);
+        assert_eq!(look().0, Some(7.0));
+        add(&format!("\n{}", other(2)));
+        let (used, bytes) = look();
+        assert!(used == Some(7.0) && bytes < 3 * MARK, "{bytes}");
+        // Replaced by a longer one, cut short, and replaced at the same size.
+        fs::write(&log, format!("{}\n{filler}{filler}", reading(8))).unwrap();
+        assert_eq!(look().0, Some(8.0));
+        fs::write(&log, reading(3)).unwrap();
+        assert_eq!(look().0, Some(3.0));
+        fs::write(&log, reading(4)).unwrap();
+        fs::File::options().write(true).open(&log).unwrap().set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
+        assert_eq!(look().0, Some(4.0));
+        // A reading now too far back to be found.
+        for _ in 0..5 {
+            add(&format!("\n{filler}"));
+            look();
+        }
+        assert_eq!(look(), (None, 0));
+        // A log that is gone is forgotten.
+        fs::remove_file(&log).unwrap();
+        assert!(codex_limits_in(&root, &mut read).is_none() && read.logs.is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 

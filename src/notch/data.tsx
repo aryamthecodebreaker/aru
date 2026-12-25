@@ -1,7 +1,9 @@
+import { emit } from "@tauri-apps/api/event";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Account, type Agent, type CalEvent, type CalStatus, type NowPlaying, type Stats, type Timer, type Unread, type UsageSnapshot, type Weather } from "../lib/api";
 import { useEvent } from "../lib/hooks";
 import { livePosition } from "../lib/lyrics";
+import { keepFresh } from "../lib/retry";
 import { summarizeUnread, type MailSummary } from "../lib/mailsummary";
 import { useLatestMail, type LatestMail } from "./latestmail";
 import { PACE_OPEN } from "./pace";
@@ -84,7 +86,8 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
   const [pace, setStatsPace] = useState(PACE_OPEN);
 
   const refreshUsage = () => void api.usage().then(setUsage).catch(() => {});
-  const refreshWeather = (force = false) => void api.weather(force).then(setWeather).catch(() => {});
+  const [weatherKeeper] = useState(() => keepFresh((force) => api.weather(force).then(setWeather), 30 * 60_000));
+  const refreshWeather = weatherKeeper.run;
   // Show Play/Pause flipped straight away instead of waiting for the player to
   // report it, then read back what it really did (some ignore the request).
   const settle = useRef<number | undefined>(undefined);
@@ -149,10 +152,29 @@ export function NotchDataProvider({ children }: { children: ReactNode }) {
     api.agents().then(setAgents).catch(() => {});
     const ids = [
       window.setInterval(refreshUsage, 60_000),
-      window.setInterval(() => refreshWeather(), 30 * 60_000),
       window.setInterval(loadEvents, 5 * 60_000),
     ];
-    return () => ids.forEach((i) => window.clearInterval(i));
+    // Back online: ask again now for what failed, here and in Rust (mail and
+    // calendar). A moment later, as the network is rarely ready at once and
+    // often drops again first, and not every Aru in an office together. A line
+    // that comes and goes counts once per 30 seconds.
+    let soon: number | undefined;
+    let last = 0;
+    const online = () => {
+      window.clearTimeout(soon);
+      soon = window.setTimeout(() => {
+        last = Date.now();
+        weatherKeeper.online();
+        void emit("net:online").catch(() => {});
+      }, Math.max(500 + Math.random() * 1000, Math.min(last + 30_000 - Date.now(), 30_000)));
+    };
+    window.addEventListener("online", online);
+    return () => {
+      ids.forEach((i) => window.clearInterval(i));
+      weatherKeeper.stop();
+      window.clearTimeout(soon);
+      window.removeEventListener("online", online);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

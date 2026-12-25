@@ -331,6 +331,9 @@ fn mark_needs_auth(state: &AppState, email: &str) {
     if let Ok(db) = state.db.lock() {
         let _ = db.execute("UPDATE accounts SET needs_auth = 1 WHERE email = ?1", [email]);
     }
+    if let Ok(mut c) = state.cache.lock() {
+        c.mail.forget(email);
+    }
 }
 
 /// Drop an access token Google refused, unless it was replaced meanwhile.

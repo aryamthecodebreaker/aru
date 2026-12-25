@@ -82,9 +82,16 @@ fn main() {
 /// Linux: the notch is a borderless, always-on-top window pinned to the top
 /// of the screen and it follows the pointer. Wayland lets no app place its
 /// own windows or read the pointer, so on Wayland desktops Aru runs as an
-/// X11 app through XWayland (on by default in GNOME and KDE). Also skip
-/// WebKitGTK's DMA-BUF renderer, which shows blank windows on some GPUs
-/// (NVIDIA) and inside AppImages. Both can be overridden from outside.
+/// X11 app through XWayland (on by default in GNOME and KDE).
+///
+/// WebKitGTK draws in one of three ways. Sharing the graphics card's memory
+/// (DMA-BUF) shows blank windows on some cards (NVIDIA). With that off
+/// altogether it paints each new picture over the last without clearing it,
+/// so in the see-through notch every step of an animation stays on screen
+/// (0.3.3 to 0.3.31). Its third way, handing pictures over through ordinary
+/// memory, has neither problem, but Aru ends at once without the OpenGL ES
+/// library that nearly every desktop comes with. All can be overridden from
+/// outside.
 #[cfg(target_os = "linux")]
 fn linux_env() {
     // Several threads talk to the X server (the notch's hover loop, the
@@ -106,5 +113,11 @@ fn linux_env() {
     if std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("DISPLAY").is_some() {
         set("GDK_BACKEND", "x11");
     }
-    set("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    // SAFETY: loads a system library that WebKit is about to load anyway.
+    let there = |lib: &std::ffi::CStr| unsafe { !libc::dlopen(lib.as_ptr(), libc::RTLD_LAZY).is_null() };
+    if there(c"libEGL.so.1") && there(c"libGLESv2.so.2") {
+        set("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
+    } else {
+        set("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
 }

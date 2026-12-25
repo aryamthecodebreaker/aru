@@ -69,6 +69,8 @@ export function useCached<T>(key: string, fn: () => Promise<T>): Async<T> {
 
 /** Give useCached an answer already in hand, so the next view needn't wait for it. */
 export const remember = (key: string, value: unknown) => answers.set(key, value);
+/** Whether useCached would show something for this key at once. */
+export const haveAnswer = (key: string) => answers.get(key) !== undefined;
 
 /** Re-run a loader every `ms` while mounted (and once immediately). */
 export function usePoll<T>(fn: () => Promise<T>, ms: number, deps: unknown[] = []): Async<T> {

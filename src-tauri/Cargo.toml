@@ -1,6 +1,6 @@
 [package]
 name = "aru"
-version = "0.3.31"
+version = "0.3.32"
 description = "Aru: a hover notch plus mail, calendar, money and AI usage in one place."
 authors = ["Aru contributors"]
 edition = "2021"
@@ -130,8 +130,11 @@ security-framework = "3"
 libc = "0.2"
 # The notch window's input shape (clicks pass through outside the pill).
 gtk = "0.18"
+# The notch's X11 window id, and noticing when a page's process ends.
+gdkx11 = "0.18"
+webkit2gtk = "2.0"
 # Active window, idle time and clipboard formats on X11 (and XWayland).
-x11rb = { version = "0.13", features = ["screensaver"] }
+x11rb = { version = "0.13", features = ["screensaver", "shape"] }
 global-hotkey = "0.7"
 arboard = { version = "3", default-features = false }
 # Bluetooth battery levels from BlueZ (already built for notifications).
@@ -152,3 +155,7 @@ opt-level = 3
 # unwind, not abort: a panic in one background loop must not end the app.
 panic = "unwind"
 strip = true
+
+[dev-dependencies]
+# A simulated clock for the background loop's tests.
+tokio = { version = "1", features = ["test-util"] }

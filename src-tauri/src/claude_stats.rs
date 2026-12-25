@@ -10,9 +10,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, ErrorCode};
 use serde::{Deserialize, Serialize};
 
 /// Only logs touched in this many days are indexed (the heatmap's span).
@@ -146,8 +146,44 @@ fn recent_logs(dir: &Path) -> Vec<(PathBuf, u64)> {
         .collect()
 }
 
+/// What was read from one log, not yet in the database.
+struct Read {
+    path: String,
+    /// Where the next pass goes on.
+    offset: u64,
+    chunk: Chunk,
+}
+
+/// Totals and offset go in together or not at all, so nothing counts twice.
 fn save(conn: &mut Connection, path: &str, offset: u64, chunk: &Chunk) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
+    save_in(&tx, path, offset, chunk)?;
+    tx.commit()
+}
+
+/// Write many logs in one commit: a disk flush for each is slow, and
+/// everything else that needs the database waits for it.
+fn save_all(conn: &mut Connection, batch: &mut Vec<Read>) {
+    let all = |conn: &mut Connection| {
+        let tx = conn.transaction()?;
+        batch.iter().try_for_each(|r| save_in(&tx, &r.path, r.offset, &r.chunk))?;
+        tx.commit()
+    };
+    match all(conn) {
+        Ok(()) => {}
+        // Someone else is writing: nothing was saved, so try again later.
+        Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => return,
+        // One log's rows were refused: don't let it hold back the others.
+        Err(_) => {
+            for r in batch.iter() {
+                let _ = save(conn, &r.path, r.offset, &r.chunk);
+            }
+        }
+    }
+    batch.clear();
+}
+
+fn save_in(tx: &Connection, path: &str, offset: u64, chunk: &Chunk) -> rusqlite::Result<()> {
     for ((day, project), c) in &chunk.usage {
         tx.execute(
             "INSERT INTO claude_usage(day, project, messages, input, output, cache_read, tool_calls)
@@ -167,11 +203,18 @@ fn save(conn: &mut Connection, path: &str, offset: u64, chunk: &Chunk) -> rusqli
          ON CONFLICT(path) DO UPDATE SET offset = excluded.offset, last_id = excluded.last_id",
         params![path, offset as i64, chunk.last_id],
     )?;
-    tx.commit()
+    Ok(())
+}
+
+/// How far each log has been read, and the message id it stopped on.
+fn offsets(conn: &Connection) -> rusqlite::Result<HashMap<String, (u64, Option<String>)>> {
+    let mut s = conn.prepare("SELECT path, offset, last_id FROM claude_files")?;
+    let rows = s.query_map([], |r| Ok((r.get(0)?, (r.get::<_, i64>(1)? as u64, r.get(2)?))))?;
+    rows.collect()
 }
 
 /// Read whatever is new in every recent log. The database lock is only held
-/// while writing each file's totals, never while reading the logs.
+/// while writing totals, about once a second, never while reading the logs.
 pub fn index(db: &std::sync::Mutex<Connection>) {
     if let Some(dir) = logs_dir() {
         index_dir(db, &dir);
@@ -179,23 +222,26 @@ pub fn index(db: &std::sync::Mutex<Connection>) {
 }
 
 fn index_dir(db: &std::sync::Mutex<Connection>, dir: &Path) {
+    let mut known = {
+        let Ok(c) = db.lock() else { return };
+        // Without the offsets every log would be counted again from its start.
+        let Ok(known) = offsets(&c) else { return };
+        known
+    };
+    let mut batch = Vec::new();
+    let mut saved = Instant::now();
     for (path, len) in recent_logs(dir) {
+        if !batch.is_empty() && saved.elapsed() >= Duration::from_secs(1) {
+            let Ok(mut c) = db.lock() else { return };
+            save_all(&mut c, &mut batch);
+            saved = Instant::now();
+        }
         let key = path.to_string_lossy().to_string();
-        let (offset, last_id): (u64, Option<String>) = {
-            let Ok(c) = db.lock() else { return };
-            c.query_row("SELECT offset, last_id FROM claude_files WHERE path = ?1", [&key], |r| {
-                Ok((r.get::<_, i64>(0)? as u64, r.get(1)?))
-            })
-            .optional()
-            .ok()
-            .flatten()
-            .unwrap_or((0, None))
-        };
+        let (offset, last_id) = known.remove(&key).unwrap_or((0, None));
         // Shrunk means rewritten: start over is wrong (totals would double),
         // so just follow the new end.
         if len < offset {
-            let Ok(mut c) = db.lock() else { return };
-            let _ = save(&mut c, &key, len, &Chunk { last_id, ..Default::default() });
+            batch.push(Read { path: key, offset: len, chunk: Chunk { last_id, ..Default::default() } });
             continue;
         }
         if len == offset {
@@ -220,8 +266,11 @@ fn index_dir(db: &std::sync::Mutex<Connection>, dir: &Path) {
             Some(buf)
         });
         let chunk = scan(lines, last_id);
+        batch.push(Read { path: key, offset: offset + consumed, chunk });
+    }
+    if !batch.is_empty() {
         let Ok(mut c) = db.lock() else { return };
-        let _ = save(&mut c, &key, offset + consumed, &chunk);
+        save_all(&mut c, &mut batch);
     }
 }
 
@@ -366,6 +415,65 @@ mod tests {
         fs::write(&log, row("m3") + &row("m4")).unwrap();
         index_dir(&db, &dir);
         assert_eq!(total(), 4, "new messages count straight away");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Commits in a write-ahead log: its frames that end a transaction.
+    fn commits(wal: &Path) -> usize {
+        fs::read(wal).unwrap()[32..].chunks(24 + 4096).filter(|f| f[4..8] != [0; 4]).count()
+    }
+
+    #[test]
+    fn many_logs_share_a_commit() {
+        let dir = std::env::temp_dir().join(format!("aru-claude-batch-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let log = |i: usize| dir.join(format!("{i:02}.jsonl"));
+        for i in 0..40 {
+            fs::write(log(i), line(&format!("m{i}"), "2026-12-03T10:00:00Z", "/p", 5, false) + "\n").unwrap();
+        }
+        let c = crate::db::open(&dir.join("aru.db")).unwrap();
+        // The database refuses one of the logs.
+        c.execute_batch(
+            "CREATE TRIGGER no BEFORE INSERT ON claude_files WHEN NEW.path LIKE '%07.jsonl' BEGIN SELECT RAISE(ABORT, 'no'); END;
+             PRAGMA wal_checkpoint(TRUNCATE);",
+        )
+        .unwrap();
+        let db = std::sync::Mutex::new(c);
+        let total = || db.lock().unwrap().query_row("SELECT COALESCE(SUM(messages),0) FROM claude_usage", [], |r| r.get::<_, i64>(0)).unwrap();
+        index_dir(&db, &dir);
+        assert_eq!(total(), 39, "a refused log leaves the others alone and is not half counted");
+        db.lock().unwrap().execute_batch("DROP TRIGGER no; DELETE FROM claude_usage; DELETE FROM claude_files; PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+
+        index_dir(&db, &dir);
+        assert_eq!(total(), 40);
+        let n = commits(&dir.join("aru.db-wal"));
+        assert!(n < 10, "{n} commits for 40 logs");
+        index_dir(&db, &dir);
+        assert_eq!(total(), 40, "nothing counted twice");
+        drop(db);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_locked_database_loses_and_doubles_nothing() {
+        let dir = std::env::temp_dir().join(format!("aru-claude-locked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut c = crate::db::open(&dir.join("aru.db")).unwrap();
+        c.busy_timeout(Duration::from_millis(1)).unwrap();
+        let other = Connection::open(dir.join("aru.db")).unwrap();
+        let chunk = scan([line("m1", "2026-12-03T10:00:00Z", "/p", 5, false)].into_iter(), None);
+        let mut batch = vec![Read { path: "a".into(), offset: 9, chunk }];
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        save_all(&mut c, &mut batch);
+        assert_eq!(batch.len(), 1, "kept for the next try");
+        other.execute_batch("COMMIT").unwrap();
+        save_all(&mut c, &mut batch);
+        assert!(batch.is_empty());
+        let messages: i64 = c.query_row("SELECT SUM(messages) FROM claude_usage", [], |r| r.get(0)).unwrap();
+        assert_eq!((messages, offsets(&c).unwrap()["a"].0), (1, 9));
+        drop((c, other));
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -18,6 +18,9 @@ const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 const looksIp = (s: string) => IPV4.test(s) || (s.includes(":") && /^[0-9a-fA-F:.]+$/.test(s));
 const HOST = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
 
+/** Rows drawn at a time. A block list can hold tens of thousands. */
+const PAGE = 200;
+
 // Unsaved edits stay when the board closes, with the file they started from.
 const useFile = createSession<HostsFile | null>(null);
 const useDraft = createSession<Line[]>([]);
@@ -30,6 +33,9 @@ function HostsEditor({ flash }: ToolCtx) {
     line.kind === "entry" ? { ...line, names: line.names.filter(Boolean) } : line
   ), [draft]);
   const [q, setQ] = useState("");
+  const [most, setMost] = useState(PAGE);
+  // Entries added since the file was read: the last ones, always drawn.
+  const [tail, setTail] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [block, setBlock] = useState("");
@@ -40,6 +46,7 @@ function HostsEditor({ flash }: ToolCtx) {
       const f = await ft<HostsFile>("hosts-file", "read");
       setFile(f);
       setLines(f.lines);
+      setTail(0);
     } catch (e) {
       setErr(errText(e));
     }
@@ -56,14 +63,22 @@ function HostsEditor({ flash }: ToolCtx) {
   const entries = lines.map((l, i) => [l, i] as const).filter((x): x is readonly [Entry, number] => x[0].kind === "entry");
   const text = q.trim().toLowerCase();
   const shown = entries.filter(([e]) => !text || e.address.includes(text) || e.names.some((n) => n.toLowerCase().includes(text)) || e.comment.toLowerCase().includes(text));
+  const top = shown.slice(0, most);
+  const end = shown.slice(most).filter(([, i]) => i >= lines.length - tail);
+  const hidden = shown.length - top.length - end.length;
   const bad = entries.find(([e]) => !looksIp(e.address.trim()) || !e.names.length || e.names.some((n) => !HOST.test(n)));
 
   const edit = (i: number, patch: Partial<Entry>) => setLines((ls) => ls.map((l, j) => (j === i && l.kind === "entry" ? { ...l, ...patch } : l)));
   // A new entry goes to the end: show it, and put the cursor in its names.
   const rows = useRef<HTMLUListElement>(null);
   const [added, setAdded] = useState(0);
+  const filter = (text: string) => {
+    setQ(text);
+    setMost(PAGE);
+  };
   const add = (e: Partial<Entry> = {}) => {
-    setQ("");
+    if (q) filter("");
+    setTail((n) => n + 1);
     setLines((ls) => [...ls, { kind: "entry", enabled: true, address: "127.0.0.1", names: [], comment: "", ...e }]);
     setAdded((n) => n + 1);
   };
@@ -72,6 +87,11 @@ function HostsEditor({ flash }: ToolCtx) {
     row?.scrollIntoView({ block: "nearest" });
     row?.querySelector<HTMLInputElement>('input[aria-label="Host names"]')?.focus();
   }, [added]);
+
+  const remove = (i: number) => {
+    if (i >= lines.length - tail) setTail((n) => n - 1);
+    setLines((ls) => ls.filter((_, j) => j !== i));
+  };
 
   const save = async () => {
     if (!file) return;
@@ -89,12 +109,30 @@ function HostsEditor({ flash }: ToolCtx) {
   };
 
   if (!file && !err) return <Spinner />;
+  const row = ([e, i]: readonly [Entry, number]) => (
+    <li key={i} className={`hosts-row ${e.enabled ? "" : "off"}`}>
+      <Switch on={e.enabled} onChange={(v) => edit(i, { enabled: v })} label={e.enabled ? "On" : "Off"} />
+      <input className={`field hosts-ip ${looksIp(e.address.trim()) ? "" : "bad"}`} value={e.address} onChange={(ev) => edit(i, { address: ev.target.value.trim() })} aria-label="Address" spellCheck={false} />
+      <input
+        className="field grow"
+        value={draft[i].kind === "entry" ? draft[i].names.join(" ") : ""}
+        placeholder="host names, space between"
+        onChange={(ev) => edit(i, { names: ev.target.value.split(/\s/) })}
+        aria-label="Host names"
+        spellCheck={false}
+      />
+      <input className="field hosts-note" value={e.comment} placeholder="note" onChange={(ev) => edit(i, { comment: ev.target.value })} aria-label="Note" />
+      <button className="icon-btn" aria-label="Delete entry" title="Delete" onClick={() => remove(i)}>
+        <Trash2 />
+      </button>
+    </li>
+  );
   return (
     <div className="ft hosts">
       <div className="row">
         <div className="search grow">
           <Search width={15} />
-          <input className="field" placeholder="Filter by address, name or comment" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter" />
+          <input className="field" placeholder="Filter by address, name or comment" value={q} onChange={(e) => filter(e.target.value)} aria-label="Filter" />
         </div>
         <button className="btn sm" onClick={() => add()}>
           <Plus /> Add
@@ -120,24 +158,15 @@ function HostsEditor({ flash }: ToolCtx) {
       {err && <Notice>{err}</Notice>}
       {bad && <Notice>Check the entry for “{bad[0].names.join(" ") || bad[0].address}”: it needs an IP address (like 127.0.0.1) and host names.</Notice>}
       <ul className="list ft-scroll hosts-list" ref={rows}>
-        {shown.map(([e, i]) => (
-          <li key={i} className={`hosts-row ${e.enabled ? "" : "off"}`}>
-            <Switch on={e.enabled} onChange={(v) => edit(i, { enabled: v })} label={e.enabled ? "On" : "Off"} />
-            <input className={`field hosts-ip ${looksIp(e.address.trim()) ? "" : "bad"}`} value={e.address} onChange={(ev) => edit(i, { address: ev.target.value.trim() })} aria-label="Address" spellCheck={false} />
-            <input
-              className="field grow"
-              value={draft[i].kind === "entry" ? draft[i].names.join(" ") : ""}
-              placeholder="host names, space between"
-              onChange={(ev) => edit(i, { names: ev.target.value.split(/\s/) })}
-              aria-label="Host names"
-              spellCheck={false}
-            />
-            <input className="field hosts-note" value={e.comment} placeholder="note" onChange={(ev) => edit(i, { comment: ev.target.value })} aria-label="Note" />
-            <button className="icon-btn" aria-label="Delete entry" title="Delete" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>
-              <Trash2 />
+        {top.map(row)}
+        {hidden > 0 && (
+          <li>
+            <button className="btn sm fp-more" onClick={() => setMost((n) => n + PAGE)}>
+              Show {Math.min(PAGE, hidden)} more of {hidden}
             </button>
           </li>
-        ))}
+        )}
+        {end.map(row)}
         {shown.length === 0 && (
           <li className="faint">
             <Server width={14} /> {entries.length ? "No entry matches." : "No entries yet. Comments in the file are kept as they are."}

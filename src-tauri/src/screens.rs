@@ -121,11 +121,13 @@ pub fn list(w: &WebviewWindow) -> Vec<Screen> {
     out
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
 pub fn list(w: &WebviewWindow) -> Vec<Screen> {
     let area = |m: &tauri::Monitor| -> Area {
         let (p, s) = (m.position(), m.size());
-        (p.x, p.y, s.width as i32, s.height as i32)
+        // Below GNOME's top bar, which covers every window.
+        let bar = if crate::linux_notch::under_top_bar() { (m.work_area().position.y - p.y).clamp(0, 100) } else { 0 };
+        (p.x, p.y + bar, s.width as i32, s.height as i32 - bar)
     };
     let main = w.primary_monitor().ok().flatten().map(|m| area(&m));
     let mut out: Vec<Screen> = w
@@ -309,7 +311,10 @@ pub fn choices(screens: &[Screen]) -> Vec<Choice> {
 /// Whether Aru can tell where the pointer is on every screen. Wayland only
 /// says while it's over one of Aru's own windows.
 pub fn can_follow_mouse() -> bool {
-    !cfg!(target_os = "linux") || std::env::var("XDG_SESSION_TYPE").as_deref() != Ok("wayland")
+    #[cfg(target_os = "linux")]
+    return !crate::system::linux::wayland_session();
+    #[cfg(not(target_os = "linux"))]
+    true
 }
 
 #[cfg(test)]

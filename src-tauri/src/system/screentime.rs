@@ -1,10 +1,15 @@
 //! Screen time: seconds per foreground app per day. Idle time (no input for
 //! two minutes) is not counted.
 
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
 pub const TICK_SECS: i64 = 5;
+/// The most a crash can lose.
+const WRITE_SECS: i64 = 60;
 
 pub fn add(conn: &Connection, day: &str, app: &str, secs: i64) -> rusqlite::Result<()> {
     conn.execute(
@@ -13,6 +18,45 @@ pub fn add(conn: &Connection, day: &str, app: &str, secs: i64) -> rusqlite::Resu
         params![day, app, secs],
     )?;
     Ok(())
+}
+
+/// Ticks counted but not yet in the database. Every write is flushed to the
+/// disk, so they go in about once a minute instead of one by one; whoever
+/// reads the numbers writes these first, so nothing shown is ever behind.
+#[derive(Default)]
+pub struct Held {
+    /// (day, app) -> seconds
+    rows: BTreeMap<(String, String), i64>,
+    secs: i64,
+}
+
+/// What the running Aru has counted since its last write.
+pub static HELD: Mutex<Held> = Mutex::new(Held { rows: BTreeMap::new(), secs: 0 });
+
+impl Held {
+    /// Count one tick. True when it's time to `write`: a minute is waiting,
+    /// or a new day has begun.
+    pub fn count(&mut self, day: &str, app: &str, secs: i64) -> bool {
+        let new_day = self.rows.keys().any(|(d, _)| d != day);
+        *self.rows.entry((day.into(), app.into())).or_default() += secs;
+        self.secs += secs;
+        new_day || self.secs >= WRITE_SECS
+    }
+
+    /// Put them in the database, all or none; after an error they are still
+    /// here for the next try.
+    pub fn write(&mut self, conn: &Connection) -> rusqlite::Result<()> {
+        if self.rows.is_empty() {
+            return Ok(());
+        }
+        let tx = conn.unchecked_transaction()?;
+        for ((day, app), secs) in &self.rows {
+            add(&tx, day, app, *secs)?;
+        }
+        tx.commit()?;
+        *self = Self::default();
+        Ok(())
+    }
 }
 
 /// Delete every screen-time record.
@@ -180,5 +224,51 @@ mod tests {
         let week = days(&c, "2026-12-04", 3).unwrap();
         assert_eq!(week.iter().map(|d| d.seconds).collect::<Vec<_>>(), vec![0, 15, 5]);
         assert_eq!(week[0].day, "2026-12-02");
+    }
+
+    #[test]
+    fn an_hour_is_sixty_writes_with_the_same_totals() {
+        let open = || {
+            let c = Connection::open_in_memory().unwrap();
+            crate::db::migrate(&c).unwrap();
+            c
+        };
+        let (each, minute) = (open(), open());
+        let mut writes = 0;
+        let mut held = Held::default();
+        // An hour across midnight, hopping between three apps.
+        for t in 0..720 {
+            let (d, app) = (if t < 355 { "2026-12-03" } else { "2026-12-04" }, ["a.exe", "b.exe", "c.exe"][t % 7 % 3]);
+            add(&each, d, app, TICK_SECS).unwrap();
+            if held.count(d, app, TICK_SECS) {
+                held.write(&minute).unwrap();
+                writes += 1;
+            }
+        }
+        assert!((60..=61).contains(&writes), "{writes} writes");
+        // Someone looks, a few ticks after the last write.
+        held.count("2026-12-04", "a.exe", TICK_SECS);
+        add(&each, "2026-12-04", "a.exe", TICK_SECS).unwrap();
+        held.write(&minute).unwrap();
+        for d in ["2026-12-03", "2026-12-04"] {
+            let all = |c| day(c, d).unwrap().into_iter().map(|a| (a.app, a.seconds)).collect::<BTreeMap<_, _>>();
+            assert_eq!(all(&each), all(&minute));
+        }
+    }
+
+    #[test]
+    fn a_failed_write_loses_and_doubles_nothing() {
+        let c = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&c).unwrap();
+        let mut held = Held::default();
+        held.count("2026-12-03", "a.exe", 5);
+        held.count("2026-12-03", "b.exe", 5);
+        c.execute_batch("CREATE TRIGGER full BEFORE INSERT ON screentime WHEN NEW.app = 'b.exe' BEGIN SELECT RAISE(ABORT, 'disk full'); END").unwrap();
+        assert!(held.write(&c).is_err());
+        assert!(day(&c, "2026-12-03").unwrap().is_empty());
+        c.execute_batch("DROP TRIGGER full").unwrap();
+        held.write(&c).unwrap();
+        held.write(&c).unwrap();
+        assert_eq!(day(&c, "2026-12-03").unwrap().iter().map(|a| a.seconds).collect::<Vec<_>>(), [5, 5]);
     }
 }

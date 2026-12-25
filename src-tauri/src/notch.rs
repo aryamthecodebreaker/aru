@@ -291,27 +291,11 @@ fn keep_out_of_alt_tab(w: &WebviewWindow) {
     });
 }
 
-/// On Linux: above other windows, on every workspace, out of the taskbar,
-/// Alt+Tab and the workspace switcher, and able to take the keyboard for
-/// the command bar. GTK wants this on the main thread.
+/// On Linux: see linux_notch. GTK wants this on the main thread.
 #[cfg(target_os = "linux")]
 fn keep_out_of_alt_tab(w: &WebviewWindow) {
     let w2 = w.clone();
-    let _ = w.run_on_main_thread(move || {
-        use gtk::prelude::{GtkWindowExt, WidgetExt};
-        let Ok(gw) = w2.gtk_window() else { return };
-        gw.set_keep_above(true);
-        gw.set_skip_taskbar_hint(true);
-        gw.set_skip_pager_hint(true);
-        gw.set_accept_focus(true);
-        gw.stick();
-        // A dock: window managers leave docks where they're put (the window
-        // is wider than the pill and hangs past the screen edges), keep them
-        // above other windows and out of Alt+Tab. Must be set before it maps.
-        if !gw.is_visible() {
-            gw.set_type_hint(gtk::gdk::WindowTypeHint::Dock);
-        }
-    });
+    let _ = w.run_on_main_thread(move || crate::linux_notch::prepare(&w2));
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
@@ -431,35 +415,37 @@ pub(crate) fn raise(w: &WebviewWindow) {
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub(crate) fn raise(_w: &WebviewWindow) {}
 
-/// Let clicks fall through to the windows below. On Linux the pill itself
-/// keeps taking the pointer: on Wayland desktops Aru only learns where the
-/// pointer is while it's over one of Aru's own windows (XWayland), so a
-/// fully click-through pill could never be hovered.
+/// Let clicks fall through to the windows below. On Linux the notch itself
+/// always takes them, and only the notch: see `linux_notch::shape`.
 fn pass_through(app: &AppHandle, w: &WebviewWindow) {
     // (tao's own version on Linux panics if the window isn't on screen yet.)
     #[cfg(not(target_os = "linux"))]
-    let _ = w.set_ignore_cursor_events(true);
+    {
+        let _ = app;
+        let _ = w.set_ignore_cursor_events(true);
+    }
     #[cfg(target_os = "linux")]
     {
         let rect = *app.state::<NotchState>().hit.lock().unwrap_or_else(|e| e.into_inner());
-        let k = w.scale_factor().unwrap_or(1.0) * zoom_of(app);
-        let w2 = w.clone();
-        let _ = w.run_on_main_thread(move || {
-            use gtk::prelude::WidgetExt;
-            let Some(gdk) = w2.gtk_window().ok().and_then(|g| g.window()) else { return };
-            // GDK works in its own (unscaled) units: undo the device scale.
-            let s = (w2.scale_factor().unwrap_or(1.0)).max(1.0);
-            let r = gtk::cairo::RectangleInt::new(
-                (rect.x * k / s).floor() as i32,
-                (rect.y * k / s).floor() as i32,
-                (rect.w * k / s).ceil() as i32,
-                (rect.h * k / s).ceil() as i32,
-            );
-            gdk.input_shape_combine_region(&gtk::cairo::Region::create_rectangle(&r), 0, 0);
-        });
+        // GTK works in its own, unscaled units, so the screen's scale is left out.
+        crate::linux_notch::shape(w, rect, zoom_of(app));
     }
+}
+
+/// The pointer is on the notch: let it take clicks.
+fn take_clicks(w: &WebviewWindow) {
     #[cfg(not(target_os = "linux"))]
-    let _ = app;
+    let _ = w.set_ignore_cursor_events(false);
+    #[cfg(target_os = "linux")]
+    let _ = w;
+}
+
+/// Give the notch the keyboard.
+fn take_keyboard(w: &WebviewWindow) {
+    #[cfg(not(target_os = "linux"))]
+    let _ = w.set_focus();
+    #[cfg(target_os = "linux")]
+    crate::linux_notch::take_keyboard(w);
 }
 
 /// Does a window rect (left, top, right, bottom) cover the whole screen?
@@ -522,9 +508,14 @@ fn fullscreen_app(s: Area) -> bool {
 
 // On a Mac the notch already floats over full-screen apps on purpose (it
 // lives in the menu bar), and the menu bar hides with them.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn fullscreen_app(_s: Area) -> bool {
     false
+}
+
+#[cfg(target_os = "linux")]
+fn fullscreen_app(s: Area) -> bool {
+    crate::system::linux::fullscreen_on(s)
 }
 
 /// Is the app in front stacked over the notch? A full-screen app normally
@@ -664,7 +655,15 @@ fn pointer(app: &AppHandle) -> Option<(i32, i32)> {
         let _ = app;
         Some(crate::system::macos::cursor())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app;
+        match crate::system::linux::pointer()? {
+            crate::system::linux::Pointer::At(x, y) => Some((x, y)),
+            crate::system::linux::Pointer::Elsewhere => None,
+        }
+    }
+    #[cfg(windows)]
     app.cursor_position().ok().map(|c| (c.x as i32, c.y as i32))
 }
 
@@ -881,6 +880,11 @@ pub fn emit_hover(app: &AppHandle, open: bool) {
     } else {
         *st.hit.lock().unwrap_or_else(|e| e.into_inner()) = PILL_HIT;
         done_typing(app);
+        // Sway leaves the keys with the notch even after a click elsewhere.
+        #[cfg(target_os = "linux")]
+        if crate::linux_notch::holds_keys() {
+            hand_back(app, 0);
+        }
     }
     *st.ack_wait.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     let _ = app.emit_to(LABEL, "notch:hover", open);
@@ -891,7 +895,7 @@ pub fn emit_hover(app: &AppHandle, open: bool) {
 fn remember_focus(app: &AppHandle) {
     let st = app.state::<NotchState>();
     st.typing.store(false, Ordering::SeqCst);
-    if !app.get_webview_window(LABEL).is_some_and(|w| w.is_focused().unwrap_or(false)) {
+    if !has_keyboard(app) {
         *st.prev_focus.lock().unwrap_or_else(|e| e.into_inner()) = foreground();
     }
 }
@@ -902,7 +906,7 @@ pub fn start_typing(app: &AppHandle) {
     app.state::<NotchState>().typing.store(true, Ordering::SeqCst);
     #[cfg(target_os = "linux")]
     if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.set_focus();
+        take_keyboard(&w);
     }
 }
 
@@ -911,12 +915,39 @@ pub fn start_typing(app: &AppHandle) {
 /// Not while the mouse button is down: that click picks the next window.
 fn done_typing(app: &AppHandle) {
     let st = app.state::<NotchState>();
-    if !st.typing.swap(false, Ordering::SeqCst) || primary_button_down() {
+    let picking = primary_button_down();
+    // (The window under that click may already look focused to a window manager
+    // that doesn't know the notch took the keyboard, and then never gets it.)
+    #[cfg(target_os = "linux")]
+    let picking = picking && !crate::linux_notch::on_its_own();
+    if !st.typing.swap(false, Ordering::SeqCst) || picking {
         return;
     }
-    if app.get_webview_window(LABEL).is_some_and(|w| w.is_focused().unwrap_or(false)) {
-        give_focus_back(*st.prev_focus.lock().unwrap_or_else(|e| e.into_inner()));
+    if has_keyboard(app) {
+        hand_back(app, *st.prev_focus.lock().unwrap_or_else(|e| e.into_inner()));
     }
+}
+
+fn has_keyboard(app: &AppHandle) -> bool {
+    #[cfg(target_os = "linux")]
+    if crate::linux_notch::sway_like() {
+        return crate::linux_notch::holds_keys();
+    }
+    app.get_webview_window(LABEL).is_some_and(|w| w.is_focused().unwrap_or(false))
+}
+
+/// Give the keyboard back to window `prev`.
+fn hand_back(app: &AppHandle, prev: isize) {
+    #[cfg(target_os = "linux")]
+    if prev == 0 || crate::linux_notch::sway_like() {
+        if let Some(w) = app.get_webview_window(LABEL) {
+            crate::linux_notch::let_go_of_keyboard(&w);
+        }
+        return;
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+    give_focus_back(prev);
 }
 
 /// The page got an open/close.
@@ -967,7 +998,12 @@ pub fn hover_opens(click_only: bool, board_open: bool) -> bool {
 
 /// Whether the pointer leaving the board folds it away. In click-to-open
 /// mode the board stays until a click lands outside it.
+/// On Wayland a click elsewhere can't be seen, so there it always folds.
 pub fn leave_closes(click_only: bool) -> bool {
+    #[cfg(target_os = "linux")]
+    if crate::system::linux::wayland_session() {
+        return true;
+    }
     !click_only
 }
 
@@ -1035,12 +1071,21 @@ fn handle_of(_w: &WebviewWindow) -> isize {
 
 #[cfg(target_os = "linux")]
 fn foreground() -> isize {
-    crate::system::linux::active_window_not_ours() as isize
+    if crate::linux_notch::on_its_own() {
+        crate::system::linux::focus_not_ours() as isize
+    } else {
+        crate::system::linux::active_window_not_ours() as isize
+    }
 }
 
 #[cfg(target_os = "linux")]
 fn give_focus_back(win: isize) {
-    crate::system::linux::activate_window(win as u32);
+    if crate::linux_notch::on_its_own() {
+        // The window manager never knew the keyboard was away.
+        crate::system::linux::focus(win as u32);
+    } else {
+        crate::system::linux::activate_window(win as u32);
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
@@ -1084,9 +1129,9 @@ pub fn command_open(app: &AppHandle) {
     if elsewhere || !w.is_visible().unwrap_or(false) {
         let _ = place(app);
     }
-    let _ = w.set_ignore_cursor_events(false);
+    take_clicks(&w);
     raise(&w);
-    let _ = w.set_focus();
+    take_keyboard(&w);
     keep_out_of_alt_tab(&w);
     let _ = app.emit_to(LABEL, "notch:command", true);
 }
@@ -1108,7 +1153,7 @@ pub fn command_close(app: &AppHandle, refocus: bool) {
     emit_hover(app, false);
     let prev = std::mem::take(&mut *st.prev_focus.lock().unwrap_or_else(|e| e.into_inner()));
     if refocus {
-        give_focus_back(prev);
+        hand_back(app, prev);
     }
 }
 
@@ -1265,7 +1310,20 @@ fn whereabouts(app: &AppHandle, w: &WebviewWindow) -> Option<(PhysicalPosition<f
         let at = w.outer_position().ok()?.to_logical::<f64>(w.scale_factor().ok()?);
         Some((PhysicalPosition::new(x as f64, y as f64), PhysicalPosition::new(at.x.round() as i32, at.y.round() as i32), 1.0))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        // Asked from X11 directly: Tauri's answers wake the main thread, and
+        // on Wayland they say the pointer is still where it left the notch.
+        use crate::system::linux::{corner, pointer, Pointer};
+        let _ = app;
+        let (left, top) = corner(crate::linux_notch::xid()?)?;
+        let (x, y) = match pointer()? {
+            Pointer::At(x, y) => (x, y),
+            Pointer::Elsewhere => (left - 100_000, top + 100_000),
+        };
+        Some((PhysicalPosition::new(x as f64, y as f64), PhysicalPosition::new(left, top), w.scale_factor().ok()?))
+    }
+    #[cfg(windows)]
     Some((app.cursor_position().ok()?, w.outer_position().ok()?, w.scale_factor().ok()?))
 }
 
@@ -1324,7 +1382,9 @@ pub fn start_hover_loop(app: AppHandle) {
         // Already logged that a stalled main thread is holding up the page's answer.
         let mut spared = false;
         #[cfg(target_os = "linux")]
-        let mut last_pass: Option<Rect> = None;
+        let mut composited = crate::linux_notch::composited();
+        #[cfg(target_os = "linux")]
+        let mut last_pass: Option<(Rect, bool)> = None;
         // The board may open without the pointer ever entering (open_now from a
         // click, a drop or the shortcut sheet); refresh the mode on that edge.
         let mut was_open = false;
@@ -1353,6 +1413,10 @@ pub fn start_hover_loop(app: AppHandle) {
                 was_open = open;
                 if drag.is_none() && last_check.elapsed() >= Duration::from_millis(1000) {
                     last_check = Instant::now();
+                    #[cfg(target_os = "linux")]
+                    {
+                        composited = crate::linux_notch::composited();
+                    }
                     check_screen(&app, &w, inside, &mut fullscreen, &mut strays, &mut lifts);
                 }
                 // Linux may have to start a program to ask, so not every second there.
@@ -1472,9 +1536,28 @@ pub fn start_hover_loop(app: AppHandle) {
                     let _ = w.reload();
                     return;
                 }
+                // Linux: the clickable area is the visible one, whatever its size,
+                // and so is the window's outline when there is no compositor.
+                #[cfg(target_os = "linux")]
+                {
+                    let look = (*st.hit.lock().unwrap_or_else(|e| e.into_inner()), composited);
+                    if last_pass != Some(look) {
+                        last_pass = Some(look);
+                        pass_through(&app, &w);
+                    }
+                }
                 // The command bar keeps the board open and clickable until
                 // it closes itself (Esc, a pick, or a click elsewhere).
                 if st.command.load(Ordering::SeqCst) {
+                    // On its own, the notch isn't told the keyboard went away.
+                    #[cfg(target_os = "linux")]
+                    if pressed && crate::linux_notch::on_its_own() {
+                        let z = zoom_of(&app) * scale;
+                        let rect = *st.hit.lock().unwrap_or_else(|e| e.into_inner());
+                        if !rect.contains((cur.x - pos.x as f64) / z, (cur.y - pos.y as f64) / z, 6.0) {
+                            command_close(&app, true);
+                        }
+                    }
                     return;
                 }
                 // Hit rect is in the page's CSS px: undo DPI and notch zoom.
@@ -1482,12 +1565,6 @@ pub fn start_hover_loop(app: AppHandle) {
                 let lx = (cur.x - pos.x as f64) / scale / z;
                 let ly = (cur.y - pos.y as f64) / scale / z;
                 let rect = *st.hit.lock().unwrap_or_else(|e| e.into_inner());
-                // Linux: the pill's clickable area follows its size (alerts widen it).
-                #[cfg(target_os = "linux")]
-                if !inside && last_pass != Some(rect) {
-                    last_pass = Some(rect);
-                    pass_through(&app, &w);
-                }
                 let now_in = rect.contains(lx, ly, if inside { 6.0 } else { 0.0 });
                 // 120 px around the visible area counts as near: from there
                 // the pointer can't reach it within one slow tick.
@@ -1500,7 +1577,7 @@ pub fn start_hover_loop(app: AppHandle) {
                         #[cfg(windows)]
                         lift::INSIDE.store(true, Ordering::Relaxed);
                         intent.enter(now, lx, ly, moved);
-                        let _ = w.set_ignore_cursor_events(false);
+                        take_clicks(&w);
                         keep_out_of_alt_tab(&w);
                         raise(&w);
                         click_only = click_to_open(&app);
@@ -1621,6 +1698,10 @@ fn check_screen(app: &AppHandle, w: &WebviewWindow, inside: bool, fullscreen: &m
         *fullscreen = now;
         *lifts = 0;
         let _ = app.emit_to(LABEL, "notch:fullscreen", now);
+    }
+    #[cfg(target_os = "linux")]
+    if !now || stays_over_fullscreen(app) {
+        crate::linux_notch::stay_on_top();
     }
     if now && *lifts < LIFTS && stays_over_fullscreen(app) && under_front_app(w) {
         *lifts += 1;

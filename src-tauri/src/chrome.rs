@@ -242,7 +242,7 @@ mod imp {
     }
 
     pub fn spawn(bin: &Path, args: &[String]) -> std::io::Result<()> {
-        std::process::Command::new(bin).args(args).spawn().map(|_| ())
+        crate::system::linux::command(bin).args(args).spawn().map(|_| ())
     }
 }
 

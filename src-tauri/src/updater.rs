@@ -334,6 +334,8 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
     }
     #[cfg(target_os = "macos")]
     crate::secrets::before_update();
+    // On Windows the installer ends this process itself.
+    crate::commands::write_screentime(&app.state::<crate::AppState>());
     if let Err(e) = update.install(bytes) {
         if let Ok(dir) = app.path().app_data_dir() {
             let _ = std::fs::remove_file(dir.join(QUIET_RELAUNCH));
