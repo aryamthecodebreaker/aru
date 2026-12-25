@@ -32,3 +32,56 @@ it("keeps a space while typing a second host and saves only complete names", asy
     vi.unstubAllGlobals();
   }
 });
+
+it("draws a huge list a page at a time, and still finds, adds and saves everything", async () => {
+  const lines = Array.from({ length: 1000 }, (_, i) => ({ kind: "entry", enabled: true, address: "0.0.0.0", names: [`ads${i}.test`], comment: "" }));
+  vi.mocked(ft).mockReset().mockResolvedValueOnce({ lines, stamp: "first", path: "hosts" }).mockResolvedValueOnce("next");
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  Element.prototype.scrollIntoView = vi.fn();
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const names = () => [...host.querySelectorAll<HTMLInputElement>('[aria-label="Host names"]')].map((i) => i.value);
+  const click = (el: Element | null | undefined) => act(async () => (el as HTMLButtonElement).click());
+  const type = (el: HTMLInputElement, text: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, text);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent!.includes(text));
+  try {
+    await act(async () => root.render(createElement(tool.Comp!, { go: vi.fn(), pickColor: vi.fn(), pickFont: vi.fn(), fail: vi.fn(), flash: vi.fn() })));
+    // An earlier test's file may still be here, unsaved or not.
+    if (names().length < 200) await click(host.querySelector(".btn.ghost"));
+    expect(names()).toHaveLength(200);
+    await click(button("Show 200 more of 800"));
+    expect(names()).toHaveLength(400);
+
+    const filter = host.querySelector<HTMLInputElement>('[aria-label="Filter"]')!;
+    await type(filter, "ads987.");
+    expect(names()).toEqual(["ads987.test"]);
+
+    // New entries show at the end, with the cursor in them, however long the list.
+    await click(button("Add"));
+    expect(filter.value).toBe("");
+    expect(names()).toHaveLength(201);
+    const made = document.activeElement as HTMLInputElement;
+    expect(host.querySelector(".hosts-list")!.lastElementChild!.contains(made)).toBe(true);
+    await type(made, "new.test");
+    await click(button("Add"));
+    expect(names().slice(-2)).toEqual(["new.test", ""]);
+    await click(host.querySelector('.hosts-list > :last-child [aria-label="Delete entry"]'));
+    expect(names()).toHaveLength(201);
+    // Deleting an old one keeps the new one in sight.
+    await click(host.querySelector('[aria-label="Delete entry"]'));
+    expect(names()[200]).toBe("new.test");
+    expect(names()[0]).toBe("ads1.test");
+
+    await click(host.querySelector("button.primary"));
+    expect(ft).toHaveBeenLastCalledWith("hosts-file", "save", {
+      lines: [...lines.slice(1), { ...lines[0], address: "127.0.0.1", names: ["new.test"] }], stamp: "first",
+    });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
