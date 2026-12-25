@@ -2,6 +2,7 @@
 // ("100 usd to inr", "$20", using saved ECB rates) and time zones
 // ("time in tokyo", "5pm london in ist"). Pure functions, no network.
 
+import { dateFormat, dateText, numberText } from "./intl";
 import { countryZone } from "./worldclock";
 
 export type Converted = {
@@ -22,7 +23,7 @@ export function nice(v: number): string {
   // Two decimals from 1 up; below 1, three significant digits.
   const digits = a === 0 || a >= 1 ? 2 : Math.min(8, 2 - Math.floor(Math.log10(a)));
   const r = Number(v.toFixed(digits));
-  return r.toLocaleString("en-US", { maximumFractionDigits: 8 });
+  return numberText(r, "en-US", { maximumFractionDigits: 8 });
 }
 
 const NUM = String.raw`[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:e[-+]?\d+)?`;
@@ -216,7 +217,7 @@ export function homeCurrency(locale = typeof navigator !== "undefined" ? navigat
 
 export function money(v: number, code: string): string {
   try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency: code, maximumFractionDigits: Math.abs(v) < 1 ? 4 : 2 }).format(v);
+    return numberText(v, "en-US", { style: "currency", currency: code, maximumFractionDigits: Math.abs(v) < 1 ? 4 : 2 });
   } catch {
     return `${nice(v)} ${code}`;
   }
@@ -427,7 +428,7 @@ const tz = (z: string) => (z === "local" ? undefined : z);
 export function offsetMin(zone: string, ms: number): number {
   if (zone === "local") return -new Date(ms).getTimezoneOffset();
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" })
+    dateFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" })
       .formatToParts(new Date(ms))
       .map((x) => [x.type, x.value]),
   );
@@ -447,7 +448,7 @@ export function wallTime(zone: string, h: number, m: number, now: number): numbe
 }
 
 function clock(ms: number, zone: string): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: tz(zone) });
+  return dateText(new Date(ms), undefined, { hour: "numeric", minute: "2-digit", timeZone: tz(zone) });
 }
 function dayKey(ms: number, zone: string): string {
   return new Date(ms).toLocaleDateString("en-CA", { timeZone: tz(zone) });

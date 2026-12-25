@@ -3,6 +3,8 @@
 // Pure functions, no network: every zone comes from the OS's own time zone
 // data through Intl.
 
+import { dateFormat, dateText } from "./intl";
+
 /** One clock: a zone plus the words people know it by. */
 export type Place = {
   zone: string;
@@ -264,7 +266,7 @@ export function searchPlaces(q: string, limit = 8): Place[] {
 /** Minutes the zone is ahead of UTC at instant `ms`. */
 export function offsetAt(zone: string, ms: number): number {
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" })
+    dateFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" })
       .formatToParts(new Date(ms))
       .map((x) => [x.type, x.value]),
   );
@@ -314,12 +316,12 @@ export function atWallTime(zone: string, h: number, m: number, now: number): num
 
 /** "4:35 PM" in that zone, in the user's own 12/24-hour style. */
 export function timeIn(zone: string, ms: number, hour12?: boolean): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: zone, hour12 });
+  return dateText(new Date(ms), undefined, { hour: "numeric", minute: "2-digit", timeZone: zone, hour12 });
 }
 
 /** "Fri 18 Dec" there. */
 export function dateIn(zone: string, ms: number): string {
-  return new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: zone });
+  return dateText(new Date(ms), "en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: zone });
 }
 
 const SHORT: Record<string, string> = { "United States": "USA", "United Kingdom": "UK", "South Korea": "S. Korea", "New Zealand": "NZ" };

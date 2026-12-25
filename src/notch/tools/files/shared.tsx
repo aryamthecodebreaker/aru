@@ -5,6 +5,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FilePlus, FolderPlus, PackageOpen, X, type LucideIcon } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { api, errText } from "../../../lib/api";
+import { dateText } from "../../../lib/intl";
 import { useJsonSetting } from "../../../lib/hooks";
 import { toolFiles } from "../types";
 
@@ -30,7 +31,7 @@ export function fmtSize(n: number): string {
 }
 
 export const fmtDate = (ms: number) =>
-  ms ? new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+  ms ? dateText(new Date(ms), undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 
 export { errText };
 
