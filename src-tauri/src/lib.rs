@@ -488,6 +488,8 @@ pub fn run() {
             commands::mail_get,
             commands::mail_modify,
             commands::mail_unread,
+            commands::mail_open,
+            commands::mail_ahead,
             commands::calendar_events,
             commands::calendar_upcoming,
             commands::calendar_status,

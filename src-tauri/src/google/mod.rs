@@ -5,6 +5,9 @@ pub mod calendar;
 pub mod gmail;
 pub mod oauth;
 
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use serde::de::DeserializeOwned;
 
 use crate::AppState;
@@ -18,6 +21,24 @@ fn at(url: &str) -> &str {
 #[cfg(test)]
 fn at(url: &str) -> String {
     stand_in::at(url)
+}
+
+/// When Google last said "too much at once", or couldn't be reached.
+static TROUBLE: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn trouble() {
+    *TROUBLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+}
+
+fn offline(e: reqwest::Error) -> String {
+    trouble();
+    format!("offline: {e}")
+}
+
+/// Whether there is room for a request nobody is waiting for: none was refused
+/// or lost in the last minute, which is how long Google counts.
+pub fn calm() -> bool {
+    TROUBLE.lock().unwrap_or_else(|e| e.into_inner()).is_none_or(|t| t.elapsed() > Duration::from_secs(60))
 }
 
 /// Sign in to Gmail while the windows are still being built, so the first
@@ -43,7 +64,7 @@ pub async fn get_json<T: DeserializeOwned>(state: &AppState, email: &str, url: &
             .bearer_auth(&token)
             .send()
             .await
-            .map_err(|e| format!("offline: {e}"))?;
+            .map_err(offline)?;
         let status = resp.status();
         if status.as_u16() == 401 && attempt == 0 {
             oauth::forget_token(state, email, &token);
@@ -68,7 +89,7 @@ pub async fn post_json(state: &AppState, email: &str, url: &str, body: &serde_js
             .json(body)
             .send()
             .await
-            .map_err(|e| format!("offline: {e}"))?;
+            .map_err(offline)?;
         let status = resp.status();
         // A refused token means nothing was changed, so sending again is safe.
         if status.as_u16() == 401 && attempt == 0 {
@@ -97,6 +118,9 @@ fn api_error(status: u16, body: &str) -> String {
     }
     if status == 403 && body.contains("insufficient") {
         return oauth::MISSING_PERMISSION.into();
+    }
+    if status == 429 || body.contains("ateLimitExceeded") {
+        trouble();
     }
     if status == 429 {
         return RATE_LIMITED.into();
@@ -225,6 +249,7 @@ mod stand_in {
         assert_eq!(unread.primary, 3);
         assert_eq!(seen.tokens.load(Ordering::SeqCst), 1, "asked Google for more than one access token");
         assert_eq!(page.unwrap().messages.len(), 25, "messages Google was too busy for are missing");
+        assert!(!super::calm(), "would read ahead although Google has just refused some");
         // Late news that an old token was refused must not throw away the new one.
         super::oauth::forget_token(&state, "a@example.com", "older");
         assert!(state.tokens.lock().unwrap().contains_key("a@example.com"));
