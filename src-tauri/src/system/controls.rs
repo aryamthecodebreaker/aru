@@ -189,7 +189,7 @@ mod imp {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use std::process::{Child, Command};
+    use std::process::Child;
     use std::sync::Mutex;
 
     use crate::system::macos::osascript;
@@ -245,7 +245,7 @@ mod imp {
 #[cfg(target_os = "linux")]
 mod imp {
     use crate::system::linux::{desktop, has, run};
-    use std::process::{Child, Command};
+    use std::process::Child;
     use std::sync::Mutex;
 
     /// `systemd-inhibit` holds off idle blanking and suspend while it runs;
@@ -258,7 +258,7 @@ mod imp {
             let running = c.as_mut().is_some_and(|ch| matches!(ch.try_wait(), Ok(None)));
             if !running {
                 use std::os::unix::process::CommandExt;
-                let mut cmd = Command::new("systemd-inhibit");
+                let mut cmd = crate::system::linux::command("systemd-inhibit");
                 cmd.args(["--what=idle:sleep", "--who=Aru", "--why=Keep awake is on", "--mode=block", "sleep", "infinity"]);
                 // SAFETY: prctl only sets a flag on the child before exec.
                 unsafe {

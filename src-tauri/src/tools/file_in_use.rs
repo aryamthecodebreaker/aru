@@ -211,7 +211,11 @@ mod imp {
     use std::path::Path;
 
     pub fn holders(given: &[String], files: &[String]) -> Result<Vec<Holder>, String> {
-        let mut cmd = std::process::Command::new(if Path::new("/usr/sbin/lsof").exists() { "/usr/sbin/lsof" } else { "lsof" });
+        let lsof = if Path::new("/usr/sbin/lsof").exists() { "/usr/sbin/lsof" } else { "lsof" };
+        #[cfg(target_os = "linux")]
+        let mut cmd = crate::system::linux::command(lsof);
+        #[cfg(not(target_os = "linux"))]
+        let mut cmd = std::process::Command::new(lsof);
         cmd.arg("-w").arg("-F").arg("pcn");
         // Folders: +D walks them (and catches processes whose working
         // directory is inside). Plain files are passed as they are.

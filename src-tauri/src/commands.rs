@@ -5,7 +5,6 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_opener::OpenerExt;
 
 use crate::google::{calendar, gmail, oauth};
 use crate::notch::{self, NotchState, Rect};
@@ -215,10 +214,26 @@ pub fn accounts_list(state: State<AppState>) -> R<Vec<Account>> {
     list_accounts(&state)
 }
 
+/// Open a web page or a file with the app the user has for it.
+fn open_outside(app: &AppHandle, target: &str) -> R<()> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app;
+        crate::system::linux::xdg_open(target)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        let web = target.starts_with("https://") || target.starts_with("http://");
+        let done = if web { app.opener().open_url(target, None::<&str>) } else { app.opener().open_path(target, None::<&str>) };
+        done.map_err(|e| e.to_string())
+    }
+}
+
 #[tauri::command]
 pub async fn account_add(app: AppHandle, state: State<'_, AppState>, hint: Option<String>) -> R<String> {
     let opener = app.clone();
-    let email = oauth::add_account(&state, |url| opener.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()), hint).await?;
+    let email = oauth::add_account(&state, |url| open_outside(&opener, url), hint).await?;
     let _ = app.emit("accounts:changed", &email);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.set_focus();
@@ -1427,7 +1442,7 @@ pub fn file_open(app: AppHandle, path: String) -> R<()> {
     if !std::path::Path::new(&path).exists() {
         return Err("That file is no longer there.".into());
     }
-    app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
+    open_outside(&app, &path)
 }
 
 #[derive(Serialize)]

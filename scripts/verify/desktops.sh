@@ -1,0 +1,91 @@
+#!/bin/bash
+# Uses Aru under other window managers, where the notch has to look after
+# itself (src-tauri/src/linux_notch.rs), and fails if
+#   - anything but the notch shows on the desktop: old frames that stay, a
+#     shadow, a blurred or black block, room reserved for a bar
+#   - hovering doesn't open the board, or leaving it doesn't close it
+#   - the command bar doesn't get the keys, or the app before it doesn't get
+#     them back
+#
+#   scripts/verify/desktops.sh Aru.AppImage           every one installed here
+#   scripts/verify/desktops.sh Aru.AppImage bspwm+rice
+#
+# Needs Xvfb, dbus, xdotool, ImageMagick, feh and xterm, and any of bspwm, i3,
+# openbox, xfwm4, kwin_x11, metacity and picom. Pictures land in /tmp/aru-desktops.
+exe=$(realpath "$1"); shift
+out=/tmp/aru-desktops; mkdir -p $out
+export LANG=C.UTF-8 LC_ALL=C.UTF-8 XDG_SESSION_TYPE=x11 APPIMAGE_EXTRACT_AND_RUN=1 LIBGL_ALWAYS_SOFTWARE=1 DISPLAY=${ARU_DISPLAY:-:96}
+unset WAYLAND_DISPLAY XAUTHORITY
+bad=0
+has() { command -v "$1" >/dev/null; }
+im() { if has magick; then magick "$@"; else convert "$@"; fi; }
+shot() { if has magick; then magick import -window root "$1"; else import -window root "$1"; fi; }
+fail() { echo "FAIL  $name: $1"; bad=1; }
+
+# How many pixels differ from the empty desktop in a part of the screen.
+changed() { im "$1" "$out/$name-0-before.png" -compose difference -composite -crop "$2" +repage -colorspace Gray -threshold 4% -format '%[fx:round(mean*w*h)]' info:; }
+
+try() {
+  name=$1; wm=${1%%+*}; look=${1#*+}; [ "$look" = "$1" ] && look=""
+  has "$wm" || { echo "skip  $name: no $wm here"; return; }
+  [ -z "$look" ] || has picom || { echo "skip  $name: no picom here"; return; }
+  lab=$(mktemp -d); pids=()
+  export HOME=$lab/home XDG_RUNTIME_DIR=$lab/run XDG_CURRENT_DESKTOP=$wm; unset XDG_CONFIG_HOME XDG_DATA_HOME
+  mkdir -p "$HOME"/.config/{i3,bspwm} "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+  echo 'font pango:monospace 9' > "$HOME/.config/i3/config"
+  printf '#!/bin/sh\nbspc monitor -d I\nbspc config border_width 0\n' > "$HOME/.config/bspwm/bspwmrc"; chmod +x "$HOME/.config/bspwm/bspwmrc"
+  # What people's picom does to every window it isn't told to leave alone.
+  echo 'backend = "xrender"; shadow = true; shadow-radius = 12; corner-radius = 10; blur-background = true; blur: { method = "gaussian"; size = 15; deviation = 6.0; };' > "$lab/rice.conf"
+  echo 'backend = "xrender";' > "$lab/plain.conf"
+  Xvfb $DISPLAY -screen 0 1366x768x24 >/dev/null 2>&1 & pids+=($!)
+  export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+  dbus-daemon --session --nofork --address="$DBUS_SESSION_BUS_ADDRESS" >/dev/null 2>&1 & pids+=($!)
+  sleep 1
+  "$wm" >"$lab/wm.log" 2>&1 & pids+=($!)
+  sleep 1.5
+  if [ -n "$look" ]; then picom --config "$lab/$look.conf" >"$lab/picom.log" 2>&1 & pids+=($!); fi
+  im -size 1366x768 pattern:checkerboard "$lab/bg.png"; feh --no-fehbg --bg-center "$lab/bg.png"
+  # An app that writes down what it is typed. Tiled, it fills the screen.
+  xterm -geometry 60x12+100+430 -e "cat > $lab/typed" & pids+=($!)
+  xdotool mousemove 900 700; sleep 1.5
+  xdotool mousemove 300 520 click 1; sleep .5; xdotool mousemove 1200 740; sleep .5
+  shot "$out/$name-0-before.png"
+
+  setsid "$exe" --background >"$lab/out.log" 2>&1 & aru=$!
+  log=$HOME/.local/share/dev.aru.app/aru.log
+  for _ in $(seq 60); do grep -qs "started in" "$log" && break; sleep 1; done
+  sleep 3
+  shot "$out/$name-1-pill.png"
+  # The pill is at the top, a quarter of the way along.
+  [ "$(changed "$out/$name-1-pill.png" 200x24+241+0)" -gt 2000 ] || fail "no pill"
+  rest=$(changed "$out/$name-1-pill.png" 1366x350+0+60)
+  [ "$rest" -lt 200 ] || fail "the desktop changed under the pill ($rest pixels)"
+
+  xdotool mousemove 341 80; sleep .2; xdotool mousemove 341 14; sleep .2; xdotool mousemove 341 11; sleep 2
+  shot "$out/$name-2-open.png"
+  [ "$(changed "$out/$name-2-open.png" 700x300+20+60)" -gt 90000 ] || fail "hovering didn't open the board"
+  for y in 150 400 520 640 740; do xdotool mousemove 1200 $y; sleep .05; done; sleep 2
+  shot "$out/$name-3-closed.png"
+  rest=$(changed "$out/$name-3-closed.png" 1366x350+0+60)
+  [ "$rest" -lt 200 ] || fail "something of the board stayed ($rest pixels)"
+
+  key=$(sed -n 's/.*command bar shortcut: \([a-z+]*\)$/\1/p' "$log" | tail -1 | sed 's/win/super/')
+  xdotool type --delay 40 "one"; sleep .3
+  xdotool key --clearmodifiers "${key:-alt+space}"; sleep 1.8
+  xdotool type --delay 40 "wrong"; sleep .8
+  shot "$out/$name-4-bar.png"
+  xdotool key Escape; sleep .5; xdotool key Escape; sleep 1.2
+  xdotool type --delay 40 "two"; xdotool key Return; sleep .5
+  [ "$(cat "$lab/typed")" = "onetwo" ] || fail "typing went to the wrong place: the app got \"$(cat "$lab/typed")\""
+  shot "$out/$name-5-after.png"
+  grep -iE "panic|page stopped" "$log" "$lab/out.log" && fail "see the log above"
+  [ $bad = 0 ] && echo "ok    $name" || { cat "$log"; tail -5 "$lab/out.log"; }
+  # An AppImage runs the app as a child, so end the whole group.
+  kill -- -$aru 2>/dev/null; sleep .5
+  for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null
+  rm -rf "$lab"
+}
+
+[ $# -gt 0 ] || set -- bspwm+rice bspwm+plain bspwm i3+plain openbox+rice xfwm4 kwin_x11 metacity
+for d in "$@"; do try "$d"; done
+exit $bad

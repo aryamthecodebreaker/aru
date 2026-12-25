@@ -22,10 +22,13 @@ on:
       - src/styles/notch.css
       - src-tauri/src/system/**
       - src-tauri/src/notch.rs
+      - src-tauri/src/linux_notch.rs
+      - src-tauri/src/screens.rs
       - src-tauri/src/agents.rs
       - src-tauri/src/always.rs
       - src-tauri/src/judge.rs
       - scripts/verify/*.py
+      - scripts/verify/desktops.sh
       - src-tauri/src/launcher.rs
       - src-tauri/src/lib.rs
       - src-tauri/src/main.rs
@@ -79,6 +82,12 @@ jobs:
           file $b/appimage/*.AppImage
           cp $b/appimage/*.AppImage /tmp/Aru.AppImage
           chmod +x /tmp/Aru.AppImage
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: /tmp/Aru.AppImage
+          retention-days: 3
 
       - name: Start a desktop session (X11, compositor, keyring, sound)
         run: |
@@ -243,4 +252,47 @@ jobs:
           scripts/verify/app.py stop
           python3 scripts/verify/claude.py || status=1
           for f in /tmp/aru-verify/shots/*.png; do echo "=====BEGIN $(basename "$f" .png)"; base64 -w0 "$f"; echo; echo "=====END"; done
+          exit $status
+
+  # The same AppImage on other systems, with their newer libraries and the
+  # window managers people use there. See scripts/verify/desktops.sh.
+  desktops:
+    name: Use it on ${{ matrix.name }}
+    needs: smoke
+    if: success() || failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Void
+            image: ghcr.io/void-linux/void-glibc-full:latest
+            install: xbps-install -Syu xbps && xbps-install -Syu && xbps-install -y bash xorg-server-xvfb dbus xdotool ImageMagick feh xterm bspwm i3 openbox xfwm4 picom mesa-dri libglvnd dejavu-fonts-ttf procps-ng util-linux
+          - name: Arch
+            image: archlinux:latest
+            install: pacman -Syu --noconfirm xorg-server-xvfb dbus xdotool imagemagick feh xterm bspwm i3-wm openbox xfwm4 picom mesa ttf-dejavu procps-ng
+          - name: Fedora
+            image: fedora:latest
+            install: dnf install -y xorg-x11-server-Xvfb dbus-daemon xdotool ImageMagick feh xterm bspwm i3 openbox xfwm4 picom mesa-dri-drivers mesa-libEGL mesa-libGL dejavu-sans-fonts procps-ng util-linux
+          - name: Debian
+            image: debian:testing
+            install: apt-get update && apt-get install -y --no-install-recommends xvfb dbus-daemon xdotool imagemagick feh xterm bspwm i3-wm openbox xfwm4 metacity picom libgl1-mesa-dri libegl1 libgl1 fonts-dejavu-core procps
+    container:
+      image: ${{ matrix.image }}
+      options: --shm-size=1g
+    steps:
+      - name: Install a desktop
+        run: ${{ matrix.install }}
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: appimage
+          path: /tmp/aru
+      - name: Use Aru on each window manager
+        shell: bash
+        run: |
+          chmod +x /tmp/aru/Aru.AppImage
+          status=0; scripts/verify/desktops.sh /tmp/aru/Aru.AppImage || status=1
+          if [ $status = 1 ]; then for f in /tmp/aru-desktops/*-[1235]-*.png; do echo "=====BEGIN $(basename "$f" .png)"; base64 -w0 "$f"; echo; echo "=====END"; done; fi
           exit $status
