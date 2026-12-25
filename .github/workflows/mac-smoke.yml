@@ -8,9 +8,6 @@ name: Mac smoke test
 
 on:
   workflow_dispatch:
-  push: # temporary
-    branches: ["claude/project-thread-bc97vq"]
-    paths: [".github/workflows/mac-smoke.yml"]
   pull_request:
     paths:
       - .github/workflows/mac-smoke.yml

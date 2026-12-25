@@ -4,6 +4,15 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.34](docs/releases/v0.3.34.md)
+
+- **Mac: Lock Mac locks at once**, Aru's window keeps the keyboard, and closing it in full screen no longer spoils its size.
+- **Mac:** Finder and other system apps are in the command bar, and memory matches Activity Monitor.
+- **Linux: larger text and sharp screens** no longer cut the notch off.
+- **Linux: the command bar's shortcut works on KDE Wayland**, and Settings shows how to set one on Sway and Hyprland.
+- **Linux:** Lock screen, Keep awake, Dark mode and Open at login work on more desktops, and Mute, battery and network readings are right on more computers.
+- The board fits small screens with large text.
+
 ## [0.3.33](docs/releases/v0.3.33.md)
 
 - **Faster mail:** Gmail messages open at once, the Inbox is there as soon as the window opens, and large app-password inboxes are checked with a tiny request.
