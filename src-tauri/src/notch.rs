@@ -428,7 +428,7 @@ fn pass_through(app: &AppHandle, w: &WebviewWindow) {
     {
         let rect = *app.state::<NotchState>().hit.lock().unwrap_or_else(|e| e.into_inner());
         // GTK works in its own, unscaled units, so the screen's scale is left out.
-        crate::linux_notch::shape(w, rect, zoom_of(app));
+        crate::linux_notch::shape(w, rect, zoom_of(app) * crate::linux_notch::text_scale());
     }
 }
 
@@ -632,6 +632,17 @@ pub fn zoom_from(v: Option<&str>) -> f64 {
     v.and_then(|v| v.parse::<f64>().ok()).filter(|z| z.is_finite()).map(|z| z.clamp(0.8, 1.3)).unwrap_or(1.0)
 }
 
+/// The notch size that still shows the whole board: a small screen set to
+/// large text has less room than the board wants.
+/// `frac` is where the pill hangs: the board opens from there to the left, to
+/// the right or both ways, whichever has the most room.
+fn fit_zoom(zoom: f64, s: &Screen, frac: f64) -> f64 {
+    let (wide, high) = (s.area.2 as f64 / s.unit(), s.area.3 as f64 / s.unit());
+    let (near, far) = (frac.min(1.0 - frac), frac.max(1.0 - frac));
+    let across = (far / (BOARD_W - PILL_W / 2.0)).max(near / (BOARD_W / 2.0)) * wide;
+    zoom.min(across).min(high / WIN_H).max(0.4)
+}
+
 fn zoom_of(app: &AppHandle) -> f64 {
     *app.state::<NotchState>().zoom.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -714,13 +725,13 @@ fn window_size(s: &Screen, zoom: f64) -> (i32, i32) {
 /// Put the notch at the top of its screen and show it.
 pub fn place(app: &AppHandle) -> Result<(), String> {
     let (x_setting, position) = settings_of(app);
-    let zoom = zoom_from(Some(&saved(app, "notch.scale")));
-    *app.state::<NotchState>().zoom.lock().unwrap_or_else(|e| e.into_inner()) = zoom;
     let w = app.get_webview_window(LABEL).ok_or("notch window missing")?;
     let scr = home_screen(app, &screens::list(&w)).ok_or("no screen")?;
+    let frac = anchor(x_setting.as_deref(), default_position(position.clone()).as_deref());
+    let zoom = fit_zoom(zoom_from(Some(&saved(app, "notch.scale"))), &scr, frac);
+    *app.state::<NotchState>().zoom.lock().unwrap_or_else(|e| e.into_inner()) = zoom;
     let (sx, sy, sw, _) = scr.area;
     let pill = (PILL_W * zoom * scr.unit()) as i32;
-    let frac = anchor(x_setting.as_deref(), default_position(position.clone()).as_deref());
     let frac = avoid_notch(frac, pill as f64 / 2.0 / sw.max(1) as f64, scr.camera, NOTCH_GAP);
     let (win, high) = window_size(&scr, zoom);
     let x = window_x(sx, sw, win, pill, frac);
@@ -748,6 +759,11 @@ pub fn place(app: &AppHandle) -> Result<(), String> {
     pass_through(app, &w);
     keep_out_of_alt_tab(&w);
     crate::share::apply_to(app, &w);
+    // Showing a window on a Mac also gives it Aru's keyboard, so moving the
+    // notch took the typing away from Aru's own window.
+    #[cfg(target_os = "macos")]
+    raise(&w);
+    #[cfg(not(target_os = "macos"))]
     w.show().map_err(|e| e.to_string())?;
     keep_out_of_alt_tab(&w);
     // Linux shapes the clickable area once the window is on screen.
@@ -1321,7 +1337,7 @@ fn whereabouts(app: &AppHandle, w: &WebviewWindow) -> Option<(PhysicalPosition<f
             Pointer::At(x, y) => (x, y),
             Pointer::Elsewhere => (left - 100_000, top + 100_000),
         };
-        Some((PhysicalPosition::new(x as f64, y as f64), PhysicalPosition::new(left, top), w.scale_factor().ok()?))
+        Some((PhysicalPosition::new(x as f64, y as f64), PhysicalPosition::new(left, top), w.scale_factor().ok()? * crate::linux_notch::text_scale()))
     }
     #[cfg(windows)]
     Some((app.cursor_position().ok()?, w.outer_position().ok()?, w.scale_factor().ok()?))
@@ -1887,6 +1903,13 @@ mod tests {
         assert_eq!(zoom_from(Some("5")), 1.3);
         assert_eq!(zoom_from(Some("0.1")), 0.8);
         assert_eq!(zoom_from(Some("big")), 1.0);
+        let screen = |w, h, scale| Screen { id: "x".into(), name: "x".into(), main: true, area: (0, 0, w, h), scale, camera: None };
+        assert_eq!(fit_zoom(1.3, &screen(1920, 1080, 1.0), 0.5), 1.3);
+        if !cfg!(target_os = "macos") {
+            // The board has to fit a small screen with large text.
+            let z = fit_zoom(1.0, &screen(1024, 600, 1.5), 0.25);
+            assert!(1024.0 * 0.25 + 700.0 * 1.5 * z <= 1024.5 && z > 0.7, "{z}");
+        }
     }
 
     #[test]

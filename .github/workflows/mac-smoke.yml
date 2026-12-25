@@ -210,6 +210,43 @@ jobs:
           grep -c "keeping the notch" "$HOME/Library/Application Support/dev.aru.app/aru.log" || { fail=1; echo "::error::the quit guard never ran"; }
           exit $fail
 
+      - name: The window has the keyboard, leaves full screen cleanly, and Lock Mac locks
+        if: success() || failure()
+        run: |
+          set -x
+          fail=0
+          d="$HOME/Library/Application Support/dev.aru.app"
+          screen() { osascript -l JavaScript /tmp/windows.js | python3 -c 'import json,sys; print(next((int(w["bounds"]["Height"]) for w in json.load(sys.stdin) if w.get("name") == "Aru" and w.get("onscreen")), 0))'; }
+          # As on a first start: Esc, with nothing clicked before it, skips the tour.
+          pkill -x aru; sleep 2; rm -f "$d"/aru.db*
+          open /Applications/Aru.app; sleep 15
+          python3 /tmp/ui.py key 53 0; sleep 2
+          screencapture -x shots/8-first-start.png
+          [ "$(sqlite3 "$d/aru.db" "SELECT value FROM settings WHERE key = 'tour.done';")" = 1 ] || { fail=1; echo "::error::Aru's new window doesn't have the keyboard"; }
+          windowed=$(screen)
+          python3 /tmp/ui.py key 3 140000; sleep 4   # Control+Cmd+F
+          screencapture -x shots/9-full-screen.png
+          [ "$(screen)" -gt "$windowed" ] || { fail=1; echo "::error::Aru didn't go full screen"; }
+          python3 /tmp/ui.py key 13 100000; sleep 5  # Cmd+W
+          screencapture -x shots/10-closed-full-screen.png
+          [ "$(screen)" = 0 ] || { fail=1; echo "::error::Aru's window is still there"; }
+          open /Applications/Aru.app; sleep 4
+          screencapture -x shots/11-reopened.png
+          # macOS may round the height by a point on the way back.
+          again=$(screen)
+          [ $((again - windowed)) -ge -1 ] && [ $((again - windowed)) -le 1 ] || { fail=1; echo "::error::Aru's window came back another size: $again, not $windowed"; }
+          # Finder, and Lock Mac, from the command bar.
+          python3 /tmp/ui.py key 49 80000; sleep 2
+          for k in 3 34 45 2 14 15; do python3 /tmp/ui.py key $k 0; done; sleep 2
+          screencapture -x shots/12-finder.png
+          python3 /tmp/ui.py key 53 0; sleep 1; python3 /tmp/ui.py key 53 0; sleep 1
+          python3 /tmp/ui.py key 49 80000; sleep 2
+          for k in 37 31 8 40; do python3 /tmp/ui.py key $k 0; done; sleep 2
+          screencapture -x shots/13-lock.png
+          python3 /tmp/ui.py key 36 0; sleep 4
+          ioreg -n Root -d1 -a | grep -A1 IOConsoleLocked | grep -q true || { fail=1; echo "::error::Lock Mac didn't lock"; }
+          exit $fail
+
       - name: Aru's log and state
         if: always()
         run: |

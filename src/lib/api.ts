@@ -307,7 +307,12 @@ export type LauncherApp = { name: string; id: string };
 /** A Google Chrome profile, read from Chrome's own files on this computer. */
 export type ChromeProfile = { dir: string; name: string; email: string | null; color: string | null; picture: string | null };
 /** The command bar shortcut setting ("auto", "off" or a chord) and the chord registered now. */
-export type CommandStatus = { hotkey: string; active: string | null };
+export type CommandStatus = {
+  hotkey: string;
+  active: string | null;
+  /** On desktops where only the user can set a shortcut: what the key has to run. */
+  bind?: string | null;
+};
 
 /** Tauri rejects with a plain string from Rust; normalise to a message. */
 export function errText(e: unknown): string {

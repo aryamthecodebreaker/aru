@@ -11,6 +11,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 use objc2::rc::autoreleasepool;
+use objc2::runtime::AnyObject;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSScreen, NSWorkspace};
 
@@ -262,6 +263,38 @@ pub fn screens() -> Vec<crate::screens::Screen> {
             })
             .collect()
     })
+}
+
+/// Take a window out of full screen and wait until it has landed (the
+/// animation takes about a second). Hidden on the way, it comes back by itself
+/// when the animation ends. Not on the main thread.
+pub fn leave_full_screen(w: &tauri::WebviewWindow) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Once;
+
+    static LANDED: AtomicU32 = AtomicU32::new(0);
+    static LISTEN: Once = Once::new();
+    LISTEN.call_once(|| {
+        let name = objc2_foundation::NSString::from_str("NSWindowDidExitFullScreenNotification");
+        let block = block2::RcBlock::new(|_note: *mut AnyObject| {
+            LANDED.fetch_add(1, Ordering::SeqCst);
+        });
+        let nil: *mut AnyObject = std::ptr::null_mut();
+        // SAFETY: plain calls on the default centre, which may be used from
+        // any thread and keeps the observer for the life of the app.
+        autoreleasepool(|_| unsafe {
+            let center: *mut AnyObject = objc2::msg_send![objc2::class!(NSNotificationCenter), defaultCenter];
+            let _: *mut AnyObject = objc2::msg_send![center, addObserverForName: &*name, object: nil, queue: nil, usingBlock: &*block];
+        });
+    });
+    let before = LANDED.load(Ordering::SeqCst);
+    let _ = w.set_fullscreen(false);
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if LANDED.load(Ordering::SeqCst) != before {
+            return;
+        }
+    }
 }
 
 /// Keep Aru (and its notch) running when someone "quits" it on a Mac.

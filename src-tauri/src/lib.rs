@@ -176,6 +176,13 @@ fn build_main(app: &tauri::AppHandle, view: Option<&str>) -> Option<tauri::Webvi
             cfg.height = cfg.height.min((room.height * FILL).floor());
         }
     }
+    // Text set larger makes the page larger, and the window with it.
+    #[cfg(target_os = "linux")]
+    {
+        let more = linux_notch::text_scale().max(1.0);
+        cfg.width *= more;
+        cfg.height *= more;
+    }
     let built = WindowBuilder::from_config(app, &cfg)
         .map(|b| b.background_color(tauri::window::Color(11, 11, 12, 255)))
         .map(|b| beside(app, notch::LABEL, b))
@@ -230,6 +237,24 @@ fn fit_on_screen(w: &tauri::WebviewWindow) {
 /// Hide the main window; Aru and its notch keep running. On a Mac the Dock
 /// icon goes too.
 pub fn hide_main(app: &tauri::AppHandle) {
+    // Hidden in full screen, a Mac window comes back the wrong size and
+    // without its buttons, so it leaves full screen first.
+    #[cfg(target_os = "macos")]
+    if let Some(w) = app.get_webview_window(MAIN).filter(|w| w.is_fullscreen().unwrap_or(false)) {
+        let gen = MAIN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+        let app = app.clone();
+        std::thread::spawn(move || {
+            system::macos::leave_full_screen(&w);
+            if MAIN_GEN.load(Ordering::SeqCst) == gen {
+                hide_main_now(&app);
+            }
+        });
+        return;
+    }
+    hide_main_now(app);
+}
+
+fn hide_main_now(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.hide();
         let gen = MAIN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
@@ -422,6 +447,8 @@ pub fn run() {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
                 system::macos::keep_running_on_quit(app.handle());
             }
+            #[cfg(target_os = "linux")]
+            linux_notch::watch_text_size();
             let state = init_state(app)?;
             start::mark("settings");
             let after_update = updater::take_quiet_relaunch(&state.data_dir);

@@ -60,8 +60,24 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
 /// Run a command and return its stdout, or an error string. Never waits
 /// for more than about five seconds.
 pub fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
-    let mut child = command(cmd)
-        .args(args)
+    finish(cmd, command(cmd).args(args))
+}
+
+/// `run`, for output whose words are read: not in the user's language.
+pub fn run_in_english(cmd: &str, args: &[&str]) -> Result<String, String> {
+    finish(cmd, command(cmd).args(args).env("LC_ALL", "C"))
+}
+
+/// Start a program and leave it be. Nobody waiting for it would keep it in
+/// the process list as a zombie after it ends.
+pub fn start(cmd: &mut Command) -> std::io::Result<()> {
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+fn finish(cmd: &str, c: &mut Command) -> Result<String, String> {
+    let mut child = c
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -106,7 +122,7 @@ fn drain(pipe: Option<impl std::io::Read + Send + 'static>) -> std::sync::mpsc::
     rx
 }
 
-/// Is a command on PATH?
+/// Is a command on PATH? (A whole path works too.)
 pub fn has(cmd: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
 }
@@ -116,7 +132,19 @@ pub fn wayland_session() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland")
 }
 
-/// The desktop: "gnome", "kde", "xfce", ... lowercased, first entry.
+/// Is a desktop entry (or startup entry) meant for this desktop? Both lists
+/// are of names like "GNOME;KDE;"; "Budgie:GNOME" counts as either.
+pub fn for_this_desktop(only: Option<&str>, not: Option<&str>) -> bool {
+    shown_on(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(), only, not)
+}
+
+fn shown_on(desktops: &str, only: Option<&str>, not: Option<&str>) -> bool {
+    let here: Vec<&str> = desktops.split(':').filter(|d| !d.is_empty()).collect();
+    let listed = |list: &str| list.split(';').any(|x| here.iter().any(|d| d.eq_ignore_ascii_case(x.trim())));
+    here.is_empty() || (only.is_none_or(listed) && !not.is_some_and(listed))
+}
+
+/// The desktop: "gnome", "kde", "xfce", ... lowercased, last entry.
 pub fn desktop() -> String {
     std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().split(':').next_back().unwrap_or("").to_lowercase()
 }
@@ -296,6 +324,17 @@ pub fn raise(win: u32) {
         conn.configure_window(win, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE)).ok()?;
         conn.flush().ok()
     });
+}
+
+/// Stop X11's own screen saver and power saving, until told otherwise or
+/// until Aru ends.
+pub fn hold_screen_saver(on: bool) -> bool {
+    with_x(|conn, _| {
+        use x11rb::protocol::screensaver::ConnectionExt as _;
+        conn.screensaver_query_version(1, 1).ok()?.reply().ok()?;
+        conn.screensaver_suspend(on.into()).ok()?.check().ok()
+    })
+    .is_some()
 }
 
 /// Ask picom and compton not to draw a shadow for a window. Theirs is for the
@@ -497,7 +536,7 @@ pub struct DesktopEntry {
 }
 
 /// The `[Desktop Entry]` group of a .desktop file, for apps meant to show
-/// in menus. `locale` like "de" picks Name[de] when present.
+/// in menus. `locale` like "pt_BR" picks Name[pt_BR], else Name[pt].
 pub fn parse_desktop(text: &str, locale: Option<&str>) -> Option<(String, Option<String>, Option<String>)> {
     let mut in_main = false;
     let mut kv: HashMap<String, String> = HashMap::new();
@@ -521,13 +560,16 @@ pub fn parse_desktop(text: &str, locale: Option<&str>) -> Option<(String, Option
     if yes("NoDisplay") || yes("Hidden") || yes("Terminal") && !kv.contains_key("Categories") {
         return None;
     }
-    if let Some(only) = kv.get("OnlyShowIn") {
-        let d = desktop();
-        if !d.is_empty() && !only.to_lowercase().split(';').any(|x| x == d) {
-            return None;
-        }
+    let list = |k: &str| kv.get(k).map(String::as_str);
+    if !for_this_desktop(list("OnlyShowIn"), list("NotShowIn")) {
+        return None;
     }
-    let name = locale.and_then(|l| kv.get(&format!("Name[{l}]")).cloned()).or_else(|| kv.get("Name").cloned())?;
+    // An entry can outlive its program, or come before it.
+    if list("TryExec").is_some_and(|p| !p.is_empty() && !has(p)) {
+        return None;
+    }
+    let in_language = |l: &str| kv.get(&format!("Name[{l}]")).cloned();
+    let name = locale.and_then(|l| in_language(l).or_else(|| in_language(l.split('_').next()?))).or_else(|| kv.get("Name").cloned())?;
     Some((name, kv.get("Icon").cloned(), kv.get("Exec").cloned()))
 }
 
@@ -556,7 +598,8 @@ fn data_dirs() -> Vec<PathBuf> {
 /// Apps from every applications folder; the first file with a given id wins
 /// (the user's own copy beats the system one), like menus do.
 pub fn desktop_entries() -> Vec<DesktopEntry> {
-    let locale = std::env::var("LANG").ok().and_then(|l| l.split(['_', '.']).next().map(str::to_string));
+    let set = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let locale = set("LC_ALL").or_else(|| set("LC_MESSAGES")).or_else(|| set("LANG")).and_then(|l| l.split(['.', '@']).next().map(str::to_string));
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for d in data_dirs() {
@@ -579,12 +622,33 @@ pub fn desktop_entries() -> Vec<DesktopEntry> {
     out
 }
 
-/// A PNG for an icon name (or an absolute path), from the icon themes.
-/// SVG-only icons are rasterised by nothing here and come back None.
+/// The file GTK would show for an icon name: from the user's own icon theme
+/// and all it builds on, mostly SVG. GTK may only be asked on the main thread.
+pub fn themed_icon(app: &tauri::AppHandle, name: &str, px: i32) -> Option<Vec<u8>> {
+    use gtk::prelude::*;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let name = name.to_string();
+    app.run_on_main_thread(move || {
+        let file = gtk::IconTheme::default().and_then(|t| t.lookup_icon(&name, px, gtk::IconLookupFlags::empty())).and_then(|i| i.filename());
+        let _ = tx.send(file);
+    })
+    .ok()?;
+    let file = rx.recv_timeout(Duration::from_secs(2)).ok()??;
+    picture(&file)
+}
+
+/// An icon file's bytes, if it's one a page can show.
+fn picture(file: &Path) -> Option<Vec<u8>> {
+    let shown = file.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("png") || x.eq_ignore_ascii_case("svg"));
+    (shown && file.metadata().ok()?.len() < 1_000_000).then(|| std::fs::read(file).ok()).flatten()
+}
+
+/// A PNG (or the SVG at an absolute path) for an icon name, from the usual
+/// icon folders, for when GTK can't be asked.
 pub fn icon_png(icon: &str) -> Option<Vec<u8>> {
     let p = Path::new(icon);
     if p.is_absolute() {
-        return (p.extension().and_then(|x| x.to_str()) == Some("png")).then(|| std::fs::read(p).ok()).flatten();
+        return picture(p);
     }
     let themes = ["hicolor", "Adwaita", "breeze", "Papirus", "Yaru", "elementary"];
     let sizes = ["64x64", "48x48", "96x96", "128x128", "256x256", "32x32", "512x512"];
@@ -606,19 +670,25 @@ pub fn icon_png(icon: &str) -> Option<Vec<u8>> {
 
 /// Open a .desktop file the way the app menu does.
 pub fn launch_desktop(path: &Path) -> Result<(), String> {
-    if has("gio") && command("gio").arg("launch").arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok() {
-        return Ok(());
+    // Before GLib 2.67, gio had no `launch` and says so.
+    if has("gio") {
+        let mut gio = command("gio");
+        let mut child = gio.arg("launch").arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+        // It may last as long as the app does. Failing, it's done at once.
+        std::thread::sleep(Duration::from_millis(150));
+        if !matches!(child.try_wait(), Ok(Some(s)) if !s.success()) {
+            std::thread::spawn(move || child.wait());
+            return Ok(());
+        }
     }
     let id = path.file_stem().map(|s| s.to_string_lossy().to_string()).ok_or("bad app")?;
-    command("gtk-launch").arg(id).spawn().map(|_| ()).map_err(|e| e.to_string())
+    start(command("gtk-launch").arg(id)).map_err(|e| e.to_string())
 }
 
 /// Open a file, folder or link with its default app.
 pub fn xdg_open(target: &str) -> Result<(), String> {
-    let mut child = command("xdg-open").arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
-    // xdg-open can last as long as the app it opened; don't leave it a zombie.
-    std::thread::spawn(move || child.wait());
-    Ok(())
+    // (xdg-open can last as long as the app it opened.)
+    start(command("xdg-open").arg(target)).map_err(|e| e.to_string())
 }
 
 /// The page's `openUrl`, in place of the opener plugin's own, which starts
@@ -688,6 +758,19 @@ mod tests {
         assert_eq!(parse_desktop(t, Some("de")).unwrap().0, "Dateien");
         assert_eq!(parse_desktop("[Desktop Entry]\nType=Application\nName=X\nNoDisplay=true\n", None), None);
         assert_eq!(parse_desktop("[Desktop Entry]\nType=Link\nName=X\n", None), None);
+    }
+
+    #[test]
+    fn entries_for_other_desktops_stay_out() {
+        assert!(shown_on("Budgie:GNOME", Some("GNOME;Unity;"), None));
+        assert!(shown_on("ubuntu:GNOME", Some("ubuntu;"), None));
+        assert!(!shown_on("KDE", Some("GNOME;"), None) && !shown_on("KDE", None, Some("kde;")));
+        assert!(shown_on("i3", None, Some("KDE;")) && shown_on("", Some("GNOME;"), None));
+        let t = "[Desktop Entry]\nType=Application\nName=X\nName[pt]=P\nName[pt_BR]=B\n";
+        assert_eq!(parse_desktop(t, Some("pt_BR")).unwrap().0, "B");
+        assert_eq!(parse_desktop(t, Some("pt_PT")).unwrap().0, "P");
+        assert_eq!(parse_desktop(&format!("{t}TryExec=not-a-program-here\n"), None), None);
+        assert!(parse_desktop(&format!("{t}TryExec=/bin/sh\n"), None).is_some());
     }
 
     #[test]

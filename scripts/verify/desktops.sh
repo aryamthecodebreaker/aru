@@ -36,7 +36,9 @@ try() {
   printf '#!/bin/sh\nbspc monitor -d I\nbspc config border_width 0\n' > "$HOME/.config/bspwm/bspwmrc"; chmod +x "$HOME/.config/bspwm/bspwmrc"
   # What people's picom does to every window it isn't told to leave alone.
   echo 'backend = "xrender"; shadow = true; shadow-radius = 12; corner-radius = 10; blur-background = true; blur: { method = "gaussian"; size = 15; deviation = 6.0; };' > "$lab/rice.conf"
-  echo 'backend = "xrender";' > "$lab/plain.conf"
+  echo 'backend = "xrender";' | tee "$lab/plain.conf" > "$lab/large.conf"
+  # Text a quarter larger, as people with sharp or far-away screens set it.
+  unset GDK_DPI_SCALE; [ "$look" != large ] || export GDK_DPI_SCALE=1.25
   Xvfb $DISPLAY -screen 0 1366x768x24 >/dev/null 2>&1 & pids+=($!)
   export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
   dbus-daemon --session --nofork --address="$DBUS_SESSION_BUS_ADDRESS" >/dev/null 2>&1 & pids+=($!)
@@ -86,6 +88,6 @@ try() {
   rm -rf "$lab"
 }
 
-[ $# -gt 0 ] || set -- bspwm+rice bspwm+plain bspwm i3+plain openbox+rice xfwm4 kwin_x11 metacity
+[ $# -gt 0 ] || set -- bspwm+rice bspwm+plain bspwm i3+plain i3+large openbox+rice xfwm4 kwin_x11 metacity
 for d in "$@"; do try "$d"; done
 exit $bad

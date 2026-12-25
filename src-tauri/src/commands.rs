@@ -1295,11 +1295,14 @@ pub struct CommandStatus {
     pub hotkey: String,
     /// The chord registered now; None when off, or another app owns it.
     pub active: Option<String>,
+    /// Set where the desktop lets only the user set a shortcut: what the key
+    /// has to run.
+    pub bind: Option<String>,
 }
 
 #[tauri::command]
 pub fn command_status(app: AppHandle) -> CommandStatus {
-    CommandStatus { hotkey: crate::launcher::hotkey_setting(&app), active: crate::launcher::active_hotkey() }
+    CommandStatus { hotkey: crate::launcher::hotkey_setting(&app), active: crate::launcher::active_hotkey(), bind: crate::launcher::command_to_bind() }
 }
 
 #[tauri::command]
@@ -1518,8 +1521,8 @@ pub async fn dark_mode_set(dark: bool) -> R<()> {
 }
 
 #[tauri::command]
-pub fn lock_pc() -> R<()> {
-    controls::lock_pc()
+pub async fn lock_pc() -> R<()> {
+    blocking(controls::lock_pc).await?
 }
 
 // ----------------------------------------------------------------- files

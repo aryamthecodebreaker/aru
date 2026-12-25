@@ -106,6 +106,33 @@ pub fn under_top_bar() -> bool {
     })
 }
 
+/// The desktop's text size in hundredths of a dot per inch: 9600 is usual.
+static TEXT_DPI: AtomicU32 = AtomicU32::new(9600);
+
+/// How much larger than usual the desktop has text: 1.5 with `Xft.dpi: 144`
+/// or with KDE at 150%, 1.25 with GNOME's Large Text, half with
+/// `GDK_DPI_SCALE=0.5`. WebKit zooms its whole page by it, so a window has to
+/// grow as much for the page to fit.
+pub fn text_scale() -> f64 {
+    TEXT_DPI.load(Ordering::Relaxed) as f64 / 9600.0
+}
+
+fn read_text_size(screen: &gtk::gdk::Screen) {
+    // Below zero: nobody has set it.
+    let dpi = Some(screen.resolution()).filter(|d| *d > 0.0).unwrap_or(96.0);
+    TEXT_DPI.store((dpi * 100.0).round() as u32, Ordering::Relaxed);
+}
+
+/// Read the text size now and whenever it changes; `notch::check_screen`
+/// places the notch again then. On the main thread, before any window.
+pub fn watch_text_size() {
+    // Reading GTK's settings is what gives the screen its text size.
+    let _settings = gtk::Settings::default();
+    let Some(screen) = gtk::gdk::Screen::default() else { return };
+    read_text_size(&screen);
+    screen.connect_resolution_notify(read_text_size);
+}
+
 /// Set the window up: out of the taskbar and Alt+Tab, on every workspace,
 /// above other windows. Its kind can only be chosen before it's on screen.
 /// On the main thread.

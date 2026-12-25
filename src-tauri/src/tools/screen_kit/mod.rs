@@ -307,6 +307,10 @@ pub fn refresh() {
         let _ = w.set_ignore_cursor_events(!interactive);
         let _ = app.emit_to(label(i).as_str(), "screen-kit:mon", m);
         let _ = app.emit_to(label(i).as_str(), "screen-kit:mode", &mode);
+        // Not with `show` on a Mac: that gives it the keyboard.
+        #[cfg(target_os = "macos")]
+        crate::notch::raise(&w);
+        #[cfg(not(target_os = "macos"))]
         let _ = w.show();
         if interactive {
             let _ = w.set_focus();
