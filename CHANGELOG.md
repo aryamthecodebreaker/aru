@@ -12,6 +12,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - **A specially made email can no longer freeze the window.**
 - News no longer repeats old alerts, and Screen time writes to disk less often.
 - **Linux: about 300 MB less memory** than 0.3.32 on computers that draw without a graphics card.
+- **Linux: following your music** no longer starts about 200 small programs a minute.
 
 ## [0.3.32](docs/releases/v0.3.32.md)
 
