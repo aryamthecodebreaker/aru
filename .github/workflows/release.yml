@@ -85,6 +85,14 @@ jobs:
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
           CARGO_PROFILE_RELEASE_STRIP: none
 
+      # The build machine has Visual Studio's DLLs, so a missing one only
+      # shows on other people's PCs.
+      - name: aru.exe doesn't need the Visual C++ runtime installed
+        shell: pwsh
+        run: |
+          $exe = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes("src-tauri/target/release/aru.exe"))
+          if ($exe -match 'VCRUNTIME140(_1)?\.dll|MSVCP140\.dll') { throw "aru.exe needs $($Matches[0]), which Windows doesn't include" }
+
       - name: Keep aru.pdb
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
