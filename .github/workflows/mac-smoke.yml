@@ -232,7 +232,9 @@ jobs:
           [ "$(screen)" = 0 ] || { fail=1; echo "::error::Aru's window is still there"; }
           open /Applications/Aru.app; sleep 4
           screencapture -x shots/11-reopened.png
-          [ "$(screen)" = "$windowed" ] || { fail=1; echo "::error::Aru's window came back another size: $(screen), not $windowed"; }
+          # macOS may round the height by a point on the way back.
+          again=$(screen)
+          [ $((again - windowed)) -ge -1 ] && [ $((again - windowed)) -le 1 ] || { fail=1; echo "::error::Aru's window came back another size: $again, not $windowed"; }
           # Finder, and Lock Mac, from the command bar.
           python3 /tmp/ui.py key 49 80000; sleep 2
           for k in 3 34 45 2 14 15; do python3 /tmp/ui.py key $k 0; done; sleep 2
