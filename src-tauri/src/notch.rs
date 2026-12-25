@@ -428,7 +428,7 @@ fn pass_through(app: &AppHandle, w: &WebviewWindow) {
     {
         let rect = *app.state::<NotchState>().hit.lock().unwrap_or_else(|e| e.into_inner());
         // GTK works in its own, unscaled units, so the screen's scale is left out.
-        crate::linux_notch::shape(w, rect, zoom_of(app));
+        crate::linux_notch::shape(w, rect, zoom_of(app) * crate::linux_notch::text_scale());
     }
 }
 
@@ -1321,7 +1321,7 @@ fn whereabouts(app: &AppHandle, w: &WebviewWindow) -> Option<(PhysicalPosition<f
             Pointer::At(x, y) => (x, y),
             Pointer::Elsewhere => (left - 100_000, top + 100_000),
         };
-        Some((PhysicalPosition::new(x as f64, y as f64), PhysicalPosition::new(left, top), w.scale_factor().ok()?))
+        Some((PhysicalPosition::new(x as f64, y as f64), PhysicalPosition::new(left, top), w.scale_factor().ok()? * crate::linux_notch::text_scale()))
     }
     #[cfg(windows)]
     Some((app.cursor_position().ok()?, w.outer_position().ok()?, w.scale_factor().ok()?))

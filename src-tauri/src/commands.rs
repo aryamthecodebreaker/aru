@@ -1518,8 +1518,8 @@ pub async fn dark_mode_set(dark: bool) -> R<()> {
 }
 
 #[tauri::command]
-pub fn lock_pc() -> R<()> {
-    controls::lock_pc()
+pub async fn lock_pc() -> R<()> {
+    blocking(controls::lock_pc).await?
 }
 
 // ----------------------------------------------------------------- files

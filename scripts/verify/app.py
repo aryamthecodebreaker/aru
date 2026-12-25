@@ -59,7 +59,7 @@ def fail(msg):
 
 def env():
     e = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC", "CODEX"))}
-    e.update(HOME=str(HOME), DISPLAY=DISPLAY, XDG_CURRENT_DESKTOP="GNOME", XDG_RUNTIME_DIR=str(LAB / "run"), RUST_BACKTRACE="1")
+    e.update(HOME=str(HOME), DISPLAY=DISPLAY, XDG_CURRENT_DESKTOP=os.environ.get("ARU_DESKTOP", "GNOME"), XDG_RUNTIME_DIR=str(LAB / "run"), RUST_BACKTRACE="1")
     for k in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "WAYLAND_DISPLAY"):
         e.pop(k, None)
     bus = LAB / "bus"

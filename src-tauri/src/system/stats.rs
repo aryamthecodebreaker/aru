@@ -342,21 +342,36 @@ mod imp {
         (total.saturating_sub(avail), total)
     }
 
-    /// The first battery under /sys/class/power_supply.
     pub fn battery() -> (Option<u8>, bool) {
-        let Ok(rd) = std::fs::read_dir("/sys/class/power_supply") else { return (None, false) };
+        battery_in(std::path::Path::new("/sys/class/power_supply"))
+    }
+
+    /// How full the laptop is, and whether it's plugged in. Some have two
+    /// batteries, which count by their size. A battery that is kept at 80%
+    /// says "Not charging" with the plug in, so the plug is asked too.
+    pub(super) fn battery_in(class: &std::path::Path) -> (Option<u8>, bool) {
+        let Ok(rd) = std::fs::read_dir(class) else { return (None, false) };
+        let (mut left, mut size, mut plugged) = (0.0, 0.0, false);
         for e in rd.flatten() {
-            let p = e.path();
-            let kind = std::fs::read_to_string(p.join("type")).unwrap_or_default();
-            if kind.trim() != "Battery" || std::fs::read_to_string(p.join("scope")).is_ok_and(|s| s.trim() == "Device") {
+            let read = |f: &str| std::fs::read_to_string(e.path().join(f)).ok().map(|s| s.trim().to_string());
+            let number = |f: &str| read(f).and_then(|s| s.parse::<f64>().ok());
+            // The batteries of a mouse or a phone, not this computer's.
+            if read("scope").as_deref() == Some("Device") {
                 continue;
             }
-            let Some(cap) = std::fs::read_to_string(p.join("capacity")).ok().and_then(|s| s.trim().parse::<u8>().ok()) else { continue };
-            let status = std::fs::read_to_string(p.join("status")).unwrap_or_default();
-            let charging = matches!(status.trim(), "Charging" | "Full");
-            return (Some(cap.min(100)), charging);
+            match read("type").as_deref() {
+                Some("Battery") => {
+                    let Some(percent) = number("capacity") else { continue };
+                    let full = number("energy_full").or_else(|| number("charge_full")).filter(|f| *f > 0.0).unwrap_or(1.0);
+                    left += percent.clamp(0.0, 100.0) * full;
+                    size += full;
+                    plugged |= matches!(read("status").as_deref(), Some("Charging" | "Full"));
+                }
+                Some("Mains" | "USB") => plugged |= number("online").is_some_and(|v| v > 0.0),
+                _ => {}
+            }
         }
-        (None, false)
+        if size > 0.0 { (Some((left / size).round() as u8), plugged) } else { (None, false) }
     }
 
     pub fn uptime() -> u64 {
@@ -367,9 +382,11 @@ mod imp {
             .unwrap_or(0)
     }
 
-    /// Bytes in and out on every interface but loopback and virtual ones.
+    /// Bytes in and out through the network cards. A VPN's or a virtual
+    /// machine's interface passes on what a card already counted.
     pub fn net_bytes() -> (u64, u64) {
-        std::fs::read_to_string("/proc/net/dev").ok().map(|s| super::parse_net_dev(&s)).unwrap_or((0, 0))
+        let card = |name: &str| std::path::Path::new("/sys/class/net").join(name).join("device").exists();
+        std::fs::read_to_string("/proc/net/dev").ok().map(|s| super::parse_net_dev(&s, card)).unwrap_or((0, 0))
     }
 }
 
@@ -396,14 +413,16 @@ fn parse_meminfo(s: &str) -> (u64, u64) {
     (total.saturating_sub(avail), total)
 }
 
-/// (rx, tx) bytes summed over real interfaces in /proc/net/dev.
+/// (rx, tx) bytes summed over the network cards in /proc/net/dev, or, where
+/// there are none (a container), over what doesn't look virtual.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn parse_net_dev(s: &str) -> (u64, u64) {
+fn parse_net_dev(s: &str, card: impl Fn(&str) -> bool) -> (u64, u64) {
+    let any = s.lines().skip(2).filter_map(|l| l.split_once(':')).any(|(name, _)| card(name.trim()));
     let (mut rx, mut tx) = (0u64, 0u64);
     for line in s.lines().skip(2) {
         let Some((name, rest)) = line.split_once(':') else { continue };
         let name = name.trim();
-        if name == "lo" || ["docker", "veth", "br-", "virbr", "vmnet", "tun", "tap"].iter().any(|p| name.starts_with(p)) {
+        if name == "lo" || ["docker", "veth", "br-", "virbr", "vmnet", "tun", "tap", "wg", "tailscale"].iter().any(|p| name.starts_with(p)) || (any && !card(name)) {
             continue;
         }
         let f: Vec<u64> = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect();
@@ -446,7 +465,31 @@ mod tests {
         assert_eq!(parse_proc_stat("cpu  10 0 5 80 5 0 0 0 0 0\ncpu0 1 2 3 4\n"), Some((85, 100)));
         assert_eq!(parse_meminfo("MemTotal:  1000 kB\nMemFree: 100 kB\nMemAvailable:  400 kB\n"), (600 * 1024, 1000 * 1024));
         let dev = "Inter-|   Receive\n face |bytes\n    lo: 999 1 0 0 0 0 0 0 999 1 0 0 0 0 0 0\n  eth0: 100 1 0 0 0 0 0 0 50 1 0 0 0 0 0 0\n";
-        assert_eq!(parse_net_dev(dev), (100, 50));
+        assert_eq!(parse_net_dev(dev, |_| false), (100, 50));
+        let vpn = format!("{dev}proton0: 90 1 0 0 0 0 0 0 40 1 0 0 0 0 0 0\n");
+        assert_eq!(parse_net_dev(&vpn, |n| n == "eth0"), (100, 50));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn laptop_batteries() {
+        let class = std::env::temp_dir().join(format!("aru-power-{}", std::process::id()));
+        let put = |name: &str, files: &[(&str, &str)]| {
+            std::fs::create_dir_all(class.join(name)).unwrap();
+            for (f, v) in files {
+                std::fs::write(class.join(name).join(f), format!("{v}\n")).unwrap();
+            }
+        };
+        assert_eq!(imp::battery_in(&class), (None, false));
+        put("AC", &[("type", "Mains"), ("online", "1")]);
+        put("mouse", &[("type", "Battery"), ("scope", "Device"), ("capacity", "3")]);
+        assert_eq!(imp::battery_in(&class), (None, false));
+        put("BAT0", &[("type", "Battery"), ("capacity", "80"), ("status", "Not charging"), ("energy_full", "60")]);
+        assert_eq!(imp::battery_in(&class), (Some(80), true), "kept at 80%, plugged in");
+        put("AC", &[("online", "0")]);
+        put("BAT1", &[("type", "Battery"), ("capacity", "20"), ("status", "Discharging"), ("energy_full", "20")]);
+        assert_eq!(imp::battery_in(&class), (Some(65), false), "two, by size");
+        std::fs::remove_dir_all(&class).unwrap();
     }
 
     #[test]

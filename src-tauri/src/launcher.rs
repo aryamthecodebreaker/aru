@@ -92,7 +92,7 @@ pub fn apps() -> Vec<App> {
     apps
 }
 
-/// An app's icon as a PNG data URL, cached. Like `open`, only for ids from
+/// An app's icon as a data URL (PNG, or on Linux also SVG), cached. Like `open`, only for ids from
 /// the list, so the UI can't use this to read other files.
 pub fn icon(id: &str) -> Option<String> {
     if let Some(hit) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).icons.get(id) {
@@ -103,7 +103,8 @@ pub fn icon(id: &str) -> Option<String> {
     }
     let png = imp::icon_png(id, 64).map(|bytes| {
         use base64::Engine;
-        format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+        let kind = if bytes.starts_with(b"\x89PNG") { "png" } else { "svg+xml" };
+        format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
     });
     let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if c.icons.len() > 400 {
@@ -373,7 +374,7 @@ mod imp {
 
     /// The command bar's shortcut, while it has one.
     static KEY: Mutex<Option<HotKey>> = Mutex::new(None);
-    static APP: OnceLock<AppHandle> = OnceLock::new();
+    pub(super) static APP: OnceLock<AppHandle> = OnceLock::new();
 
     fn to_hotkey(k: Hotkey) -> HotKey {
         let mut m = Modifiers::empty();
@@ -545,6 +546,7 @@ mod mac_apps {
 /// menu opens them. The id is the .desktop file's path.
 #[cfg(target_os = "linux")]
 mod linux_apps {
+    use super::imp::APP;
     use super::*;
     use crate::system::linux;
 
@@ -552,10 +554,12 @@ mod linux_apps {
         linux::desktop_entries().into_iter().map(|e| App { name: e.name, id: e.path.to_string_lossy().to_string() }).collect()
     }
 
-    pub fn icon_png(id: &str, _px: i32) -> Option<Vec<u8>> {
+    pub fn icon_png(id: &str, px: i32) -> Option<Vec<u8>> {
         let text = std::fs::read_to_string(id).ok()?;
         let (_, icon, _) = linux::parse_desktop(&text, None)?;
-        linux::icon_png(&icon?)
+        let icon = icon?;
+        let themed = APP.get().filter(|_| !icon.starts_with('/')).and_then(|app| linux::themed_icon(app, &icon, px));
+        themed.or_else(|| linux::icon_png(&icon))
     }
 
     pub fn open_app(id: &str) -> Result<(), String> {

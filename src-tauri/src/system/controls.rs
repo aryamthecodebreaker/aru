@@ -244,84 +244,238 @@ mod imp {
 
 #[cfg(target_os = "linux")]
 mod imp {
-    use crate::system::linux::{desktop, has, run};
+    use crate::system::linux::{self, desktop, has, run};
+    use std::path::Path;
     use std::process::Child;
     use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    use zbus::blocking::{connection::Builder, Connection};
 
-    /// `systemd-inhibit` holds off idle blanking and suspend while it runs;
-    /// it is told to die with Aru so a crash can't keep the PC awake.
-    static INHIBIT: Mutex<Option<Child>> = Mutex::new(None);
+    /// What keeps the computer awake while it's on. All of it ends with Aru,
+    /// so a crash can't leave the computer awake forever.
+    #[derive(Default)]
+    struct Awake {
+        /// `systemd-inhibit` (`elogind-inhibit` without systemd) holds off sleep.
+        sleep: Option<Child>,
+        /// Desktops dim and lock the screen by themselves and have to be asked
+        /// too. They forget the wish when the connection it came over closes.
+        screen: Option<Connection>,
+    }
+
+    static AWAKE: Mutex<Awake> = Mutex::new(Awake { sleep: None, screen: None });
 
     pub fn set_awake(on: bool) {
-        let mut c = INHIBIT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut a = AWAKE.lock().unwrap_or_else(|e| e.into_inner());
+        // Whatever the desktop, X11 has a screen saver of its own.
+        let x11 = !linux::wayland_session() && linux::hold_screen_saver(on);
         if on {
-            let running = c.as_mut().is_some_and(|ch| matches!(ch.try_wait(), Ok(None)));
+            let running = a.sleep.as_mut().is_some_and(|ch| matches!(ch.try_wait(), Ok(None)));
             if !running {
-                use std::os::unix::process::CommandExt;
-                let mut cmd = crate::system::linux::command("systemd-inhibit");
-                cmd.args(["--what=idle:sleep", "--who=Aru", "--why=Keep awake is on", "--mode=block", "sleep", "infinity"]);
-                // SAFETY: prctl only sets a flag on the child before exec.
-                unsafe {
-                    cmd.pre_exec(|| {
-                        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-                        Ok(())
-                    });
-                }
-                *c = cmd.spawn().ok();
+                a.sleep = ["systemd-inhibit", "elogind-inhibit"].into_iter().filter(|c| has(c)).find_map(hold_sleep);
             }
-        } else if let Some(mut ch) = c.take() {
-            let _ = ch.kill();
-            let _ = ch.wait();
+            a.screen = ask_desktop().inspect_err(|e| crate::life::log(&format!("keep awake: the desktop has no switch for it ({e})"))).ok();
+            let (sleep, screen) = (a.sleep.is_some(), a.screen.is_some() || x11);
+            crate::life::log(&format!("keep awake on: sleep {}, screen {}", if sleep { "held off" } else { "can't be" }, if screen { "stays on" } else { "can't be" }));
+        } else {
+            if let Some(mut ch) = a.sleep.take() {
+                let _ = ch.kill();
+                let _ = ch.wait();
+            }
+            a.screen = None;
         }
+    }
+
+    fn hold_sleep(program: &str) -> Option<Child> {
+        use std::os::unix::process::CommandExt;
+        let mut cmd = linux::command(program);
+        cmd.args(["--what=idle:sleep", "--who=Aru", "--why=Keep awake is on", "--mode=block", "sleep", "infinity"]);
+        // SAFETY: prctl only sets a flag on the child before exec.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                Ok(())
+            });
+        }
+        let mut child = cmd.spawn().ok()?;
+        // Without its service it gives up at once.
+        std::thread::sleep(Duration::from_millis(300));
+        matches!(child.try_wait(), Ok(None)).then_some(child)
+    }
+
+    /// GNOME, KDE, Cinnamon and most others answer to the first name, and
+    /// Xfce's power manager to the second.
+    fn ask_desktop() -> zbus::Result<Connection> {
+        let bus = Builder::session()?.method_timeout(Duration::from_secs(3)).build()?;
+        let ask = |name: &str, path: &str| bus.call_method(Some(name), path, Some(name), "Inhibit", &("Aru", "Keep awake is on")).map(drop);
+        ask("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver")
+            .or_else(|e| ask("org.freedesktop.PowerManagement.Inhibit", "/org/freedesktop/PowerManagement/Inhibit").map_err(|_| e))?;
+        Ok(bus)
     }
 
     fn kde() -> bool {
         desktop().contains("kde")
     }
 
+    /// Where a desktop that has a setting of its own for the theme of its
+    /// apps keeps it. The rest go by GNOME's.
+    enum Themes {
+        Settings(&'static str),
+        Xfce,
+        Gnome,
+    }
+
+    fn themes() -> Themes {
+        let d = desktop();
+        if d.contains("cinnamon") {
+            Themes::Settings("org.cinnamon.desktop.interface")
+        } else if d.contains("mate") {
+            Themes::Settings("org.mate.interface")
+        } else if d.contains("xfce") && has("xfconf-query") {
+            Themes::Xfce
+        } else {
+            Themes::Gnome
+        }
+    }
+
+    impl Themes {
+        fn get(&self) -> Option<String> {
+            let out = match self {
+                Themes::Settings(schema) => run("gsettings", &["get", schema, "gtk-theme"]),
+                Themes::Xfce => run("xfconf-query", &["-c", "xsettings", "-p", "/Net/ThemeName"]),
+                Themes::Gnome => run("gsettings", &["get", "org.gnome.desktop.interface", "gtk-theme"]),
+            };
+            out.ok().map(|t| t.trim().trim_matches('\'').to_string()).filter(|t| !t.is_empty())
+        }
+
+        fn set(&self, name: &str) -> Result<String, String> {
+            match self {
+                Themes::Settings(schema) => run("gsettings", &["set", schema, "gtk-theme", name]),
+                Themes::Xfce => run("xfconf-query", &["-c", "xsettings", "-p", "/Net/ThemeName", "-n", "-t", "string", "-s", name]),
+                Themes::Gnome => run("gsettings", &["set", "org.gnome.desktop.interface", "gtk-theme", name]),
+            }
+        }
+    }
+
+    fn installed(theme: &str) -> bool {
+        let home = linux::home().unwrap_or_default();
+        // Adwaita is built into GTK.
+        theme.trim_end_matches("-dark") == "Adwaita"
+            || [home.join(".themes"), home.join(".local/share/themes"), "/usr/share/themes".into(), "/usr/local/share/themes".into()].iter().any(|d| d.join(theme).is_dir())
+    }
+
+    /// The dark (or light) theme that goes with `theme`: "Yaru-dark" for
+    /// "Yaru", "Mint-Y-Dark-Aqua" for "Mint-Y-Aqua". None: there isn't one.
+    pub(super) fn counterpart(theme: &str, dark: bool, installed: impl Fn(&str) -> bool) -> Option<String> {
+        if theme.to_lowercase().contains("dark") == dark {
+            return Some(theme.to_string());
+        }
+        let names: Vec<String> = if dark {
+            let parts: Vec<&str> = theme.split('-').collect();
+            // Right after the name, then further along.
+            let inside = (1..=parts.len()).rev().map(|i| [&parts[..i], &["Dark"], &parts[i..]].concat().join("-"));
+            [format!("{theme}-dark")].into_iter().chain(inside).collect()
+        } else {
+            let plain = theme.replace("-dark", "").replace("-Dark", "");
+            vec![plain, theme.replace("Dark", "Light").replace("dark", "light")]
+        };
+        names.into_iter().find(|n| n != theme && installed(n))
+    }
+
     pub fn dark_mode() -> bool {
         if kde() {
-            let home = std::env::var("HOME").unwrap_or_default();
-            if let Ok(t) = std::fs::read_to_string(format!("{home}/.config/kdeglobals")) {
+            let config = std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).map(Into::into).or_else(|| Some(linux::home()?.join(".config")));
+            if let Some(t) = config.and_then(|c: std::path::PathBuf| std::fs::read_to_string(c.join("kdeglobals")).ok()) {
                 if let Some(l) = t.lines().find(|l| l.starts_with("ColorScheme=")) {
                     return l.to_lowercase().contains("dark");
                 }
             }
         }
-        if let Ok(v) = run("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"]) {
-            if v.contains("prefer-dark") {
-                return true;
-            }
+        let themes = themes();
+        if matches!(themes, Themes::Gnome) && run("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"]).is_ok_and(|v| v.contains("prefer-dark")) {
+            return true;
         }
-        run("gsettings", &["get", "org.gnome.desktop.interface", "gtk-theme"]).is_ok_and(|v| v.to_lowercase().contains("dark"))
+        themes.get().is_some_and(|t| t.to_lowercase().contains("dark"))
     }
 
     pub fn set_dark_mode(dark: bool) -> Result<(), String> {
         if kde() && has("plasma-apply-colorscheme") {
             return run("plasma-apply-colorscheme", &[if dark { "BreezeDark" } else { "BreezeLight" }]).map(|_| ());
         }
-        run("gsettings", &["set", "org.gnome.desktop.interface", "color-scheme", if dark { "prefer-dark" } else { "default" }])
-            .map(|_| ())
-            .map_err(|_| "This desktop doesn't let Aru switch dark mode. Change it in your system settings.".to_string())?;
-        // Ubuntu's Yaru and plain Adwaita also have a -dark GTK theme for older apps.
-        if let Ok(theme) = run("gsettings", &["get", "org.gnome.desktop.interface", "gtk-theme"]) {
-            let t = theme.trim().trim_matches('\'').to_string();
-            let base = t.trim_end_matches("-dark");
-            if base.starts_with("Yaru") || base == "Adwaita" {
-                let want = if dark { format!("{base}-dark") } else { base.to_string() };
-                if want != t {
-                    let _ = run("gsettings", &["set", "org.gnome.desktop.interface", "gtk-theme", &want]);
-                }
-            }
+        let themes = themes();
+        // Newer apps go by a wish for dark, older ones by the theme.
+        let wish = |schema: &str| run("gsettings", &["set", schema, "color-scheme", if dark { "prefer-dark" } else { "default" }]);
+        let wished = wish("org.gnome.desktop.interface").is_ok();
+        if matches!(themes, Themes::Settings("org.cinnamon.desktop.interface")) {
+            let _ = wish("org.x.apps.portal");
         }
-        Ok(())
-    }
-
-    pub fn lock_pc() -> Result<(), String> {
-        if run("loginctl", &["lock-session"]).is_ok() {
+        let now = themes.get();
+        let switched = match now.as_deref().and_then(|t| counterpart(t, dark, installed)) {
+            Some(t) if Some(&t) != now.as_ref() => themes.set(&t).is_ok(),
+            Some(_) => true,
+            None => false,
+        };
+        if switched || (wished && matches!(themes, Themes::Gnome)) {
             return Ok(());
         }
-        run("xdg-screensaver", &["lock"]).map(|_| ()).map_err(|_| "Couldn't lock the screen.".to_string())
+        Err(match now {
+            Some(t) if !matches!(themes, Themes::Gnome) => format!("Your theme, {t}, has no {} version. Pick another in your system settings.", if dark { "dark" } else { "light" }),
+            _ => "This desktop doesn't let Aru switch dark mode. Change it in your system settings.".into(),
+        })
+    }
+
+    /// Programs that cover the screen until the password is typed.
+    const WAYLAND_LOCKERS: [(&str, &[&str]); 4] = [("hyprlock", &[]), ("swaylock", &["-f"]), ("gtklock", &["-d"]), ("waylock", &[])];
+    const X11_LOCKERS: [(&str, &[&str]); 4] = [("i3lock", &[]), ("xsecurelock", &[]), ("slock", &[]), ("xtrlock", &[])];
+
+    /// Has the screen been locked? The desktop tells the system so, and
+    /// where there's only a locker, that is running.
+    fn locked() -> bool {
+        let session = std::env::var("XDG_SESSION_ID").unwrap_or_else(|_| "self".into());
+        if run("loginctl", &["show-session", &session, "--property=LockedHint"]).is_ok_and(|v| v.trim().ends_with("=yes")) {
+            return true;
+        }
+        let lockers: Vec<&str> = WAYLAND_LOCKERS.iter().chain(&X11_LOCKERS).map(|l| l.0).chain(["kscreenlocker_greet", "kscreenlocker_g"]).collect();
+        let Ok(rd) = std::fs::read_dir("/proc") else { return false };
+        rd.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(|c: char| c.is_ascii_digit())).any(|e| is_locker(&e.path(), &lockers))
+    }
+
+    fn is_locker(process: &Path, lockers: &[&str]) -> bool {
+        std::fs::read_to_string(process.join("comm")).is_ok_and(|n| lockers.contains(&n.trim()))
+    }
+
+    fn locked_within(wait: Duration) -> bool {
+        let start = Instant::now();
+        loop {
+            if locked() {
+                return true;
+            }
+            if start.elapsed() > wait {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Asking the system to lock only passes the wish on. A bare window
+    /// manager has nobody listening, and answers as if it had been done.
+    pub fn lock_pc() -> Result<(), String> {
+        if run("loginctl", &["lock-session"]).is_ok() && locked_within(Duration::from_millis(1500)) {
+            return Ok(());
+        }
+        let d = desktop();
+        if ["gnome", "unity", "kde", "cinnamon", "mate", "xfce", "lxqt", "budgie", "pantheon", "deepin"].iter().any(|k| d.contains(k)) && run("xdg-screensaver", &["lock"]).is_ok() {
+            return Ok(());
+        }
+        let lockers = if linux::wayland_session() { &WAYLAND_LOCKERS } else { &X11_LOCKERS };
+        if !linux::wayland_session() && has("xscreensaver-command") && run("xscreensaver-command", &["-lock"]).is_ok() {
+            return Ok(());
+        }
+        for (name, args) in lockers.iter().filter(|l| has(l.0)) {
+            if linux::start(linux::command(name).args(*args)).is_ok() && locked_within(Duration::from_secs(2)) {
+                return Ok(());
+            }
+        }
+        Err(format!("The screen didn't lock: no screen locker answered. Install one, such as {}.", if linux::wayland_session() { "swaylock" } else { "i3lock" }))
     }
 
     /// The file manager with the file selected (FileManager1, which Files,
@@ -370,6 +524,19 @@ mod tests {
         keep_awake(15);
         assert!(awake_state() > now() + 14 * 60);
         keep_awake(0);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn dark_and_light_themes() {
+        let have = |t: &str| ["Yaru", "Yaru-dark", "Mint-Y-Aqua", "Mint-Y-Dark-Aqua", "Arc", "Arc-Dark", "Plain"].contains(&t);
+        let pair = |t: &str, dark| imp::counterpart(t, dark, have);
+        for (light, dark) in [("Yaru", "Yaru-dark"), ("Mint-Y-Aqua", "Mint-Y-Dark-Aqua"), ("Arc", "Arc-Dark")] {
+            assert_eq!(pair(light, true).as_deref(), Some(dark));
+            assert_eq!(pair(dark, false).as_deref(), Some(light));
+            assert_eq!(pair(dark, true).as_deref(), Some(dark));
+        }
+        assert_eq!(pair("Plain", true), None);
     }
 
     #[test]

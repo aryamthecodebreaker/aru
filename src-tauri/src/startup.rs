@@ -20,7 +20,11 @@
 //! `windows.startupTask` ("AruStartup") in its manifest instead, and Windows
 //! shows it in Startup apps like any other entry.
 
+// Linux starts Aru from a file of its own (`entry`), and leaves these to the tests.
+#![cfg_attr(target_os = "linux", allow(dead_code))]
+
 use tauri::AppHandle;
+#[cfg(not(target_os = "linux"))]
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::life::log;
@@ -97,18 +101,75 @@ pub fn installed_location(exe: &str) -> bool {
     !cfg!(target_os = "macos") || !(exe.starts_with("/Volumes/") || exe.contains("/AppTranslocation/"))
 }
 
-/// Linux: the autostart plugin writes ~/.config/autostart/Aru.desktop but
-/// doesn't make the folder, which a fresh account may not have yet.
-fn ensure_autostart_dir() {
-    #[cfg(target_os = "linux")]
-    {
-        let cfg = std::env::var_os("XDG_CONFIG_HOME")
-            .filter(|d| !d.is_empty())
-            .map(std::path::PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
-        if let Some(c) = cfg {
-            let _ = std::fs::create_dir_all(c.join("autostart"));
+/// Aru's own file in the autostart folder. The autostart plugin's isn't
+/// enough: it breaks on a path with a space in it, looks only in ~/.config,
+/// and takes a file that the desktop's own list switched off for "on".
+#[cfg(target_os = "linux")]
+mod entry {
+    use super::ARG;
+    use crate::system::startup_apps::{enabled, user_dir};
+    use std::path::{Path, PathBuf};
+
+    fn file() -> Option<PathBuf> {
+        Some(user_dir()?.join("Aru.desktop"))
+    }
+
+    fn program() -> Option<String> {
+        let image = std::env::var("APPIMAGE").ok().filter(|p| !p.is_empty());
+        image.or_else(super::exe_path).map(|p| crate::system::linux::not_deleted(&p).to_string())
+    }
+
+    pub fn is_on() -> bool {
+        file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|t| enabled(&t))
+    }
+
+    pub fn on() -> Result<(), String> {
+        let (f, exe) = (file().ok_or("no home folder")?, program().ok_or("Aru can't find its own file")?);
+        write(&f, &exe).map_err(|e| e.to_string())
+    }
+
+    fn write(f: &Path, exe: &str) -> std::io::Result<()> {
+        if let Some(dir) = f.parent() {
+            std::fs::create_dir_all(dir)?;
         }
+        std::fs::write(f, text(exe))
+    }
+
+    pub fn off() {
+        if let Some(f) = file() {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+
+    /// What happened, for the log, if anything did.
+    pub fn repair() -> Option<String> {
+        repair_at(&file()?, &program()?)
+    }
+
+    pub(super) fn repair_at(f: &Path, exe: &str) -> Option<String> {
+        match std::fs::read_to_string(f) {
+            Ok(t) if !enabled(&t) => Some("startup is switched off in the desktop's startup apps; leaving it off".into()),
+            // Words the user or the desktop added can stay, as long as it starts this Aru.
+            Ok(t) if t.lines().any(|l| l == format!("Exec={}", command(exe))) => None,
+            _ => Some(match write(f, exe) {
+                Ok(()) => "startup entry written".into(),
+                Err(e) => format!("startup entry could not be written: {e}"),
+            }),
+        }
+    }
+
+    /// As an Exec line wants it: quoted if need be, and % doubled.
+    pub(super) fn command(exe: &str) -> String {
+        let plain = exe.chars().all(|c| c.is_alphanumeric() || "/._-+@:,".contains(c));
+        // Escaped for the command, then again for the file.
+        let quoted: String = exe.chars().flat_map(|c| "\"`$\\".contains(c).then_some('\\').into_iter().chain([c])).collect();
+        let quoted = quoted.replace('\\', "\\\\");
+        let exe = if plain { exe.to_string() } else { format!("\"{}\"", quoted.replace('%', "%%")) };
+        format!("{exe} {ARG}")
+    }
+
+    fn text(exe: &str) -> String {
+        format!("[Desktop Entry]\nType=Application\nVersion=1.0\nName=Aru\nComment=Starts Aru when you log in\nExec={}\nStartupNotify=false\nTerminal=false\n", command(exe))
     }
 }
 
@@ -128,6 +189,12 @@ pub fn enabled(app: &AppHandle) -> bool {
     if packaged() {
         return imp::store_task_enabled();
     }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app;
+        entry::is_on()
+    }
+    #[cfg(not(target_os = "linux"))]
     app.autolaunch().is_enabled().unwrap_or(false)
 }
 
@@ -136,7 +203,21 @@ pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
     if packaged() {
         return imp::store_task_set(on);
     }
-    ensure_autostart_dir();
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app;
+        if on {
+            return entry::on();
+        }
+        entry::off();
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    set_by_plugin(app, on)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn set_by_plugin(app: &AppHandle, on: bool) -> Result<(), String> {
     let l = app.autolaunch();
     if on {
         if exe_path().is_some_and(|e| !installed_location(&e)) {
@@ -169,6 +250,19 @@ pub fn repair(app: &AppHandle, switched_off_in_aru: bool) {
     if cfg!(debug_assertions) || switched_off_in_aru {
         return;
     }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app;
+        if let Some(what) = entry::repair() {
+            log(&what);
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    repair_by_plugin(app);
+}
+
+#[cfg(not(target_os = "linux"))]
+fn repair_by_plugin(app: &AppHandle) {
     let Some(exe) = exe_path() else { return };
     if !installed_location(&exe) {
         log("running from the disk image or a quarantined copy; not adding a login item until Aru is in Applications");
@@ -181,7 +275,6 @@ pub fn repair(app: &AppHandle, switched_off_in_aru: bool) {
     }
     let current = imp::run_value();
     if !run_value_ok(current.as_deref(), &exe) {
-        ensure_autostart_dir();
         match app.autolaunch().enable() {
             Ok(()) => log(&format!("startup entry repaired (was {current:?})")),
             Err(e) => log(&format!("startup entry could not be repaired: {e}")),
@@ -329,6 +422,25 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_startup_entry() {
+        use entry::{command, repair_at};
+        assert_eq!(command("/usr/bin/aru"), "/usr/bin/aru --background");
+        assert_eq!(command("/home/jo/My Apps/Aru 100%.AppImage"), r#""/home/jo/My Apps/Aru 100%%.AppImage" --background"#);
+        assert_eq!(command("/a b/$x"), r#""/a b/\\$x" --background"#);
+
+        let f = std::env::temp_dir().join(format!("aru-autostart-{}", std::process::id())).join("autostart/Aru.desktop");
+        assert!(repair_at(&f, "/opt/aru").is_some_and(|w| w.contains("written")), "makes the folder too");
+        assert_eq!(repair_at(&f, "/opt/aru"), None);
+        assert!(repair_at(&f, "/opt/new/aru").is_some(), "Aru has moved");
+        let off = std::fs::read_to_string(&f).unwrap() + "X-GNOME-Autostart-enabled=false\n";
+        std::fs::write(&f, &off).unwrap();
+        assert!(repair_at(&f, "/opt/aru").is_some_and(|w| w.contains("leaving it off")));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), off, "switched off elsewhere stays off");
+        std::fs::remove_dir_all(f.parent().unwrap().parent().unwrap()).unwrap();
+    }
 
     #[test]
     fn login_item_only_from_a_real_install() {

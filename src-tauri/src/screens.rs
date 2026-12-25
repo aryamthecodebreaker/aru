@@ -27,7 +27,8 @@ pub struct Screen {
     pub name: String,
     pub main: bool,
     pub area: Area,
-    /// Pixels per CSS px at 100% zoom, as the system has it set.
+    /// Pixels per CSS px at 100% zoom, as the system has it set. On Linux
+    /// this includes its text size, which WebKit zooms pages by.
     pub scale: f64,
     /// The MacBook camera notch: (left, right) as fractions of the width.
     pub camera: Option<(f64, f64)>,
@@ -136,7 +137,7 @@ pub fn list(w: &WebviewWindow) -> Vec<Screen> {
         .iter()
         .map(|m| {
             let name = m.name().cloned().unwrap_or_default();
-            Screen { id: if name.is_empty() { "screen".into() } else { name.clone() }, name, main: main == Some(area(m)), area: area(m), scale: m.scale_factor(), camera: None }
+            Screen { id: if name.is_empty() { "screen".into() } else { name.clone() }, name, main: main == Some(area(m)), area: area(m), scale: m.scale_factor() * crate::linux_notch::text_scale(), camera: None }
         })
         .collect();
     number_twins(&mut out);

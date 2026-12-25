@@ -54,6 +54,8 @@ pub fn approved_bytes(enabled: bool, unix_secs: u64) -> [u8; 12] {
 }
 
 pub use imp::{list, open_settings, set};
+#[cfg(target_os = "linux")]
+pub use imp::{enabled, user_dir};
 
 #[cfg(windows)]
 mod imp {
@@ -352,8 +354,8 @@ mod imp {
     use super::*;
     use std::path::PathBuf;
 
-    fn user_dir() -> Option<PathBuf> {
-        let cfg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| crate::system::linux::home().map(|h| h.join(".config")))?;
+    pub fn user_dir() -> Option<PathBuf> {
+        let cfg = std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(|| crate::system::linux::home().map(|h| h.join(".config")))?;
         Some(cfg.join("autostart"))
     }
 
@@ -372,7 +374,7 @@ mod imp {
         None
     }
 
-    fn enabled(text: &str) -> bool {
+    pub fn enabled(text: &str) -> bool {
         let off = |k: &str| kv(text, k).is_some_and(|v| v.eq_ignore_ascii_case("true"));
         !off("Hidden") && kv(text, "X-GNOME-Autostart-enabled").is_none_or(|v| !v.eq_ignore_ascii_case("false"))
     }
@@ -392,11 +394,8 @@ mod imp {
                 }
                 let Ok(text) = std::fs::read_to_string(&p) else { continue };
                 // Desktop-only helpers (OnlyShowIn another desktop) aren't startup apps here.
-                if let Some(only) = kv(&text, "OnlyShowIn") {
-                    let d = crate::system::linux::desktop();
-                    if !d.is_empty() && !only.to_lowercase().split(';').any(|x| x == d) {
-                        continue;
-                    }
+                if !crate::system::linux::for_this_desktop(kv(&text, "OnlyShowIn").as_deref(), kv(&text, "NotShowIn").as_deref()) {
+                    continue;
                 }
                 if kv(&text, "NoDisplay").is_some_and(|v| v.eq_ignore_ascii_case("true")) && scope == "All users" {
                     continue;
@@ -462,7 +461,7 @@ mod imp {
     /// GNOME Tweaks or KDE's Autostart page when installed, else the folder.
     pub fn open_settings() -> Result<(), String> {
         use crate::system::linux::has;
-        let try_spawn = |c: &str, a: &[&str]| crate::system::linux::command(c).args(a).spawn().is_ok();
+        let try_spawn = |c: &str, a: &[&str]| crate::system::linux::start(crate::system::linux::command(c).args(a)).is_ok();
         if has("gnome-tweaks") && try_spawn("gnome-tweaks", &[]) {
             return Ok(());
         }

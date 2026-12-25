@@ -176,6 +176,13 @@ fn build_main(app: &tauri::AppHandle, view: Option<&str>) -> Option<tauri::Webvi
             cfg.height = cfg.height.min((room.height * FILL).floor());
         }
     }
+    // Text set larger makes the page larger, and the window with it.
+    #[cfg(target_os = "linux")]
+    {
+        let more = linux_notch::text_scale().max(1.0);
+        cfg.width *= more;
+        cfg.height *= more;
+    }
     let built = WindowBuilder::from_config(app, &cfg)
         .map(|b| b.background_color(tauri::window::Color(11, 11, 12, 255)))
         .map(|b| beside(app, notch::LABEL, b))
@@ -422,6 +429,8 @@ pub fn run() {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
                 system::macos::keep_running_on_quit(app.handle());
             }
+            #[cfg(target_os = "linux")]
+            linux_notch::watch_text_size();
             let state = init_state(app)?;
             start::mark("settings");
             let after_update = updater::take_quiet_relaunch(&state.data_dir);

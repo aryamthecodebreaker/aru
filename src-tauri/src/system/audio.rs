@@ -204,7 +204,9 @@ mod imp {
 #[cfg(target_os = "linux")]
 mod imp {
     use super::*;
-    use crate::system::linux::{has, run};
+    // The words around the numbers are read too ("Mute: yes"), and in some
+    // languages pactl's JSON has "0,50" for a number, which isn't JSON.
+    use crate::system::linux::{has, run_in_english as run};
 
     fn pactl(args: &[&str]) -> Result<String, String> {
         run("pactl", args)
