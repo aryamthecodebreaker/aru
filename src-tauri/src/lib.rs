@@ -63,6 +63,7 @@ pub struct Cache {
     pub weather: Option<system::weather::Weather>,
     pub events: Vec<google::calendar::Event>,
     pub cal_status: commands::CalStatus,
+    pub mail: mail::kept::Kept,
 }
 
 pub struct AppState {
@@ -483,6 +484,7 @@ pub fn run() {
             commands::clipboard_app_password,
             commands::clipboard_calendar_link,
             commands::mail_list,
+            commands::mail_last,
             commands::mail_get,
             commands::mail_modify,
             commands::mail_unread,

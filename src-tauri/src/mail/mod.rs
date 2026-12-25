@@ -4,6 +4,7 @@
 
 pub mod ical;
 pub mod imap;
+pub mod kept;
 
 use std::collections::HashMap;
 use std::sync::Mutex;

@@ -165,11 +165,14 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
     if (page.msgs.length || lists.get(page.key)) lists.set(page.key, page);
   }, [page]);
 
-  const load = async () => {
+  /** `last`: what Aru kept of this list, to show until the answer is here. */
+  const load = async (last?: ReturnType<typeof api.mailLast>) => {
     const n = ++seq.current;
     setLoading(true);
+    const shown = last?.then((p) => p && n === seq.current && setPage({ key, msgs: p.messages, pages: p.pages })).catch(() => {});
     try {
       const p = await api.mailList(accounts, query, {});
+      await shown;
       if (n !== seq.current) return;
       setPage((c) => keepFailed(c, { key, msgs: p.messages, pages: p.pages }, p.errors));
       setErrors(p.errors);
@@ -182,7 +185,8 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
   useEffect(() => {
     const seen = lists.get(key);
     if (seen) setPage(seen);
-    void load();
+    // A new window has seen nothing yet, but Aru remembers.
+    void load(seen ? undefined : api.mailLast(accounts, query));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 

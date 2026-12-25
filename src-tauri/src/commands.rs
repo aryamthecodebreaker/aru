@@ -309,6 +309,9 @@ pub fn account_remove(app: AppHandle, state: State<AppState>, email: String) -> 
         mail::forget(&email);
     }
     oauth::remove_account(&state, &email)?;
+    if let Ok(mut c) = state.cache.lock() {
+        c.mail.forget(&email);
+    }
     let _ = app.emit("accounts:changed", &email);
     Ok(())
 }
@@ -336,6 +339,7 @@ pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: Str
     let st: &AppState = &state;
     let max = limit.unwrap_or(MAIL_PAGE).clamp(1, MAIL_PAGE);
     let started = std::time::Instant::now();
+    let asked = st.cache.lock().map(|mut c| c.mail.asked()).unwrap_or_default();
     let results = join_all(accounts.iter().map(|a| {
         let page = pages.get(a).cloned();
         let q = q.clone();
@@ -369,18 +373,41 @@ pub async fn mail_list(state: State<'_, AppState>, accounts: Vec<String>, q: Str
     if took >= SLOW_MAIL {
         crate::life::log(&format!("mail list was slow: {:.1} s for {} messages from {} accounts, {} failed", took.as_secs_f32(), out.messages.len(), accounts.len(), out.errors.len()));
     }
+    if let Ok(mut c) = st.cache.lock() {
+        c.mail.settle(asked, &q, &mut out.messages, &mut out.pages);
+        if limit.is_none() && pages.is_empty() {
+            c.mail.keep(asked, &accounts, &q, &out.messages, &out.pages, &out.errors.keys().collect());
+        }
+    }
     Ok(out)
+}
+
+/// What the Inbox last showed of this view, for a new window to show while
+/// `mail_list` asks the server. Nothing is asked for here.
+#[tauri::command]
+pub fn mail_last(state: State<AppState>, accounts: Vec<String>, q: String) -> Option<MailPage> {
+    let (messages, pages) = state.cache.lock().ok()?.mail.last(&accounts, &q)?;
+    Some(MailPage { messages, pages, errors: HashMap::new() })
+}
+
+/// Mail dealt with must not come back with a new window, or a list asked for before.
+fn note_change(state: &AppState, account: &str, id: &str, add: &[String], remove: &[String]) -> u64 {
+    state.cache.lock().map(|mut c| c.mail.changed(account, id, add, remove)).unwrap_or_default()
 }
 
 #[tauri::command]
 pub async fn mail_get(state: State<'_, AppState>, account: String, id: String) -> R<gmail::FullMessage> {
-    if let Some(cfg) = mail::imap_config_for(&state, &account)? {
-        return mail::imap::get(&cfg, &account, &id).await;
-    }
-    let m = gmail::get(&state, &account, &id).await?;
-    if m.summary.unread {
-        let _ = gmail::modify(&state, &account, &id, &[], &["UNREAD".into()]).await;
-    }
+    let read = ["UNREAD".to_string()];
+    let m = if let Some(cfg) = mail::imap_config_for(&state, &account)? {
+        mail::imap::get(&cfg, &account, &id).await?
+    } else {
+        let m = gmail::get(&state, &account, &id).await?;
+        if m.summary.unread {
+            let _ = gmail::modify(&state, &account, &id, &[], &read).await;
+        }
+        m
+    };
+    note_change(&state, &account, &id, &[], &read);
     Ok(m)
 }
 
@@ -390,10 +417,19 @@ pub async fn mail_modify(state: State<'_, AppState>, account: String, id: String
     if add.iter().chain(remove.iter()).any(|l| !OK.contains(&l.as_str())) {
         return Err("unsupported label".into());
     }
-    if let Some(cfg) = mail::imap_config_for(&state, &account)? {
-        return mail::imap::modify(&cfg, &id, &add, &remove).await;
+    // Before, for a list that answers meanwhile; and after, for one asked for meanwhile.
+    let change = note_change(&state, &account, &id, &add, &remove);
+    let done = match mail::imap_config_for(&state, &account) {
+        Ok(Some(cfg)) => mail::imap::modify(&cfg, &id, &add, &remove).await,
+        Ok(None) => gmail::modify(&state, &account, &id, &add, &remove).await,
+        Err(e) => Err(e),
+    };
+    if done.is_ok() {
+        note_change(&state, &account, &id, &add, &remove);
+    } else if let Ok(mut c) = state.cache.lock() {
+        c.mail.refused(change);
     }
-    gmail::modify(&state, &account, &id, &add, &remove).await
+    done
 }
 
 pub async fn unread_all(state: &AppState) -> Vec<gmail::Unread> {

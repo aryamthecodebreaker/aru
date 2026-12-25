@@ -359,6 +359,7 @@ export const api = {
 
   /** `limit`: messages per account when a full page (25) isn't needed. */
   mailList: (accounts: string[], q: string, pages: Record<string, string>, limit?: number) => call<MailPage>("mail_list", { accounts, q, pages, limit: limit ?? null }),
+  mailLast: (accounts: string[], q: string) => call<MailPage | null>("mail_last", { accounts, q }),
   mailGet: (account: string, id: string) => call<FullMessage>("mail_get", { account, id }),
   mailModify: (account: string, id: string, add: string[], remove: string[]) => call<void>("mail_modify", { account, id, add, remove }),
   mailUnread: () => call<Unread[]>("mail_unread"),
