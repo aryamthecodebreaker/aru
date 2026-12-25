@@ -5,6 +5,8 @@ import { expect, it, vi } from "vitest";
 import { tool } from "./hosts-file";
 import { ft } from "./files/shared";
 
+// One icon a row is most of the drawing here, and no test looks at it.
+vi.mock("lucide-react", async (real) => ({ ...(await real<object>()), Trash2: () => null }));
 vi.mock("./files/shared", () => ({ ft: vi.fn(), errText: String }));
 
 it("keeps a space while typing a second host and saves only complete names", async () => {
@@ -33,8 +35,9 @@ it("keeps a space while typing a second host and saves only complete names", asy
   }
 });
 
-it("draws a huge list a page at a time, and still finds, adds and saves everything", async () => {
-  const lines = Array.from({ length: 1000 }, (_, i) => ({ kind: "entry", enabled: true, address: "0.0.0.0", names: [`ads${i}.test`], comment: "" }));
+/** The tool on a made-up block list, with the few things a person does in it. */
+async function openList(count: number) {
+  const lines = Array.from({ length: count }, (_, i) => ({ kind: "entry", enabled: true, address: "0.0.0.0", names: [`ads${i}.test`], comment: "" }));
   vi.mocked(ft).mockReset().mockResolvedValueOnce({ lines, stamp: "first", path: "hosts" }).mockResolvedValueOnce("next");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   Element.prototype.scrollIntoView = vi.fn();
@@ -47,17 +50,37 @@ it("draws a huge list a page at a time, and still finds, adds and saves everythi
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
   const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent!.includes(text));
+  const close = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  };
+  await act(async () => root.render(createElement(tool.Comp!, { go: vi.fn(), pickColor: vi.fn(), pickFont: vi.fn(), fail: vi.fn(), flash: vi.fn() })));
+  // An earlier test's file may still be here, unsaved or not.
+  if (names().length < 200) await click(host.querySelector(".btn.ghost"));
+  const filter = host.querySelector<HTMLInputElement>('[aria-label="Filter"]')!;
+  return { lines, host, names, click, type, button, close, filter };
+}
+
+// Two tests, because hundreds of drawn rows take seconds on a busy Mac.
+it("draws a huge list a page at a time, and still finds everything", async () => {
+  const { names, click, type, button, close, filter } = await openList(1000);
   try {
-    await act(async () => root.render(createElement(tool.Comp!, { go: vi.fn(), pickColor: vi.fn(), pickFont: vi.fn(), fail: vi.fn(), flash: vi.fn() })));
-    // An earlier test's file may still be here, unsaved or not.
-    if (names().length < 200) await click(host.querySelector(".btn.ghost"));
     expect(names()).toHaveLength(200);
     await click(button("Show 200 more of 800"));
     expect(names()).toHaveLength(400);
-
-    const filter = host.querySelector<HTMLInputElement>('[aria-label="Filter"]')!;
     await type(filter, "ads987.");
     expect(names()).toEqual(["ads987.test"]);
+  } finally {
+    await close();
+  }
+});
+
+it("adds, deletes and saves in a list longer than a page", async () => {
+  const { lines, host, names, click, type, button, close, filter } = await openList(250);
+  try {
+    await type(filter, "ads237.");
+    expect(names()).toEqual(["ads237.test"]);
 
     // New entries show at the end, with the cursor in them, however long the list.
     await click(button("Add"));
@@ -80,8 +103,6 @@ it("draws a huge list a page at a time, and still finds, adds and saves everythi
       lines: [...lines.slice(1), { ...lines[0], address: "127.0.0.1", names: ["new.test"] }], stamp: "first",
     });
   } finally {
-    await act(async () => root.unmount());
-    host.remove();
-    vi.unstubAllGlobals();
+    await close();
   }
 }, 20_000); // hundreds of rows drawn several times: 6 s on a busy Mac
