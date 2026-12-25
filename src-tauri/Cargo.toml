@@ -152,3 +152,7 @@ opt-level = 3
 # unwind, not abort: a panic in one background loop must not end the app.
 panic = "unwind"
 strip = true
+
+[dev-dependencies]
+# A simulated clock for the background loop's tests.
+tokio = { version = "1", features = ["test-util"] }
