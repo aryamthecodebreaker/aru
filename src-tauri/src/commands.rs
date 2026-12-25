@@ -547,8 +547,8 @@ pub fn calendar_upcoming(state: State<AppState>) -> Vec<calendar::Event> {
 
 /// Put the user's own events straight into the notch's cache, so a new or
 /// changed event shows on the notch (and alerts) without waiting for the
-/// next background refresh.
-fn refresh_my_events_cache(state: &AppState) {
+/// next background refresh, and is there from the start without a network.
+pub fn refresh_my_events_cache(state: &AppState) {
     if setting(state, "calendar.hidden").is_some_and(|h| serde_json::from_str::<Vec<String>>(&h).is_ok_and(|v| v.iter().any(|x| x == mycal::ACCOUNT))) {
         return;
     }
@@ -1548,6 +1548,29 @@ pub async fn fx_rates(state: State<'_, AppState>) -> R<Option<fx::Rates>> {
 #[cfg(test)]
 mod cal_status_tests {
     use super::*;
+
+    /// What the notch is told at the start, before any calendar has answered.
+    #[test]
+    fn own_events_show_before_anything_answers() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&conn).unwrap();
+        let state = AppState {
+            db: std::sync::Mutex::new(conn),
+            data_dir: std::env::temp_dir(),
+            http: reqwest::Client::new(),
+            tokens: Default::default(),
+            timers: Default::default(),
+            media: Default::default(),
+            cache: Default::default(),
+        };
+        let soon = chrono::Utc::now().timestamp() + 3600;
+        let event = serde_json::json!({ "id": 0, "title": "Dentist", "start": soon, "end": soon + 1800, "all_day": false });
+        mycal::save(&state.db.lock().unwrap(), serde_json::from_value(event).unwrap()).unwrap();
+        refresh_my_events_cache(&state);
+        let c = state.cache.lock().unwrap();
+        assert_eq!(c.events.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Dentist"]);
+        assert_eq!(c.cal_status.refreshed_at, 0, "no calendar has answered yet");
+    }
 
     fn ev(account: &str, id: &str, start: i64) -> calendar::Event {
         calendar::Event {

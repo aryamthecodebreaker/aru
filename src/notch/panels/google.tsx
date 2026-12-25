@@ -244,6 +244,8 @@ export function CalendarPanel() {
       </div>
     );
   const upcoming = events.filter((e) => e.end * 1000 > now).sort((a, b) => a.start - b.start);
+  // Nothing can be said about the week before the calendars have answered once.
+  if (!upcoming.length && !calStatus) return <p className="empty faint">Loading your calendar…</p>;
   if (!upcoming.length) {
     // "Clear" only when every calendar you show actually answered.
     const partial = !!calStatus?.attention.length;
