@@ -178,6 +178,8 @@ pub fn decode(data: &str, wide: bool) -> Result<(String, String), String> {
 /// `hex(2):`). Strings and comments that happen to contain `=hex` must not
 /// trigger line joining.
 fn is_hex_value(line: &str) -> bool {
+    #[cfg(test)]
+    tests::READ.with(|n| n.set(n.get() + line.len()));
     if line.trim_start().starts_with(';') {
         return false;
     }
@@ -210,11 +212,9 @@ fn is_hex_value(line: &str) -> bool {
     !kind.is_empty() && kind.chars().all(|c| c.is_ascii_hexdigit()) && !after.trim().is_empty()
 }
 
-pub fn parse(text: &str) -> Parsed {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut p = Parsed::default();
-    // Join lines continued with a trailing backslash (hex data), remembering
-    // where each logical line started.
+/// The file's lines, each with the number it starts on, and with the lines a
+/// trailing backslash continues (hex data) joined into one.
+fn join_lines(text: &str) -> Vec<(usize, String)> {
     let mut logical: Vec<(usize, String)> = Vec::new();
     let mut pending: Option<(usize, String)> = None;
     for (i, raw) in text.lines().enumerate() {
@@ -223,9 +223,9 @@ pub fn parse(text: &str) -> Parsed {
         let piece = if buf.is_empty() { line } else { line.trim_start() };
         if let Some(stripped) = piece.strip_suffix('\\') {
             // Only unquoted hex values continue on the next line. A string or
-            // comment that merely contains "=hex" does not.
-            let hex = if buf.is_empty() { stripped } else { &buf };
-            if is_hex_value(hex) {
+            // comment that merely contains "=hex" does not. Text already
+            // joined is such a value, so it isn't read through again.
+            if !buf.is_empty() || is_hex_value(stripped) {
                 buf.push_str(stripped);
                 pending = Some((start, buf));
                 continue;
@@ -237,9 +237,14 @@ pub fn parse(text: &str) -> Parsed {
     if let Some(l) = pending {
         logical.push(l);
     }
+    logical
+}
 
+pub fn parse(text: &str) -> Parsed {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut p = Parsed::default();
     let mut wide = true;
-    for (no, line) in logical {
+    for (no, line) in join_lines(text) {
         let t = line.trim();
         if t.is_empty() || t.starts_with(';') {
             continue;
@@ -668,5 +673,79 @@ mod tests {
         let p = parse("REGEDIT4\n[HKCU\\a]\n\"p\"=\"C:\\\\\"\n\"q\"=\"z\"\n");
         assert!(p.problems.is_empty(), "{:?}", p.problems);
         assert_eq!(p.keys[0].values.len(), 2);
+    }
+
+    thread_local! {
+        /// How many bytes `is_hex_value` was given.
+        pub(super) static READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn a_big_value_is_read_through_once() {
+        let mut text = String::from("Windows Registry Editor Version 5.00\r\n[HKCU\\Software\\AruTest]\r\n\"Blob\"=hex:");
+        for _ in 0..4000 {
+            text.push_str("0a,0b,0c,0d,\\\r\n  ");
+        }
+        text.push_str("ff\r\n");
+        READ.with(|n| n.set(0));
+        let p = parse(&text);
+        assert!(p.keys[0].values[0].data.ends_with("(16001 bytes)"), "{:?}", p.keys[0].values);
+        let read = READ.with(|n| n.get());
+        assert!(read <= text.len(), "read {read} bytes to join a file of {}", text.len());
+    }
+
+    /// `join_lines` as it was when it checked everything joined so far at
+    /// each new line: slow, and what the quick way must agree with.
+    fn join_checking_every_line(text: &str) -> Vec<(usize, String)> {
+        let mut logical = Vec::new();
+        let mut pending: Option<(usize, String)> = None;
+        for (i, raw) in text.lines().enumerate() {
+            let line = raw.trim_end();
+            let (start, mut buf) = pending.take().unwrap_or((i + 1, String::new()));
+            let piece = if buf.is_empty() { line } else { line.trim_start() };
+            if let Some(stripped) = piece.strip_suffix('\\') {
+                if is_hex_value(if buf.is_empty() { stripped } else { &buf }) {
+                    buf.push_str(stripped);
+                    pending = Some((start, buf));
+                    continue;
+                }
+            }
+            buf.push_str(piece);
+            logical.push((start, buf));
+        }
+        logical.extend(pending);
+        logical
+    }
+
+    #[test]
+    fn joins_lines_as_before_whatever_the_file_holds() {
+        const BITS: [&str; 40] = [
+            "\\", "\\", "\\", "\n", "\n", "\r\n", "\r\n", "\r", " ", "  ", "\t", "\"", "\"", "=", "=", ";", "; note", "hex:", "hex(2):", "hex(7):", "hex(b):", "HEX:", "hex(", "hex(zz):", "):", "01,", "02,ff,",
+            "00", "\"a\"=hex:01,\\\r\n", "\"b\"=hex(2):25,\\\n", "@=hex:\\\n", "\"c=hex\"=\"x\\\n", "dword:0000000a", "\"a\"=", "@=", "[HKCU\\a]", "[-HKLM\\b]", "-", "é…", "\u{a0}",
+        ];
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 33) as usize % n
+        };
+        let mut joined = 0;
+        for _ in 0..20_000 {
+            let mut text = String::from(["Windows Registry Editor Version 5.00\r\n[HKCU\\a]\r\n", "REGEDIT4\n", ""][next(3)]);
+            for _ in 0..next(40) {
+                text.push_str(BITS[next(BITS.len())]);
+            }
+            if next(2) == 0 {
+                // As regedit saves it: UTF-16, and sometimes cut short mid-letter.
+                let mut bytes: Vec<u8> = text.encode_utf16().flat_map(|w| w.to_le_bytes()).collect();
+                bytes.truncate(bytes.len() - next(2).min(bytes.len()));
+                text = utf16_text(&bytes);
+            }
+            let old = join_checking_every_line(&text);
+            joined += usize::from(old.len() < text.lines().count());
+            assert_eq!(join_lines(&text), old, "{text:?}");
+        }
+        assert!(joined > 5000, "only {joined} files had lines to join");
     }
 }
