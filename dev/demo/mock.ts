@@ -598,6 +598,7 @@ Object.assign(responses, {
   autostart_set: () => null,
   mail_modify: () => null,
   mail_open: (a) => ({ ...(responses.mail_get(a) as object), mark_read: MAIL.find((x) => x.id === a.id)!.unread }),
+  mail_ahead: () => null,
   money_override: () => null,
   account_remove: (a: any) => { ACCOUNTS.splice(ACCOUNTS.findIndex((x) => x.email === a.email) >>> 0, 1); void emit("accounts:changed", null); return null; },
   account_set_calendar: (a: any) => { const x = ACCOUNTS.find((y) => y.email === a.email); if (x) x.has_calendar = true; return null; },
