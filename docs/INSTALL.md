@@ -33,7 +33,7 @@ What's different on a Mac: Now playing follows Spotify and Apple Music (macOS do
 
 ## Linux
 
-Aru runs on 64-bit Linux with GNOME, KDE Plasma, Xfce, Cinnamon and other desktops that have a compositor (all the usual ones do), on X11 or Wayland. The one-line install above puts the AppImage in `~/.local/bin` and adds Aru to your app menu. Or download from [Releases](https://github.com/aryamthecodebreaker/aru/releases/latest):
+Aru runs on 64-bit Linux with GNOME, KDE Plasma, Xfce, Cinnamon and other desktops, and window managers such as i3, bspwm and Sway, on X11 or Wayland. The one-line install above puts the AppImage in `~/.local/bin` and adds Aru to your app menu. Or download from [Releases](https://github.com/aryamthecodebreaker/aru/releases/latest):
 
 - **Ubuntu, Debian, Mint, Pop!_OS:** `Aru_<version>_amd64.deb`, then `sudo apt install ./Aru_<version>_amd64.deb`.
 - **Anything else (Fedora, Arch, openSUSE...):** `Aru_<version>_amd64.AppImage`, then `chmod +x Aru_*.AppImage` and run it.
@@ -42,7 +42,7 @@ Updates install by themselves: the AppImage replaces itself while you're away; t
 
 What's different on Linux:
 
-- **Wayland:** Aru runs through XWayland (on by default in GNOME and KDE), because Wayland doesn't let apps place their own windows or follow the pointer. On GNOME, Aru adds its command bar shortcut to Settings → Keyboard → Custom Shortcuts so it works in every app. Elsewhere you can bind any key to `aru --command-bar` (or the AppImage's path with `--command-bar`).
+- **Wayland:** Aru runs through XWayland (on by default in GNOME and KDE), because Wayland doesn't let apps place their own windows or follow the pointer. On GNOME, Aru adds its command bar shortcut to Settings → Keyboard → Custom Shortcuts so it works in every app (Ctrl+Alt+Space, as Alt+Space opens GNOME's window menu). Elsewhere you can bind any key to `aru --command-bar` (or the AppImage's path with `--command-bar`).
 - **Now playing** follows every player that shows in your desktop's media controls (Spotify, Firefox, Chrome, VLC, Rhythmbox...). **Volume** works with PipeWire or PulseAudio and has a per-app list.
 - **Passwords** live in your keyring (GNOME Keyring or KWallet), unlocked when you log in.
 - **Startup apps** lists and switches your XDG autostart entries. **Screen time** reads the window in front (X11 apps only on Wayland, where GNOME also reports idle time).

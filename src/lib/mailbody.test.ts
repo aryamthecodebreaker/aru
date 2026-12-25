@@ -26,6 +26,25 @@ describe("mail body", () => {
     expect(hasRemoteContent('<a href="&#x68;ttps://example.com">link</a>')).toBe(false);
   });
 
+  it("looks past other tags, brackets and blank space", () => {
+    expect(hasRemoteContent('<image x="1" <use y="2" href = " https://t.example.com/a.svg">')).toBe(true);
+    expect(hasRemoteContent("<image><a href='https://example.com'>link</a>")).toBe(false);
+    expect(hasRemoteContent("<style>a{background:image-set('a.png' 1x, image-set('//t.example.com/a.png' 2x))}</style>")).toBe(true);
+    expect(hasRemoteContent("<style>a{background:image-set('a.png' 1x)} /* // */</style>")).toBe(false);
+    expect(hasRemoteContent("<style>@import  url( ' https://t.example.com/a.css')</style>")).toBe(true);
+  });
+
+  // Each of these once took seconds. The bound is far above what reading the
+  // text once costs, and far below what trying every split of it costs.
+  it("reads a hostile email once, not once per letter", () => {
+    const blank = " ".repeat(100_000);
+    const hostile = ["url(", "src=", "@import url(", "<image href="].map((s) => s + blank);
+    hostile.push("<image ".repeat(50_000), "image-set(".repeat(50_000));
+    const start = performance.now();
+    for (const html of hostile) expect(hasRemoteContent(html)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   it("only allows remote images when asked", () => {
     expect(mailCsp(false)).toContain("img-src data: cid:;");
     expect(mailCsp(false)).not.toContain("https:");

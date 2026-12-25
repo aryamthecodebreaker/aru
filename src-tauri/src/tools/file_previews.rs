@@ -9,7 +9,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::quick_look::{classify, read_text, thumbnail};
+use super::quick_look::{camera_thumbnail, classify, read_text, thumbnail};
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Card {
@@ -74,20 +74,36 @@ pub struct Faces {
     pub thumbs: HashMap<String, String>,
     /// path -> first lines
     pub snippets: HashMap<String, String>,
+    /// Pictures still to unpack: ask again without `quick`.
+    pub later: Vec<String>,
 }
 
 /// Thumbnails and snippets for a batch of paths (the cards on screen).
-pub fn faces(paths: &[String], size: u32) -> Faces {
+/// `quick`, the size of a card's picture in screen pixels: only what takes
+/// next to no work. The other pictures are named in `later`, and so is one
+/// whose stored thumbnail would look soft at that size.
+pub fn faces(paths: &[String], size: u32, quick: Option<(u32, u32)>) -> Faces {
     let mut f = Faces::default();
     for p in paths.iter().take(60) {
         let name = Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        match classify(&name).0 {
-            "image" | "svg" => {
+        match (classify(&name).0, quick) {
+            ("image", Some((cw, ch))) => {
+                let mut sharp = false;
+                if let Some((t, w, h)) = camera_thumbnail(p, size) {
+                    // Stretched by a fifth at most, as a full one already is on a 2x screen.
+                    sharp = w.max(h) >= size || (w * 6 >= cw.saturating_mul(5) && h * 6 >= ch.saturating_mul(5));
+                    f.thumbs.insert(p.clone(), t);
+                }
+                if !sharp {
+                    f.later.push(p.clone());
+                }
+            }
+            ("image" | "svg", _) => {
                 if let Ok(t) = thumbnail(p, size) {
                     f.thumbs.insert(p.clone(), t);
                 }
             }
-            "pdf" | "video" | "audio" | "font" => {}
+            ("pdf" | "video" | "audio" | "font", _) => {}
             _ => {
                 if let Some(s) = snippet(p, 10) {
                     f.snippets.insert(p.clone(), s);
@@ -111,7 +127,7 @@ fn json<T: serde::Serialize>(v: T) -> Result<serde_json::Value, String> {
 pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
     match action {
         "gallery" => json(gallery(&arg::<String>(&args, "path")?, arg::<Option<bool>>(&args, "hidden")?.unwrap_or(false))?),
-        "faces" => json(faces(&arg::<Vec<String>>(&args, "paths")?, arg::<Option<u32>>(&args, "size")?.unwrap_or(160))),
+        "faces" => json(faces(&arg::<Vec<String>>(&args, "paths")?, arg::<Option<u32>>(&args, "size")?.unwrap_or(160), arg(&args, "quick")?)),
         "home" => json(home_folders()),
         _ => Err(super::unknown("file-previews", action)),
     }
@@ -149,11 +165,15 @@ mod tests {
         assert!(g.cards.iter().all(|c| c.name != ".hidden"));
         assert_eq!(gallery(&dir.to_string_lossy(), true).unwrap().cards.len(), 5);
         let paths: Vec<String> = g.cards.iter().map(|c| c.path.clone()).collect();
-        let f = faces(&paths, 96);
+        let f = faces(&paths, 96, None);
         let s = |n: &str| dir.join(n).to_string_lossy().into_owned();
         assert!(f.thumbs[&s("red.png")].starts_with("data:image/"));
         assert!(f.thumbs[&s("pic.svg")].starts_with("data:image/svg+xml"));
         assert_eq!(f.snippets[&s("readme.md")], "# Title\nline 2");
+        // The quick look leaves the one that has to be unpacked for later.
+        let q = faces(&paths, 96, Some((120, 96)));
+        assert_eq!(q.later, [s("red.png")]);
+        assert_eq!((q.thumbs.len(), q.snippets), (1, f.snippets));
         assert!(gallery(&s("readme.md"), false).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }

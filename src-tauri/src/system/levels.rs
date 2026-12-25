@@ -394,7 +394,7 @@ mod imp {
     use std::os::fd::AsRawFd;
     use std::os::unix::process::CommandExt;
     use std::path::Path;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     pub fn watch(tx: Sender<Reading>) {
         if has("pactl") {
@@ -428,7 +428,7 @@ mod imp {
     }
 
     fn volume_events(tx: &Sender<Reading>) -> Result<(), String> {
-        let mut cmd = Command::new("pactl");
+        let mut cmd = crate::system::linux::command("pactl");
         cmd.arg("subscribe").env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         // SAFETY: prctl is safe to call between fork and exec. It ends pactl
         // with Aru, even if Aru is killed.

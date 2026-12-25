@@ -1,11 +1,12 @@
 import { Retry } from "../ui/Retry";
 import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Eye, EyeOff, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { monthlyLine, subEvidence, subKey, subLine } from "../lib/subs";
 import { api, errText, type Txn } from "../lib/api";
 import { dayHeading, runs } from "../lib/daygroups";
 import { money, monthYear, time } from "../lib/format";
 import { useCached, useEvent, useNow, useSettings } from "../lib/hooks";
+import { sameFields } from "../lib/same";
 import { Notice, Seg, Spinner } from "../ui/controls";
 import { Led } from "../ui/Led";
 import { setupOpen } from "./EmailSetup";
@@ -69,7 +70,7 @@ export function MoneyView() {
   };
 
   /** Shown at once, saved behind it; a save that fails is put back. */
-  const save = async (t: Txn, change: Partial<Pick<Txn, "category" | "direction" | "hidden">>) => {
+  const save = async (t: Txn, change: Change) => {
     const next = { ...t, ...change };
     txns.set((txns.data ?? []).map((x) => (x.id === t.id ? next : x)));
     try {
@@ -79,6 +80,13 @@ export function MoneyView() {
     }
     reload();
   };
+  // One function for every row, for good: a new one each time would redraw them all.
+  const latestSave = useRef(save);
+  latestSave.current = save;
+  const onSave = useCallback((t: Txn, change: Change) => void latestSave.current(t, change), []);
+
+  const list = useMemo(() => (txns.data ?? []).filter((t) => (filter === "all" || t.direction === filter) && (showHidden || !t.hidden)), [txns.data, filter, showHidden]);
+  const days = useMemo(() => runs(list, (t) => dayHeading(t.date * 1000, now)), [list, now]);
 
   if (accounts.data?.length === 0)
     return (
@@ -101,7 +109,6 @@ export function MoneyView() {
   const outCats = (summary.data?.categories ?? []).filter((c) => c.direction === "out" && c.currency === (inr?.currency ?? "INR")).sort((a, b) => b.amount_minor - a.amount_minor);
   const spent = outCats.reduce((n, c) => n + c.amount_minor, 0);
   const maxCat = Math.max(1, ...outCats.map((c) => c.amount_minor));
-  const list = (txns.data ?? []).filter((t) => (filter === "all" || t.direction === filter) && (showHidden || !t.hidden));
   const upcoming = (subs.data ?? []).filter((x) => x.next_renewal * 1000 > now - 86_400_000).sort((a, b) => a.next_renewal - b.next_renewal);
 
   const repeats = monthlyLine(upcoming);
@@ -181,7 +188,7 @@ export function MoneyView() {
               <col className="t-amt" />
               <col className="t-act" />
             </colgroup>
-            {runs(list, (t) => dayHeading(t.date * 1000, now)).map((g) => (
+            {days.map((g) => (
               <tbody key={g.items[0].id}>
                 <tr className="txn-day">
                   <th colSpan={5} scope="rowgroup">
@@ -189,7 +196,7 @@ export function MoneyView() {
                   </th>
                 </tr>
                 {g.items.map((t) => (
-                  <TxnRow key={t.id} t={t} onSave={(change) => void save(t, change)} />
+                  <TxnRow key={t.id} t={t} now={now} onSave={onSave} />
                 ))}
               </tbody>
             ))}
@@ -239,7 +246,12 @@ export function MoneyView() {
   );
 }
 
-function TxnRow({ t, onSave }: { t: Txn; onSave: (change: Partial<Pick<Txn, "category" | "direction" | "hidden">>) => void }) {
+type Change = Partial<Pick<Txn, "category" | "direction" | "hidden">>;
+/** `now` isn't shown: the clock's tick redraws the times, should the time zone have changed. */
+type RowProps = { t: Txn; now: number; onSave: (t: Txn, change: Change) => void };
+
+/** Drawn again only when it would say something else: a change to one transaction leaves the others alone. */
+const TxnRow = memo(function TxnRow({ t, onSave }: RowProps) {
   const who = t.counterparty || "Unknown";
   const cats = CATEGORIES.includes(t.category) ? CATEGORIES : [t.category, ...CATEGORIES];
   return (
@@ -253,7 +265,7 @@ function TxnRow({ t, onSave }: { t: Txn; onSave: (change: Partial<Pick<Txn, "cat
         </div>
       </td>
       <td className="t-cat">
-        <select className="field" value={t.category} onChange={(e) => onSave({ category: e.target.value })} aria-label={`Category for ${who}`}>
+        <select className="field" value={t.category} onChange={(e) => onSave(t, { category: e.target.value })} aria-label={`Category for ${who}`}>
           {cats.map((c) => (
             <option key={c}>{c}</option>
           ))}
@@ -261,13 +273,13 @@ function TxnRow({ t, onSave }: { t: Txn; onSave: (change: Partial<Pick<Txn, "cat
       </td>
       <td className={`t-amt num ${t.direction === "in" ? "" : "muted"}`}>{money(t.direction === "in" ? t.amount_minor : -t.amount_minor, t.currency, { sign: true })}</td>
       <td className="t-act">
-        <button className="icon-btn" title={t.direction === "in" ? "Mark as money out" : "Mark as money in"} aria-label={`Mark ${who} as money ${t.direction === "in" ? "out" : "in"}`} onClick={() => onSave({ direction: t.direction === "in" ? "out" : "in" })}>
+        <button className="icon-btn" title={t.direction === "in" ? "Mark as money out" : "Mark as money in"} aria-label={`Mark ${who} as money ${t.direction === "in" ? "out" : "in"}`} onClick={() => onSave(t, { direction: t.direction === "in" ? "out" : "in" })}>
           {t.direction === "in" ? <ArrowUpRight /> : <ArrowDownLeft />}
         </button>
-        <button className="icon-btn" title={t.hidden ? "Count it again" : "Don't count this"} aria-label={t.hidden ? `Count ${who} again` : `Don't count ${who}`} onClick={() => onSave({ hidden: !t.hidden })}>
+        <button className="icon-btn" title={t.hidden ? "Count it again" : "Don't count this"} aria-label={t.hidden ? `Count ${who} again` : `Don't count ${who}`} onClick={() => onSave(t, { hidden: !t.hidden })}>
           {t.hidden ? <Eye /> : <EyeOff />}
         </button>
       </td>
     </tr>
   );
-}
+}, (a, b) => a.now === b.now && a.onSave === b.onSave && sameFields(a.t, b.t));

@@ -18,6 +18,8 @@ pub mod hang;
 mod google;
 mod chrome;
 mod launcher;
+#[cfg(target_os = "linux")]
+mod linux_notch;
 pub mod life;
 mod lyrics;
 mod mail;
@@ -61,6 +63,7 @@ pub struct Cache {
     pub weather: Option<system::weather::Weather>,
     pub events: Vec<google::calendar::Event>,
     pub cal_status: commands::CalStatus,
+    pub mail: mail::kept::Kept,
 }
 
 pub struct AppState {
@@ -104,6 +107,8 @@ pub fn show_main_at(app: &tauri::AppHandle, view: Option<&str>) {
     fit_on_screen(&w);
     let _ = w.show();
     let _ = w.set_focus();
+    #[cfg(target_os = "linux")]
+    linux_notch::bring_forward(&w);
 }
 
 const MAIN: &str = "main";
@@ -147,7 +152,11 @@ type WindowBuilder<'a> = tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppH
 
 fn build_notch(app: &tauri::AppHandle) -> tauri::Result<()> {
     let cfg = window_config(app, notch::LABEL).ok_or(tauri::Error::WindowNotFound)?;
-    beside(app, MAIN, WindowBuilder::from_config(app, &cfg)?).build()?;
+    let w = beside(app, MAIN, WindowBuilder::from_config(app, &cfg)?).build()?;
+    #[cfg(target_os = "linux")]
+    linux_notch::revive(&w);
+    #[cfg(not(target_os = "linux"))]
+    let _ = w;
     Ok(())
 }
 
@@ -174,6 +183,8 @@ fn build_main(app: &tauri::AppHandle, view: Option<&str>) -> Option<tauri::Webvi
     match built {
         Ok(w) => {
             share::apply_to(app, &w);
+            #[cfg(target_os = "linux")]
+            linux_notch::revive(&w);
             Some(w)
         }
         Err(e) => {
@@ -368,6 +379,17 @@ fn after_start(app: tauri::AppHandle) {
     });
 }
 
+/// `openUrl` for the pages. Linux has its own: see `system::linux::open_url`.
+fn opener() -> impl tauri::plugin::Plugin<tauri::Wry> {
+    // Still a dependency here: the permissions for the name come from it.
+    #[cfg(target_os = "linux")]
+    use tauri_plugin_opener as _;
+    #[cfg(target_os = "linux")]
+    return tauri::plugin::Builder::<tauri::Wry>::new("opener").invoke_handler(tauri::generate_handler![system::linux::open_url]).build();
+    #[cfg(not(target_os = "linux"))]
+    tauri_plugin_opener::init()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     start::begin();
@@ -384,7 +406,7 @@ pub fn run() {
                 show_main(app);
             }
         }))
-        .plugin(tauri_plugin_opener::init())
+        .plugin(opener())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--background"])))
@@ -462,9 +484,12 @@ pub fn run() {
             commands::clipboard_app_password,
             commands::clipboard_calendar_link,
             commands::mail_list,
+            commands::mail_last,
             commands::mail_get,
             commands::mail_modify,
             commands::mail_unread,
+            commands::mail_open,
+            commands::mail_ahead,
             commands::calendar_events,
             commands::calendar_upcoming,
             commands::calendar_status,
@@ -594,6 +619,12 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = _event {
             show_main(_app);
+        }
+        // Quit, or restart from another thread (an update).
+        if let tauri::RunEvent::Exit = _event {
+            if let Some(state) = _app.try_state::<AppState>() {
+                commands::write_screentime(&state);
+            }
         }
     });
 }

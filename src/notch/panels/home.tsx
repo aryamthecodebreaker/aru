@@ -87,7 +87,7 @@ export function HomePanel({ go }: PanelProps) {
               </p>
             </>
           ) : (
-            <p className="muted">{d.accounts.length ? (d.calStatus?.attention.length ? "Nothing on the calendars that loaded." : "No meetings in the next 7 days.") : "Nothing planned. Add an event or connect your calendar."}</p>
+            <p className="muted">{d.accounts.length ? (!d.calStatus ? "Loading your calendar…" : d.calStatus.attention.length ? "Nothing on the calendars that loaded." : "No meetings in the next 7 days.") : "Nothing planned. Add an event or connect your calendar."}</p>
           )}
           {!!d.calStatus?.attention.length && <p className="faint">{needsAttention(d.calStatus.attention.length)}: open to fix</p>}
         </button>
