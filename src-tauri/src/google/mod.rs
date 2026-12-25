@@ -5,7 +5,8 @@ pub mod calendar;
 pub mod gmail;
 pub mod oauth;
 
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
@@ -41,6 +42,13 @@ pub fn calm() -> bool {
     TROUBLE.lock().unwrap_or_else(|e| e.into_inner()).is_none_or(|t| t.elapsed() > Duration::from_secs(60))
 }
 
+/// Accounts Google asked to leave alone for a while, and until when.
+static HOLD: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
+
+pub fn on_hold(email: &str, now: Instant) -> bool {
+    HOLD.lock().is_ok_and(|h| h.get(email).is_some_and(|until| *until > now))
+}
+
 /// Sign in to Gmail while the windows are still being built, so the first
 /// mail list doesn't have to wait for that too. It answers later or never:
 /// whoever needs the mail asks again and says what went wrong.
@@ -71,6 +79,12 @@ pub async fn get_json<T: DeserializeOwned>(state: &AppState, email: &str, url: &
             continue;
         }
         if !status.is_success() {
+            // "Retry-After: 120": work in the background keeps to it
+            // (up to an hour, in case the number is nonsense).
+            let secs = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()?.trim().parse::<u32>().ok());
+            if let (Some(secs), Ok(mut h)) = (secs, HOLD.lock()) {
+                h.insert(email.to_string(), Instant::now() + Duration::from_secs(secs.min(3600).into()));
+            }
             let body = resp.text().await.unwrap_or_default();
             return Err(api_error(status.as_u16(), &body));
         }
@@ -119,10 +133,9 @@ fn api_error(status: u16, body: &str) -> String {
     if status == 403 && body.contains("insufficient") {
         return oauth::MISSING_PERMISSION.into();
     }
-    if status == 429 || body.contains("ateLimitExceeded") {
+    // Reasons rateLimitExceeded and userRateLimitExceeded come with a 403.
+    if status == 429 || (status == 403 && (body.contains("ateLimitExceeded") || body.contains("RATE_LIMIT_EXCEEDED"))) {
         trouble();
-    }
-    if status == 429 {
         return RATE_LIMITED.into();
     }
     let msg = serde_json::from_str::<serde_json::Value>(body)
