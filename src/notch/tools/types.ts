@@ -1,6 +1,6 @@
 import type { FC, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { OS, type Os } from "../../lib/platform";
+import { LINUX_CAN, OS, type LinuxCan, type Os } from "../../lib/platform";
 import { createStore } from "../../lib/store";
 import type { PanelProps } from "../panels";
 
@@ -31,6 +31,8 @@ export type ToolDef = {
   group: ToolGroup;
   /** Where it works. Tiles say "Windows only" / "Mac only" when it's one. */
   platforms: ToolPlatform[];
+  /** On Linux, what the desktop has to allow. Left out where it doesn't. */
+  linuxNeeds?: keyof LinuxCan;
   /** "soon" tiles are greyed out and stay out of the command bar. */
   status: "ready" | "soon";
   /** Extra words that find it in the command bar and the panel's search. */
@@ -52,7 +54,7 @@ export type ToolDef = {
   panel?: string;
 };
 
-export const runsHere = (t: ToolDef) => t.platforms.includes(OS);
+export const runsHere = (t: ToolDef) => t.platforms.includes(OS) && (OS !== "linux" || !t.linuxNeeds || LINUX_CAN[t.linuxNeeds]);
 
 const OS_LABEL: Record<Os, string> = { windows: "Windows", mac: "Mac", linux: "Linux" };
 

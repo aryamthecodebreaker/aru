@@ -1,5 +1,5 @@
 //! Reading and moving the pointer, and polling keys, without hooks. Global
-//! units: physical pixels on Windows, points on macOS.
+//! units: physical pixels on Windows and Linux, points on macOS.
 
 pub use imp::*;
 
@@ -163,31 +163,5 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
-mod imp {
-    pub fn cursor() -> (i32, i32) {
-        (0, 0)
-    }
-    pub fn set_cursor(_x: i32, _y: i32) {}
-    pub fn buttons() -> (bool, bool) {
-        (false, false)
-    }
-    pub fn ctrl_down() -> bool {
-        false
-    }
-    pub fn other_down() -> bool {
-        false
-    }
-    pub fn shift_down() -> bool {
-        false
-    }
-    pub fn other_down_than_shift() -> bool {
-        false
-    }
-    pub fn esc_down() -> bool {
-        false
-    }
-    pub fn last_input() -> u32 {
-        0
-    }
-}
+#[cfg(target_os = "linux")]
+use crate::system::x11 as imp;

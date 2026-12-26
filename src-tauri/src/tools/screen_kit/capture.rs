@@ -1,7 +1,7 @@
 //! Screenshots of one screen, for the ruler, zoom, window crop and cursor
 //! jump. Windows reads the screen with GDI; macOS uses the system
 //! `screencapture` tool (needs Screen Recording permission for windows to
-//! show, otherwise only the wallpaper comes back).
+//! show, otherwise only the wallpaper comes back); Linux asks X11.
 
 use super::geom::Mon;
 use image::RgbaImage;
@@ -99,10 +99,5 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
-mod imp {
-    use super::*;
-    pub fn grab(_x: i32, _y: i32, _w: i32, _h: i32) -> Result<RgbaImage, String> {
-        Err("not supported on this system".into())
-    }
-}
+#[cfg(target_os = "linux")]
+use crate::system::x11 as imp;

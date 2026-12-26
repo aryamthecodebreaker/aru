@@ -42,7 +42,7 @@ import { ControlsPanel, DownloadsPanel, ScreenTimePanel, StatsPanel, WeatherPane
 import { TimersPanel } from "./timers";
 import { ClipboardPanel, ColorPanel, ConverterPanel, EmojiPanel, FontPanel, LinksPanel, ShelfPanel } from "./tools";
 import { MessagePanel, NotesPanel, ScratchpadPanel, SnippetsPanel } from "./write";
-import { IS_LINUX, IS_MAC } from "../../lib/platform";
+import { IS_LINUX, IS_MAC, LINUX_CAN, type LinuxCan } from "../../lib/platform";
 import { ToolsPanel } from "../tools/panel";
 import { TOOLS } from "../tools";
 import { listedHere } from "../tools/types";
@@ -64,6 +64,8 @@ export type PanelDef = {
   windowsOnly?: boolean;
   /** Needs a native reader Linux doesn't have yet: left out there. */
   notOnLinux?: boolean;
+  /** On Linux, what the desktop has to allow. */
+  linuxNeeds?: keyof LinuxCan;
 };
 
 const short = (ms: number) => dayShort(ms);
@@ -92,7 +94,7 @@ const ALL_PANELS: PanelDef[] = [
   { id: "weather", title: "Weather", icon: CloudSun, Comp: WeatherPanel },
   { id: "links", title: "Links", icon: Link, Comp: LinksPanel },
   { id: "emoji", title: "Emoji", icon: Smile, Comp: EmojiPanel, guide: () => "Click to copy" },
-  { id: "color", title: "Colour picker", icon: Pipette, Comp: ColorPanel, notOnLinux: true },
+  { id: "color", title: "Colour picker", icon: Pipette, Comp: ColorPanel, linuxNeeds: "screen" },
   { id: "font", title: "Font finder", icon: Type, Comp: FontPanel, guide: () => "Point at any text", notOnLinux: true },
   { id: "message", title: "LED message", icon: MessageSquareText, Comp: MessagePanel },
   { id: "sounds", title: "Sounds", icon: Headphones, Comp: SoundsPanel, guide: () => "Synthesised" },
@@ -101,6 +103,6 @@ const ALL_PANELS: PanelDef[] = [
   { id: "snippets", title: "Snippets", icon: TextCursorInput, Comp: SnippetsPanel, guide: () => "Type a shortcut anywhere", windowsOnly: true },
 ];
 
-export const PANELS: PanelDef[] = ALL_PANELS.filter((p) => !(p.windowsOnly && (IS_MAC || IS_LINUX)) && !(p.notOnLinux && IS_LINUX));
+export const PANELS: PanelDef[] = ALL_PANELS.filter((p) => !(p.windowsOnly && (IS_MAC || IS_LINUX)) && !(IS_LINUX && (p.notOnLinux || (p.linuxNeeds && !LINUX_CAN[p.linuxNeeds]))));
 
 export const panelById = (id: string | undefined) => PANELS.find((p) => p.id === id);

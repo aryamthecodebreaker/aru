@@ -603,6 +603,7 @@ function Jump({ mon }: { mon: Mon }) {
     };
   }, [mon]);
   useExit();
+  const { shot } = useShot();
   if (!screens.length) return <div className="ovl-live" />;
   const minX = Math.min(...screens.map((s) => s.x));
   const minY = Math.min(...screens.map((s) => s.y));
@@ -618,6 +619,7 @@ function Jump({ mon }: { mon: Mon }) {
   const top = clamp(at.y - H / 2, 8, chh - H - 8);
   return (
     <div className="ovl-live ovl-jump-bg" onMouseDown={(e) => e.target === e.currentTarget && close()} onContextMenu={(e) => e.preventDefault()}>
+      {shot && <img className="ovl-shot ovl-behind" src={shot.url} alt="" draggable={false} />}
       <div
         className="ovl-jump"
         style={{ left, top, width: W, height: H }}

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
 import { useAsync, useEvent, useSettings } from "../../lib/hooks";
-import { IS_MAC } from "../../lib/platform";
+import { IS_LINUX, IS_MAC } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
 import type { ToolCtx } from "./types";
 
@@ -31,7 +31,7 @@ export function prettyKey(k: string): string {
     const sym: Record<string, string> = { ctrl: "⌃", control: "⌃", alt: "⌥", option: "⌥", shift: "⇧", win: "⌘", cmd: "⌘", super: "⌘", space: " Space" };
     return parts.map((p) => sym[p] ?? p.toUpperCase()).join("");
   }
-  const name: Record<string, string> = { ctrl: "Ctrl", control: "Ctrl", alt: "Alt", shift: "Shift", win: "Win", super: "Win", space: "Space" };
+  const name: Record<string, string> = { ctrl: "Ctrl", control: "Ctrl", alt: "Alt", shift: "Shift", win: IS_LINUX ? "Super" : "Win", super: IS_LINUX ? "Super" : "Win", space: "Space" };
   return parts.map((p) => name[p] ?? p.toUpperCase()).join(" + ");
 }
 

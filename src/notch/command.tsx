@@ -62,7 +62,7 @@ import { openTool, runsHere } from "./tools/types";
 import { pinFront } from "./tools/pin-on-top";
 import { grabText } from "./tools/text-grab";
 import { SHARE_HIDE_KEY } from "../lib/share";
-import { IS_LINUX, IS_MAC, THIS_COMPUTER } from "../lib/platform";
+import { IS_LINUX, IS_MAC, LINUX_CAN, THIS_COMPUTER } from "../lib/platform";
 
 export type CommandItem = {
   id: string;
@@ -145,7 +145,7 @@ const BANGS: Record<string, string> = { g: "google", ddg: "ddg", p: "perplexity"
 
 /** Shown with nothing typed, after what this person uses most. */
 /** Commands for things Aru can't do on Linux yet (the panels and tools hide there too). */
-const NOT_ON_LINUX = ["act:grabtext", "act:color", "act:font"];
+const NOT_ON_LINUX = ["act:grabtext", "act:font", ...(LINUX_CAN.screen ? [] : ["act:color"])];
 const STARTERS = ["panel:clipboard", "panel:timers", "act:grabtext", "act:color", "act:awake1h", "act:inbox", "act:lock"];
 const EMPTY_ROWS = 8;
 

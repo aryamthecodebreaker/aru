@@ -58,6 +58,7 @@ pub struct Fx {
 }
 
 impl Fx {
+    #[cfg(not(target_os = "linux"))]
     fn any(&self) -> bool {
         self.rings || self.cross || self.spot || self.follow || self.accent.is_some()
     }
@@ -132,6 +133,10 @@ pub fn start(app: &AppHandle) {
         return;
     }
     let _ = APP.set(app.clone());
+    #[cfg(target_os = "linux")]
+    if !crate::system::x11::can().screen {
+        return;
+    }
     #[cfg(windows)]
     {
         win::set_accent_ui(Box::new(set_accent));
@@ -188,7 +193,7 @@ pub fn monitors() -> Vec<Mon> {
                 // Points: Core Graphics works in points from the main screen's top-left.
                 Mon { x: (p.x as f64 / sf).round() as i32, y: (p.y as f64 / sf).round() as i32, w: (z.width as f64 / sf).round() as i32, h: (z.height as f64 / sf).round() as i32, unit: 1.0 }
             } else {
-                Mon { x: p.x, y: p.y, w: z.width as i32, h: z.height as i32, unit: sf }
+                Mon { x: p.x, y: p.y, w: z.width as i32, h: z.height as i32, unit: page_px(sf) }
             }
         })
         .collect();
@@ -211,6 +216,35 @@ fn label(i: usize) -> String {
     format!("{OVL}{i}")
 }
 
+/// Global units per CSS pixel. WebKit on Linux zooms its pages by the
+/// desktop's text size on top of the screen's scale.
+#[cfg(target_os = "linux")]
+fn page_px(scale: f64) -> f64 {
+    scale * crate::linux_notch::text_scale()
+}
+#[cfg(not(target_os = "linux"))]
+fn page_px(scale: f64) -> f64 {
+    scale
+}
+
+/// Outside the window manager, which would tile it or keep it off the bars.
+#[cfg(target_os = "linux")]
+fn place(w: &WebviewWindow, m: &Mon, _interactive: bool) {
+    let (w2, m) = (w.clone(), *m);
+    let _ = w.run_on_main_thread(move || {
+        use gtk::prelude::*;
+        let Ok(gw) = w2.gtk_window() else { return };
+        gw.realize();
+        let Some(gdk) = gw.window() else { return };
+        gdk.set_override_redirect(true);
+        // GTK counts in its own whole-number scale.
+        let s = gw.scale_factor().max(1);
+        gw.move_(m.x / s, m.y / s);
+        gw.resize(m.w / s, m.h / s);
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
 fn place(w: &WebviewWindow, m: &Mon, interactive: bool) {
     // A window exactly the size of the screen that stays on top makes
     // Windows treat it as a full-screen app (the taskbar hides, alerts
@@ -256,12 +290,15 @@ fn overlay(app: &AppHandle, i: usize, m: &Mon) -> Option<WebviewWindow> {
     }
     let w = WebviewWindowBuilder::new(app, label(i), WebviewUrl::App(format!("index.html?w=overlay&m={i}").into()))
         .title("Aru overlay")
-        .transparent(true)
+        // On Linux it only ever shows a frozen screen, and without a
+        // compositor see-through would be black.
+        .transparent(!cfg!(target_os = "linux"))
+        .background_color(tauri::window::Color(20, 20, 22, if cfg!(target_os = "linux") { 255 } else { 0 }))
         .decorations(false)
         .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .resizable(false)
+        .resizable(cfg!(target_os = "linux"))
         .focused(false)
         // On a Mac the first click on a window of a background app only
         // brings it forward; the jump map and crop picker need that click.
@@ -270,6 +307,7 @@ fn overlay(app: &AppHandle, i: usize, m: &Mon) -> Option<WebviewWindow> {
         .build()
         .map_err(|e| crate::life::log(&format!("screen tools: overlay failed: {e}")))
         .ok()?;
+    #[cfg(not(target_os = "linux"))]
     let _ = w.set_ignore_cursor_events(true);
     place(&w, m, false);
     #[cfg(target_os = "macos")]
@@ -277,7 +315,55 @@ fn overlay(app: &AppHandle, i: usize, m: &Mon) -> Option<WebviewWindow> {
     Some(w)
 }
 
+/// Linux draws the effects itself (`x11::marks`) and has a window only while
+/// the ruler, zoom or jump map is open: one that isn't there costs nothing.
+#[cfg(target_os = "linux")]
+pub fn refresh() {
+    use crate::system::x11;
+    let Some(app) = app() else { return };
+    let mons = monitors();
+    let (modes, fx) = with(|s| {
+        s.laid = mons.clone();
+        (s.modes.clone(), s.fx.clone())
+    });
+    x11::marks(x11::Marks { cross: fx.cross, ring: fx.follow, spot: fx.spot }, input::cursor());
+    for (i, m) in mons.iter().enumerate() {
+        let Some(mode) = modes.get(&i) else {
+            if let Some(w) = app.get_webview_window(&label(i)) {
+                with(|s| s.ready.remove(&i));
+                let _ = w.destroy();
+                let before = std::mem::take(&mut *BEFORE.lock().unwrap_or_else(|e| e.into_inner()));
+                crate::system::linux::focus(before);
+            }
+            continue;
+        };
+        let Some(w) = overlay(app, i, m) else { continue };
+        if !with(|s| s.ready.contains(&i)) {
+            continue; // shown when its page says hello
+        }
+        place(&w, m, true);
+        let _ = app.emit_to(label(i).as_str(), "screen-kit:mode", mode);
+        let _ = w.show();
+        let w2 = w.clone();
+        let _ = w.run_on_main_thread(move || {
+            use gtk::prelude::*;
+            let Some(g) = w2.gtk_window().ok().and_then(|g| g.window()) else { return };
+            g.raise();
+            // The keyboard only goes to a window that's on screen.
+            g.display().sync();
+            let Ok(x) = g.downcast::<gdkx11::X11Window>() else { return };
+            *BEFORE.lock().unwrap_or_else(|e| e.into_inner()) = crate::system::linux::focus_not_ours();
+            crate::system::linux::focus(x.xid() as u32);
+        });
+    }
+}
+
+/// The window that had the keyboard before the overlay took it.
+#[cfg(target_os = "linux")]
+static BEFORE: Mutex<u32> = Mutex::new(0);
+
 /// Show, hide and arm the overlays to match the current modes and effects.
+#[cfg(not(target_os = "linux"))]
 pub fn refresh() {
     let Some(app) = app() else { return };
     let mons = monitors();
@@ -424,6 +510,13 @@ pub fn jump() -> Result<Value, String> {
         maps.push(json!({ "x": m.x, "y": m.y, "w": m.w, "h": m.h, "img": url }));
     }
     let at = input::cursor();
+    // Behind the map: the overlay there can't be see-through.
+    #[cfg(target_os = "linux")]
+    if let Some((i, m)) = cursor_mon() {
+        let img = capture::grab(&m)?;
+        let png = capture::png(&img)?;
+        with(|s| s.shots.insert(i, (img.width(), img.height(), png)));
+    }
     with(|s| {
         s.jump = maps;
         s.jump_at = at;
@@ -503,6 +596,8 @@ pub fn follow(on: bool) {
 /// Put the overlays back in front: another always-on-top window (a full
 /// screen video, say) may have opened over them.
 fn raise() {
+    #[cfg(target_os = "linux")]
+    crate::system::x11::marks_on_top();
     let Some(app) = app() else { return };
     for i in 0..monitors().len() {
         if let Some(w) = app.get_webview_window(&label(i)) {
@@ -662,7 +757,7 @@ fn watch() {
         let pos = input::cursor();
         let b = input::buttons();
 
-        if fx.follow && raised.elapsed() > Duration::from_secs(1) {
+        if (fx.follow || cfg!(target_os = "linux") && fx.cross) && raised.elapsed() > Duration::from_secs(1) {
             raised = Instant::now();
             raise();
         }
@@ -740,10 +835,20 @@ fn watch() {
         // the mouse costs nothing while they're just switched on.
         let pressed = fx.rings && (b.0 || b.1);
         if (fx.cross || fx.spot || fx.follow || pressed) && (pos != last || b != btn) {
+            #[cfg(target_os = "linux")]
+            crate::system::x11::marks_follow(pos);
+            #[cfg(not(target_os = "linux"))]
             emit_overlays("screen-kit:cursor", &pos);
         }
         if fx.rings && b != btn {
+            #[cfg(target_os = "linux")]
+            crate::system::x11::marks_click(pos, b.0, b.1);
+            #[cfg(not(target_os = "linux"))]
             emit_overlays("screen-kit:click", &json!({ "x": pos.0, "y": pos.1, "left": b.0, "right": b.1 }));
+        }
+        #[cfg(target_os = "linux")]
+        if fx.rings || fx.spot {
+            crate::system::x11::marks_step();
         }
         if pos != last {
             moved = now;

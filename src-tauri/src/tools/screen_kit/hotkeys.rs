@@ -48,14 +48,23 @@ impl Key {
         }
     }
 
-    /// None of these tools run on Linux yet, so their keys stay free there.
     fn available(self) -> bool {
-        cfg!(windows) || (cfg!(target_os = "macos") && self != Key::Crop)
+        #[cfg(target_os = "linux")]
+        if !crate::system::x11::can().screen {
+            return false;
+        }
+        cfg!(windows) || self != Key::Crop
     }
 }
 
 pub fn shortcut_text(app: &AppHandle, k: Key) -> String {
-    super::setting(app, k.setting()).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| k.default().to_string())
+    super::setting(app, k.setting()).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| unset(k).to_string())
+}
+
+/// On Linux people bind Super+Alt keys themselves (bspwm's own example does),
+/// so there a tool has none until it's given one.
+fn unset(k: Key) -> &'static str {
+    if cfg!(target_os = "linux") { "off" } else { k.default() }
 }
 
 /// Shortcuts that are on and parse, per tool.
