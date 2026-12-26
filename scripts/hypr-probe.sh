@@ -15,19 +15,24 @@ cd ~; Hyprland --version | head -2
 Hyprland > /tmp/hypr.log 2>&1 & sleep 8
 export HYPRLAND_INSTANCE_SIGNATURE=$(ls $XDG_RUNTIME_DIR/hypr | head -1) WAYLAND_DISPLAY=$(ls $XDG_RUNTIME_DIR | grep -E '^wayland-[0-9]+$' | head -1) DISPLAY=:0
 echo "sig $HYPRLAND_INSTANCE_SIGNATURE wl $WAYLAND_DISPLAY"; hyprctl monitors | head -4
-S=$(pacman -Ql hyprland | grep -oE "/.*\.lua$"); echo "$S"; grep -hnE "cursor|fullscreen" $S | head -40
+S=/usr/share/hypr/stubs/hl.meta.lua; grep -nE "no_blur|noblur|no_focus|no_shadow|window_rule|class HL.*(Window|Dsp|Rule|Match)|setprop|set_prop" $S | head -60; grep -nE "function hl\.|@field (focus|cursor|window|get_)" $S | head -120
 foot & sleep 2
 s() { grim /tmp/$1.png && magick /tmp/$1.png -quality 60 /host/shots/$1.jpg; }
 mv_() { hyprctl dispatch "hl.dsp.cursor.move({ x = $1, y = $2 })" | grep -v "^ok" || hyprctl cursorpos; }
 s 0-before
 /opt/squashfs-root/AppRun --background > /tmp/aru.out 2>&1 & sleep 12
 s 1-pill; cat ~/.local/share/dev.aru.app/aru.log; hyprctl clients | grep -E "class|title|at:|size|xwayland|floating" 
-mv_ 360 200; sleep .3; mv_ 360 40; sleep .2; mv_ 360 14; sleep .2; mv_ 361 12; sleep 3; s 2-open
-mv_ 900 500; sleep .3; mv_ 1200 800; sleep 3; s 3-closed
-/opt/squashfs-root/AppRun --command-bar; sleep 2; wtype -d 60 "12*7"; sleep 1.5; s 4-bar; wtype -k Return; sleep 1; echo "copied: $(timeout 2 wl-paste)"
-wtype -k Escape; sleep 1; wtype -d 60 "echo hello"; sleep 1; s 5-after
-wl-copy hyprcopy; sleep 2; sqlite3 ~/.local/share/dev.aru.app/aru.db "select text from clipboard"
-hyprctl dispatch "hl.dsp.window.fullscreen()"; sleep 3; s 6-fullscreen; hyprctl dispatch "hl.dsp.window.fullscreen()"; sleep 3; s 7-back
+A=/opt/squashfs-root/AppRun
+hyprctl setprop "title:^(Aru notch)$" no_blur 1; sleep 1; s 1b-noblur
+mv_ 700 200; sleep .3; mv_ 700 40; sleep .2; mv_ 700 14; sleep .2; mv_ 701 12; sleep 3; s 2-open
+mv_ 900 700; sleep .3; mv_ 1200 800; sleep 3; s 3-closed
+$A --command-bar; sleep 2; echo "--- active with the bar open"; hyprctl activewindow | grep -E "class|title"; hyprctl layers | head -5
+wtype -d 60 "ab"; sleep 1; s 4-bar
+for q in 'hl.dsp.focus({ window = "title:^(Aru notch)$" })' 'hl.dsp.window.focus({ window = "title:^(Aru notch)$" })'; do echo "> $q"; hyprctl dispatch "$q"; sleep .7; hyprctl activewindow | grep -E "class|title"; done
+wtype -d 60 "12*7"; sleep 1.5; s 5-focused; wtype -k Return; sleep 1; echo "copied: $(timeout 2 wl-paste)"
+hyprctl activewindow | grep -E "class"; wtype -d 60 "echo hello"; sleep 1; s 6-after
+echo "--- rule"; hyprctl eval 'hl.window_rule({ name = "aru", match = { title = "^(Aru notch)$" }, no_blur = true })'; hyprctl configerrors; pkill -f "aru --background"; sleep 2; $A --background >/dev/null 2>&1 & sleep 9; s 7-rule
+hyprctl keyword windowrule "no_blur on, match:title ^(Aru notch)$"
 tail -8 ~/.local/share/dev.aru.app/aru.log
 C
 su t -c "dbus-run-session bash /tmp/in.sh"; tail -30 /tmp/hypr.log
