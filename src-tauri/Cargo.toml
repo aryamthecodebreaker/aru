@@ -139,7 +139,7 @@ x11rb = { version = "0.13", features = ["randr", "res", "screensaver", "shape"] 
 global-hotkey = "0.7"
 # On Wayland (but GNOME's), the clipboard is asked for directly: XWayland's only
 # follows along while an X11 window has the keyboard.
-arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+arboard = { version = "3", default-features = false, features = ["wayland-data-control", "image-data"] }
 wl-clipboard-rs = "0.9"
 # Idle time and the window in front (system/wayland.rs).
 wayland-client = "0.31"

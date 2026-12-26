@@ -670,6 +670,14 @@ pub fn overlay_call(action: &str, args: &Value) -> Option<Result<Value, String>>
             set_mode(i, Mode::None);
             json!({ "ok": true })
         }),
+        // Not every WebKit on Linux lets a page copy a picture.
+        #[cfg(target_os = "linux")]
+        "copy-picture" => (|| {
+            let png = args.get("png").and_then(Value::as_str).ok_or("no picture")?;
+            let png = base64::engine::general_purpose::STANDARD.decode(png).map_err(|e| e.to_string())?;
+            let img = image::load_from_memory(&png).map_err(|e| e.to_string())?.to_rgba8();
+            crate::system::clipboard::native::write_picture(&img).map(|_| json!({ "ok": true }))
+        })(),
         "crop-make" => {
             let r = crop_make(num("x"), num("y"), num("w"), num("h"), args.get("title").and_then(Value::as_str).unwrap_or("Window").to_string());
             if let Ok(i) = idx() {
