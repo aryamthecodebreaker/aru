@@ -88,6 +88,16 @@ export function calc(src: string): number | null {
   const toks = tokenize(text);
   if (!toks || toks.length < 2) return null;
   if (!toks.some((t) => t.t === "op" || t.t === "name")) return null;
+  // Trig functions are the source of float noise (sin(pi) is 1.22e-16, not 0).
+  // Only their results are snapped, relative to the largest number the input
+  // mentions, so plain arithmetic such as 10000000000000 + 0.5 - 10000000000000
+  // and small literals such as 0.0000001*1 keep their exact values.
+  const hasTrig = toks.some((t) => t.t === "name" && ["sin", "cos", "tan"].includes(t.v));
+  let scale = 0;
+  for (const t of toks) {
+    if (t.t === "num") scale = Math.max(scale, Math.abs(t.v));
+    else if (t.t === "name" && t.v in CONSTS) scale = Math.max(scale, Math.abs(CONSTS[t.v]));
+  }
   let p = 0;
   const peek = () => toks[p];
   const isOp = (v: string) => peek()?.t === "op" && peek()!.v === v;
@@ -165,7 +175,7 @@ export function calc(src: string): number | null {
   try {
     const v = expr();
     if (p !== toks.length || !Number.isFinite(v)) return null;
-    return v;
+    return hasTrig && Math.abs(v) <= 1e-12 * scale ? 0 : v;
   } catch {
     return null;
   }

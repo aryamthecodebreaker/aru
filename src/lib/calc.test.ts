@@ -77,6 +77,14 @@ describe("calc", () => {
     expect(formatCalc(25000)).toBe("25,000");
     expect(formatCalc(1 / 3)).toBe("0.3333333333");
   });
+  it("snaps float noise from trig to zero but keeps real small numbers", () => {
+    expect(calc("sin(pi)")).toBe(0);
+    expect(calc("cos(pi/2)")).toBe(0);
+    expect(calc("tan(pi)")).toBe(0);
+    expect(formatCalc(calc("sin(pi)")!)).toBe("0");
+    expect(formatCalc(calc("0.0000001*1")!)).toBe("1.000000e-7");
+    expect(calc("10000000000000 + 0.5 - 10000000000000")).toBe(0.5);
+  });
   it("handles non-finite results and negative zero", () => {
     expect(formatCalc(NaN)).toBe("--");
     expect(formatCalc(Infinity)).toBe("--");
