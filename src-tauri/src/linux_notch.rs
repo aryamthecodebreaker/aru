@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 
 use gtk::gdk::WindowTypeHint;
 use gtk::prelude::*;
-use tauri::WebviewWindow;
+use tauri::{Manager, WebviewWindow};
 
 use crate::notch::{PILL_H, PILL_SLACK};
 use crate::system::{hyprland, linux as x11};
@@ -343,20 +343,59 @@ pub fn let_go_of_keyboard(w: &WebviewWindow) {
     });
 }
 
+/// When the desktop's scale changes, a window keeps its size in GTK's units,
+/// and WebKit goes on drawing at the old scale, into a corner of the window.
+/// A page one line shorter for a moment makes it draw anew.
+fn redraw_at_scale(view: &webkit2gtk::WebView) {
+    let view = view.clone();
+    // After the window itself has been placed for the new scale.
+    let nudge = move |by: i32| {
+        let a = view.allocation();
+        view.size_allocate(&gtk::Allocation::new(a.x(), a.y(), a.width(), (a.height() + by).max(1)));
+    };
+    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
+        nudge(-1);
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(100), move || nudge(1));
+    });
+}
+
+/// Stops this far apart have nothing to do with each other.
+const CALM: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// How often a page has stopped in a row, this time included. Counted anew
+/// after a calm while: Aru runs for weeks, and five stops in a month are no
+/// reason to leave a window blank.
+fn stops(before: u32, since_last: Option<std::time::Duration>) -> u32 {
+    if since_last.is_some_and(|t| t < CALM) { before + 1 } else { 1 }
+}
+
+/// WebKit draws nothing at all without a working OpenGL (EGL): its page stops
+/// each time it's loaded. Aru would run with no sign of itself, so say so.
+fn cannot_draw(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    let text = "Aru's notch stopped five times in a row. This nearly always means this system's graphics (OpenGL) aren't working.\n\nInstall or update the graphics driver (Mesa, or NVIDIA's), restart the computer, then open Aru again.";
+    app.dialog().message(text).title("Aru can't draw its notch").kind(MessageDialogKind::Warning).show(|_| {});
+}
+
 /// A page's process can be ended by the system (short of memory) or crash,
 /// which leaves its window blank for good. Load the page again, a few times.
 pub fn revive(w: &WebviewWindow) {
     let label = w.label().to_string();
+    let app = w.app_handle().clone();
     let _ = w.with_webview(move |v| {
         use webkit2gtk::WebViewExt;
+        v.inner().connect_scale_factor_notify(redraw_at_scale);
         let tries = std::cell::Cell::new(0);
+        let last = std::cell::Cell::new(None::<std::time::Instant>);
         v.inner().connect_web_process_terminated(move |view, why| {
-            tries.set(tries.get() + 1);
+            tries.set(stops(tries.get(), last.replace(Some(std::time::Instant::now())).map(|t| t.elapsed())));
             let again = tries.get() <= 5;
             crate::life::log(&format!("{label} window: its page stopped ({why:?}), {}", if again { "loading it again" } else { "leaving it" }));
             if again {
                 let view = view.clone();
                 gtk::glib::timeout_add_seconds_local_once(tries.get(), move || view.reload());
+            } else if label == crate::notch::LABEL {
+                cannot_draw(&app);
             }
         });
     });
@@ -365,6 +404,13 @@ pub fn revive(w: &WebviewWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_stops_close_together_leave_a_window_blank() {
+        let soon = Some(std::time::Duration::from_secs(5));
+        assert_eq!((stops(0, None), stops(1, soon), stops(5, soon)), (1, 2, 6));
+        assert_eq!(stops(5, Some(CALM)), 1);
+    }
 
     #[test]
     fn tiling_window_managers_leave_the_notch_alone() {

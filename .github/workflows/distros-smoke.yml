@@ -73,7 +73,7 @@ jobs:
       - name: Pictures
         if: always()
         run: |
-          sudo apt-get install -y -qq imagemagick >/dev/null
+          { sudo apt-get update -qq; sudo apt-get install -y -qq imagemagick; } >/dev/null
           for f in shots/*1-pill.png shots/openbox-2-open.png shots/sway-*.png; do
             [ -e "$f" ] || continue
             echo "=====BEGIN $(basename "$f" .png)"; convert "$f" -quality 60 jpg:- | base64 -w 1000; echo "=====END"

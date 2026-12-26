@@ -45,7 +45,8 @@ unset WAYLAND_DISPLAY DISPLAY GDK_BACKEND
 # Aru's processes that aren't pages or the AppImage around it.
 copies() { pgrep -xc aru; }
 fresh() { lab=$(mktemp -d); export HOME=$lab/home XDG_RUNTIME_DIR=$lab/run; unset XDG_CONFIG_HOME XDG_DATA_HOME DBUS_SESSION_BUS_ADDRESS; mkdir -p "$HOME/.config/sway" "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"; log=$HOME/.local/share/dev.aru.app/aru.log; }
-up() { for _ in $(seq 60); do grep -qs "started in" "$log" && return; sleep .5; done; fail "Aru didn't start $1"; tail -5 "$lab/out.log"; }
+# Without a notch there is no page that writes "started in".
+up() { for _ in $(seq 60); do grep -qsE "started in|there is no notch" "$log" && return; sleep .5; done; fail "Aru didn't start $1"; tail -5 "$lab/out.log"; }
 finish() { pkill -x aru; sleep 1; grep -hiE "panic|page stopped" "$log" "$lab/out.log" 2>/dev/null && fail "see the line above ($1)"; }
 
 echo "-- a plain X11 desktop"
@@ -65,11 +66,16 @@ sleep 58; grep -h "update check\|updater unavailable" "$log" && fail "Aru can't 
 finish "no D-Bus"; kill $x; sleep .5
 
 if ! command -v sway >/dev/null || ! command -v dbus-run-session >/dev/null; then echo "skip  Sway: not here"; [ $bad = 0 ] && echo "ok    $PRETTY_NAME"; exit $bad; fi
+# Arch gives Sway a permission that containers don't have, and it won't start
+# with it. A copy has none.
+sway=$(mktemp -d)/sway; cp "$(command -v sway)" "$sway"
 sway_with() { # what to add to its settings, and to Aru's environment
   fresh; export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland; unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
   { echo "output * resolution 1366x768 bg #336699 solid_color"; echo "$1"; echo "exec bash $lab/go"; } > "$HOME/.config/sway/config"
   echo "env | grep -E '^(DISPLAY|WAYLAND_DISPLAY|SWAYSOCK)=' > $lab/env; GDK_BACKEND=wayland '$exe' --background >$lab/out.log 2>&1" > "$lab/go"
-  dbus-run-session sway --unsupported-gpu >"$lab/sway.log" 2>&1 &
+  dbus-run-session "$sway" --unsupported-gpu >"$lab/sway.log" 2>&1 &
+  for _ in $(seq 20); do [ -e "$lab/env" ] && break; sleep .5; done
+  [ -e "$lab/env" ] || { fail "Sway itself doesn't start here"; tail -5 "$lab/sway.log"; exit 1; }
   up "on Sway"; sleep 3; set -a; . "$lab/env"; set +a
 }
 managed() { swaymsg -t get_tree | grep -q '"name": "Aru notch"'; }
