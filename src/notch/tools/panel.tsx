@@ -1,4 +1,4 @@
-import { ArrowLeft, Search } from "lucide-react";
+import { ArrowLeft, Search } from "../../ui/icons";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { toolScore } from "./search";
 import { Notice, Seg } from "../../ui/controls";

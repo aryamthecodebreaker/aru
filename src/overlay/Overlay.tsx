@@ -3,7 +3,7 @@
 // effects (click rings, crosshairs, spotlight, accent strip) and becomes
 // interactive for the ruler, zoom and draw, cursor jump, text grab (on Linux) and window crop.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Copy, Eraser, Minus, MoveUpRight, Pencil, Square, Type, Undo2, type LucideIcon } from "lucide-react";
+import { Copy, Eraser, Minus, MoveUpRight, Pencil, Square, Type, Undo2, type IconType } from "../ui/icons";
 import { api, errText, on } from "../lib/api";
 import { IS_LINUX, IS_MAC } from "../lib/platform";
 import { besidePointer, clamp, findEdges, nearScreen, rectOf, screenToImage, toGlobal, toLocal, viewOrigin, type Mon } from "./geometry";
@@ -371,7 +371,7 @@ function Ruler({ mon, mac }: { mon: Mon; mac: boolean }) {
 type Pt = { x: number; y: number };
 type Mark = { kind: "pen" | "line" | "rect" | "arrow" | "text"; color: string; size: number; pts: Pt[]; text?: string };
 type Shape = Exclude<Mark["kind"], "text">;
-const SHAPES: { id: Shape; label: string; icon: LucideIcon; keys: string }[] = [
+const SHAPES: { id: Shape; label: string; icon: IconType; keys: string }[] = [
   { id: "pen", label: "Pen", icon: Pencil, keys: "drag" },
   { id: "line", label: "Line", icon: Minus, keys: "Shift and drag" },
   { id: "rect", label: "Box", icon: Square, keys: "Ctrl and drag" },

@@ -1,6 +1,6 @@
-import { AppWindow, Archive, File, FileCode, FileSpreadsheet, FileText, Film, Folder, Image, Music, Presentation, type LucideIcon } from "lucide-react";
+import { AppWindow, Archive, File, FileCode, FileSpreadsheet, FileText, Film, Folder, Image, Music, Presentation, type IconType } from "../ui/icons";
 
-const KINDS: [LucideIcon, string[]][] = [
+const KINDS: [IconType, string[]][] = [
   [Image, ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "svg", "heic", "avif", "ico", "psd"]],
   [Film, ["mp4", "mov", "mkv", "webm", "avi", "m4v"]],
   [Music, ["mp3", "wav", "flac", "m4a", "aac", "ogg", "opus"]],
@@ -14,7 +14,7 @@ const KINDS: [LucideIcon, string[]][] = [
 const BY_EXT = new Map(KINDS.flatMap(([icon, exts]) => exts.map((e) => [e, icon] as const)));
 
 /** An icon for what a file is, from its name. */
-export function fileIcon(name: string, isDir = false): LucideIcon {
+export function fileIcon(name: string, isDir = false): IconType {
   if (isDir) return Folder;
   const dot = name.lastIndexOf(".");
   return (dot > 0 && BY_EXT.get(name.slice(dot + 1).toLowerCase())) || File;

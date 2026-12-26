@@ -2,7 +2,7 @@
 // file-templates, file-previews, registry-viewer, hosts-file, env-vars).
 // Owner: thread "Build file tools".
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { FilePlus, FolderPlus, PackageOpen, X, type LucideIcon } from "lucide-react";
+import { FilePlus, FolderPlus, PackageOpen, X, type IconType } from "../../../ui/icons";
 import { useEffect, type ReactNode } from "react";
 import { api, errText } from "../../../lib/api";
 import { dateText } from "../../../lib/intl";
@@ -102,7 +102,7 @@ export function PathPicker(props: PickerProps & { children?: ReactNode }) {
 }
 
 /** The empty state of a file tool: says what it does, and a click picks files. */
-export function PickArea({ icon: Icon, title, hint, ...props }: PickerProps & { icon: LucideIcon; title: string; hint: string }) {
+export function PickArea({ icon: Icon, title, hint, ...props }: PickerProps & { icon: IconType; title: string; hint: string }) {
   const pick = async () => {
     const more = await pickFiles({ multiple: !props.single });
     if (more.length) props.onChange(withPaths(props, more));

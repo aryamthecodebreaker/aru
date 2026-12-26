@@ -6,6 +6,7 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [0.3.38](docs/releases/v0.3.38.md)
 
+- **Pick Aru's font and icons.** Settings has a new Look section, with three more fonts and three more icon styles for the notch and the main window. Today's look stays unless you change it.
 - **A pinned board takes clicks again.** Once the mouse had left it, clicks fell through to the window below, so it couldn't be unpinned. On Linux it also shrank to the pill.
 - **Coding agents: every request shows up.** When an agent asked several things at once, only one appeared and the agent kept waiting. They now come one after the other.
 - **Connecting Claude Code never replaces settings Aru can't read**, and links and private files stay as they were.

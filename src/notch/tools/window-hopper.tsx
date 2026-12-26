@@ -1,4 +1,4 @@
-import { AppWindow, Search } from "lucide-react";
+import { AppWindow, Search } from "../../ui/icons";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { fuzzyAny } from "../../lib/fuzzy";

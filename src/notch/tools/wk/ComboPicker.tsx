@@ -1,5 +1,5 @@
 // A key-or-shortcut picker: press it, or pick it from the modifiers and the key list.
-import { Keyboard } from "lucide-react";
+import { Keyboard } from "../../../ui/icons";
 import { useState } from "react";
 import { IS_MAC } from "../../../lib/platform";
 import { comboFromEvent, comboName, DISABLED, KEY_CODES, keyName, type Combo } from "./keys";

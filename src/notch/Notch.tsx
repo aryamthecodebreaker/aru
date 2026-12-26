@@ -29,8 +29,8 @@ import {
   Volume1,
   Volume2,
   VolumeX,
-  type LucideIcon,
-} from "lucide-react";
+  type IconType,
+} from "../ui/icons";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api, errText, type Alert, type CommandStatus, type FontInfo, type Level, type Picked, type Timer, type UpdateStatus } from "../lib/api";
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, chimeOf, onRinging, ring, ringSecondsOf, stopRing, volumeOf } from "../lib/chime";
@@ -80,7 +80,7 @@ const sizeOf = (mode: Mode, beside: boolean) => (mode === "open" && beside ? { w
 // animation, and squashed the layout while it opened.
 const faceVars = (mode: Mode) => ({ "--face-w": `${SIZE[mode].w}px`, "--face-h": `${SIZE[mode].h}px` }) as CSSProperties;
 
-const ALERT_ICON: Record<string, LucideIcon> = {
+const ALERT_ICON: Record<string, IconType> = {
   media: Music,
   agent: SquareTerminal,
   "agent-ask": Hand,

@@ -1,5 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
-import { ArrowUp, Bot, Check, Inbox, LayoutGrid, Pin, Search, Timer } from "lucide-react";
+import { ArrowUp, Bot, Check, Inbox, LayoutGrid, Pin, Search, Timer } from "../ui/icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { useEvent, useSettings } from "../lib/hooks";

@@ -38,8 +38,8 @@ import {
   VenetianMask,
   Volume2,
   Zap,
-  type LucideIcon,
-} from "lucide-react";
+  type IconType,
+} from "../ui/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { agentLabel, api, errText, type ChromeProfile, type Clip, type LauncherApp, type Note, type ScreensInfo } from "../lib/api";
 import { INCOGNITO, openInChrome } from "./chrome";
@@ -71,7 +71,7 @@ export type CommandItem = {
   sub?: string;
   /** What it is, on the right: "App", "Panel", "Copy"... */
   kind: string;
-  icon: LucideIcon | { img: string | null };
+  icon: IconType | { img: string | null };
   score: number;
   /** How well the typed text fits (lib/fuzzy), for items found by their name. */
   match?: number;
@@ -535,7 +535,7 @@ export function CommandBar(props: {
     };
   }
 
-  function actions(): { id: string; title: string; words: string[]; icon: LucideIcon; run: () => unknown }[] {
+  function actions(): { id: string; title: string; words: string[]; icon: IconType; run: () => unknown }[] {
     const go = (view: string) => () => void api.openMain(view).then(() => done(), fail);
     const quiet = (p: Promise<unknown>, title: string, body = "") => void p.then(() => done(title, body)).catch((e) => fail(e));
     return [

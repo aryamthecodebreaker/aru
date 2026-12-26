@@ -1,4 +1,4 @@
-import { FolderOpen, Plus, RotateCcw, Save, Search, Server, ShieldBan, Trash2 } from "lucide-react";
+import { FolderOpen, Plus, RotateCcw, Save, Search, Server, ShieldBan, Trash2 } from "../../ui/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { OS } from "../../lib/platform";

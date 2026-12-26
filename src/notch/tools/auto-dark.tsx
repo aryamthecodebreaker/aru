@@ -1,4 +1,4 @@
-import { Moon, Sun, SunMoon } from "lucide-react";
+import { Moon, Sun, SunMoon } from "../../ui/icons";
 import { useEffect, useState } from "react";
 import { api, errText } from "../../lib/api";
 import { lightParts, nextSwitch } from "../../lib/daynight";

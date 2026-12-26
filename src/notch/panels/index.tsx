@@ -28,8 +28,8 @@ import {
   Timer,
   Volume2,
   Wrench,
-  type LucideIcon,
-} from "lucide-react";
+  type IconType,
+} from "../../ui/icons";
 import type { FC } from "react";
 import { AgentsPanel } from "./agents";
 import { AiPanel } from "./ai";
@@ -55,7 +55,7 @@ export type PanelDef = {
   title: string;
   /** For the small tiles in Apps and More, when the title is too long. */
   short?: string;
-  icon: LucideIcon;
+  icon: IconType;
   Comp: FC<PanelProps>;
   /** Guide words for the header: the span the panel is showing. Left out when
    *  the title already says it all. */

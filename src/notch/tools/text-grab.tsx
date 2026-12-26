@@ -1,4 +1,4 @@
-import { Copy, ScanText, Trash2, WrapText } from "lucide-react";
+import { Copy, ScanText, Trash2, WrapText } from "../../ui/icons";
 import { useState } from "react";
 import { api, errText } from "../../lib/api";
 import { relative } from "../../lib/format";

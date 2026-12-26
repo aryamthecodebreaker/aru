@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Copy, History, Layers, Plus, Search, Trash2, Undo2, Variable, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, History, Layers, Plus, Search, Trash2, Undo2, Variable, X } from "../../ui/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { useJsonSetting } from "../../lib/hooks";

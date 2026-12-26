@@ -1,4 +1,4 @@
-import { Camera, Layers, Play, RefreshCw, Trash2, X } from "lucide-react";
+import { Camera, Layers, Play, RefreshCw, Trash2, X } from "../../ui/icons";
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { useJsonSetting } from "../../lib/hooks";

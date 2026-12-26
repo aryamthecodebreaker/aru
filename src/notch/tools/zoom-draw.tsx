@@ -1,4 +1,4 @@
-import { ZoomIn } from "lucide-react";
+import { ZoomIn } from "../../ui/icons";
 import { IS_MAC } from "../../lib/platform";
 import { act, Keys, StartCard, useStatus, type KeyStatus } from "./screen-kit";
 import type { ToolCtx, ToolDef } from "./types";

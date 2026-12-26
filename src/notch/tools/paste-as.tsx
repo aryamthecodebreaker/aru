@@ -1,4 +1,4 @@
-import { ClipboardType } from "lucide-react";
+import { ClipboardType } from "../../ui/icons";
 import { useEffect, useState } from "react";
 import { api, errText } from "../../lib/api";
 import { PASTE_AS, type PasteAs as PasteAsKind } from "../../lib/pasteas";

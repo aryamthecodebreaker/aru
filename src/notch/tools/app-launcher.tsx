@@ -1,4 +1,4 @@
-import { Rocket } from "lucide-react";
+import { Rocket } from "../../ui/icons";
 import { api } from "../../lib/api";
 import { prettyKey } from "./screen-kit";
 import type { ToolDef } from "./types";

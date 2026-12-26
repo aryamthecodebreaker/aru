@@ -1,4 +1,4 @@
-import { Scaling } from "lucide-react";
+import { Scaling } from "../../ui/icons";
 import type { ToolDef } from "./types";
 
 // Already in Aru before the Tools panel: this tile opens it.

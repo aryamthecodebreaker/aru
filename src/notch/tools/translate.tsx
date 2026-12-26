@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ClipboardPaste, ExternalLink, Languages } from "lucide-react";
+import { ClipboardPaste, ExternalLink, Languages } from "../../ui/icons";
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { useSettings } from "../../lib/hooks";

@@ -1,5 +1,5 @@
 import { plural } from "../../lib/format";
-import { ArrowRight, Replace, Undo2, X } from "lucide-react";
+import { ArrowRight, Replace, Undo2, X } from "../../ui/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Notice, Seg, Spinner, Switch } from "../../ui/controls";
 import { useJsonSetting } from "../../lib/hooks";

@@ -1,4 +1,4 @@
-import { Pin } from "lucide-react";
+import { Pin } from "../../ui/icons";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { Spinner } from "../../ui/controls";
@@ -39,7 +39,7 @@ function PinOnTop({ fail }: ToolCtx) {
         {inOrder(wins ?? []).map((w) => (
           <li key={w.handle}>
             <button className={`pin-row ${w.pinned ? "on" : ""}`} aria-pressed={w.pinned} onClick={() => toggle(w)}>
-              <Pin aria-hidden />
+              <Pin solid={w.pinned} aria-hidden />
               <span className="grow pin-text">
                 <span className="truncate">{w.title}</span>
                 <span className="faint truncate">{appName(w.app)}</span>

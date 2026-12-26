@@ -1,4 +1,4 @@
-import { Archive, File, FileText, Folder, Image } from "lucide-react";
+import { Archive, File, FileText, Folder, Image } from "../ui/icons";
 import { expect, it } from "vitest";
 import { fileIcon } from "./fileicon";
 

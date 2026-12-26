@@ -13,8 +13,8 @@ import {
   Snowflake,
   Sun,
   X,
-  type LucideIcon,
-} from "lucide-react";
+  type IconType,
+} from "../../ui/icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   api,
@@ -844,7 +844,7 @@ export function DownloadsPanel() {
 
 // ------------------------------------------------------------------ weather
 
-export function weatherIcon(code: number, day = true): LucideIcon {
+export function weatherIcon(code: number, day = true): IconType {
   if (code === 0 || code === 1) return day ? Sun : Moon;
   if (code === 2) return CloudSun;
   if (code === 3) return Cloud;

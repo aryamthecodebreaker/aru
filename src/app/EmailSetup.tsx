@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check } from "../ui/icons";
 import { useEffect, useRef, useState } from "react";
 import { createStore } from "../lib/store";
 import { Led } from "../ui/Led";

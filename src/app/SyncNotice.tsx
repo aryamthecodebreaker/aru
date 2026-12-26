@@ -1,4 +1,4 @@
-import { RefreshCw } from "lucide-react";
+import { RefreshCw } from "../ui/icons";
 import { useState } from "react";
 import { api, errText } from "../lib/api";
 import { friendlyGoogleSignInError, friendlySyncError, needsSignIn } from "../lib/syncerror";
