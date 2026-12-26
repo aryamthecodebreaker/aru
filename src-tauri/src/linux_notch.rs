@@ -91,6 +91,7 @@ fn appear_as(gw: &gtk::ApplicationWindow, kind: WindowTypeHint) {
         gdk.set_type_hint(kind);
     }
     gw.show();
+    hyprland::forget_pointer();
 }
 
 /// Under X11's rules a window like this only gets keys by grabbing them,

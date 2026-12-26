@@ -1417,6 +1417,8 @@ pub fn start_hover_loop(app: AppHandle) {
                 let Some(w) = app.get_webview_window(LABEL) else { return };
                 if !on_show(&w) {
                     far = true;
+                    #[cfg(target_os = "linux")]
+                    crate::system::hyprland::forget_pointer();
                     // A pending open/close must not age while the notch is hidden:
                     // showing it again would otherwise look like a stuck page.
                     if let Ok(mut wait) = st.ack_wait.lock() {
@@ -1564,6 +1566,11 @@ pub fn start_hover_loop(app: AppHandle) {
                     if last_pass != Some(look) {
                         last_pass = Some(look);
                         pass_through(&app, &w);
+                    }
+                    if crate::system::hyprland::here() {
+                        let z = zoom_of(&app) * scale;
+                        let over = look.0.contains((cur.x - pos.x as f64) / z, (cur.y - pos.y as f64) / z, 6.0);
+                        crate::system::hyprland::take_pointer(over || crate::linux_notch::holds_keys() || st.command.load(Ordering::SeqCst));
                     }
                 }
                 // The command bar keeps the board open and clickable until

@@ -270,7 +270,7 @@ pub fn composited() -> bool {
 
 /// The pointer on the whole desktop. On Wayland it's only known while it's
 /// over an X11 window; anywhere else the X server repeats the last spot it
-/// saw, so that reads as `Pointer::Elsewhere`.
+/// saw, so that reads as `Pointer::Elsewhere`. Hyprland says it itself.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pointer {
     At(i32, i32),
@@ -278,10 +278,24 @@ pub enum Pointer {
 }
 
 pub fn pointer() -> Option<Pointer> {
+    if super::hyprland::here() {
+        return super::hyprland::pointer(screen).map(|(x, y)| Pointer::At(x, y));
+    }
     let wayland = wayland_session();
     with_x(|conn, root| {
         let r = conn.query_pointer(root).ok()?.reply().ok()?;
         Some(if wayland && r.child == 0 { Pointer::Elsewhere } else { Pointer::At(r.root_x.into(), r.root_y.into()) })
+    })
+}
+
+/// Where a screen is on the desktop, by the name of its socket (`DP-1`).
+fn screen(name: &str) -> Option<[f64; 4]> {
+    use x11rb::protocol::randr::ConnectionExt;
+    with_x(|conn, root| {
+        let list = conn.randr_get_monitors(root, true).ok()?.reply().ok()?.monitors;
+        let name = atom(conn, name)?;
+        let m = list.iter().find(|m| m.name == name)?;
+        Some([m.x.into(), m.y.into(), m.width.into(), m.height.into()])
     })
 }
 
