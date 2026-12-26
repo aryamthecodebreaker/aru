@@ -4,26 +4,17 @@ pacman -Syu --noconfirm --needed hyprland xorg-xwayland mesa seatd grim foot wty
 mkdir -p /host/shots; chmod +x /host/Aru.AppImage; cd /opt && /host/Aru.AppImage --appimage-extract >/dev/null; chmod -R a+rX /opt/squashfs-root
 useradd -m -G video,input,seat t; mkdir -p /run/user/1000 /run/dbus; chown t /run/user/1000; chmod 700 /run/user/1000
 dbus-daemon --system --fork 2>/dev/null; seatd -u t & sleep 1; chmod a+rw /dev/dri/* /dev/uinput
-mkdir -p /home/t/.config/hypr; cat > /home/t/.config/hypr/hyprland.conf <<'C'
-monitor=,1440x900@60,0x0,1
-exec-once = foot
-decoration { 
-  blur { 
-    enabled = true 
-  } 
-}
-animations { 
-  enabled = true 
-}
-C
+mkdir -p /home/t/.config; chown -R t:t /home/t
 cat > /tmp/in.sh <<'C'
 export XDG_RUNTIME_DIR=/run/user/1000 LIBSEAT_BACKEND=seatd XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_TYPE=wayland AQ_DRM_DEVICES=$(ls /dev/dri/card* | tail -1) LIBGL_ALWAYS_SOFTWARE=1
 cd ~; Hyprland --version | head -2
 Hyprland > /tmp/hypr.log 2>&1 & sleep 8
 export HYPRLAND_INSTANCE_SIGNATURE=$(ls $XDG_RUNTIME_DIR/hypr | head -1) WAYLAND_DISPLAY=$(ls $XDG_RUNTIME_DIR | grep -E '^wayland-[0-9]+$' | head -1) DISPLAY=:0
 echo "sig $HYPRLAND_INSTANCE_SIGNATURE wl $WAYLAND_DISPLAY"; hyprctl monitors | head -4
+grep -v "^ *--" ~/.config/hypr/hyprland.lua | grep . | head -150; hyprctl --help | head -60
+foot & sleep 2
 s() { grim /tmp/$1.png && magick /tmp/$1.png -quality 60 /host/shots/$1.jpg; }
-mv_() { hyprctl dispatch movecursor $1 $2 >/dev/null; }
+mv_() { hyprctl dispatch movecursor $1 $2 | grep -v '^ok' || hyprctl cursorpos; }
 s 0-before
 /opt/squashfs-root/AppRun --background > /tmp/aru.out 2>&1 & sleep 12
 s 1-pill; cat ~/.local/share/dev.aru.app/aru.log; hyprctl clients | grep -E "class|title|at:|size|xwayland|floating" 
