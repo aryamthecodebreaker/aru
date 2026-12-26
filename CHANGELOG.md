@@ -19,6 +19,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Linux: no holes in Aru's window** where the notch's board was, on desktops without a compositor.
 - **Linux: an AppImage in a folder Aru can't write to** offers the download page instead of an update that fails each time.
 - **"Check for updates" works on shared networks**, where GitHub answers only so many questions an hour.
+- **Linux: Stay on top of full screen.** Switch it on from Home or in Settings and the small notch stays in sight over videos, games and presentations; click it to open. On X11 desktops, except MATE.
 
 ## [0.3.37](docs/releases/v0.3.37.md)
 

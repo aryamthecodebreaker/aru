@@ -378,6 +378,17 @@ pub fn focus(win: u32) {
     });
 }
 
+/// Call a window an urgent notification. KDE keeps ordinary ones under
+/// full-screen apps and has its own name for these.
+pub fn urgent(win: u32) {
+    with_x(|conn, _| {
+        use x11rb::protocol::xproto::PropMode;
+        use x11rb::wrapper::ConnectionExt as _;
+        let kinds = [atom(conn, "_KDE_NET_WM_WINDOW_TYPE_CRITICAL_NOTIFICATION")?, atom(conn, "_NET_WM_WINDOW_TYPE_NOTIFICATION")?];
+        conn.change_property32(PropMode::REPLACE, win, atom(conn, "_NET_WM_WINDOW_TYPE")?, AtomEnum::ATOM, &kinds).ok()?.check().ok()
+    });
+}
+
 pub fn raise(win: u32) {
     with_x(|conn, _| {
         use x11rb::protocol::xproto::{ConfigureWindowAux, StackMode};
@@ -476,8 +487,10 @@ pub fn fullscreen_on(screen: (i32, i32, i32, i32)) -> bool {
         }
         let g = conn.get_geometry(win).ok()?.reply().ok()?;
         let at = conn.translate_coordinates(win, root, 0, 0).ok()?.reply().ok()?;
+        // Its border, which some (xterm on i3) keep in full screen, counts too.
+        let edge = i32::from(g.border_width);
         let (l, t) = (i32::from(at.dst_x), i32::from(at.dst_y));
-        Some(crate::notch::covers((l, t, l + i32::from(g.width), t + i32::from(g.height)), screen))
+        Some(crate::notch::covers((l - edge, t - edge, l + i32::from(g.width) + edge, t + i32::from(g.height) + edge), screen))
     })
     .unwrap_or(false)
 }

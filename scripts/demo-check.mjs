@@ -1277,8 +1277,8 @@ await scenario("N01-news-opt-in", "w=notch&fresh", async (page) => {
 });
 
 // "Stay on top of full screen": the pill tucks away until it's switched on on
-// Home. Windows only, so a Mac doesn't offer it.
-await check("over-fullscreen", async (page) => {
+// Home. A Mac shows it over full screen anyway, so doesn't offer it.
+for (const os of ["windows", "linux"]) await check(`over-fullscreen-${os}`, async (page) => {
   const away = () => page.locator(".hang.away").count();
   const full = async (on) => {
     await page.evaluate((x) => window.__aruEmit("notch:fullscreen", x), on);
@@ -1296,7 +1296,7 @@ await check("over-fullscreen", async (page) => {
   await page.waitForTimeout(600);
   await full(true);
   return (await away()) ? "the pill should stay once switched on" : "";
-}, "w=notch", undefined, SYSTEMS.windows);
+}, "w=notch", undefined, SYSTEMS[os]);
 await check("over-fullscreen-mac", async (page) => {
   await openBoard(page);
   return (await page.getByRole("switch", { name: "Stay on top of full screen" }).count()) ? "a Mac shouldn't offer it" : "";

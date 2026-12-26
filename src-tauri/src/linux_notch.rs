@@ -140,6 +140,53 @@ pub fn under_top_bar() -> bool {
     })
 }
 
+/// The notch is standing over a full-screen app. (On GNOME it stays at the
+/// height of the bar, now hidden: only docks may go higher.)
+static OVER: AtomicBool = AtomicBool::new(false);
+
+/// Where "Stay on top of full screen" has been seen to work. MATE keeps even
+/// urgent notifications under the full-screen app in use, and Wayland desktops
+/// don't all tell when there is one.
+pub fn can_stay_over() -> bool {
+    static CAN: OnceLock<bool> = OnceLock::new();
+    *CAN.get_or_init(|| !x11::wayland_session() && !x11::window_manager().is_some_and(|wm| wm.contains("Marco")))
+}
+
+/// Desktops put docks under a full-screen app and urgent notifications over
+/// it, so there the notch becomes one while it stands over such an app.
+/// Called once a second; it steps down only when told twice, as closing the
+/// board leaves no app in front for a moment. A window the desktop doesn't
+/// manage is above everything already.
+pub fn stand_over(w: &WebviewWindow, on: bool) {
+    static NOT_ASKED: AtomicU32 = AtomicU32::new(0);
+    if on_its_own() || !can_stay_over() {
+        return;
+    }
+    let not_asked = if on { 0 } else { NOT_ASKED.load(Ordering::Relaxed).saturating_add(1) };
+    NOT_ASKED.store(not_asked, Ordering::Relaxed);
+    if OVER.load(Ordering::Relaxed) == on || not_asked == 1 {
+        return;
+    }
+    OVER.store(on, Ordering::Relaxed);
+    let w = w.clone();
+    let _ = w.clone().run_on_main_thread(move || {
+        let Ok(gw) = w.gtk_window() else { return };
+        // Desktops only look at a window's kind when it appears.
+        gw.hide();
+        if let Some(gdk) = gw.window() {
+            gdk.set_type_hint(if on { WindowTypeHint::Notification } else { WindowTypeHint::Dock });
+            gw.display().sync();
+        }
+        if let Some(x) = xid().filter(|_| on) {
+            x11::urgent(x);
+        }
+        // The app keeps the keyboard.
+        gw.set_focus_on_map(false);
+        gw.show();
+        gw.set_focus_on_map(true);
+    });
+}
+
 /// The desktop's text size in hundredths of a dot per inch: 9600 is usual.
 static TEXT_DPI: AtomicU32 = AtomicU32::new(9600);
 
