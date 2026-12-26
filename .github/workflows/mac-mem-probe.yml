@@ -8,14 +8,20 @@ permissions:
   contents: read
 jobs:
   mem:
-    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-15] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-26] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 50
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci && npx tauri build --bundles app
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release download --repo ${{ github.repository }} --pattern '*_universal.dmg' --output /tmp/aru.dmg
-          hdiutil attach -nobrowse -mountpoint /tmp/d /tmp/aru.dmg; cp -R /tmp/d/Aru.app /Applications/
+          cp -R src-tauri/target/release/bundle/macos/Aru.app /Applications/
           cat > /tmp/key.py <<'P'
           import ctypes, ctypes.util, sys, time
           cg = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreGraphics"))
@@ -31,4 +37,4 @@ jobs:
           for i in 1 2 3; do python3 /tmp/key.py 49 80000; sleep 2; for k in 1 0 3; do python3 /tmp/key.py $k 0; done; sleep 4; m "command bar $i"; python3 /tmp/key.py 53 0; sleep .5; python3 /tmp/key.py 53 0; sleep 2; done
           P=$(pgrep -x aru); sudo vmmap --summary $P | sed -n '/REGION TYPE/,$p' | sort -k4 -h | tail -45
           sudo heap $P -s 2>/dev/null | head -40
-          sleep 60; m "a minute later"; m "again"
+          sleep 60; m "a minute later"; P=$(pgrep -x aru); screencapture -x /tmp/a.png; python3 /tmp/key.py 49 80000; sleep 2; for k in 1 0 3; do python3 /tmp/key.py $k 0; done; sleep 2; screencapture -x /tmp/a.png; sips -s format jpeg --resampleWidth 1100 /tmp/a.png --out /tmp/a.jpg >/dev/null; echo "=====BEGIN icons"; base64 -i /tmp/a.jpg | fold -w 1000; echo "=====END"

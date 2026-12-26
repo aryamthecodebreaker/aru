@@ -205,30 +205,19 @@ pub fn activate_pid(pid: i32) {
     });
 }
 
-/// Finder's icon for a file or app, as PNG bytes `px` wide. The icon holds
-/// several sizes; the smallest one at least `px` wide is used.
+/// Finder's icon for a file or app, as PNG bytes `px` wide. Only that size is
+/// drawn: an icon holds every size up to 1024 px, and unpacking them all took
+/// tens of MB an app, which macOS 26 left with Aru (500 MB after one search).
 pub fn icon_png(path: &str, px: u32) -> Option<Vec<u8>> {
-    use objc2::runtime::AnyObject;
+    use objc2::AnyThread;
     use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
-    use objc2_foundation::NSDictionary;
+    use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize};
     let png = autoreleasepool(|_| {
         let img = NSWorkspace::sharedWorkspace().iconForFile(&objc2_foundation::NSString::from_str(path));
-        let tiff = img.TIFFRepresentation()?;
-        let reps = NSBitmapImageRep::imageRepsWithData(&tiff);
-        let mut best: Option<(isize, objc2::rc::Retained<NSBitmapImageRep>)> = None;
-        for rep in reps.iter() {
-            let any: &AnyObject = rep.as_ref();
-            let Some(bmp) = any.downcast_ref::<NSBitmapImageRep>() else { continue };
-            let w = bmp.pixelsWide();
-            let better = match &best {
-                None => true,
-                Some((bw, _)) => (w >= px as isize && (*bw < px as isize || w < *bw)) || (*bw < px as isize && w > *bw),
-            };
-            if better {
-                best = Some((w, objc2::rc::Retained::from(bmp)));
-            }
-        }
-        let (_, bmp) = best?;
+        let mut size = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(px.into(), px.into()));
+        // SAFETY: `size` outlives the call, and no hints are given.
+        let drawn = unsafe { img.CGImageForProposedRect_context_hints(&mut size, None, None) }?;
+        let bmp = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &drawn);
         let data = unsafe { bmp.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }?;
         Some(data.to_vec())
     })?;
@@ -433,12 +422,15 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn apps_have_names_in_other_languages() {
+    fn apps_have_icons_and_names_in_other_languages() {
         let calendar = Path::new("/System/Applications/Calendar.app");
         assert_eq!(name_in(calendar, "de-DE").as_deref(), Some("Kalender"));
         assert_eq!(name_in(Path::new("/System/Applications/System Settings.app"), "de").as_deref(), Some("Systemeinstellungen"));
         assert!(name_in(calendar, "zh-Hans-CN").is_some_and(|n| !n.is_ascii()));
         assert_eq!(name_in(calendar, "xx"), None);
+        let icon = icon_png("/System/Applications/Calendar.app", 64).and_then(|p| image::load_from_memory(&p).ok()).expect("an icon").to_rgba8();
+        assert_eq!(icon.dimensions(), (64, 64));
+        assert!(icon.get_pixel(32, 32)[3] > 200 && icon.get_pixel(0, 0)[3] < 50, "the icon isn't drawn");
         assert_eq!(name_in(Path::new("/nope.app"), "de"), None);
     }
 }

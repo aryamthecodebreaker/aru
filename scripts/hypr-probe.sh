@@ -1,6 +1,6 @@
 #!/bin/bash
 # Temporary: see .github/workflows/hypr-probe.yml
-pacman -Syu --noconfirm --needed hyprland xorg-xwayland mesa seatd webkit2gtk-4.1 libayatana-appindicator libxdo grim foot wtype dbus xdotool wl-clipboard sqlite imagemagick ttf-dejavu gtk3 >/tmp/pac.log 2>&1 || tail -5 /tmp/pac.log
+pacman -Syu --noconfirm --needed hyprland xorg-xwayland mesa seatd webkit2gtk-4.1 libayatana-appindicator grim foot wtype dbus xdotool wl-clipboard sqlite imagemagick ttf-dejavu gtk3 >/tmp/pac.log 2>&1 || tail -5 /tmp/pac.log
 mkdir -p /host/shots; chmod 777 /host/shots; chmod +x /host/Aru.AppImage; cd /opt && /host/Aru.AppImage --appimage-extract >/dev/null; cp /host/aru /opt/squashfs-root/usr/bin/aru; chmod -R a+rX /opt/squashfs-root
 useradd -m -G video,input,seat t; mkdir -p /run/user/1000 /run/dbus; chown t /run/user/1000; chmod 700 /run/user/1000
 dbus-daemon --system --fork 2>/dev/null; seatd -u t & sleep 1; chmod a+rw /dev/dri/* /dev/uinput

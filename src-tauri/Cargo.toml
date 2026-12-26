@@ -120,7 +120,7 @@ keyring = { version = "3", features = ["windows-native", "sync-secret-service", 
 libc = "0.2"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSEnumerator", "NSObject", "NSData", "NSGeometry"] }
-objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSWorkspace", "NSRunningApplication", "NSWindow", "NSResponder", "NSScreen", "NSApplication", "NSGraphics", "NSColor", "NSColorSampler", "NSColorSpace", "NSImage", "NSBitmapImageRep", "NSImageRep", "block2"] }
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSWorkspace", "NSRunningApplication", "NSWindow", "NSResponder", "NSScreen", "NSApplication", "NSGraphics", "NSColor", "NSColorSampler", "NSColorSpace", "NSImage", "NSBitmapImageRep", "NSImageRep", "NSGraphicsContext", "objc2-core-graphics", "block2"] }
 block2 = "0.6"
 global-hotkey = "0.7"
 # The login Keychain, without its password prompt where that matters (secrets.rs).
