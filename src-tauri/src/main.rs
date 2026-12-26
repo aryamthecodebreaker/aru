@@ -90,8 +90,11 @@ fn main() {
 /// so in the see-through notch every step of an animation stays on screen
 /// (0.3.3 to 0.3.31). Its third way, handing pictures over through ordinary
 /// memory, has neither problem, but Aru ends at once without the OpenGL ES
-/// library that nearly every desktop comes with. All can be overridden from
-/// outside.
+/// library that nearly every desktop comes with.
+///
+/// Guides for NVIDIA cards tell people to turn DMA-BUF or compositing off for
+/// every app. The third way has no need of that, so Aru drops those settings
+/// for itself: with either, a second board shows behind the one that opens.
 ///
 /// That third way also paints each picture through OpenGL, which without a
 /// graphics card kept about 200 MB more memory for a window this small.
@@ -128,6 +131,8 @@ fn linux_env() {
     // SAFETY: loads a system library that WebKit is about to load anyway.
     let there = |lib: &std::ffi::CStr| unsafe { !libc::dlopen(lib.as_ptr(), libc::RTLD_LAZY).is_null() };
     if there(c"libEGL.so.1") && there(c"libGLESv2.so.2") {
+        std::env::remove_var("WEBKIT_DISABLE_DMABUF_RENDERER");
+        std::env::remove_var("WEBKIT_DISABLE_COMPOSITING_MODE");
         set("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
         set("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1");
     } else {
