@@ -86,13 +86,13 @@ pub fn name_in(app: &std::path::Path, lang: &str) -> Option<String> {
     let spellings = spellings(lang);
     autoreleasepool(|_| {
         // SAFETY: Foundation's own reader of property lists, asked only for
-        // values that are checked to be what is expected. Nil answers nil.
+        // values that are checked to be there and to be what is expected.
         let read = |p: &std::path::Path| -> *mut AnyObject {
             let path = NSString::from_str(&p.to_string_lossy());
             unsafe { objc2::msg_send![objc2::class!(NSDictionary), dictionaryWithContentsOfFile: &*path] }
         };
         let get = |from: *mut AnyObject, key: &str| -> *mut AnyObject {
-            let is_dict: bool = unsafe { objc2::msg_send![from, isKindOfClass: objc2::class!(NSDictionary)] };
+            let is_dict = !from.is_null() && unsafe { objc2::msg_send![from, isKindOfClass: objc2::class!(NSDictionary)] };
             if !is_dict {
                 return std::ptr::null_mut();
             }
