@@ -1,0 +1,81 @@
+# Uses Aru on many Linux systems, each in a container of its own: see
+# scripts/verify/distro.sh. A system that isn't here shares its base with one
+# that is (Pop!_OS and Zorin OS with Ubuntu, EndeavourOS and SteamOS with Arch).
+name: Linux systems smoke test
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src-tauri/src/main.rs"
+      - "src-tauri/src/only_one.rs"
+      - "src-tauri/tauri.linux.conf.json"
+      - "scripts/verify/distro.sh"
+      - ".github/workflows/distros-smoke.yml"
+concurrency:
+  group: distros-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build for ${{ matrix.arch }}
+    # The same system the releases are built on.
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runs-on: ubuntu-22.04, bundles: "appimage,deb" }
+          # Not released yet. The AppImage's list of files names Intel folders.
+          - { arch: arm, runs-on: ubuntu-22.04-arm, bundles: deb }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-alsa gstreamer1.0-pulseaudio ibus-gtk3 fcitx5-frontend-gtk3 file
+          npm ci
+          npx tauri build --bundles ${{ matrix.bundles }}
+          mkdir out; cp src-tauri/target/release/bundle/*/*.{AppImage,deb} out/ 2>/dev/null || true; ls -l out; test -n "$(ls out)"
+      - uses: actions/upload-artifact@v7
+        with: { name: "aru-${{ matrix.arch }}", path: out, retention-days: 3 }
+  use:
+    name: ${{ matrix.on }} (${{ matrix.kind }}, ${{ matrix.arch }})
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.arch == 'arm' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64]
+        kind: [AppImage]
+        on: ["ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "debian:12", "debian:13", "linuxmintd/mint22-amd64", "ghcr.io/elementary/docker:stable", "fedora:43", "archlinux:latest", "manjarolinux/base", "cachyos/cachyos", "opensuse/tumbleweed", "ghcr.io/void-linux/void-glibc-full", "gentoo/stage3"]
+        include:
+          - { arch: x64, kind: deb, on: "ubuntu:24.04" }
+          - { arch: x64, kind: deb, on: "debian:13" }
+          - { arch: x64, kind: deb, on: "linuxmintd/mint22-amd64" }
+          - { arch: arm, kind: deb, on: "ubuntu:24.04" }
+          - { arch: arm, kind: deb, on: "debian:13" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: "aru-${{ matrix.arch }}", path: aru }
+      - name: Use Aru there
+        run: |
+          mkdir -p shots; chmod +x aru/*
+          docker run --rm --shm-size 1g -v "$PWD:/src:ro" -v "$PWD/shots:/shots" ${{ matrix.on }} sh -c \
+            'command -v bash >/dev/null || { xbps-install -Syu xbps; xbps-install -Sy bash; } >/dev/null; exec bash /src/scripts/verify/distro.sh "$0" /shots' "/src/$(ls aru/*.${{ matrix.kind }})"
+      - name: Pictures
+        if: always()
+        run: |
+          { sudo apt-get update -qq; sudo apt-get install -y -qq imagemagick; } >/dev/null
+          for f in shots/*1-pill.png shots/openbox-2-open.png shots/sway-*.png; do
+            [ -e "$f" ] || continue
+            echo "=====BEGIN $(basename "$f" .png)"; convert "$f" -quality 60 jpg:- | base64 -w 1000; echo "=====END"
+          done
