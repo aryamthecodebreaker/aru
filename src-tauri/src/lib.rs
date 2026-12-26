@@ -452,6 +452,14 @@ fn no_room_for_the_notch(app: &tauri::AppHandle) {
     app.dialog().message(text).title("Aru can't show its notch").kind(MessageDialogKind::Warning).show(|_| {});
 }
 
+/// Tells the pages which tools this desktop can run (Linux only).
+fn this_desktop() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    let b = tauri::plugin::Builder::<tauri::Wry>::new("this-desktop");
+    #[cfg(target_os = "linux")]
+    let b = b.js_init_script(system::x11::page_script());
+    b.build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     start::begin();
@@ -467,6 +475,7 @@ pub fn run() {
         // (login, or the watchdog) finding Aru already running.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| launched_again(app, &args)))
         .plugin(opener())
+        .plugin(this_desktop())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--background"])))

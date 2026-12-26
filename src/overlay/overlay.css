@@ -344,6 +344,11 @@ html.overlay #root {
   background: rgba(0, 0, 0, 0.25);
   cursor: default;
 }
+/* Linux: the frozen screen, as this window can't be see-through there. */
+.ovl-behind {
+  filter: brightness(0.75);
+  pointer-events: none;
+}
 .ovl-jump {
   position: absolute;
   border-radius: 12px;

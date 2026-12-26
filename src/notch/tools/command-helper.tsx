@@ -2,11 +2,23 @@ import { Copy, Search, ShieldCheck, SquareTerminal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useAsync, useDebounced } from "../../lib/hooks";
-import { IS_MAC } from "../../lib/platform";
+import { IS_LINUX, IS_MAC } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
 import type { ToolCtx, ToolDef } from "./types";
 
-type Status = { shells: { name: string; path: string; on: boolean }[]; blocked: string | null };
+type Status = { shells: { name: string; path: string; on: boolean }[]; blocked: string | null; manager: string | null };
+
+/** What installs things here: the name people know it by, and how to search it. */
+const MANAGERS: Record<string, [name: string, search: string]> = {
+  windows: ["winget", "winget search"],
+  mac: ["brew", "brew search"],
+  apt: ["apt", "apt search"],
+  dnf: ["dnf", "dnf search"],
+  pacman: ["pacman", "pacman -Ss"],
+  zypper: ["zypper", "zypper search"],
+  xbps: ["xbps", "xbps-query -Rs"],
+  apk: ["apk", "apk search"],
+};
 
 const EXAMPLES = ["git", "node", "python", "ffmpeg", "jq", "rg"];
 
@@ -26,6 +38,9 @@ function CommandHelper({ flash, fail }: ToolCtx) {
   }, [status.error]);
 
   const st = status.data;
+  const manager = st ? st.manager : IS_LINUX ? "apt" : IS_MAC ? "mac" : "windows";
+  const [name, search] = (manager && MANAGERS[manager]) || ["", ""];
+  const demo = useAsync(async () => (IS_LINUX ? (await api.tool<{ tip: string | null }>("command-helper", "lookup", { command: "rg" })).tip : null), []);
   const tip = dq ? (lookup.error ? null : lookup.data) : undefined;
   const on = !!st?.shells.some((x) => x.on);
   const toggle = (v: boolean) =>
@@ -46,9 +61,10 @@ function CommandHelper({ flash, fail }: ToolCtx) {
       <div className="row sk-card ch-switch">
         <Switch on={on} onChange={toggle} label="Command helper" />
         <span className="grow">
-          When you type a command that isn't installed, the terminal says how to get it ({IS_MAC ? "brew" : "winget"}), instead of a bare error.
+          When you type a command that isn't installed, the terminal says how to get it {name && `(${name})`}, instead of a bare error.
         </span>
       </div>
+      {st && !manager && <div className="notice">Aru doesn't know this system's package manager yet, so it can't help here.</div>}
       {st?.blocked && on && (
         <div className="row notice">
           <ShieldCheck />
@@ -59,7 +75,7 @@ function CommandHelper({ flash, fail }: ToolCtx) {
         </div>
       )}
       <pre className="ch-demo mono">
-        {IS_MAC ? "% rg TODO\n\n  rg isn't installed. To get it:\n    brew install ripgrep" : "PS> rg TODO\n\n  'rg' isn't installed. To get it:\n    winget install --id BurntSushi.ripgrep.MSVC -e"}
+        {IS_LINUX ? `$ rg TODO\n\n  rg isn't installed. To get it:\n    ${demo.data ?? "sudo apt install ripgrep"}` : IS_MAC ? "% rg TODO\n\n  rg isn't installed. To get it:\n    brew install ripgrep" : "PS> rg TODO\n\n  'rg' isn't installed. To get it:\n    winget install --id BurntSushi.ripgrep.MSVC -e"}
       </pre>
       <div className="search">
         <Search width={15} />
@@ -85,12 +101,12 @@ function CommandHelper({ flash, fail }: ToolCtx) {
               </button>
             </>
           ) : (
-            <span className="muted">Aru doesn't know that one. Try {IS_MAC ? `brew search ${dq}` : `winget search ${dq}`}.</span>
+            <span className="muted">Aru doesn't know that one. {search && `Try ${search} ${dq}.`}</span>
           )}
         </p>
       )}
       <p className="faint">
-        Aru adds a short, marked block to {st?.shells.map((x) => x.name).join(" and ") || (IS_MAC ? "~/.zshrc" : "your PowerShell profiles")}. It works with Aru closed, and switching off takes it out
+        Aru adds a short, marked block to {st?.shells.map((x) => x.name).join(", ").replace(/, ([^,]*)$/, " and $1") || (IS_LINUX ? "your shell's start file" : IS_MAC ? "~/.zshrc" : "your PowerShell profiles")}. It works with Aru closed, and switching off takes it out
         again. It never installs anything by itself.
       </p>
     </div>
@@ -104,7 +120,7 @@ export const tool: ToolDef = {
   blurb: "Says how to install a missing command.",
   icon: SquareTerminal,
   group: "Developer",
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["missing command", "command not found", "winget", "powershell", "brew", "terminal"],
   Comp: CommandHelper,

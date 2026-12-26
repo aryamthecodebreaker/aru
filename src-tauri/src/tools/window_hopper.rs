@@ -34,15 +34,22 @@ pub fn call(app: &AppHandle, action: &str, args: Value) -> Result<Value, String>
             Ok(Value::Null)
         }
         "apply" => {
-            imp::set_keys(app, wk::setting(app, "tool.window-hopper.keys").as_deref() != Some("0"));
+            imp::set_keys(app, keys_on(app));
             Ok(json!(imp::key_ok()))
         }
         _ => Err(super::unknown("window-hopper", action)),
     }
 }
 
+/// On until you turn it off. Linux desktops have a key of their own for it,
+/// or people set one, so there it starts off.
+fn keys_on(app: &AppHandle) -> bool {
+    let set = wk::setting(app, "tool.window-hopper.keys");
+    if cfg!(target_os = "linux") { set.as_deref() == Some("1") } else { set.as_deref() != Some("0") }
+}
+
 pub fn start(app: &AppHandle) {
-    imp::set_keys(app, wk::setting(app, "tool.window-hopper.keys").as_deref() != Some("0"));
+    imp::set_keys(app, keys_on(app));
 }
 
 #[cfg(windows)]
@@ -180,20 +187,35 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
 mod imp {
     use super::*;
+    use crate::tools::wk::{keys_linux, linux};
+
     pub fn list() -> Result<Vec<Win>, String> {
-        Err("Window hopper works on Windows and macOS".into())
+        Ok(linux::app_windows().into_iter().map(|w| Win { id: w.id.to_string(), app: w.app, title: w.title, minimized: w.min }).collect())
     }
-    pub fn focus(_id: &str) -> Result<(), String> {
-        Err("Window hopper works on Windows and macOS".into())
+    pub fn focus(id: &str) -> Result<(), String> {
+        let id: u32 = id.parse().map_err(|_| "bad window")?;
+        if !linux::is_open(id) {
+            return Err("That window has closed".into());
+        }
+        crate::system::linux::activate_window(id);
+        Ok(())
     }
+    /// The front app's window you used longest ago comes to the front.
     pub fn next() -> Result<(), String> {
-        Err("Window hopper works on Windows and macOS".into())
+        let cur = linux::target().ok_or("No window in front")?;
+        let last = linux::app_windows().into_iter().rfind(|w| w.app == cur.app && w.id != cur.id).ok_or("That app has only one window open")?;
+        crate::system::linux::activate_window(last.id);
+        Ok(())
     }
-    pub fn set_keys(_app: &AppHandle, _on: bool) {}
+    pub fn set_keys(app: &AppHandle, on: bool) {
+        use global_hotkey::hotkey::{Code, Modifiers};
+        let keys = if on && crate::system::x11::can().windows { vec![(Modifiers::ALT, Code::Backquote, 0)] } else { Vec::new() };
+        keys_linux::set(app, "hopper", keys, |_, _| drop(next()));
+    }
     pub fn key_ok() -> bool {
-        false
+        keys_linux::held("hopper") > 0
     }
 }

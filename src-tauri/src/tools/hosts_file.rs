@@ -224,8 +224,12 @@ fn write_as_admin(tmp: &Path, dest: &Path) -> Result<(), String> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn write_as_admin(_tmp: &Path, _dest: &Path) -> Result<(), String> {
-    Err("Run Aru as root to change the hosts file".into())
+fn write_as_admin(tmp: &Path, dest: &Path) -> Result<(), String> {
+    if std::fs::canonicalize(dest).is_ok_and(|p| p.starts_with("/nix/store")) {
+        return Err("NixOS makes this file itself. Change networking.hosts in your configuration instead.".into());
+    }
+    // `cp` writes into the file that's there, so its owner and rights stay.
+    elevate::run("cp", &[&tmp.to_string_lossy(), &dest.to_string_lossy()])
 }
 
 fn flush_dns() {
@@ -237,7 +241,8 @@ fn flush_dns() {
 }
 
 
-/// Run one program as administrator (UAC on Windows, the admin password on a Mac).
+/// Run one program as administrator (UAC on Windows, the admin password on a
+/// Mac and on Linux).
 pub mod elevate {
     // Run one program as administrator, for the few file tools that change
     // machine-wide settings (hosts file, system environment variables, .reg
@@ -355,6 +360,26 @@ pub mod elevate {
             return Err("Cancelled: your Mac needs your password to change this".into());
         }
         Err(err.trim().to_string())
+    }
+
+    /// polkit's own password window, which the desktop shows.
+    #[cfg(target_os = "linux")]
+    pub fn run(program: &str, args: &[&str]) -> Result<(), String> {
+        use crate::system::linux::{command, has};
+        if !has("pkexec") {
+            return Err("Changing this needs pkexec (part of polkit), which isn't installed".into());
+        }
+        // A whole path, so nothing else of that name is run as root.
+        let whole = ["/usr/bin", "/bin", "/run/current-system/sw/bin"].iter().map(|d| std::path::Path::new(d).join(program)).find(|p| p.exists());
+        let out = command("pkexec").arg("--disable-internal-agent").arg(whole.ok_or_else(|| format!("{program} isn't installed"))?).args(args).output();
+        let out = out.map_err(|e| e.to_string())?;
+        let err = String::from_utf8_lossy(&out.stderr);
+        match out.status.code() {
+            Some(0) => Ok(()),
+            Some(126) => Err("Cancelled: this needs your password".into()),
+            Some(127) => Err("Your desktop didn't show its password window. Start a polkit agent (such as lxpolkit or polkit-gnome) and try again.".into()),
+            _ => Err(err.trim().to_string()),
+        }
     }
 
     #[cfg(test)]

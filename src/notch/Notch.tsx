@@ -47,7 +47,7 @@ import { DOCK_KEY, STARTER, arrange, dockIds, moreIds, togglePin } from "./dock"
 import { IconRow } from "./iconrow";
 import { droppedFiles } from "./panels/tools";
 import { toolTakesFiles } from "./tools";
-import { toolFiles } from "./tools/types";
+import { onNotch, toolFiles } from "./tools/types";
 import { statsPace } from "./pace";
 import { soundState } from "./sounds";
 import { hold, next, type Waiting } from "./notifQueue";
@@ -463,6 +463,13 @@ function Notch() {
     showLocal({ kind: "font", title: "No font there", body: "That app doesn't share its text. Try a browser, Word or Notepad.", art: null });
   });
   useEvent("font:cancelled", () => setFontPick(null));
+  const pickColor = () => {
+    setPicking("start");
+    api.colorPick().catch((e) => {
+      setPicking(null);
+      showLocal({ kind: "color", title: "Can't pick a colour", body: errText(e), art: null });
+    });
+  };
   const pickFont = () => {
     setFontPick({ f: null });
     api.fontPick().catch((e) => {
@@ -475,6 +482,11 @@ function Notch() {
     window.clearTimeout(peekTimer.current);
     peekTimer.current = window.setTimeout(() => setPeek(null), 4000);
   };
+  const say = (title: string, body = "") => showLocal({ kind: "command", title, body, art: null });
+  useEffect(() => {
+    onNotch.say = say;
+    return () => void (onNotch.say = null);
+  });
 
   // Files dropped on the notch go to the converter when it's open, else the shelf.
   const panelRef = useRef(panel.id);
@@ -528,6 +540,8 @@ function Notch() {
     const x = (window.innerWidth - w) / 2 + shiftOf(mode, side);
     // The pill gets a few extra pixels below so it's easy to hit.
     void api.notchSetHit({ x, y: 0, w, h: mode === "pill" ? h + 6 : h });
+    // Again after each fold: Rust puts the area back to the pill's then, which
+    // is too small when a peek or a colour being picked is up.
   }, [mode, beside, side, away, hovers]);
 
   return (
@@ -565,14 +579,13 @@ function Notch() {
             onPanel={setCmdPanel}
             onPickColor={() => {
               closeCommand(false);
-              setPicking("start");
-              api.colorPick().catch(() => setPicking(null));
+              pickColor();
             }}
             onPickFont={() => {
               closeCommand(false);
               pickFont();
             }}
-            flash={(title, body) => showLocal({ kind: "command", title, body, art: null })}
+            flash={say}
           />
         )}
         {mode === "open" && !(command && !cmdPanel) && (
@@ -590,8 +603,7 @@ function Notch() {
             }}
             onPin={() => void set("notch.pinned", pinned ? "0" : "1")}
             onPickColor={() => {
-              setPicking("start");
-              api.colorPick().catch(() => setPicking(null));
+              pickColor();
             }}
             onPickFont={pickFont}
           />

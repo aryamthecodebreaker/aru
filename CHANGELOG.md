@@ -20,6 +20,11 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Linux: an AppImage in a folder Aru can't write to** offers the download page instead of an update that fails each time.
 - **"Check for updates" works on shared networks**, where GitHub answers only so many questions an hour.
 - **Linux: Stay on top of full screen.** Switch it on from Home or in Settings and the small notch stays in sight over videos, games and presentations; click it to open. On X11 desktops, except MATE.
+- **Linux: four more tools** on X11: the colour picker, Screen ruler, Zoom & draw and Mouse helpers (find my pointer, click rings, crosshairs, wrap around the edges, pointer jump).
+- **Linux: five window tools** on X11: Window hopper, Pin on top, Window layouts, App sets and the Shortcut cheat sheet (that one on Wayland too), each where the window manager allows it.
+- **Linux: Text grab** (X11, reads with Tesseract), **Hosts file** and **Command helper**, which knows apt, dnf, pacman, zypper, xbps and apk in bash, zsh and fish.
+- **Linux and Mac: Environment variables.** The ones you make in Aru reach bash, zsh and fish; your own shell files stay as you wrote them.
+- **The notch shows a picked colour or an alert in full** when it arrives as the board folds away; on Linux it could be cut off.
 
 ## [0.3.37](docs/releases/v0.3.37.md)
 

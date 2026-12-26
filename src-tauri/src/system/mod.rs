@@ -22,3 +22,5 @@ pub mod hyprland;
 pub mod linux;
 #[cfg(target_os = "linux")]
 pub mod wayland;
+#[cfg(target_os = "linux")]
+pub mod x11;

@@ -40,6 +40,9 @@ pub enum Mode {
     Ruler,
     Zoom,
     Jump,
+    /// Drag a box around words to read (Linux; elsewhere the system's own
+    /// snipping tool does it).
+    Text,
     /// Pick part of a window to crop. Rect in global units.
     Crop { x: i32, y: i32, w: i32, h: i32, title: String },
 }
@@ -58,6 +61,7 @@ pub struct Fx {
 }
 
 impl Fx {
+    #[cfg(not(target_os = "linux"))]
     fn any(&self) -> bool {
         self.rings || self.cross || self.spot || self.follow || self.accent.is_some()
     }
@@ -82,6 +86,9 @@ struct State {
     /// Window being cropped (Windows HWND as a number).
     #[cfg_attr(not(windows), allow(dead_code))]
     crop_src: isize,
+    /// Who waits for the box of `Mode::Text`.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    boxed: Option<std::sync::mpsc::Sender<image::RgbaImage>>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -132,6 +139,10 @@ pub fn start(app: &AppHandle) {
         return;
     }
     let _ = APP.set(app.clone());
+    #[cfg(target_os = "linux")]
+    if !crate::system::x11::can().screen {
+        return;
+    }
     #[cfg(windows)]
     {
         win::set_accent_ui(Box::new(set_accent));
@@ -188,7 +199,7 @@ pub fn monitors() -> Vec<Mon> {
                 // Points: Core Graphics works in points from the main screen's top-left.
                 Mon { x: (p.x as f64 / sf).round() as i32, y: (p.y as f64 / sf).round() as i32, w: (z.width as f64 / sf).round() as i32, h: (z.height as f64 / sf).round() as i32, unit: 1.0 }
             } else {
-                Mon { x: p.x, y: p.y, w: z.width as i32, h: z.height as i32, unit: sf }
+                Mon { x: p.x, y: p.y, w: z.width as i32, h: z.height as i32, unit: page_px(sf) }
             }
         })
         .collect();
@@ -211,6 +222,35 @@ fn label(i: usize) -> String {
     format!("{OVL}{i}")
 }
 
+/// Global units per CSS pixel. WebKit on Linux zooms its pages by the
+/// desktop's text size on top of the screen's scale.
+#[cfg(target_os = "linux")]
+fn page_px(scale: f64) -> f64 {
+    scale * crate::linux_notch::text_scale()
+}
+#[cfg(not(target_os = "linux"))]
+fn page_px(scale: f64) -> f64 {
+    scale
+}
+
+/// Outside the window manager, which would tile it or keep it off the bars.
+#[cfg(target_os = "linux")]
+fn place(w: &WebviewWindow, m: &Mon, _interactive: bool) {
+    let (w2, m) = (w.clone(), *m);
+    let _ = w.run_on_main_thread(move || {
+        use gtk::prelude::*;
+        let Ok(gw) = w2.gtk_window() else { return };
+        gw.realize();
+        let Some(gdk) = gw.window() else { return };
+        gdk.set_override_redirect(true);
+        // GTK counts in its own whole-number scale.
+        let s = gw.scale_factor().max(1);
+        gw.move_(m.x / s, m.y / s);
+        gw.resize(m.w / s, m.h / s);
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
 fn place(w: &WebviewWindow, m: &Mon, interactive: bool) {
     // A window exactly the size of the screen that stays on top makes
     // Windows treat it as a full-screen app (the taskbar hides, alerts
@@ -256,12 +296,15 @@ fn overlay(app: &AppHandle, i: usize, m: &Mon) -> Option<WebviewWindow> {
     }
     let w = WebviewWindowBuilder::new(app, label(i), WebviewUrl::App(format!("index.html?w=overlay&m={i}").into()))
         .title("Aru overlay")
-        .transparent(true)
+        // On Linux it only ever shows a frozen screen, and without a
+        // compositor see-through would be black.
+        .transparent(!cfg!(target_os = "linux"))
+        .background_color(tauri::window::Color(20, 20, 22, if cfg!(target_os = "linux") { 255 } else { 0 }))
         .decorations(false)
         .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .resizable(false)
+        .resizable(cfg!(target_os = "linux"))
         .focused(false)
         // On a Mac the first click on a window of a background app only
         // brings it forward; the jump map and crop picker need that click.
@@ -270,6 +313,7 @@ fn overlay(app: &AppHandle, i: usize, m: &Mon) -> Option<WebviewWindow> {
         .build()
         .map_err(|e| crate::life::log(&format!("screen tools: overlay failed: {e}")))
         .ok()?;
+    #[cfg(not(target_os = "linux"))]
     let _ = w.set_ignore_cursor_events(true);
     place(&w, m, false);
     #[cfg(target_os = "macos")]
@@ -277,7 +321,61 @@ fn overlay(app: &AppHandle, i: usize, m: &Mon) -> Option<WebviewWindow> {
     Some(w)
 }
 
+/// Linux draws the effects itself (`x11::marks`) and has a window only while
+/// the ruler, zoom or jump map is open: one that isn't there costs nothing.
+#[cfg(target_os = "linux")]
+pub fn refresh() {
+    use crate::system::x11;
+    let Some(app) = app() else { return };
+    let mons = monitors();
+    let (modes, fx) = with(|s| {
+        s.laid = mons.clone();
+        (s.modes.clone(), s.fx.clone())
+    });
+    // The ruler and zoom freeze the screen: nothing follows the pointer there.
+    let marks = if modes.is_empty() { x11::Marks { cross: fx.cross, ring: fx.follow, spot: fx.spot } } else { x11::Marks::default() };
+    x11::marks(marks, input::cursor());
+    for (i, m) in mons.iter().enumerate() {
+        let Some(mode) = modes.get(&i) else {
+            if let Some(w) = app.get_webview_window(&label(i)) {
+                with(|s| s.ready.remove(&i));
+                let _ = w.destroy();
+                let before = std::mem::take(&mut *BEFORE.lock().unwrap_or_else(|e| e.into_inner()));
+                crate::system::linux::focus(before);
+            }
+            continue;
+        };
+        let Some(w) = overlay(app, i, m) else { continue };
+        if !with(|s| s.ready.contains(&i)) {
+            continue; // shown when its page says hello
+        }
+        place(&w, m, true);
+        let _ = app.emit_to(label(i).as_str(), "screen-kit:mode", mode);
+        let _ = w.show();
+        let (w2, app2) = (w.clone(), app.clone());
+        let _ = w.run_on_main_thread(move || {
+            use gtk::prelude::*;
+            let Some(g) = w2.gtk_window().ok().and_then(|g| g.window()) else { return };
+            g.raise();
+            // The keyboard only goes to a window that's on screen.
+            g.display().sync();
+            let Ok(x) = g.downcast::<gdkx11::X11Window>() else { return };
+            // Aru's own big window counts too, the notch doesn't.
+            let main = app2.get_webview_window("main").filter(|m| m.is_focused().unwrap_or(false));
+            let main = main.and_then(|m| m.gtk_window().ok()?.window()?.downcast::<gdkx11::X11Window>().ok());
+            let before = main.map(|m| m.xid() as u32).unwrap_or_else(crate::system::linux::focus_not_ours);
+            *BEFORE.lock().unwrap_or_else(|e| e.into_inner()) = before;
+            crate::system::linux::focus(x.xid() as u32);
+        });
+    }
+}
+
+/// The window that had the keyboard before the overlay took it.
+#[cfg(target_os = "linux")]
+static BEFORE: Mutex<u32> = Mutex::new(0);
+
 /// Show, hide and arm the overlays to match the current modes and effects.
+#[cfg(not(target_os = "linux"))]
 pub fn refresh() {
     let Some(app) = app() else { return };
     let mons = monitors();
@@ -330,7 +428,9 @@ pub fn emit_overlays<S: Serialize + Clone>(event: &str, payload: &S) {
 pub fn set_mode(i: usize, mode: Mode) {
     with(|s| {
         if mode == Mode::None {
-            s.modes.remove(&i);
+            if s.modes.remove(&i) == Some(Mode::Text) {
+                s.boxed = None;
+            }
             s.shots.remove(&i);
         } else {
             // The ring would sit on top of the tool and take its first Esc.
@@ -369,6 +469,13 @@ pub fn open_on_shot(mode: Mode) -> Result<Value, String> {
 /// Fold Aru's own notch board away (the tool was opened from its Tools
 /// panel) so it isn't in the screenshot.
 fn clear_notch() {
+    // Crosshairs and rings aren't part of the picture either. The next
+    // refresh brings them back.
+    #[cfg(target_os = "linux")]
+    if with(|s| s.fx.cross || s.fx.follow || s.fx.spot) {
+        crate::system::x11::marks(Default::default(), input::cursor());
+        std::thread::sleep(Duration::from_millis(60));
+    }
     let Some(app) = app() else { return };
     let Some(st) = app.try_state::<crate::notch::NotchState>() else { return };
     let was_open = st.open.load(Ordering::SeqCst) || st.command.load(Ordering::SeqCst);
@@ -387,7 +494,7 @@ fn open_on_shot_at(i: usize, m: Mon, mode: Mode) -> Result<Value, String> {
         return Ok(json!({ "closed": true }));
     }
     clear_notch();
-    let img = capture::grab(&m)?;
+    let img = capture::grab(&m).inspect_err(|_| refresh())?;
     let png = capture::png(&img)?;
     with(|s| s.shots.insert(i, (img.width(), img.height(), png)));
     set_mode(i, mode);
@@ -402,6 +509,32 @@ pub fn ruler() -> Result<Value, String> {
 
 pub fn zoom() -> Result<Value, String> {
     open_on_shot(Mode::Zoom)
+}
+
+/// Lets the person drag a box, and waits for it. None when they cancel.
+#[cfg(target_os = "linux")]
+pub fn text_box() -> Result<Option<image::RgbaImage>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    with(|s| s.boxed = Some(tx));
+    let opened = open_on_shot(Mode::Text);
+    if !matches!(&opened, Ok(v) if v["opened"] == true) {
+        with(|s| s.boxed = None);
+        return opened.map(|_| None);
+    }
+    // Closing the overlay drops the other end.
+    Ok(rx.recv().ok())
+}
+
+/// The box was drawn (in the picture's own pixels): cut it out.
+fn text_make(i: usize, x: u32, y: u32, w: u32, h: u32) -> Result<Value, String> {
+    let (tx, shot) = with(|s| (s.boxed.take(), s.shots.get(&i).map(|(_, _, png)| png.clone())));
+    let cut = shot.ok_or_else(|| "no screenshot".to_string()).and_then(|png| image::load_from_memory(&png).map_err(|e| e.to_string()));
+    let cut = cut.map(|img| img.crop_imm(x, y, w, h).to_rgba8());
+    set_mode(i, Mode::None);
+    if let Some(tx) = tx {
+        let _ = tx.send(cut?);
+    }
+    Ok(json!({ "ok": true }))
 }
 
 /// Cursor jump: a small map of every screen; click to send the pointer there.
@@ -424,6 +557,13 @@ pub fn jump() -> Result<Value, String> {
         maps.push(json!({ "x": m.x, "y": m.y, "w": m.w, "h": m.h, "img": url }));
     }
     let at = input::cursor();
+    // Behind the map: the overlay there can't be see-through.
+    #[cfg(target_os = "linux")]
+    if let Some((i, m)) = cursor_mon() {
+        let img = capture::grab(&m).inspect_err(|_| refresh())?;
+        let png = capture::png(&img)?;
+        with(|s| s.shots.insert(i, (img.width(), img.height(), png)));
+    }
     with(|s| {
         s.jump = maps;
         s.jump_at = at;
@@ -503,6 +643,8 @@ pub fn follow(on: bool) {
 /// Put the overlays back in front: another always-on-top window (a full
 /// screen video, say) may have opened over them.
 fn raise() {
+    #[cfg(target_os = "linux")]
+    crate::system::x11::marks_on_top();
     let Some(app) = app() else { return };
     for i in 0..monitors().len() {
         if let Some(w) = app.get_webview_window(&label(i)) {
@@ -541,6 +683,8 @@ pub fn overlay_call(action: &str, args: &Value) -> Option<Result<Value, String>>
             }
             let mons = monitors();
             let (mode, fx) = with(|s| (s.modes.get(&i).cloned().unwrap_or(Mode::None), s.fx.clone()));
+            // On Linux they are drawn apart from the page.
+            let fx = if cfg!(target_os = "linux") { Fx::default() } else { fx };
             json!({ "mon": mons.get(i), "mode": mode, "fx": fx, "cursor": input::cursor(), "mac": cfg!(target_os = "macos") })
         }),
         "shot" => idx().and_then(|i| {
@@ -560,6 +704,15 @@ pub fn overlay_call(action: &str, args: &Value) -> Option<Result<Value, String>>
             set_mode(i, Mode::None);
             json!({ "ok": true })
         }),
+        "text-make" => idx().and_then(|i| text_make(i, num("x").max(0) as u32, num("y").max(0) as u32, num("w").max(1) as u32, num("h").max(1) as u32)),
+        // Not every WebKit on Linux lets a page copy a picture.
+        #[cfg(target_os = "linux")]
+        "copy-picture" => (|| {
+            let png = args.get("png").and_then(Value::as_str).ok_or("no picture")?;
+            let png = base64::engine::general_purpose::STANDARD.decode(png).map_err(|e| e.to_string())?;
+            let img = image::load_from_memory(&png).map_err(|e| e.to_string())?.to_rgba8();
+            crate::system::clipboard::native::write_picture(&img).map(|_| json!({ "ok": true }))
+        })(),
         "crop-make" => {
             let r = crop_make(num("x"), num("y"), num("w"), num("h"), args.get("title").and_then(Value::as_str).unwrap_or("Window").to_string());
             if let Ok(i) = idx() {
@@ -662,7 +815,7 @@ fn watch() {
         let pos = input::cursor();
         let b = input::buttons();
 
-        if fx.follow && raised.elapsed() > Duration::from_secs(1) {
+        if (fx.follow || cfg!(target_os = "linux") && fx.cross) && raised.elapsed() > Duration::from_secs(1) {
             raised = Instant::now();
             raise();
         }
@@ -740,10 +893,20 @@ fn watch() {
         // the mouse costs nothing while they're just switched on.
         let pressed = fx.rings && (b.0 || b.1);
         if (fx.cross || fx.spot || fx.follow || pressed) && (pos != last || b != btn) {
+            #[cfg(target_os = "linux")]
+            crate::system::x11::marks_follow(pos);
+            #[cfg(not(target_os = "linux"))]
             emit_overlays("screen-kit:cursor", &pos);
         }
         if fx.rings && b != btn {
+            #[cfg(target_os = "linux")]
+            crate::system::x11::marks_click(pos, b.0, b.1);
+            #[cfg(not(target_os = "linux"))]
             emit_overlays("screen-kit:click", &json!({ "x": pos.0, "y": pos.1, "left": b.0, "right": b.1 }));
+        }
+        #[cfg(target_os = "linux")]
+        if fx.rings || fx.spot {
+            crate::system::x11::marks_step();
         }
         if pos != last {
             moved = now;

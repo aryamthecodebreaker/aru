@@ -1,7 +1,7 @@
 import { FolderOpen, Plus, RotateCcw, Save, Search, Server, ShieldBan, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
-import { IS_MAC } from "../../lib/platform";
+import { OS } from "../../lib/platform";
 import { createSession } from "../../lib/store";
 import { Notice, Spinner, Switch } from "../../ui/controls";
 import { changeCount } from "./files/names";
@@ -175,7 +175,7 @@ function HostsEditor({ flash }: ToolCtx) {
       </ul>
       <div className="row">
         <span className="faint grow truncate" title={file?.path}>
-          {dirty ? <b className="hosts-dirty">{changes} unsaved {changes === 1 ? "change" : "changes"}</b> : `${entries.length} ${entries.length === 1 ? "entry" : "entries"}`} · {IS_MAC ? "saving asks for your password" : "saving asks Windows for permission"} · a backup is kept
+          {dirty ? <b className="hosts-dirty">{changes} unsaved {changes === 1 ? "change" : "changes"}</b> : `${entries.length} ${entries.length === 1 ? "entry" : "entries"}`} · {OS === "windows" ? "saving asks Windows for permission" : "saving asks for your password"} · a backup is kept
         </span>
         <button className="icon-btn" title="Backups" aria-label="Open backups folder" onClick={() => ft<string>("hosts-file", "backups").then((d) => api.fileOpen(d)).catch((e) => setErr(errText(e)))}>
           <FolderOpen />
@@ -197,7 +197,7 @@ export const tool: ToolDef = {
   blurb: "Edit the hosts file safely.",
   icon: Server,
   group: "Developer",
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["edit local hosts", "hosts editor", "dns", "block site", "etc hosts", "local domain"],
   Comp: HostsEditor,
