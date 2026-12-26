@@ -285,6 +285,12 @@ async fn signed(app: &AppHandle) -> bool {
     if already.as_deref() == Some(update.version.as_str()) {
         return true;
     }
+    // Or it would fetch the whole file and fail again every half hour.
+    #[cfg(target_os = "linux")]
+    if !crate::system::linux::can_replace_itself() {
+        log(&format!("update {} found, but this copy can't be written to", update.version));
+        return false;
+    }
     log(&format!("update {} found; downloading", update.version));
     // download() verifies the signature against the public key before it returns.
     match update.download(|_, _| {}, || {}).await {
@@ -351,6 +357,8 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
         Ok(()) => log("saved sign-ins handed to the new version"),
         Err(e) => log(&format!("saved sign-ins not handed over, so the Mac will ask once: {e}")),
     }
+    #[cfg(target_os = "linux")]
+    crate::system::linux::restore_env();
     app.restart();
 }
 

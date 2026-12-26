@@ -49,6 +49,38 @@ fn without_appdir(name: &str, value: &str, dir: &str) -> Option<String> {
     (!kept.is_empty()).then(|| kept.join(":"))
 }
 
+/// Put this process' environment back to that, just before Aru starts itself
+/// again after an update. The new copy would take what Aru set for itself
+/// (GDK_BACKEND, GST_REGISTRY...) for the desktop's own and hand it to every
+/// app it opens.
+pub fn restore_env() {
+    let was = outside_env();
+    for (k, _) in std::env::vars_os() {
+        if !was.iter().any(|(name, _)| *name == k) && k != "APPIMAGE" {
+            std::env::remove_var(k);
+        }
+    }
+    was.iter().for_each(|(k, v)| std::env::set_var(k, v));
+}
+
+/// Can Aru put a new version in its own place? Not when a package manager or
+/// an administrator put it where the user can't write.
+pub fn can_replace_itself() -> bool {
+    if matches!(tauri::utils::platform::bundle_type(), Some(tauri::utils::config::BundleType::Deb)) {
+        return has("dpkg");
+    }
+    let image = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()).map(PathBuf::from);
+    image.or_else(|| std::env::current_exe().ok()).is_some_and(|f| replaceable(&f))
+}
+
+fn replaceable(file: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    // Its folder: the old file is moved out of it and a new one made.
+    let Some(dir) = file.parent().and_then(|d| std::ffi::CString::new(d.as_os_str().as_bytes()).ok()) else { return false };
+    // SAFETY: a terminated string that outlives the call.
+    unsafe { libc::access(dir.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+}
+
 /// A command for another program, to run as if started from the desktop.
 /// Use this instead of `Command::new` for anything that isn't Aru itself.
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
@@ -170,6 +202,11 @@ fn with_x<T>(f: impl FnOnce(&RustConnection, Window) -> Option<T>) -> Option<T> 
     });
     let g = x.as_ref()?.lock().unwrap_or_else(|e| e.into_inner());
     f(&g.conn, g.root)
+}
+
+/// Is there an X server (or XWayland) to talk to?
+pub fn x_answers() -> bool {
+    with_x(|_, _| Some(())).is_some()
 }
 
 fn atom(conn: &RustConnection, name: &str) -> Option<u32> {
@@ -809,6 +846,12 @@ mod tests {
     fn apps_are_known_by_their_program_too() {
         assert_eq!(known_as(Path::new("/usr/share/applications/org.gnome.Nautilus.desktop"), Some("nautilus --new-window %U")), ["Nautilus", "nautilus"]);
         assert_eq!(known_as(Path::new("/x/com.spotify.Client.desktop"), Some("/usr/bin/flatpak run com.spotify.Client")), ["Client"]);
+    }
+
+    #[test]
+    fn a_copy_in_a_read_only_place_is_not_replaced() {
+        assert!(!replaceable(Path::new("/proc/self/exe")), "not even an administrator can write there");
+        assert!(replaceable(&std::env::temp_dir().join("Aru.AppImage")));
     }
 
     #[test]
