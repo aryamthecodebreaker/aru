@@ -37,7 +37,7 @@ shot() { grim "$out/$1.png"; }
 say() { echo "$1" > /ptr/p; sleep "${2:-.3}"; }
 # How many pixels differ between two pictures in a part of the screen.
 changed() { magick "$out/$1.png" "$out/$2.png" -compose difference -composite -crop "$3" +repage -colorspace Gray -threshold 4% -format '%[fx:round(mean*w*h)]' info:; }
-state() { hyprctl cursorpos; hyprctl getprop "title:^(Aru.notch)$" no_focus; hyprctl clients; hyprctl layers; }
+state() { hyprctl cursorpos; hyprctl getprop "title:^(Aru.notch)$" no_focus; grep TEMP $log; }
 front() { hyprctl activewindow | sed -n 's/^\tclass: //p'; }
 below=1300x700+70+150
 # The notch's window is far larger than the pill. The app under the empty part
@@ -55,7 +55,7 @@ say "1200 800" 1; shot 0-before
 log=~/.local/share/dev.aru.app/aru.log
 for _ in $(seq 60); do grep -qs "started in" $log && break; sleep 1; done; sleep 4
 if [ -n "$TRY" ] || true; then
-for k in $(seq 12); do echo "--- $k"; under "try $k"; pkill -x aru; sleep 1; rm -f $log; "$aru" --background >/tmp/aru.log 2>&1 & 
+for k in $(seq 12); do echo "--- $k"; under "try $k"; grep TEMP $log | head -5; pkill -x aru; sleep 1; rm -f $log; "$aru" --background >/tmp/aru.log 2>&1 & 
 for _ in $(seq 60); do grep -qs "started in" $log && break; sleep .3; done; sleep 2.5; done; exit 1; fi
 shot 1-pill
 n=$(changed 0-before 1-pill 240x30+600+0); [ "$n" -gt 1500 ] || fail "no pill ($n pixels)"

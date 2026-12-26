@@ -78,6 +78,8 @@ static TOLD: AtomicU8 = AtomicU8::new(0);
 /// full size, and an app under the empty part would get no clicks or keys.
 pub fn take_pointer(on: bool) {
     let now = 1 + on as u8;
+    let was = TOLD.load(Ordering::SeqCst);
+    if was != now { crate::life::log(&format!("TEMP tell {on}, was {was}; no_focus {:?} no_blur {:?}", ask(&format!("getprop title:{NOTCH} no_focus")), ask(&format!("getprop title:{NOTCH} no_blur")))); }
     if TOLD.swap(now, Ordering::SeqCst) == now {
         return;
     }
@@ -87,7 +89,9 @@ pub fn take_pointer(on: bool) {
         format!("dispatch setprop title:{NOTCH} no_focus {pass}"),
         format!("dispatch setprop title:{NOTCH} nofocus {pass}"),
     ]);
-    if !known {
+    // "ok" is also the answer while the window isn't up yet, so look.
+    let heard = ask(&format!("getprop title:{NOTCH} no_focus")).unwrap_or_default();
+    if !known || heard.trim() == (if on { "true" } else { "false" }) || heard.contains("window not found") {
         forget_pointer();
     }
 }
