@@ -38,6 +38,17 @@ fn say(ways: &[String]) -> bool {
     ways.iter().any(|w| ask(w).is_some_and(|a| a.trim() == "ok"))
 }
 
+/// Set one of the notch window's own switches. Hyprland says "ok" even while
+/// the window isn't up. Before 0.53 their names had no underscores.
+fn set(prop: &str, on: bool) -> bool {
+    let (value, old) = (on as u8, prop.replace('_', ""));
+    say(&[
+        format!("dispatch hl.dsp.window.set_prop({{ prop = \"{prop}\", value = \"{value}\", window = \"title:{NOTCH}\" }})"),
+        format!("dispatch setprop title:{NOTCH} {prop} {value}"),
+        format!("dispatch setprop title:{NOTCH} {old} {value}"),
+    ])
+}
+
 /// Draw nothing of Hyprland's around or behind the notch, now and whenever
 /// its config is read again, which forgets it.
 pub fn leave_notch_plain() {
@@ -60,6 +71,9 @@ pub fn leave_notch_plain() {
             match line {
                 Ok(l) if l.starts_with("configreloaded") => {
                     rule();
+                    // Versions before Lua look at a new rule only for new windows.
+                    set("no_blur", true);
+                    set("no_shadow", true);
                     forget_pointer();
                 }
                 Ok(_) => {}
@@ -75,23 +89,23 @@ static TOLD: AtomicU8 = AtomicU8::new(0);
 /// Let the notch have the pointer, or everything under its whole window. Only
 /// while the pointer is on the part that shows: Hyprland goes by the window's
 /// full size, and an app under the empty part would get no clicks or keys.
-pub fn take_pointer(on: bool) {
+///
+/// True when the window has only just appeared, or its config was read again.
+pub fn take_pointer(on: bool) -> bool {
     let now = 1 + on as u8;
-    if TOLD.swap(now, Ordering::SeqCst) == now {
-        return;
+    let was = TOLD.swap(now, Ordering::SeqCst);
+    if was == now {
+        return false;
     }
-    let pass = !on as u8;
-    let known = say(&[
-        format!("dispatch hl.dsp.window.set_prop({{ prop = \"no_focus\", value = \"{pass}\", window = \"title:{NOTCH}\" }})"),
-        format!("dispatch setprop title:{NOTCH} no_focus {pass}"),
-        format!("dispatch setprop title:{NOTCH} nofocus {pass}"),
-    ]);
-    // "ok" is also the answer while the window isn't up yet, so look.
-    // If not, it's told again at the next look at the pointer.
+    let known = set("no_focus", !on);
+    // Look whether it was heard. If not, it's told again at the next look at
+    // the pointer.
     let heard = ask(&format!("getprop title:{NOTCH} no_focus")).unwrap_or_default();
     if !known || heard.trim() == (if on { "true" } else { "false" }) || heard.contains("window not found") {
         forget_pointer();
+        return false;
     }
+    was == 0
 }
 
 /// A window that appears anew has forgotten it.

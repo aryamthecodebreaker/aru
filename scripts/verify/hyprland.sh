@@ -20,7 +20,7 @@ if [ "$(id -u)" = 0 ]; then
     echo "Server=https://archive.archlinux.org/repos/$SINCE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
     sed -i 's/^SigLevel.*/SigLevel = Never/' /etc/pacman.conf
   fi
-  pacman -Syyuu --noconfirm --needed hyprland xorg-xwayland mesa seatd webkit2gtk-4.1 libayatana-appindicator xdotool grim foot dbus imagemagick ttf-dejavu >/tmp/pacman.log 2>&1 || { tail -5 /tmp/pacman.log; exit 1; }
+  pacman -Syyuu --noconfirm --needed --overwrite '*' hyprland xorg-xwayland mesa seatd webkit2gtk-4.1 libayatana-appindicator xdotool grim foot dbus imagemagick ttf-dejavu >/tmp/pacman.log 2>&1 || { tail -5 /tmp/pacman.log; exit 1; }
   useradd -m -G video,input,seat t
   mkdir -p "$out" /run/user/1000 /home/t/.config/hypr; chmod 777 "$out"; chmod 700 /run/user/1000
   mode=$((1440 * scale))x$((900 * scale))@60
@@ -77,14 +77,14 @@ under() {
 foot sh -c 'cat > /tmp/typed' 2>/dev/null & sleep 20
 say "1200 800 again" 1; shot 0-before
 start; shot 1-pill
-n=$(changed 0-before 1-pill 240x30+600+0); [ "$n" -gt 1500 ] || fail "no pill ($n pixels)"
+n=$(changed 0-before 1-pill 240x30+240+0); [ "$n" -gt 1500 ] || fail "no pill a quarter in from the left ($n pixels)"
 n=$(changed 0-before 1-pill $below); [ "$n" -lt 200 ] || fail "the desktop changed under the pill ($n pixels)"
 [ "$(front)" = foot ] || fail "the notch took the keyboard when it appeared"
 under "at rest"; shot 1-under
 
-say "700 200"; say "700 40"; for x in 690 694 698 702 706; do say "$x 14" .1; done; sleep 2
+say "360 200"; say "360 40"; for x in 350 354 358 362 366; do say "$x 14" .1; done; sleep 2
 shot 2-open
-[ "$(changed 0-before 2-open 700x250+620+150)" -gt 90000 ] || fail "hovering didn't open the board"
+[ "$(changed 0-before 2-open 700x250+300+150)" -gt 90000 ] || fail "hovering didn't open the board"
 say "900 700"; say "1200 800" 3
 shot 3-closed
 n=$(changed 0-before 3-closed $below); [ "$n" -lt 200 ] || fail "something of the board stayed ($n pixels)"
@@ -97,6 +97,7 @@ for i in 1 2; do
   [ "$(front)" = foot ] || fail "the app didn't get the keyboard back ($i)"
   say "k ok" 1
   under "after the command bar ($i)"; shot "5-after-$i"
+  n=$(changed 0-before "5-after-$i" 240x30+240+0); [ "$n" -gt 1500 ] || fail "the pill moved after the command bar ($n pixels)"
   # Reading its config again makes Hyprland forget what it was asked.
   hyprctl reload >/dev/null; sleep 2; shot "6-reloaded-$i"
   # (Blur doesn't show on this plain app, so ask about it.)

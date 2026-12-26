@@ -1570,7 +1570,11 @@ pub fn start_hover_loop(app: AppHandle) {
                     if crate::system::hyprland::here() {
                         let z = zoom_of(&app) * scale;
                         let over = look.0.contains((cur.x - pos.x as f64) / z, (cur.y - pos.y as f64) / z, 6.0);
-                        crate::system::hyprland::take_pointer(over || crate::linux_notch::holds_keys() || st.command.load(Ordering::SeqCst));
+                        let anew = crate::system::hyprland::take_pointer(over || crate::linux_notch::holds_keys() || st.command.load(Ordering::SeqCst));
+                        if anew {
+                            // Hyprland pushed it aside: put it back at once.
+                            last_check = last_check.checked_sub(Duration::from_secs(1)).unwrap_or(last_check);
+                        }
                     }
                 }
                 // The command bar keeps the board open and clickable until
@@ -1737,10 +1741,16 @@ fn check_screen(app: &AppHandle, w: &WebviewWindow, inside: bool, fullscreen: &m
 }
 
 /// Whether the window isn't where it was placed, or still has another
-/// screen's scale. Not on Linux: window managers there may shift a window
-/// for good reasons and report it differently.
+/// screen's scale. On Linux only for Hyprland, which pushes new windows onto
+/// the screen whole: window managers there may shift a window for good
+/// reasons and report it differently.
 fn strayed(p: &Placed, at: (i32, i32), unit: f64) -> bool {
-    !cfg!(target_os = "linux") && ((at.0 - p.spot.0).abs() > 2 || (at.1 - p.spot.1).abs() > 2 || (unit - p.screen.unit()).abs() > 0.01)
+    let moved = (at.0 - p.spot.0).abs() > 2 || (at.1 - p.spot.1).abs() > 2;
+    #[cfg(target_os = "linux")]
+    let away = moved && unit > 0.0 && crate::system::hyprland::here();
+    #[cfg(not(target_os = "linux"))]
+    let away = moved || (unit - p.screen.unit()).abs() > 0.01;
+    away
 }
 
 #[derive(Serialize, Clone, Debug)]
