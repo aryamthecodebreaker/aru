@@ -84,7 +84,7 @@ pub const LINUX: &[(&str, &str, &str)] = &[
     ("delta", "git-delta", "xbps:delta apk:delta"),
     ("lazygit", "lazygit", "apt:- dnf:-"),
     ("starship", "starship", "apt:- dnf:-"),
-    ("tldr", "tealdeer", ""),
+    ("tldr", "tealdeer", "dnf:tldr"),
     ("btop", "btop", ""),
     ("htop", "htop", ""),
     ("nvim", "neovim", ""),

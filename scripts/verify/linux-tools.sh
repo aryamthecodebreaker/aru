@@ -120,12 +120,14 @@ else echo "skip  text grab: Tesseract isn't installed"; fi
 home=$ARU_LAB/home
 tool Developer "Command helper"; app click "Command helper" notch; sleep .5
 if grep -q "Aru command helper" "$home/.bashrc" 2>/dev/null; then
-  HOME=$home bash -c '. ~/.bashrc; vercel' 2>&1 | grep -q "npm install -g vercel" && ok "a terminal says how to get a command" || fail "command helper: the terminal says nothing"
+  HOME=$home bash -c '. ~/.bashrc; wrangler' 2>&1 | grep -q "npm install -g wrangler" && ok "a terminal says how to get a command" || fail "command helper: the terminal says nothing"
   app click "Command helper" notch; sleep .5
   grep -q "Aru command helper" "$home/.bashrc" 2>/dev/null && fail "command helper stays after switching off" || ok "command helper comes out again"
 else fail "command helper isn't in .bashrc"; fi
 
-tool Developer "Environment variables"; app click "New" notch; app click "Name" notch; xdotool type --delay 40 PATH; sleep .4
+tool Developer "Environment variables"; app click "New" notch
+# The name box is left of this switch (Ubuntu 22.04 gives an empty box no name to find it by).
+app click "Edit as a list" notch; xdotool mousemove_relative -- -200 0 click 1; sleep .3; xdotool type --delay 40 PATH; sleep .4
 app click "Add entry" notch; xdotool type --delay 40 '~/aru-test'; app click "Save" notch; sleep .5
 HOME=$home bash -lc 'echo $PATH' | grep -q ":$home/aru-test$" && ok "a new terminal has the variable" || fail "variables: a new terminal doesn't have it"
 
