@@ -866,7 +866,11 @@ fn drag_end(app: &AppHandle, d: Drag, cursor_x: i32) {
 
 /// Where the closed pill can be hovered, in page px (the window is WIN_W
 /// wide and the pill hangs centred in it, with a few px extra below).
-const PILL_HIT: Rect = Rect { x: (WIN_W - PILL_W) / 2.0, y: 0.0, w: PILL_W, h: 36.0 };
+const PILL_HIT: Rect = Rect { x: (WIN_W - PILL_W) / 2.0, y: 0.0, w: PILL_W, h: PILL_H + PILL_SLACK };
+/// The pill, and how far below it the pointer still counts as on it
+/// (Notch.tsx sends the two added up).
+pub const PILL_H: f64 = 30.0;
+pub const PILL_SLACK: f64 = 6.0;
 
 /// A page that hasn't answered an open/close this long is stuck: reload it.
 /// Not much less: on a busy PC (a build using every core) a healthy page can
