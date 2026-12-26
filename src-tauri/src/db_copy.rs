@@ -24,12 +24,12 @@ pub fn open(dir: &Path) -> rusqlite::Result<Connection> {
             set_aside(dir);
             if std::fs::copy(dir.join(COPY), &live).is_ok() {
                 if let Ok(conn) = crate::db::open(&live) {
-                    let _ = NEWS.set(("Aru's data is back", "The file was damaged. Settings and notes are from the last daily copy"));
+                    let _ = NEWS.set(("Aru's data is back", "The file was damaged. This is the last daily copy"));
                     return Ok(conn);
                 }
                 let _ = std::fs::remove_file(&live);
             }
-            let _ = NEWS.set(("Aru started afresh", "Its data file was damaged and there was no daily copy yet"));
+            let _ = NEWS.set(("Aru started afresh", "Its file was damaged, with no daily copy yet"));
             crate::db::open(&live)
         }
         other => other,
