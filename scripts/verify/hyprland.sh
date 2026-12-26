@@ -43,15 +43,12 @@ C
 fi
 
 export XDG_RUNTIME_DIR=/run/user/1000 LIBSEAT_BACKEND=seatd XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1
-export AQ_DRM_DEVICES=$(ls /dev/dri/card* | tail -1)
+# The pretend screen's card (some machines have one of their own, where Hyprland crashes).
+card=$(readlink -f /sys/class/drm/card? | grep vkms | tail -1)
+export AQ_DRM_DEVICES=/dev/dri/$(basename "${card:?no pretend screen}")
 cd ~ || exit 1
 Hyprland --version | head -1
-# On the pretend screen Hyprland itself sometimes crashes as it starts.
-for _ in 1 2 3; do
-  rm -rf $XDG_RUNTIME_DIR/hypr $XDG_RUNTIME_DIR/wayland-*
-  Hyprland >/tmp/hyprland.log 2>&1 & hypr=$!; sleep 8
-  kill -0 $hypr 2>/dev/null && break
-done
+Hyprland >/tmp/hyprland.log 2>&1 & hypr=$!; sleep 8
 kill -0 $hypr 2>/dev/null || { echo "FAIL  Hyprland didn't start"; tail -20 /tmp/hyprland.log; exit 1; }
 export HYPRLAND_INSTANCE_SIGNATURE=$(ls $XDG_RUNTIME_DIR/hypr | head -1) WAYLAND_DISPLAY=$(ls $XDG_RUNTIME_DIR | grep -E '^wayland-[0-9]+$' | head -1) DISPLAY=:0
 
