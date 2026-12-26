@@ -519,17 +519,18 @@ async fn calendar_round(app: AppHandle, alerted: Arc<Mutex<HashSet<String>>>) ->
 
 async fn money_round(app: AppHandle, tick: u64, alerted: Arc<Mutex<HashSet<String>>>) {
     let st = app.state::<AppState>();
-    let accounts = commands::list_accounts(&st).unwrap_or_default();
     // A newly added account is read right away instead of within 20 minutes
     // (once: a failed first read waits for the next round).
     let first_read = commands::money_accounts(&st)
         .iter()
         .any(|a| setting(&app, &money::synced_key(a)).is_none() && alerted.lock().is_ok_and(|mut s| s.insert(format!("money:{a}"))));
-    if (tick % 60 == 3 || first_read) && !accounts.is_empty() && features::on(&app, features::MONEY) {
+    // A mailbox Google only lets out bit by bit goes on every minute.
+    let due: Vec<String> = commands::money_accounts(&st).into_iter().filter(|a| money::pace::due(a, tick % 60 == 3 || first_read)).collect();
+    if !due.is_empty() && features::on(&app, features::MONEY) {
         // Alert on what this sync stored for the first time, not on a window
         // of recent rows (a burst of expenses could push a deposit out of it).
         let now = chrono::Utc::now().timestamp();
-        for a in commands::money_accounts(&st) {
+        for a in due {
             if let Ok(r) = money::sync(&st, &a).await {
                 if r.complete {
                     // The Money page waits for this to say what it found.
