@@ -9,9 +9,33 @@ permissions:
 jobs:
   hypr:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, cache-on-failure: true }
+      - name: Build
+        run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev python3-evdev
+          npm ci && npm run build && cargo build --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+          cp src-tauri/target/debug/aru /tmp/aru
+      - name: A pretend mouse
+        run: |
+          sudo modprobe uinput; mkfifo -m 666 /tmp/ptr
+          cat > /tmp/mouse.py <<'P'
+          import time
+          from evdev import UInput, AbsInfo, ecodes as e
+          ui = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_RIGHT], e.EV_ABS: [(e.ABS_X, AbsInfo(0, 0, 1439, 0, 0, 0)), (e.ABS_Y, AbsInfo(0, 0, 899, 0, 0, 0))]}, name="pretend mouse")
+          while True:
+              for l in open("/tmp/ptr"):
+                  x, y = map(int, l.split()[:2])
+                  ui.write(e.EV_ABS, e.ABS_X, x); ui.write(e.EV_ABS, e.ABS_Y, y); ui.syn(); time.sleep(.02)
+          P
+          sudo nohup /usr/bin/python3 /tmp/mouse.py >/tmp/mouse.log 2>&1 &
+          sleep 2; cat /tmp/mouse.log; ls -la /dev/input
       - name: A pretend screen
         run: |
           sudo modprobe vkms || { sudo apt-get update -qq; sudo apt-get install -y -qq linux-modules-extra-$(uname -r); sudo modprobe vkms; }
@@ -22,7 +46,7 @@ jobs:
         run: gh release download --repo ${{ github.repository }} --pattern '*.AppImage' --output /tmp/Aru.AppImage
       - name: Hyprland
         run: |
-          docker run --rm --privileged -v /dev:/dev -v /tmp:/host -v "$PWD":/src archlinux:latest bash /src/scripts/hypr-probe.sh
+          docker run --rm --privileged -v /dev:/dev -v /tmp:/host -v /run/udev:/run/udev:ro -v "$PWD":/src archlinux:latest bash /src/scripts/hypr-probe.sh
       - name: Pictures
         if: always()
         run: |

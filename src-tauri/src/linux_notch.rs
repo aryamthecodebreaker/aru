@@ -22,7 +22,7 @@ use gtk::prelude::*;
 use tauri::WebviewWindow;
 
 use crate::notch::{PILL_H, PILL_SLACK};
-use crate::system::linux as x11;
+use crate::system::{hyprland, linux as x11};
 
 /// How far around the visible area clicks still count as on it.
 const EDGE: f64 = 6.0;
@@ -147,6 +147,9 @@ pub fn prepare(w: &WebviewWindow) {
     gw.stick();
     if !gw.is_visible() {
         gw.set_type_hint(if sway_like() { WindowTypeHint::Utility } else { WindowTypeHint::Dock });
+        if hyprland::here() {
+            hyprland::leave_notch_plain();
+        }
         // Makes its X11 window now: `place` shows it a moment later.
         gw.realize();
         if on_its_own() {
@@ -241,6 +244,9 @@ pub fn take_keyboard(w: &WebviewWindow) {
                 appear_as(&gw, WindowTypeHint::Dock);
             }
             hold_keys(&gw, 10);
+            if hyprland::here() {
+                hyprland::focus_notch(holds_keys);
+            }
         }
         Some(x) if on_its_own() => x11::focus(x),
         Some(x) => x11::activate(x),
