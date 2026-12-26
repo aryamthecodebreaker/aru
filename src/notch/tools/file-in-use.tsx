@@ -1,4 +1,4 @@
-import { FileLock, FolderOpen, RefreshCw, ShieldCheck, X, XCircle } from "lucide-react";
+import { FileLock, FolderOpen, RefreshCw, ShieldCheck, X, XCircle } from "../../ui/icons";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { useAsync } from "../../lib/hooks";

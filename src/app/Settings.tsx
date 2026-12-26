@@ -1,7 +1,8 @@
 import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, Minus, MoveDiagonal, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { Bot, CalendarDays, Mail, Music, Timer } from "lucide-react";
+import { Check, Minus, MoveDiagonal, Plus, RefreshCw, Trash2 } from "../ui/icons";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errText, type Account } from "../lib/api";
 import { AddAccount, CalendarLink } from "./AddAccount";
 import { GoogleKeyGuide } from "./GoogleSignIn";
@@ -20,6 +21,8 @@ import { TOOLS } from "../notch/tools";
 import { listedHere } from "../notch/tools/types";
 import { NotifApps } from "../ui/NotifApps";
 import { NOTIF_TEXT_KEY, NOTIF_TWICE, NOTIF_WHY, useNotifs } from "../lib/notifs";
+import { FONT_KEY, FONTS, ICON_STYLES, ICONS_KEY } from "../ui/look";
+import { ShapeIcon, type Shapes } from "../ui/styled-icon";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
 import { friendlyGoogleSignInError } from "../lib/syncerror";
@@ -45,7 +48,7 @@ const ALERTS: { kind: string; label: string; hint: string }[] = [
 ];
 
 /** The groups, in page order: the list down the side jumps to each. */
-const ALL_SECTIONS = ["Email accounts", "Notch", "Command bar", "Features", "Alerts", "App notifications", "Claude Code", "Codex", "Copilot, OpenCode", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
+const ALL_SECTIONS = ["Email accounts", "Notch", "Look", "Command bar", "Features", "Alerts", "App notifications", "Claude Code", "Codex", "Copilot, OpenCode", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
 type Section = (typeof ALL_SECTIONS)[number];
 /** Only Windows lets Aru read other apps' notifications. */
 const SECTIONS = ALL_SECTIONS.filter((x) => x !== "App notifications" || !(IS_MAC || IS_LINUX));
@@ -180,6 +183,8 @@ export function SettingsView() {
             </Act>
           </Row>
         </Group>
+
+        <LookSection />
 
         <CommandSection />
 
@@ -424,6 +429,56 @@ function ShareRow() {
         ]}
       />
     </Row>
+  );
+}
+
+/** Font and icons, for the notch and this window. Each choice is drawn in itself. */
+function LookSection() {
+  const { s, set } = useSettings();
+  const font = FONTS.find((f) => f.value === s[FONT_KEY])?.value ?? "";
+  const icons = ICON_STYLES.find((x) => x.value === s[ICONS_KEY])?.value ?? "";
+  return (
+    <Group title="Look" note="The font and icons of the notch and this window. They change as you pick.">
+      <Row wide label="Font" hint="The dotted numbers on the notch stay as they are">
+        <div className="looks" role="group" aria-label="Font">
+          {FONTS.map((f) => (
+            <button key={f.value} className={`look font-${f.value || "own"}`} aria-pressed={f.value === font} onClick={() => void set(FONT_KEY, f.value)}>
+              <span className="look-aa" aria-hidden>
+                Aa 123
+              </span>
+              <span className="look-name">{f.label}</span>
+              <span className="faint look-hint">{f.hint}</span>
+            </button>
+          ))}
+        </div>
+      </Row>
+      <Row wide label="Icons">
+        <div className="looks" role="group" aria-label="Icons">
+          {ICON_STYLES.map((x) => (
+            <button key={x.value} className="look" aria-pressed={x.value === icons} onClick={() => void set(ICONS_KEY, x.value)}>
+              <IconSample load={x.load} />
+              <span className="look-name">{x.label}</span>
+            </button>
+          ))}
+        </div>
+      </Row>
+    </Group>
+  );
+}
+
+const SAMPLE = ["Mail", "CalendarDays", "Music", "Bot", "Timer"];
+const OWN_SAMPLE = [Mail, CalendarDays, Music, Bot, Timer];
+function IconSample({ load }: { load?: () => Promise<{ default: Shapes }> }) {
+  const [shapes, setShapes] = useState<Shapes | null>(null);
+  useEffect(() => {
+    let on = true;
+    load?.().then((m) => on && setShapes(m.default), () => {});
+    return () => void (on = false);
+  }, [load]);
+  return (
+    <span className="look-icons" aria-hidden>
+      {load ? shapes && SAMPLE.map((n) => <ShapeIcon key={n} shapes={shapes} name={n} />) : OWN_SAMPLE.map((I, i) => <I key={i} />)}
+    </span>
   );
 }
 

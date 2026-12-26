@@ -1,5 +1,5 @@
 import { plural } from "../../lib/format";
-import { AlertTriangle, ArrowRight, ExternalLink, FileCode, FolderOpen, Import, KeyRound } from "lucide-react";
+import { AlertTriangle, ArrowRight, ExternalLink, FileCode, FolderOpen, Import, KeyRound } from "../../ui/icons";
 import { useEffect, useState } from "react";
 import { createSession } from "../../lib/store";
 import { Notice, Seg, Spinner, Switch } from "../../ui/controls";

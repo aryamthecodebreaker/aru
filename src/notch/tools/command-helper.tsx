@@ -1,4 +1,4 @@
-import { Copy, Search, ShieldCheck, SquareTerminal } from "lucide-react";
+import { Copy, Search, ShieldCheck, SquareTerminal } from "../../ui/icons";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useAsync, useDebounced } from "../../lib/hooks";

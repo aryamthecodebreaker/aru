@@ -1,4 +1,4 @@
-import { Move } from "lucide-react";
+import { Move } from "../../ui/icons";
 import { Keys, ToggleRow } from "./screen-kit";
 import type { ToolDef } from "./types";
 

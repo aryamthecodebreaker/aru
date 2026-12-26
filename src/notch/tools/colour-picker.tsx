@@ -1,4 +1,4 @@
-import { Pipette } from "lucide-react";
+import { Pipette } from "../../ui/icons";
 import type { ToolDef } from "./types";
 
 /** The colour picked last. */

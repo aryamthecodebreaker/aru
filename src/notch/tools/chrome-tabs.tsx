@@ -1,4 +1,4 @@
-import { PanelLeft } from "lucide-react";
+import { PanelLeft } from "../../ui/icons";
 import { useState } from "react";
 import { api, errText, type ChromeProfile } from "../../lib/api";
 import { usePoll } from "../../lib/hooks";

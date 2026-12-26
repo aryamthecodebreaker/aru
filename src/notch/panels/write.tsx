@@ -1,4 +1,4 @@
-import { Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
+import { Pencil, Pin, PinOff, Plus, Trash2 } from "../../ui/icons";
 import { useEffect, useRef, useState } from "react";
 import { api, errText, type Note } from "../../lib/api";
 import { plural, relative, textMeta } from "../../lib/format";

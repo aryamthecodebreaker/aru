@@ -1487,6 +1487,50 @@ await scenario("S01-settings-sections", "", async (page) => {
   return (await nav.locator("[aria-current]").innerText()) === "Email accounts" ? "" : "the list doesn't follow the scroll";
 });
 
+// S03: each font and icon style from Settings > Look shows on the notch, cuts
+// off no text the usual look shows, and goes back.
+await scenario("S03-look", "w=notch", async (page) => {
+  const pick = (font, icons) =>
+    page.evaluate(
+      async (saved) => {
+        for (const [key, value] of saved) await window.__TAURI_INTERNALS__.invoke("settings_set", { key, value });
+      },
+      [["look.font", font], ["look.icons", icons]],
+    );
+  // The icon of the Mail button, and every text that doesn't fit its box.
+  const seen = async () => {
+    await page.waitForTimeout(400);
+    return page.evaluate(async () => {
+      await document.fonts.ready;
+      const cut = [...document.querySelectorAll(".shell *")].filter((e) => !e.closest("svg, canvas") && e.clientWidth > 0 && getComputedStyle(e).display !== "inline" && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2));
+      return {
+        icon: document.querySelector(".apps-btn svg").innerHTML,
+        font: getComputedStyle(document.querySelector(".apps-btn")).fontFamily.split(",")[0],
+        loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, "")),
+        cut: cut.map((e) => `${e.className}: ${e.textContent.slice(0, 40)}`),
+      };
+    });
+  };
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.waitForTimeout(500);
+  await page.locator("button.apps-btn").click();
+  const own = await seen();
+  const icons = new Set([own.icon]);
+  for (const [font, name, style] of [["geist", "Aru Geist", "thin"], ["figtree", "Aru Figtree", "bold"], ["atkinson", "Aru Atkinson", "solid"]]) {
+    await pick(font, style);
+    const now = await seen();
+    icons.add(now.icon);
+    if (!now.font.includes(name) || !now.loaded.includes(name)) return `${font} isn't shown (${now.font})`;
+    const cut = now.cut.filter((c) => !own.cut.includes(c));
+    if (cut.length) return `${font} cuts off: ${cut.join(" | ")}`;
+    await page.screenshot({ path: `${OUT}/look-${font}-${style}.png` });
+  }
+  if (icons.size !== 4) return "the icon styles look the same";
+  await pick("no-such-font", "no-such-style");
+  const back = await seen();
+  return back.icon === own.icon && back.font === own.font ? "" : "an unknown look doesn't fall back to Aru's own";
+});
+
 // S02: Resize, at the top of Settings, changes the notch's size and puts it back.
 await scenario("S02-resize", "", async (page) => {
   const saved = () => page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_all").then((s) => s["notch.scale"]));

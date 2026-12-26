@@ -1,5 +1,5 @@
 import { plural } from "../../lib/format";
-import { LayoutDashboard } from "lucide-react";
+import { LayoutDashboard } from "../../ui/icons";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useSettings } from "../../lib/hooks";

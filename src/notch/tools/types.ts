@@ -1,5 +1,5 @@
 import type { FC, ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import type { IconType } from "../../ui/icons";
 import { OS, type Os } from "../../lib/platform";
 import { createStore } from "../../lib/store";
 import type { PanelProps } from "../panels";
@@ -27,7 +27,7 @@ export type ToolDef = {
   name: string;
   /** One line under the name. */
   blurb: string;
-  icon: LucideIcon;
+  icon: IconType;
   group: ToolGroup;
   /** Where it works. Tiles say "Windows only" / "Mac only" when it's one. */
   platforms: ToolPlatform[];

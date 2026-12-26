@@ -1,4 +1,4 @@
-import { BookKey, Search } from "lucide-react";
+import { BookKey, Search } from "../../ui/icons";
 import { Fragment, useEffect, useState } from "react";
 import { api, on } from "../../lib/api";
 import { useAsync, useJsonSetting, useSettings } from "../../lib/hooks";

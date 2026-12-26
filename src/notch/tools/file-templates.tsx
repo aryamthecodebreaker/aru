@@ -1,4 +1,4 @@
-import { FilePlus, Folder, FolderOpen, FolderPlus, Plus, Trash2 } from "lucide-react";
+import { FilePlus, Folder, FolderOpen, FolderPlus, Plus, Trash2 } from "../../ui/icons";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useJsonSetting } from "../../lib/hooks";

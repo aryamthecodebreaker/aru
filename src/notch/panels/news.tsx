@@ -1,6 +1,6 @@
 import { plural } from "../../lib/format";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Newspaper, Plus, RefreshCw, Trash2, Zap, Sparkles, MapPin } from "lucide-react";
+import { Newspaper, Plus, RefreshCw, Trash2, Zap, Sparkles, MapPin } from "../../ui/icons";
 import { useState } from "react";
 import { api, errText } from "../../lib/api";
 import { useAsync, useEvent, useNow } from "../../lib/hooks";

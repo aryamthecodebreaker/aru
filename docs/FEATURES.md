@@ -21,7 +21,7 @@
 - **Money:** income and spending read from bank alerts and receipts in your main inbox. It has categories you can correct, and spots subscriptions.
 - **AI usage:** Claude and Codex limits, Claude Code activity (tokens, sessions, a 16-week heatmap, projects) and AI subscriptions found in your receipts. Activity counts what is saved on your computer, not conversations in the cloud.
 - **Vaults:** add as many Obsidian vaults as you like, then browse, search, read and edit their notes in place.
-- **Settings.**
+- **Settings.** Under **Look**, pick the font (your system's, Geist, Figtree or Atkinson) and the icons (Aru's own, thin, bold or solid) of the notch and this window.
 
 Everything stays on your computer. Passwords and tokens live in Windows Credential Manager (or the macOS Keychain), and data sits in a local SQLite file.
 

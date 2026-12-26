@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowDownLeft, ArrowUpRight, Video } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Video } from "../../ui/icons";
 import { useEffect, useState } from "react";
 import { api, errText, MY_EVENTS, type Account, type CalEvent, type CalStatus } from "../../lib/api";
 import { addDays, dayMonth, hoursMinutes, money, moneyShort, relative, startOfDay, time, weekdayLong } from "../../lib/format";

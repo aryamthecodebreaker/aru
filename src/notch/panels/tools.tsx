@@ -17,7 +17,7 @@ import {
   Type,
   Wand2,
   X,
-} from "lucide-react";
+} from "../../ui/icons";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { canDraw, useEmoji } from "../../lib/emoji";
 import { api, errText, type Clip, type Converted, type FontInfo } from "../../lib/api";

@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { CalendarDays, Copy, Gauge, IndianRupee, Inbox as InboxIcon, Minus, NotebookPen, Settings as SettingsIcon, Square, Star, X, type LucideIcon } from "lucide-react";
+import { CalendarDays, Copy, Gauge, IndianRupee, Inbox as InboxIcon, Minus, NotebookPen, Settings as SettingsIcon, Square, Star, X, type IconType } from "../ui/icons";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, type Unread } from "../lib/api";
 import { useEvent, usePoll, useSettings } from "../lib/hooks";
@@ -25,7 +25,7 @@ const SECTIONS: Record<string, { load: () => Promise<void> }> = { calendar: Cale
 // Shown once, and it knows every notch panel.
 const Tour = later(() => import("./Tour").then((m) => m.Tour));
 
-const NAV: { id: string; label: string; icon: LucideIcon }[] = [
+const NAV: { id: string; label: string; icon: IconType }[] = [
   { id: "inbox", label: "Inbox", icon: InboxIcon },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
   { id: "money", label: "Money", icon: IndianRupee },

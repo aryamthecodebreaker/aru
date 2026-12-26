@@ -1,6 +1,6 @@
 import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Archive, ExternalLink, MailOpen, Paperclip, Plus, RefreshCw, Search, Star, Trash2, X } from "lucide-react";
+import { Archive, ExternalLink, MailOpen, Paperclip, Plus, RefreshCw, Search, Star, Trash2, X } from "../ui/icons";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { api, errText, type FullMessage, type MessageSummary, type Unread } from "../lib/api";
 import { createCache } from "../lib/cache";
@@ -483,7 +483,7 @@ const MailRow = memo(
           <span className="mail-from truncate">{m.from_name || m.from}</span>
           <span className="mail-date num">{mailDate(m.date, now)}</span>
           <span className="mail-subj truncate">
-            {m.starred && <Star className="star" aria-label="Starred" />}
+            {m.starred && <Star solid className="star" aria-label="Starred" />}
             {m.has_attachment && <Paperclip className="faint clip-ic" aria-label="Has attachment" />}
             {m.subject || "(no subject)"}
           </span>
@@ -586,7 +586,7 @@ function Reader({ m, act, onRead, fetchMail, early, next, readAhead }: ReaderPro
             <Archive /> Archive
           </button>
           <button className={`icon-btn ${m.starred ? "on" : ""}`} onClick={() => void act.star(m)} aria-label={m.starred ? "Unstar" : "Star"} title="Star (S)">
-            <Star className={m.starred ? "filled" : ""} />
+            <Star solid={m.starred} className={m.starred ? "filled" : ""} />
           </button>
           <button className="icon-btn" onClick={() => void act.unread(m)} aria-label="Mark unread" title="Mark unread (U)">
             <MailOpen />

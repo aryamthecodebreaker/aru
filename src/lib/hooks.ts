@@ -152,6 +152,12 @@ function ensureLoaded() {
     });
 }
 
+/** Calls `f` with every saved setting once they load, and after each change. */
+export function watchSettings(f: (s: Record<string, string>) => void) {
+  subs.add(() => f(settings));
+  ensureLoaded();
+}
+
 export function useSettings() {
   ensureLoaded();
   const snap = useSyncExternalStore(
