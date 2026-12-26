@@ -12,6 +12,7 @@ mod claude_stats;
 mod commands;
 pub mod copilot;
 mod db;
+mod db_copy;
 pub mod features;
 pub mod diagnose;
 pub mod hang;
@@ -86,6 +87,9 @@ pub fn show_main(app: &tauri::AppHandle) {
 /// day as just the notch, and a hidden window still holds a whole page in
 /// memory. `view` is where to open it ("calendar", "inbox:you@x.com", ...).
 pub fn show_main_at(app: &tauri::AppHandle, view: Option<&str>) {
+    if app.try_state::<AppState>().is_none() {
+        return; // `cannot_start` is telling why
+    }
     // On a Mac, Aru lives in the menu bar; it gets a Dock icon (and Cmd-Tab
     // entry) only while its window is open.
     #[cfg(target_os = "macos")]
@@ -321,10 +325,19 @@ pub fn http_client() -> reqwest::ClientBuilder {
         .user_agent("Aru/0.2 (desktop)")
 }
 
+/// Without its data Aru can do nothing. Say why, instead of just not appearing.
+fn cannot_start(app: &tauri::AppHandle, why: &str) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    life::log(&format!("can't start: {why}"));
+    let text = format!("Aru can't open its data ({why}).\n\nIf your disk is full, free some space and start Aru again.");
+    let done = app.clone();
+    app.dialog().message(text).title("Aru can't start").kind(MessageDialogKind::Error).show(move |_| done.exit(1));
+}
+
 fn init_state(app: &tauri::App) -> Result<AppState, String> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    let conn = db::open(&data_dir.join("aru.db")).map_err(|e| format!("could not open database: {e}"))?;
+    let conn = db_copy::open(&data_dir).map_err(|e| e.to_string())?;
     if db::get_setting(&conn, "weather.place").is_none() {
         if let Some(p) = system::weather::place_from_numa() {
             let _ = db::set_setting(&conn, "weather.place", &serde_json::to_string(&p).unwrap_or_default());
@@ -390,6 +403,7 @@ fn repair_startup(app: &tauri::AppHandle) {
 /// and the notch's page can't draw while the main thread is busy.
 fn after_start(app: tauri::AppHandle) {
     std::thread::spawn(move || {
+        life::guarded(|| db_copy::start(&app));
         life::guarded(|| tools::start(&app));
         life::guarded(|| agents::start(&app));
         life::guarded(|| system::levels::start(&app));
@@ -449,7 +463,13 @@ pub fn run() {
             }
             #[cfg(target_os = "linux")]
             linux_notch::watch_text_size();
-            let state = init_state(app)?;
+            let state = match init_state(app) {
+                Ok(s) => s,
+                Err(e) => {
+                    cannot_start(app.handle(), &e);
+                    return Ok(());
+                }
+            };
             start::mark("settings");
             let after_update = updater::take_quiet_relaunch(&state.data_dir);
             commands::apply_snippets(&state);
