@@ -417,9 +417,11 @@ function Editor({
       {err && <Notice>{err}</Notice>}
       {clash && (
         <Notice>
-          Another app changed this note while you were typing here, so it isn't saved yet.{" "}
-          <button className="link-btn" onClick={() => void settle("mine")}>Keep what's here</button> or{" "}
-          <button className="link-btn" onClick={() => void settle("theirs")}>use the other version</button>
+          <span>
+            Another app changed this note while you were typing here, so it isn't saved yet.{" "}
+            <button className="link-btn" onClick={() => void settle("mine")}>Keep what's here</button> or{" "}
+            <button className="link-btn" onClick={() => void settle("theirs")}>use the other version</button>
+          </span>
         </Notice>
       )}
       {file.loading && file.data == null ? (
