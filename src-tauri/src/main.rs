@@ -11,7 +11,9 @@ fn main() {
         return;
     }
     // `aru.exe --aru-hook`: a Claude Code hook event on stdin (agents.rs).
-    if args.get(1).map(String::as_str) == Some("--aru-hook") {
+    // Claude Code before it knew "args" in a hook starts just `aru.exe`, and so
+    // may others that read its settings: that must not open Aru's window.
+    if args.get(1).map(String::as_str) == Some("--aru-hook") || (args.len() == 1 && aru_lib::agents::started_as_hook()) {
         aru_lib::agents::run_hook();
         return;
     }

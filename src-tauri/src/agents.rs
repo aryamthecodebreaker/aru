@@ -1749,6 +1749,13 @@ pub fn run_hook() {
     forward_hook("/claude");
 }
 
+/// Whether this `aru` was started by an agent to run a hook. Claude Code sets
+/// this variable for its hooks, and not for the commands it runs.
+pub fn started_as_hook() -> bool {
+    use std::io::IsTerminal;
+    std::env::var_os("CLAUDE_PROJECT_DIR").is_some() && !std::io::stdin().is_terminal()
+}
+
 /// `aru --aru-codex-hook`: the same for Codex.
 pub fn run_codex_hook() {
     forward_hook("/codex");
