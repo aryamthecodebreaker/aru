@@ -21,6 +21,10 @@ Build first: npm run build && cargo build --features tauri/custom-protocol
 --manifest-path src-tauri/Cargo.toml (a plain cargo build shows an empty window:
 it looks for the dev server).
 
+ARU_WM=bspwm (or any other window manager installed) and ARU_COMPOSITOR=none
+before start try Aru on another kind of desktop; ARU_LAB and ARU_DISPLAY keep
+two runs apart.
+
 Everything lives in /tmp/aru-verify with its own home folder, so your own
 Aru, Claude Code and Codex settings are never touched. What Aru shows is read
 through the desktop's accessibility service, from outside: nothing in the app
@@ -44,7 +48,7 @@ DATA = HOME / ".local/share/dev.aru.app"
 SHOTS = LAB / "shots"
 EXE = Path(os.environ.get("ARU_EXE", REPO / "src-tauri/target/debug/aru"))
 SCREEN = (1440, 900)
-DISPLAY = ":87"  # out of the way of a real screen, or another test's
+DISPLAY = os.environ.get("ARU_DISPLAY", ":87")  # out of the way of a real screen, or another test's
 PACKAGES = (
     "libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev "
     "xvfb openbox xcompmgr xdotool x11-utils imagemagick hsetroot xclip dbus-x11 gnome-keyring pulseaudio pulseaudio-utils "
@@ -146,8 +150,11 @@ def start(keep=False):
     spawn("dbus", "dbus-daemon", "--session", "--nofork", f"--address={address}")
     (LAB / "bus").write_text(address)
     until(10, "a session bus", lambda: (LAB / "run/bus").exists())
-    spawn("openbox", "openbox")
-    spawn("xcompmgr", "xcompmgr")  # without it the see-through notch is a black block
+    wm = os.environ.get("ARU_WM", "openbox")
+    spawn(wm, wm)
+    drawer = os.environ.get("ARU_COMPOSITOR", "xcompmgr")
+    if drawer != "none":
+        spawn(drawer, drawer)
     sh("sh", "-c", "printf verify | gnome-keyring-daemon --unlock --components=secrets")
     sh("sh", "-c", "pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink sink_name=verify && pactl set-default-sink verify")
     spawn("a11y", "/usr/libexec/at-spi-bus-launcher", "--launch-immediately")

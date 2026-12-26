@@ -140,6 +140,7 @@ function Notch() {
   const { setStatsPace, stats } = useNotch();
   const [hover, setHover] = useState(false);
   const [peek, setPeek] = useState<Waiting | null>(null);
+  const [folds, setFolds] = useState(0);
   const [picking, setPicking] = useState<Picked | null | "start">(null);
   // Font finding: what's under the pointer (null = no readable text yet).
   const [fontPick, setFontPick] = useState<{ f: FontInfo | null } | null>(null);
@@ -303,6 +304,7 @@ function Notch() {
   }, [set]);
 
   useEvent<boolean>("notch:hover", (h) => {
+    if (!h) setFolds((n) => n + 1);
     // Tell Rust the page is alive; one that never answers gets reloaded.
     void api.notchHoverAck().catch(() => {});
     setHover(h);
@@ -460,6 +462,13 @@ function Notch() {
     showLocal({ kind: "font", title: "No font there", body: "That app doesn't share its text. Try a browser, Word or Notepad.", art: null });
   });
   useEvent("font:cancelled", () => setFontPick(null));
+  const pickColor = () => {
+    setPicking("start");
+    api.colorPick().catch((e) => {
+      setPicking(null);
+      showLocal({ kind: "color", title: "Can't pick a colour", body: errText(e), art: null });
+    });
+  };
   const pickFont = () => {
     setFontPick({ f: null });
     api.fontPick().catch((e) => {
@@ -523,7 +532,9 @@ function Notch() {
     const x = (window.innerWidth - w) / 2 + shiftOf(mode, side);
     // The pill gets a few extra pixels below so it's easy to hit.
     void api.notchSetHit({ x, y: 0, w, h: mode === "pill" ? h + 6 : h });
-  }, [mode, beside, side, away]);
+    // Again after each fold: Rust puts the area back to the pill's then, which
+    // is too small when a peek or a colour being picked is up.
+  }, [mode, beside, side, away, folds]);
 
   return (
     <div
@@ -560,8 +571,7 @@ function Notch() {
             onPanel={setCmdPanel}
             onPickColor={() => {
               closeCommand(false);
-              setPicking("start");
-              api.colorPick().catch(() => setPicking(null));
+              pickColor();
             }}
             onPickFont={() => {
               closeCommand(false);
@@ -585,8 +595,7 @@ function Notch() {
             }}
             onPin={() => void set("notch.pinned", pinned ? "0" : "1")}
             onPickColor={() => {
-              setPicking("start");
-              api.colorPick().catch(() => setPicking(null));
+              pickColor();
             }}
             onPickFont={pickFont}
           />

@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Linux: four more tools** on X11: the colour picker, Screen ruler, Zoom & draw and Mouse helpers (find my pointer, click rings, crosshairs, wrap around the edges, pointer jump).
+- **The notch shows a picked colour or an alert in full** when it arrives as the board folds away; on Linux it could be cut off.
+
 ## [0.3.37](docs/releases/v0.3.37.md)
 
 - **A damaged data file no longer keeps Aru from starting.** Aru makes a daily copy of settings, notes and events and goes back to it. When it can't start at all, for example because the disk is full, it says so.

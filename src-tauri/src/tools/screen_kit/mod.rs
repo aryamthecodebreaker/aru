@@ -326,7 +326,9 @@ pub fn refresh() {
         s.laid = mons.clone();
         (s.modes.clone(), s.fx.clone())
     });
-    x11::marks(x11::Marks { cross: fx.cross, ring: fx.follow, spot: fx.spot }, input::cursor());
+    // The ruler and zoom freeze the screen: nothing follows the pointer there.
+    let marks = if modes.is_empty() { x11::Marks { cross: fx.cross, ring: fx.follow, spot: fx.spot } } else { x11::Marks::default() };
+    x11::marks(marks, input::cursor());
     for (i, m) in mons.iter().enumerate() {
         let Some(mode) = modes.get(&i) else {
             if let Some(w) = app.get_webview_window(&label(i)) {
@@ -344,7 +346,7 @@ pub fn refresh() {
         place(&w, m, true);
         let _ = app.emit_to(label(i).as_str(), "screen-kit:mode", mode);
         let _ = w.show();
-        let w2 = w.clone();
+        let (w2, app2) = (w.clone(), app.clone());
         let _ = w.run_on_main_thread(move || {
             use gtk::prelude::*;
             let Some(g) = w2.gtk_window().ok().and_then(|g| g.window()) else { return };
@@ -352,7 +354,11 @@ pub fn refresh() {
             // The keyboard only goes to a window that's on screen.
             g.display().sync();
             let Ok(x) = g.downcast::<gdkx11::X11Window>() else { return };
-            *BEFORE.lock().unwrap_or_else(|e| e.into_inner()) = crate::system::linux::focus_not_ours();
+            // Aru's own big window counts too, the notch doesn't.
+            let main = app2.get_webview_window("main").filter(|m| m.is_focused().unwrap_or(false));
+            let main = main.and_then(|m| m.gtk_window().ok()?.window()?.downcast::<gdkx11::X11Window>().ok());
+            let before = main.map(|m| m.xid() as u32).unwrap_or_else(crate::system::linux::focus_not_ours);
+            *BEFORE.lock().unwrap_or_else(|e| e.into_inner()) = before;
             crate::system::linux::focus(x.xid() as u32);
         });
     }
@@ -455,6 +461,13 @@ pub fn open_on_shot(mode: Mode) -> Result<Value, String> {
 /// Fold Aru's own notch board away (the tool was opened from its Tools
 /// panel) so it isn't in the screenshot.
 fn clear_notch() {
+    // Crosshairs and rings aren't part of the picture either. The next
+    // refresh brings them back.
+    #[cfg(target_os = "linux")]
+    if with(|s| s.fx.cross || s.fx.follow || s.fx.spot) {
+        crate::system::x11::marks(Default::default(), input::cursor());
+        std::thread::sleep(Duration::from_millis(60));
+    }
     let Some(app) = app() else { return };
     let Some(st) = app.try_state::<crate::notch::NotchState>() else { return };
     let was_open = st.open.load(Ordering::SeqCst) || st.command.load(Ordering::SeqCst);
@@ -473,7 +486,7 @@ fn open_on_shot_at(i: usize, m: Mon, mode: Mode) -> Result<Value, String> {
         return Ok(json!({ "closed": true }));
     }
     clear_notch();
-    let img = capture::grab(&m)?;
+    let img = capture::grab(&m).inspect_err(|_| refresh())?;
     let png = capture::png(&img)?;
     with(|s| s.shots.insert(i, (img.width(), img.height(), png)));
     set_mode(i, mode);
@@ -513,7 +526,7 @@ pub fn jump() -> Result<Value, String> {
     // Behind the map: the overlay there can't be see-through.
     #[cfg(target_os = "linux")]
     if let Some((i, m)) = cursor_mon() {
-        let img = capture::grab(&m)?;
+        let img = capture::grab(&m).inspect_err(|_| refresh())?;
         let png = capture::png(&img)?;
         with(|s| s.shots.insert(i, (img.width(), img.height(), png)));
     }
@@ -636,6 +649,8 @@ pub fn overlay_call(action: &str, args: &Value) -> Option<Result<Value, String>>
             }
             let mons = monitors();
             let (mode, fx) = with(|s| (s.modes.get(&i).cloned().unwrap_or(Mode::None), s.fx.clone()));
+            // On Linux they are drawn apart from the page.
+            let fx = if cfg!(target_os = "linux") { Fx::default() } else { fx };
             json!({ "mon": mons.get(i), "mode": mode, "fx": fx, "cursor": input::cursor(), "mac": cfg!(target_os = "macos") })
         }),
         "shot" => idx().and_then(|i| {

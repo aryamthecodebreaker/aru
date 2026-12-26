@@ -161,7 +161,7 @@ export function ToolsPanel(props: PanelProps) {
             }}
           />
         </div>
-        <Seg label="Show" value={text ? "All" : show} onChange={(g) => (setQ(""), shownGroup.set(g))} options={(["All", ...GROUPS] as Shown[]).map((g) => ({ value: g, label: g }))} />
+        <Seg label="Show" value={text ? "All" : show} onChange={(g) => (setQ(""), shownGroup.set(g))} options={(["All", ...GROUPS.filter((g) => TOOLS.some((t) => t.group === g && listedHere(t)))] as Shown[]).map((g) => ({ value: g, label: g }))} />
       </div>
       {notice}
       <div className="tools-grid" ref={grid} onKeyDown={arrows}>
