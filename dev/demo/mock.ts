@@ -717,6 +717,17 @@ if (fixture === "update-retry") {
     throw "Installation canceled.";
   };
 }
+if (fixture === "vault-elsewhere") {
+  // A note on a disk that another app can write to: __aruDisk.
+  const w = window as unknown as { __aruDisk: string };
+  w.__aruDisk = "# Plan\n\nfirst line";
+  responses.vault_read = () => w.__aruDisk;
+  responses.vault_write = (a: any) => {
+    if (a.was != null && a.was !== w.__aruDisk && a.body !== w.__aruDisk) throw "CHANGED_ELSEWHERE";
+    w.__aruDisk = a.body;
+    return null;
+  };
+}
 if (fixture === "note-retry") {
   const save = responses.note_save;
   responses.note_save = () => {

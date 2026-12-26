@@ -262,8 +262,12 @@ function NewNote({ root, onDone }: { root: string; onDone: (rel: string | null) 
 const allNotes = (nodes: VaultNode[]): string[] => nodes.flatMap((n) => (n.dir ? allNotes(n.children) : [n.rel]));
 
 /** Text that couldn't be saved when its note was closed, kept until it is:
- *  opening the note again brings it back and tries once more. */
-const unsaved = new Map<string, string>();
+ *  opening the note again brings it back and tries once more. `was` is what
+ *  the file held when that text was typed. */
+const unsaved = new Map<string, { text: string; was: string | null }>();
+
+/** What vault.rs answers when another app wrote to the note meanwhile. */
+const CHANGED = "CHANGED_ELSEWHERE";
 
 function Editor({
   root,
@@ -282,13 +286,15 @@ function Editor({
 }) {
   const key = `${root}|${rel}`;
   const file = useAsync(() => api.vaultRead(root, rel), []);
-  const [body, setBody] = useState<string | null>(() => unsaved.get(key) ?? null);
+  const [body, setBody] = useState<string | null>(() => unsaved.get(key)?.text ?? null);
   const [mode, setMode] = useState(start);
   const [state, setState] = useState<"saved" | "saving" | "error">("saved");
   const [err, setErr] = useState<string | null>(null);
   const text = body ?? file.data ?? "";
   const settled = useDebounced(body, 700);
-  const last = useRef<string | null>(null);
+  // The file as Aru last read or saved it.
+  const last = useRef<string | null>(unsaved.get(key)?.was ?? null);
+  const [clash, setClash] = useState(false);
   // Latest text, so unmount (switching notes or vaults, leaving the tab) can
   // write whatever the debounce hasn't saved yet.
   const latest = useRef<string | null>(null);
@@ -302,20 +308,23 @@ function Editor({
       if (b === last.current) return;
       if (alive.current) setState("saving");
       try {
-        await api.vaultWrite(root, rel, b);
+        await api.vaultWrite(root, rel, b, last.current);
         last.current = b;
         unsaved.delete(key);
         if (alive.current) {
           setErr(null);
+          setClash(false);
           setState("saved");
         }
       } catch (e) {
+        const changed = errText(e) === CHANGED;
         if (alive.current) {
-          setErr(errText(e));
+          setErr(changed ? null : errText(e));
+          setClash(changed);
           setState("error");
         } else {
-          unsaved.set(key, b);
-          onUnsaved(rel, errText(e));
+          unsaved.set(key, { text: b, was: last.current });
+          onUnsaved(rel, changed ? "another app changed it too." : errText(e));
         }
       }
     });
@@ -336,6 +345,35 @@ function Editor({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Back from Obsidian: show what it did, unless there's typing here to save.
+  useEffect(() => {
+    const look = async () => {
+      const mine = latest.current;
+      if (last.current == null || (mine != null && mine !== last.current)) return;
+      const now = await api.vaultRead(root, rel).catch(() => null);
+      if (now == null || now === last.current || !alive.current || latest.current !== mine) return;
+      last.current = now;
+      setBody(now);
+    };
+    const onFocus = () => void look();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [root, rel]);
+
+  const settle = async (keep: "mine" | "theirs") => {
+    try {
+      const now = await api.vaultRead(root, rel);
+      last.current = now;
+      setClash(false);
+      setState("saved");
+      if (keep === "mine") return void save(latest.current ?? now);
+      unsaved.delete(key);
+      setBody(now);
+    } catch (e) {
+      setErr(errText(e));
+    }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -377,6 +415,13 @@ function Editor({
         </div>
       </header>
       {err && <Notice>{err}</Notice>}
+      {clash && (
+        <Notice>
+          Another app changed this note while you were typing here, so it isn't saved yet.{" "}
+          <button className="link-btn" onClick={() => void settle("mine")}>Keep what's here</button> or{" "}
+          <button className="link-btn" onClick={() => void settle("theirs")}>use the other version</button>
+        </Notice>
+      )}
       {file.loading && file.data == null ? (
         <div className="empty">
           <Spinner />

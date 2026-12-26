@@ -122,7 +122,13 @@ pub fn read(root: &Path, rel: &str) -> Result<String, String> {
     fs::read_to_string(resolve(root, rel)?).map_err(|e| format!("Could not open note: {e}"))
 }
 
-pub fn write(root: &Path, rel: &str, body: &str) -> Result<(), String> {
+/// What `write` says when the note is no longer as Aru read it (Vault.tsx knows it).
+const CHANGED: &str = "CHANGED_ELSEWHERE";
+
+/// Save a note. `was` is the text Aru last read or saved: if the file holds
+/// something else by now, Obsidian or a sync wrote to it, and that must not
+/// be lost. None saves whatever is there.
+pub fn write(root: &Path, rel: &str, body: &str, was: Option<&str>) -> Result<(), String> {
     let path = resolve(root, rel)?;
     if !rel.to_lowercase().ends_with(".md") {
         return Err("Only .md notes can be saved.".into());
@@ -133,6 +139,13 @@ pub fn write(root: &Path, rel: &str, body: &str) -> Result<(), String> {
     // A linked note (Obsidian allows them) is saved where it points: renaming
     // over the link would swap it for a copy and leave the real note behind.
     let path = if path.is_symlink() { path.canonicalize().map_err(|e| format!("Could not save note: {e}"))? } else { path };
+    // Read as bytes: something that is no longer text has changed too. A note
+    // that is gone holds nothing to lose.
+    if let (Some(was), Ok(now)) = (was, fs::read(&path)) {
+        if now != was.as_bytes() && now != body.as_bytes() {
+            return Err(CHANGED.into());
+        }
+    }
     let tmp = path.with_extension("md.aru-tmp");
     fs::write(&tmp, body).map_err(|e| e.to_string())?;
     fs::rename(&tmp, &path).map_err(|e| e.to_string())
@@ -275,10 +288,25 @@ mod tests {
         fs::create_dir_all(&vault).unwrap();
         fs::write(base.join("real.md"), "old").unwrap();
         std::os::unix::fs::symlink(base.join("real.md"), vault.join("linked.md")).unwrap();
-        write(&vault, "linked.md", "new").unwrap();
+        write(&vault, "linked.md", "new", None).unwrap();
         assert_eq!(fs::read_to_string(base.join("real.md")).unwrap(), "new");
         assert!(vault.join("linked.md").is_symlink());
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_note_changed_by_another_app_is_not_written_over() {
+        let dir = std::env::temp_dir().join(format!("aru-vault-changed-{}", rand::random::<u64>()));
+        create(&dir, "a.md", "one").unwrap();
+        write(&dir, "a.md", "two", Some("one")).unwrap();
+        fs::write(dir.join("a.md"), "from Obsidian").unwrap();
+        assert_eq!(write(&dir, "a.md", "three", Some("two")).unwrap_err(), CHANGED);
+        assert_eq!(read(&dir, "a.md").unwrap(), "from Obsidian");
+        // The same text on both sides is no clash, and "keep mine" still saves.
+        write(&dir, "a.md", "from Obsidian", Some("two")).unwrap();
+        write(&dir, "a.md", "three", None).unwrap();
+        assert_eq!(read(&dir, "a.md").unwrap(), "three");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -286,8 +314,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aru-vault-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join(".obsidian")).unwrap();
-        write(&dir, "Daily/2026-12-03.md", "# Today\nbuy milk").unwrap();
-        assert!(write(&dir, "x.txt", "no").is_err());
+        write(&dir, "Daily/2026-12-03.md", "# Today\nbuy milk", None).unwrap();
+        assert!(write(&dir, "x.txt", "no", None).is_err());
         let err = create(&dir, "Daily/2026-12-03.md", "# new").unwrap_err();
         assert!(err.contains("already exists"));
         assert!(create(&dir, "x.txt", "no").is_err());
