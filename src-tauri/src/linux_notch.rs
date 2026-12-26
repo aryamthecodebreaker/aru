@@ -137,7 +137,14 @@ fn read_text_size(screen: &gtk::gdk::Screen) {
 /// places the notch again then. On the main thread, before any window.
 pub fn watch_text_size() {
     // Reading GTK's settings is what gives the screen its text size.
-    let _settings = gtk::Settings::default();
+    let settings = gtk::Settings::default();
+    // The way of drawing without OpenGL ES (main.rs) leaves every step of an
+    // animation on screen, so have none: the pages see "reduce motion".
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_some() {
+        if let Some(s) = &settings {
+            s.set_gtk_enable_animations(false);
+        }
+    }
     let Some(screen) = gtk::gdk::Screen::default() else { return };
     read_text_size(&screen);
     screen.connect_resolution_notify(read_text_size);

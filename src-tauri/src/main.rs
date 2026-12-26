@@ -90,7 +90,8 @@ fn main() {
 /// so in the see-through notch every step of an animation stays on screen
 /// (0.3.3 to 0.3.31). Its third way, handing pictures over through ordinary
 /// memory, has neither problem, but Aru ends at once without the OpenGL ES
-/// library. Small installs lack it, so the AppImage has one for them.
+/// library that nearly every desktop comes with. (Bringing our own fails next
+/// to a newer system's OpenGL.) Without it, linux_notch.rs turns animations off.
 ///
 /// Guides for NVIDIA cards tell people to turn DMA-BUF or compositing off for
 /// every app. The third way has no need of that, so Aru drops those settings
@@ -130,17 +131,7 @@ fn linux_env() {
     }
     // SAFETY: loads a system library that WebKit is about to load anyway.
     let there = |lib: &std::ffi::CStr| unsafe { !libc::dlopen(lib.as_ptr(), libc::RTLD_LAZY).is_null() };
-    // Loaded here for this process; the page's process finds it by the path.
-    let ours = || {
-        let Some(dir) = std::env::var_os("APPDIR").and_then(|d| std::path::Path::new(&d).join("usr/lib/aru-gles").into_os_string().into_string().ok()) else { return false };
-        if !std::ffi::CString::new(format!("{dir}/libGLESv2.so.2")).is_ok_and(|lib| there(&lib)) {
-            return false;
-        }
-        let path = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
-        std::env::set_var("LD_LIBRARY_PATH", if path.is_empty() { dir } else { format!("{path}:{dir}") });
-        true
-    };
-    if there(c"libEGL.so.1") && (there(c"libGLESv2.so.2") || ours()) {
+    if there(c"libEGL.so.1") && there(c"libGLESv2.so.2") {
         std::env::remove_var("WEBKIT_DISABLE_DMABUF_RENDERER");
         std::env::remove_var("WEBKIT_DISABLE_COMPOSITING_MODE");
         set("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
