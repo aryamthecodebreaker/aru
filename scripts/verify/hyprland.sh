@@ -54,6 +54,9 @@ say "1200 800" 1; shot 0-before
 "$aru" --background >/tmp/aru.log 2>&1 &
 log=~/.local/share/dev.aru.app/aru.log
 for _ in $(seq 60); do grep -qs "started in" $log && break; sleep 1; done; sleep 4
+if [ -n "$TRY" ] || true; then
+for k in $(seq 12); do echo "--- $k"; under "try $k"; pkill -x aru; sleep 1; rm -f $log; "$aru" --background >/tmp/aru.log 2>&1 & 
+for _ in $(seq 60); do grep -qs "started in" $log && break; sleep .3; done; sleep 2.5; done; exit 1; fi
 shot 1-pill
 n=$(changed 0-before 1-pill 240x30+600+0); [ "$n" -gt 1500 ] || fail "no pill ($n pixels)"
 n=$(changed 0-before 1-pill $below); [ "$n" -lt 200 ] || fail "the desktop changed under the pill ($n pixels)"
