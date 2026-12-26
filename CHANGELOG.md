@@ -5,6 +5,9 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [Unreleased]
 
 - **A pinned board takes clicks again.** Once the mouse had left it, clicks fell through to the window below, so it couldn't be unpinned. On Linux it also shrank to the pill.
+- **Coding agents: every request shows up.** When an agent asked several things at once, only one appeared and the agent kept waiting. They now come one after the other.
+- **Connecting Claude Code never replaces settings Aru can't read**, and links and private files stay as they were.
+- **Coding agents:** the card says when a command runs outside the sandbox or in another folder, Aru's window no longer opens by itself with older versions of Claude Code, and requests still arrive when Aru's port was busy at start.
 
 ## [0.3.37](docs/releases/v0.3.37.md)
 

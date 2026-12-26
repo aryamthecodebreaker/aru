@@ -16,7 +16,7 @@ together, for people and coding agents: `.claude/skills/aryam-verify/SKILL.md`.
 | Clippy and Rust tests | `ci.yml`, Windows, macOS and Linux | Native code compiles and its tests pass on each OS. |
 | Demo checks | `demo-checks.yml`, Linux browser | Every notch panel and main-window section renders against the mock with no unknown command and no page error, at normal and narrow widths, plus the scenarios below. Screenshots and `results.json` are uploaded. |
 | The real app, read and clicked | `scripts/verify/app.py`, Linux | It starts, opens, says what it should, wakes after its processes were frozen, and doesn't grow. |
-| Real Claude Code | `scripts/verify/claude.py`, Linux | Claude Code asks Aru, the notch shows it, and Claude Code does what was clicked; Judge's Auto answers something and never a deletion. |
+| Real Claude Code | `scripts/verify/claude.py`, Linux | Claude Code asks Aru, the notch shows it (each one, when it asks several things at once), and Claude Code does what was clicked; Judge's Auto answers something and never a deletion. |
 | The installed app | `scripts/verify/installed.ps1`, Windows; also in `install-smoke.yml` | A released Aru opens, its panels agree with each other and with Windows, and its log is clean. |
 | Mac walkthrough | `mac-qa.yml` (manual) | The real app launches on a macOS runner and each panel opens. |
 | Mac and install smoke | `mac-smoke.yml`, `install-smoke.yml` | Installers install, start and uninstall. |

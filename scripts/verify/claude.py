@@ -30,7 +30,8 @@ go = threading.Event()  # what each session waits for before its first step
 
 
 class StandIn(BaseHTTPRequestHandler):
-    """Answers as Claude would: one Bash command per turn, then "Done"."""
+    """Answers as Claude would: one Bash command per turn, then "Done". A list
+    in place of a command is files to read, all asked for at once."""
 
     protocol_version = "HTTP/1.1"
 
@@ -47,17 +48,24 @@ class StandIn(BaseHTTPRequestHandler):
         commands = json.loads(bytes.fromhex(plan[-1])) if plan else []
         if commands and body.get("tools") and done < len(commands):
             go.wait(60)
-            block = {"type": "tool_use", "id": f"toolu_{time.time_ns()}", "name": "Bash", "input": {}}
-            delta = {"type": "input_json_delta", "partial_json": json.dumps({"command": commands[done], "description": "Verify"})}
+            step = commands[done]
+            calls = [("Read", {"file_path": f}) for f in step] if isinstance(step, list) else [("Bash", {"command": step, "description": "Verify"})]
+            blocks = [({"type": "tool_use", "id": f"toolu_{time.time_ns()}{i}", "name": name, "input": {}}, {"type": "input_json_delta", "partial_json": json.dumps(given)}) for i, (name, given) in enumerate(calls)]
             why = "tool_use"
         else:
-            block, delta, why = {"type": "text", "text": ""}, {"type": "text_delta", "text": "Done"}, "end_turn"
+            blocks, why = [({"type": "text", "text": ""}, {"type": "text_delta", "text": "Done"})], "end_turn"
         message = {"id": f"msg_{time.time_ns()}", "type": "message", "role": "assistant", "model": body.get("model", ""), "content": [], "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
         events = [
             {"type": "message_start", "message": message},
-            {"type": "content_block_start", "index": 0, "content_block": block},
-            {"type": "content_block_delta", "index": 0, "delta": delta},
-            {"type": "content_block_stop", "index": 0},
+            *(
+                e
+                for i, (block, delta) in enumerate(blocks)
+                for e in (
+                    {"type": "content_block_start", "index": i, "content_block": block},
+                    {"type": "content_block_delta", "index": i, "delta": delta},
+                    {"type": "content_block_stop", "index": i},
+                )
+            ),
             {"type": "message_delta", "delta": {"stop_reason": why, "stop_sequence": None}, "usage": {"output_tokens": 1}},
             {"type": "message_stop"},
         ]
@@ -144,6 +152,41 @@ def check_deny():
     app.click("Deny", "notch")
     ended(p)
     return "it ran after Deny" if (folder / "denied.txt").exists() else ""
+
+
+def check_side_by_side():
+    """Claude Code reads files side by side and waits for an answer to each.
+    Only the last one used to show; the other was never seen."""
+    files = [app.HOME / "Downloads/first.txt", app.HOME / "Downloads/second.txt"]
+    for f in files:
+        f.write_text("made up")
+    p, _ = claude("shop", [str(f) for f in files])
+    go.set()
+    left = {f.name for f in files}
+    while left:
+        asked("/Downloads/")
+        shown = " ".join(t[1] for t in app.texts("notch"))
+        now = next((n for n in left if n in shown), None)
+        if not now:
+            return f"the notch never asked about {left}"
+        app.click("Allow once", "notch")
+        left.remove(now)
+        time.sleep(1)  # a double click must not answer the next one
+    return "" if ended(p) else "both allowed, but Claude Code still waits"
+
+
+def check_bare_hook():
+    """Claude Code from before hooks had "args" (2.1.100) starts plain `aru`
+    for each event. That is a hook too, not someone opening Aru."""
+    if app.window("main"):
+        app.click("Close to tray", "main")
+    event = {"session_id": "old", "cwd": str(PROJECTS / "attic"), "hook_event_name": "UserPromptSubmit", "prompt": "Dust the shelves"}
+    hook = lambda e: subprocess.run([str(app.EXE)], input=json.dumps(e), env={**app.env(), "CLAUDE_PROJECT_DIR": event["cwd"]}, text=True, timeout=20)
+    hook(event)
+    agents()
+    app.until(8, "the old one's session in the list", lambda: any("attic" in r for r in rows()))
+    hook({**event, "hook_event_name": "SessionEnd"})
+    return "Aru's window opened by itself" if app.window("main") else ""
 
 
 def check_twins():

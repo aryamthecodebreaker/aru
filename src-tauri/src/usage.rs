@@ -585,8 +585,14 @@ fn connect_claude_with(path: &Path, data_dir: &Path, exe: &str, approve: Option<
     if !path.parent().is_some_and(Path::is_dir) {
         return Err("Claude Code isn't set up on this PC yet. Install it, run `claude` once, then connect.".into());
     }
-    let existing = fs::read_to_string(path).ok();
-    let text = existing.clone().unwrap_or_else(|| "{}".into());
+    // Only a file that isn't there counts as empty. One that can't be read is
+    // still the user's, and saving over it would lose it.
+    let existing = match read_settings(path) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("could not read Claude settings.json; not touching it: {e}")),
+    };
+    let text = existing.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "{}".into());
     let mut v: Value = serde_json::from_str(&text).map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
     fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
     if existing.is_some() {
@@ -615,12 +621,46 @@ fn connect_claude_with(path: &Path, data_dir: &Path, exe: &str, approve: Option<
     save_settings(path, &v)
 }
 
+/// An agent's settings as text. Windows' own editors and PowerShell put a
+/// mark in front of the text that agents read past.
+fn read_settings(path: &Path) -> std::io::Result<String> {
+    let text = fs::read_to_string(path)?;
+    Ok(text.strip_prefix('\u{feff}').map(str::to_string).unwrap_or(text))
+}
+
+/// Write a file that only those can read who can read `like`: settings can
+/// hold keys.
+fn write_like(like: &Path, file: &Path, text: &str) -> std::io::Result<()> {
+    let _ = fs::remove_file(file);
+    let mut open = fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    let as_before = fs::metadata(like).ok().map(|m| m.permissions());
+    #[cfg(unix)]
+    if as_before.is_some() {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = like;
+    let mut f = open.open(file)?;
+    std::io::Write::write_all(&mut f, text.as_bytes())?;
+    #[cfg(unix)]
+    if let Some(p) = as_before {
+        f.set_permissions(p)?;
+    }
+    Ok(())
+}
+
 /// Write settings.json whole or not at all: a temp file next to it, then a
-/// rename over it, so Claude Code never reads a half-written file.
+/// rename over it, so Claude Code never reads a half-written file. Where it's
+/// a link (dotfiles kept in one folder), the file it leads to is written and
+/// the link stays.
 fn save_settings(path: &Path, v: &Value) -> Result<(), String> {
     let out = serde_json::to_string_pretty(v).map_err(|e| e.to_string())?;
+    let real = if path.is_symlink() { fs::canonicalize(path).unwrap_or_else(|_| path.into()) } else { path.into() };
+    let path = real.as_path();
     let tmp = path.with_extension("json.aru-tmp");
-    fs::write(&tmp, out).map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    write_like(path, &tmp, &out).map_err(|e| format!("could not write {}: {e}", path.display()))?;
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("could not write {}: {e}", path.display())
@@ -632,7 +672,7 @@ fn save_settings(path: &Path, v: &Value) -> Result<(), String> {
 /// copies would otherwise pile up in ~/.claude).
 fn backup_settings(path: &Path, text: &str) -> std::io::Result<()> {
     // To the millisecond: two changes in a row must not share one copy.
-    fs::write(path.with_extension(format!("json.aru-backup-{}", chrono::Utc::now().timestamp_millis())), text)?;
+    write_like(path, &path.with_extension(format!("json.aru-backup-{}", chrono::Utc::now().timestamp_millis())), text)?;
     prune_backups(path, 5);
     Ok(())
 }
@@ -663,7 +703,7 @@ pub fn disconnect_claude(data_dir: &Path) -> Result<(), String> {
 }
 
 fn disconnect_claude_at(path: &Path, data_dir: &Path) -> Result<(), String> {
-    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let text = read_settings(path).map_err(|e| e.to_string())?;
     let mut v: Value = serde_json::from_str(&text).map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
     backup_settings(path, &text).map_err(|e| format!("could not back up Claude settings: {e}"))?;
     let obj = v.as_object_mut().ok_or("not an object")?;
@@ -704,7 +744,7 @@ pub fn refresh_hooks(data_dir: &Path, exe: &str, approve: Option<u64>) -> Result
 /// `bash "...sh"` line never ran on PCs where `bash` is WSL's). A status line
 /// that isn't Aru's is left alone.
 fn refresh_at(path: &Path, data_dir: &Path, exe: &str, approve: Option<u64>, windows: bool) -> Result<bool, String> {
-    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let text = read_settings(path).map_err(|e| e.to_string())?;
     let mut v: Value = serde_json::from_str(&text).map_err(|_| "Claude settings.json is not valid JSON; not touching it")?;
     let want = status_command(data_dir, exe, windows);
     let status_stale = status_cmd_of(&v).is_some_and(|c| is_our_status(c, data_dir) && c != want);
@@ -732,11 +772,14 @@ fn codex_hooks_path() -> Option<PathBuf> {
 
 /// Codex's hooks.json as an object; an empty one when there is no file.
 fn read_codex_hooks(path: &Path) -> Result<(Option<String>, Value), String> {
-    let text = match fs::read_to_string(path) {
+    let text = match read_settings(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((None, serde_json::json!({}))),
         Err(e) => return Err(format!("could not read Codex's hooks.json: {e}")),
     };
+    if text.trim().is_empty() {
+        return Ok((Some(text), serde_json::json!({})));
+    }
     let v: Value = serde_json::from_str(&text).ok().filter(Value::is_object).ok_or("Codex's hooks.json is not valid JSON; not touching it")?;
     Ok((Some(text), v))
 }
@@ -1101,6 +1144,51 @@ mod tests {
         assert!(stop.contains("mine.sh") && stop.contains("later.sh"), "user hooks kept: {stop}");
         assert!(!after.to_string().contains("--aru-hook"));
         assert!(after["hooks"].get("PermissionRequest").is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_are_never_replaced() {
+        let root = std::env::temp_dir().join(format!("aru-unread-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (claude, data) = (root.join(".claude"), root.join("data"));
+        fs::create_dir_all(&claude).unwrap();
+        let path = claude.join("settings.json");
+        // As PowerShell's ">" writes it: UTF-16.
+        let utf16: Vec<u8> = std::iter::once(0xfeff).chain(r#"{"model":"opus"}"#.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+        fs::write(&path, &utf16).unwrap();
+        assert!(connect_claude_at(&path, &data, "aru", None).is_err());
+        assert_eq!(fs::read(&path).unwrap(), utf16);
+        // With the mark Notepad puts in front, and with nothing in it.
+        for text in ["\u{feff}{\"model\":\"opus\"}", ""] {
+            fs::write(&path, text).unwrap();
+            connect_claude_at(&path, &data, "aru", None).unwrap();
+            assert!(fs::read_to_string(&path).unwrap().contains("--aru-hook"));
+            assert_eq!(fs::read_to_string(&path).unwrap().contains("opus"), !text.is_empty());
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_and_private_settings_stay_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("aru-linked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (claude, data, dotfiles) = (root.join(".claude"), root.join("data"), root.join("dotfiles"));
+        fs::create_dir_all(&claude).unwrap();
+        fs::create_dir_all(&dotfiles).unwrap();
+        let (path, real) = (claude.join("settings.json"), dotfiles.join("claude.json"));
+        fs::write(&real, r#"{"env":{"ANTHROPIC_API_KEY":"made-up"}}"#).unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(&real, &path).unwrap();
+        connect_claude_at(&path, &data, "aru", None).unwrap();
+        assert!(path.is_symlink() && fs::read_to_string(&real).unwrap().contains("--aru-hook"));
+        for f in fs::read_dir(&claude).unwrap().chain(fs::read_dir(&dotfiles).unwrap()).flatten() {
+            assert_eq!(fs::metadata(f.path()).unwrap().permissions().mode() & 0o777, 0o600, "{:?}", f.path());
+        }
+        disconnect_claude_at(&path, &data).unwrap();
+        assert!(path.is_symlink() && !fs::read_to_string(&real).unwrap().contains("--aru-hook"));
         let _ = fs::remove_dir_all(&root);
     }
 
