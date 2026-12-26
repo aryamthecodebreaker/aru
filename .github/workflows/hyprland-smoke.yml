@@ -24,6 +24,15 @@ jobs:
   hyprland:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        on:
+          - ""
+          - "-e SCALE=2"
+          - "-e SCALE=2 -e SHARP_X11=true"
+          - "-e SINCE=2026/03/15"
+          - "-e SINCE=2025/09/15"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -45,7 +54,7 @@ jobs:
           sleep 2; cat /tmp/mouse.log; test -p /ptr/p
       - name: Use Aru on Hyprland
         run: |
-          docker run --rm --privileged -v /dev:/dev -v /ptr:/ptr -v /run/udev:/run/udev:ro -v "$PWD":/src -v /tmp/shots:/shots archlinux:latest \
+          docker run --rm --privileged -v /dev:/dev -v /ptr:/ptr -v /run/udev:/run/udev:ro -v "$PWD":/src -v /tmp/shots:/shots ${{ matrix.on }} archlinux:latest \
             bash /src/scripts/verify/hyprland.sh /src/src-tauri/target/debug/aru /shots
       - name: Pictures
         if: always()
