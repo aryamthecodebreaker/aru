@@ -84,6 +84,10 @@ describe("calc", () => {
     expect(formatCalc(calc("sin(pi)")!)).toBe("0");
     expect(formatCalc(calc("0.0000001*1")!)).toBe("1.000000e-7");
     expect(calc("10000000000000 + 0.5 - 10000000000000")).toBe(0.5);
+    expect(calc("1000000*sin(100*pi)")).toBe(0);
+    expect(calc("sin(pi/6) - 0.5")).toBe(0);
+    expect(calc("sin(30)/10000000")).toBeCloseTo(-9.88031624e-8, 15);
+    expect(calc("sin(0.000000001)^2")).toBeCloseTo(1e-18, 24);
   });
   it("handles non-finite results and negative zero", () => {
     expect(formatCalc(NaN)).toBe("--");

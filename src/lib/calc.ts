@@ -28,6 +28,14 @@ const FUNCS: Record<string, (x: number) => number> = {
 };
 const CONSTS: Record<string, number> = { pi: Math.PI, e: Math.E };
 
+const TRIG = new Set(["sin", "cos", "tan"]);
+
+/** 0 when `v` is only the rounding error of a number as big as `size`:
+ *  sin(pi) is 1.2e-16, because pi itself is rounded. Judged where the error
+ *  arises, so a small real answer such as sin(30)/10000000 stays. */
+const dropNoise = (v: number, size: number) =>
+  Math.abs(v) <= 4 * Number.EPSILON * size ? 0 : v;
+
 type Tok = { t: "num"; v: number } | { t: "op"; v: string } | { t: "name"; v: string };
 
 function tokenize(src: string): Tok[] | null {
@@ -88,16 +96,9 @@ export function calc(src: string): number | null {
   const toks = tokenize(text);
   if (!toks || toks.length < 2) return null;
   if (!toks.some((t) => t.t === "op" || t.t === "name")) return null;
-  // Trig functions are the source of float noise (sin(pi) is 1.22e-16, not 0).
-  // Only their results are snapped, relative to the largest number the input
-  // mentions, so plain arithmetic such as 10000000000000 + 0.5 - 10000000000000
-  // and small literals such as 0.0000001*1 keep their exact values.
-  const hasTrig = toks.some((t) => t.t === "name" && ["sin", "cos", "tan"].includes(t.v));
-  let scale = 0;
-  for (const t of toks) {
-    if (t.t === "num") scale = Math.max(scale, Math.abs(t.v));
-    else if (t.t === "name" && t.v in CONSTS) scale = Math.max(scale, Math.abs(CONSTS[t.v]));
-  }
+  // With sin, cos or tan about, a sum that should cancel leaves noise too:
+  // sin(pi/6) - 0.5. Plain sums keep their exact values.
+  const hasTrig = toks.some((t) => t.t === "name" && TRIG.has(t.v));
   let p = 0;
   const peek = () => toks[p];
   const isOp = (v: string) => peek()?.t === "op" && peek()!.v === v;
@@ -110,7 +111,8 @@ export function calc(src: string): number | null {
       const op = toks[p++].v;
       const r = term();
       const d = r.percent ? v * r.value : r.value;
-      v = op === "+" ? v + d : v - d;
+      const sum = op === "+" ? v + d : v - d;
+      v = hasTrig ? dropNoise(sum, Math.max(Math.abs(v), Math.abs(d))) : sum;
     }
     return v;
   };
@@ -166,7 +168,7 @@ export function calc(src: string): number | null {
         const v = expr();
         if (!isOp(")")) throw new Error("bracket");
         p++;
-        return f(v);
+        return TRIG.has(t.v) ? dropNoise(f(v), Math.abs(v)) : f(v);
       }
     }
     throw new Error("unexpected");
@@ -175,7 +177,7 @@ export function calc(src: string): number | null {
   try {
     const v = expr();
     if (p !== toks.length || !Number.isFinite(v)) return null;
-    return hasTrig && Math.abs(v) <= 1e-12 * scale ? 0 : v;
+    return v;
   } catch {
     return null;
   }
