@@ -61,10 +61,9 @@ try() {
   sleep 3
   shot "$out/$name-1-pill.png"
   # In those ways of drawing a second board shows behind the one that opens,
-  # for too short a time to catch in a picture. (Without OpenGL ES there is no
-  # other way.)
+  # for too short a time to catch in a picture.
   page=$(pgrep -g $aru -f WebKitWebProcess | head -1)
-  /sbin/ldconfig -p | grep -q libGLESv2.so.2 && tr '\0' '\n' < "/proc/$page/environ" | grep "^WEBKIT_DISABLE" && fail "the page doesn't clear old pictures"
+  tr '\0' '\n' < "/proc/$page/environ" | grep "^WEBKIT_DISABLE" && fail "the page doesn't clear old pictures"
   # The pill is at the top, a quarter of the way along.
   [ "$(changed "$out/$name-1-pill.png" 200x24+241+0)" -gt 2000 ] || fail "no pill"
   rest=$(changed "$out/$name-1-pill.png" 1366x350+0+60)
