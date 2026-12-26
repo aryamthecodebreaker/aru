@@ -7,7 +7,7 @@
     "linux": {
       "deb": {
         "section": "utils",
-        "recommends": ["gnome-keyring | kwalletmanager", "pulseaudio-utils | pipewire-pulse", "lsof"]
+        "recommends": ["gnome-keyring | kwalletmanager", "pulseaudio-utils | pipewire-pulse"]
       },
       "appimage": {
         "bundleMediaFramework": false,
