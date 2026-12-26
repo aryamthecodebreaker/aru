@@ -315,5 +315,5 @@ jobs:
           status=0; scripts/verify/desktops.sh /tmp/aru/Aru.AppImage ${{ matrix.only }} || status=1
           # The sound parts the AppImage brings, next to this system's newer ones.
           if command -v pulseaudio >/dev/null; then scripts/verify/sound.sh /tmp/aru/Aru.AppImage || status=1; fi
-          if [ $status = 1 ]; then for f in /tmp/aru-desktops/*-[1235]-*.png; do echo "=====BEGIN $(basename "$f" .png)"; base64 -w0 "$f"; echo; echo "=====END"; done; fi
+          if [ $status = 1 ]; then for f in /tmp/aru-desktops/*-[1235678]-*.png; do echo "=====BEGIN $(basename "$f" .png)"; base64 -w0 "$f"; echo; echo "=====END"; done; fi
           exit $status

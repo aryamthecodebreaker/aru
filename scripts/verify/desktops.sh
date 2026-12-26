@@ -34,7 +34,7 @@ over() {
   leave() { for y in 150 400 520 640 740; do xdotool mousemove 1200 $y; sleep .05; done; sleep 2; }
   point() { xdotool mousemove 341 80; sleep .2; xdotool mousemove 341 14; sleep .2; xdotool mousemove 341 11; sleep 2; }
   # Clicked, as some desktops don't give a window that opens itself the keys.
-  full() { xterm -fullscreen -bg '#ff00ff' -fg '#ff00ff' -cr '#ff00ff' -bw 0 -e "cat > $lab/movie" & movie=$!; sleep 2; xdotool mousemove 1200 700 click 1; sleep 4; }
+  full() { xterm -fullscreen +sb -bg '#ff00ff' -fg '#ff00ff' -cr '#ff00ff' -bw 0 -e "cat > $lab/movie" & movie=$!; sleep 2; xdotool mousemove 1200 700 click 1; sleep 4; }
   point; xdotool mousemove 560 409; sleep .3; shot "$out/$name-6-home.png"; leave
   full; shot "$out/$name-7-tucked.png"
   [ "$(notch "$out/$name-7-tucked.png" 200x24+241+0)" -lt 100 ] || fail "the pill didn't tuck away under a full-screen app"
@@ -42,7 +42,8 @@ over() {
   point; xdotool mousemove 560 409; sleep .3; xdotool click 1; sleep .5; leave
   full; xdotool type --delay 40 "film"; sleep .3; shot "$out/$name-7-over.png"
   [ "$(notch "$out/$name-7-over.png" 200x24+241+0)" -gt 2000 ] || fail "the pill isn't over a full-screen app"
-  [ "$(notch "$out/$name-7-over.png" 1366x700+0+60)" -lt 200 ] || fail "more than the pill shows over a full-screen app"
+  rest=$(notch "$out/$name-7-over.png" 1366x700+0+60)
+  [ "$rest" -lt 200 ] || fail "more than the pill shows over a full-screen app ($rest pixels)"
   point; shot "$out/$name-8-rest.png"
   [ "$(notch "$out/$name-8-rest.png" 700x300+20+60)" -lt 5000 ] || fail "resting on the pill opened the board over a full-screen app"
   xdotool click 1; sleep 2; shot "$out/$name-8-click.png"
