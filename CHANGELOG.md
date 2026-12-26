@@ -7,6 +7,7 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [0.3.36](docs/releases/v0.3.36.md)
 
 - **Mac: searching apps no longer fills the memory on macOS 26**, where one search left Aru with about 500 MB.
+- **Windows laptops: the brightness slider** in Monitor controls follows your finger and stops where you let go.
 - **Linux: Aru works on Hyprland.** Hovering opens the notch, the command bar gets what you type, apps around the notch get every click and key, and nothing is blurred.
 - **Linux:** MATE's panel no longer covers the notch, and there is no stray strip under it on i3, bspwm, Openbox, Xfce and MATE.
 
