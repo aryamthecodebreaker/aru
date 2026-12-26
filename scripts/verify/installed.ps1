@@ -96,6 +96,8 @@ $watch.Restart()
 $opened = Until 8 { Named "Pin open" }
 if (-not $opened) { [Pc]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Pc]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); $opened = Until 5 { Named "Pin open" } } # "Open on click"
 Say ([bool]$opened) "the notch opens under the mouse ($($watch.ElapsedMilliseconds) ms, reading it included)"
+# It slides as it opens: wait until it stands still, or a press lands beside it.
+$was = ""; [void](Until 3 { $now = "$((Named "Apps").Box)"; $still = $now -and $now -eq $was; $script:was = $now; Start-Sleep -Milliseconds 100; $still })
 
 $seen = @{}
 if ($opened) {
