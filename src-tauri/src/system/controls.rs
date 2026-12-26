@@ -65,11 +65,21 @@ pub struct Download {
     pub is_dir: bool,
 }
 
+/// One of the user's own folders, where they really keep it: OneDrive or
+/// another drive on Windows, a name in their language on Linux.
+pub fn user_folder(name: &str) -> Option<PathBuf> {
+    let known = match name {
+        "Desktop" => dirs::desktop_dir(),
+        "Documents" => dirs::document_dir(),
+        "Downloads" => dirs::download_dir(),
+        "Pictures" => dirs::picture_dir(),
+        _ => None,
+    };
+    known.filter(|d| d.is_dir()).or_else(|| dirs::home_dir().map(|h| h.join(name)))
+}
+
 pub fn downloads_dir() -> Option<PathBuf> {
-    #[cfg(target_os = "linux")]
-    return crate::system::linux::downloads_dir();
-    #[cfg(not(target_os = "linux"))]
-    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join("Downloads"))
+    user_folder("Downloads")
 }
 
 /// Files in `dir` changed in the last `days`, newest first. Partial browser
@@ -525,6 +535,14 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Needs a computer where Downloads was moved to $ARU_MOVED (tools-smoke.yml).
+    #[test]
+    #[ignore]
+    fn moved_downloads() {
+        let moved = PathBuf::from(std::env::var_os("ARU_MOVED").expect("ARU_MOVED"));
+        assert_eq!(downloads_dir(), Some(moved));
+    }
 
     #[test]
     fn keep_awake_states() {

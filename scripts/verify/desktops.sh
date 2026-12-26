@@ -11,7 +11,7 @@
 #   scripts/verify/desktops.sh Aru.AppImage bspwm+rice
 #
 # Needs Xvfb, dbus, xdotool, ImageMagick, feh and xterm, and any of bspwm, i3,
-# openbox, xfwm4, kwin_x11, metacity, marco and picom. Pictures land in /tmp/aru-desktops.
+# openbox, xfwm4, kwin_x11, metacity, marco, cinnamon and picom. Pictures land in /tmp/aru-desktops.
 exe=$(realpath "$1"); shift
 out=/tmp/aru-desktops; mkdir -p $out
 export LANG=C.UTF-8 LC_ALL=C.UTF-8 XDG_SESSION_TYPE=x11 APPIMAGE_EXTRACT_AND_RUN=1 LIBGL_ALWAYS_SOFTWARE=1 DISPLAY=${ARU_DISPLAY:-:96}
@@ -44,7 +44,7 @@ try() {
   dbus-daemon --session --nofork --address="$DBUS_SESSION_BUS_ADDRESS" >/dev/null 2>&1 & pids+=($!)
   sleep 1
   "$wm" >"$lab/wm.log" 2>&1 & pids+=($!)
-  sleep 1.5
+  if [ "$wm" = cinnamon ]; then sleep 15; else sleep 1.5; fi
   if [ -n "$look" ]; then picom --config "$lab/$look.conf" >"$lab/picom.log" 2>&1 & pids+=($!); fi
   im -size 1366x768 pattern:checkerboard "$lab/bg.png"; feh --no-fehbg --bg-center "$lab/bg.png"
   # An app that writes down what it is typed. Tiled, it fills the screen.
@@ -65,7 +65,7 @@ try() {
   # Cut out along its own lower edge, except where it may fade out softly.
   low=32; [ "$look" != large ] || low=39
   rest=$(changed "$out/$name-1-pill.png" 200x4+241+$low)
-  [ "$wm" = kwin_x11 ] || [ "$rest" -lt 20 ] || fail "a strip shows along the pill's lower edge ($rest pixels)"
+  [ "$wm" = kwin_x11 ] || [ "$wm" = cinnamon ] || [ "$rest" -lt 20 ] || fail "a strip shows along the pill's lower edge ($rest pixels)"
 
   xdotool mousemove 341 80; sleep .2; xdotool mousemove 341 14; sleep .2; xdotool mousemove 341 11; sleep 2
   shot "$out/$name-2-open.png"
@@ -92,6 +92,6 @@ try() {
   rm -rf "$lab"
 }
 
-[ $# -gt 0 ] || set -- bspwm+rice bspwm+plain bspwm i3+plain i3+large openbox+rice xfwm4 kwin_x11 metacity marco
+[ $# -gt 0 ] || set -- bspwm+rice bspwm+plain bspwm i3+plain i3+large openbox+rice xfwm4 kwin_x11 metacity marco cinnamon
 for d in "$@"; do try "$d"; done
 exit $bad

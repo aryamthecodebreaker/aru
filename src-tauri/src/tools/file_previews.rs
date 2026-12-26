@@ -135,10 +135,9 @@ pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> R
 
 /// Handy starting folders: Pictures, Downloads, Documents, Desktop.
 fn home_folders() -> Vec<(String, String)> {
-    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_default();
     ["Pictures", "Downloads", "Documents", "Desktop"]
         .iter()
-        .map(|n| (n.to_string(), Path::new(&home).join(n)))
+        .filter_map(|n| Some((n.to_string(), crate::system::controls::user_folder(n)?)))
         .filter(|(_, p)| p.is_dir())
         .map(|(n, p)| (n, p.to_string_lossy().into_owned()))
         .collect()
