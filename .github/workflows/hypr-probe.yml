@@ -29,8 +29,14 @@ jobs:
           import time
           from evdev import UInput, AbsInfo, ecodes as e
           ui = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_RIGHT], e.EV_ABS: [(e.ABS_X, AbsInfo(0, 0, 1439, 0, 0, 0)), (e.ABS_Y, AbsInfo(0, 0, 899, 0, 0, 0))]}, name="pretend mouse")
+          kb = UInput({e.EV_KEY: list(range(1, 120))}, name="pretend keyboard")
           while True:
               for l in open("/ptr/p"):
+                  if l[0] == "k":
+                      for c in l[2:].strip():
+                          k = e.KEY_ESC if c == "!" else getattr(e, "KEY_" + c.upper())
+                          for v in (1, 0): kb.write(e.EV_KEY, k, v); kb.syn(); time.sleep(.03)
+                      continue
                   x, y = map(int, l.split()[:2])
                   ui.write(e.EV_ABS, e.ABS_X, x); ui.write(e.EV_ABS, e.ABS_Y, y); ui.syn(); time.sleep(.02)
           P
