@@ -51,6 +51,20 @@ fn home() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
 }
 
+/// Where a coding agent keeps its files: the folder its own setting names,
+/// else the usual one in the home folder.
+fn agent_dir(moved: Option<std::ffi::OsString>, usual: &str) -> Option<PathBuf> {
+    moved.filter(|d| !d.is_empty()).map(PathBuf::from).or_else(|| Some(home()?.join(usual)))
+}
+
+pub fn claude_dir() -> Option<PathBuf> {
+    agent_dir(std::env::var_os("CLAUDE_CONFIG_DIR"), ".claude")
+}
+
+pub fn codex_dir() -> Option<PathBuf> {
+    agent_dir(std::env::var_os("CODEX_HOME"), ".codex")
+}
+
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
@@ -135,7 +149,7 @@ pub(crate) fn tail(path: &Path, max: u64) -> String {
 pub fn codex_limits() -> Option<Limits> {
     static READ: Mutex<Option<LimitLogs>> = Mutex::new(None);
     let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
-    codex_limits_in(&home()?.join(".codex").join("sessions"), read.get_or_insert_default())
+    codex_limits_in(&codex_dir()?.join("sessions"), read.get_or_insert_default())
 }
 
 /// How far back a log is searched for a limit reading.
@@ -391,9 +405,9 @@ fn last_event(log: &str) -> Option<i64> {
 /// The newest `n` Codex session logs.
 fn codex_logs(n: usize) -> Vec<Log> {
     static LOGS: Mutex<Option<Logs>> = Mutex::new(None);
-    let Some(h) = home() else { return vec![] };
+    let Some(dir) = codex_dir() else { return vec![] };
     let mut logs = LOGS.lock().unwrap_or_else(|e| e.into_inner());
-    let all = logs.get_or_insert_default().refresh(&h.join(".codex").join("sessions"), chrono::Local::now().date_naive());
+    let all = logs.get_or_insert_default().refresh(&dir.join("sessions"), chrono::Local::now().date_naive());
     all.iter().take(n).cloned().collect()
 }
 
@@ -462,7 +476,7 @@ pub fn claude_limits(data_dir: &Path) -> Option<Limits> {
 /// Plan name from Claude Code's login file (only the `subscriptionType`
 /// field is read; tokens are never touched).
 pub fn claude_plan() -> Option<String> {
-    let text = fs::read_to_string(home()?.join(".claude").join(".credentials.json")).ok()?;
+    let text = fs::read_to_string(claude_dir()?.join(".credentials.json")).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
     v.pointer("/claudeAiOauth/subscriptionType")
         .and_then(Value::as_str)
@@ -473,7 +487,7 @@ pub fn claude_plan() -> Option<String> {
 // -------------------------------------------------- Claude Code connection
 
 fn claude_settings_path() -> Option<PathBuf> {
-    Some(home()?.join(".claude").join("settings.json"))
+    Some(claude_dir()?.join("settings.json"))
 }
 
 fn fwd(p: &Path) -> String {
@@ -713,7 +727,7 @@ fn refresh_at(path: &Path, data_dir: &Path, exe: &str, approve: Option<u64>, win
 }
 
 fn codex_hooks_path() -> Option<PathBuf> {
-    home().map(|h| h.join(".codex").join("hooks.json"))
+    Some(codex_dir()?.join("hooks.json"))
 }
 
 /// Codex's hooks.json as an object; an empty one when there is no file.
@@ -920,6 +934,12 @@ pub fn snapshot(data_dir: &Path) -> UsageSnapshot {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn agents_kept_elsewhere() {
+        assert_eq!(agent_dir(Some("/data/claude".into()), ".claude"), Some("/data/claude".into()));
+        assert_eq!(agent_dir(Some("".into()), ".codex"), Some(home().unwrap().join(".codex")));
+    }
+
     #[test]
     fn codex_logs_are_read_again_only_after_a_change() {
         use super::*;

@@ -203,9 +203,9 @@ fn said_in(claude: &Path, s: &Saved, known: &mut Known) -> Said {
 /// Every session that runs now.
 pub fn live(at: i64) -> Vec<Agent> {
     static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
-    let Some(home) = crate::antigravity::home() else { return vec![] };
+    let Some(claude) = crate::usage::claude_dir() else { return vec![] };
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    live_in(&home.join(".claude"), &app_dirs(), at, known.get_or_insert_default(), terminal::running_of)
+    live_in(&claude, &app_dirs(), at, known.get_or_insert_default(), terminal::running_of)
 }
 
 fn live_in(claude: &Path, app: &[PathBuf], at: i64, known: &mut Known, running: impl Fn(Vec<u32>) -> Vec<Host>) -> Vec<Agent> {

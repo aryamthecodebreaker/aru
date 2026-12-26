@@ -129,7 +129,7 @@ pub fn scan<I: Iterator<Item = String>>(lines: I, last_id: Option<String>) -> Ch
 }
 
 fn logs_dir() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join(".claude").join("projects"))
+    Some(crate::usage::claude_dir()?.join("projects"))
 }
 
 fn recent_logs(dir: &Path) -> Vec<(PathBuf, u64)> {
