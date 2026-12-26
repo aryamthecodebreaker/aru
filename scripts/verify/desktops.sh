@@ -11,7 +11,7 @@
 #   scripts/verify/desktops.sh Aru.AppImage bspwm+rice
 #
 # Needs Xvfb, dbus, xdotool, ImageMagick, feh and xterm, and any of bspwm, i3,
-# openbox, xfwm4, kwin_x11, metacity and picom. Pictures land in /tmp/aru-desktops.
+# openbox, xfwm4, kwin_x11, metacity, marco and picom. Pictures land in /tmp/aru-desktops.
 exe=$(realpath "$1"); shift
 out=/tmp/aru-desktops; mkdir -p $out
 export LANG=C.UTF-8 LC_ALL=C.UTF-8 XDG_SESSION_TYPE=x11 APPIMAGE_EXTRACT_AND_RUN=1 LIBGL_ALWAYS_SOFTWARE=1 DISPLAY=${ARU_DISPLAY:-:96}
@@ -62,6 +62,10 @@ try() {
   [ "$(changed "$out/$name-1-pill.png" 200x24+241+0)" -gt 2000 ] || fail "no pill"
   rest=$(changed "$out/$name-1-pill.png" 1366x350+0+60)
   [ "$rest" -lt 200 ] || fail "the desktop changed under the pill ($rest pixels)"
+  # Cut out along its own lower edge, except where it may fade out softly.
+  low=32; [ "$look" != large ] || low=39
+  rest=$(changed "$out/$name-1-pill.png" 200x4+241+$low)
+  [ "$wm" = kwin_x11 ] || [ "$rest" -lt 20 ] || fail "a strip shows along the pill's lower edge ($rest pixels)"
 
   xdotool mousemove 341 80; sleep .2; xdotool mousemove 341 14; sleep .2; xdotool mousemove 341 11; sleep 2
   shot "$out/$name-2-open.png"
@@ -88,6 +92,6 @@ try() {
   rm -rf "$lab"
 }
 
-[ $# -gt 0 ] || set -- bspwm+rice bspwm+plain bspwm i3+plain i3+large openbox+rice xfwm4 kwin_x11 metacity
+[ $# -gt 0 ] || set -- bspwm+rice bspwm+plain bspwm i3+plain i3+large openbox+rice xfwm4 kwin_x11 metacity marco
 for d in "$@"; do try "$d"; done
 exit $bad

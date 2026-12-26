@@ -1,0 +1,95 @@
+#!/bin/bash
+# Uses Aru on a real Hyprland, and fails if
+#   - Hyprland blurs or shades the desktop around the notch
+#   - hovering the notch doesn't open it, or leaving it doesn't close it
+#   - the command bar doesn't get the keys, or the app before it doesn't get
+#     them back
+#
+# Hyprland needs a graphics device, so this runs as root in an Arch Linux
+# container on a machine with a pretend one: see .github/workflows/hyprland-smoke.yml,
+# which also makes the mouse and keyboard that /ptr/p moves and types with.
+#
+#   scripts/verify/hyprland.sh path/to/aru path/for/pictures
+aru=$1 out=$2
+if [ "$(id -u)" = 0 ]; then
+  pacman -Syu --noconfirm --needed hyprland xorg-xwayland mesa seatd webkit2gtk-4.1 libayatana-appindicator xdotool grim foot dbus imagemagick ttf-dejavu >/tmp/pacman.log 2>&1 || { tail -5 /tmp/pacman.log; exit 1; }
+  useradd -m -G video,input,seat t
+  mkdir -p "$out" /run/user/1000 /home/t/.config/hypr; chmod 777 "$out"; chmod 700 /run/user/1000
+  cat > /home/t/.config/hypr/hyprland.lua <<'C'
+hl.monitor({ output = "", mode = "1440x900@60", position = "auto", scale = 1 })
+hl.config({ input = { accel_profile = "flat" }, decoration = { rounding = 10, shadow = { enabled = true, range = 14 }, blur = { enabled = true, size = 6, passes = 2 } }, misc = { disable_hyprland_logo = true } })
+C
+  chown -R t:t /run/user/1000 /home/t
+  seatd -u t >/dev/null 2>&1 & sleep 1; chmod a+rw /dev/dri/*
+  exec su t -c "dbus-run-session bash '$0' '$aru' '$out'"
+fi
+
+export XDG_RUNTIME_DIR=/run/user/1000 LIBSEAT_BACKEND=seatd XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1
+export AQ_DRM_DEVICES=$(ls /dev/dri/card* | tail -1)
+cd ~ || exit 1
+Hyprland --version | head -1
+Hyprland >/tmp/hyprland.log 2>&1 & sleep 8
+export HYPRLAND_INSTANCE_SIGNATURE=$(ls $XDG_RUNTIME_DIR/hypr | head -1) WAYLAND_DISPLAY=$(ls $XDG_RUNTIME_DIR | grep -E '^wayland-[0-9]+$' | head -1) DISPLAY=:0
+
+bad=0
+fail() { echo "FAIL  $1"; bad=1; }
+shot() { grim "$out/$1.png"; }
+say() { echo "$1" > /ptr/p; sleep "${2:-.3}"; }
+# How many pixels differ between two pictures in a part of the screen.
+changed() { magick "$out/$1.png" "$out/$2.png" -compose difference -composite -crop "$3" +repage -colorspace Gray -threshold 4% -format '%[fx:round(mean*w*h)]' info:; }
+state() { hyprctl cursorpos; hyprctl getprop "title:^(Aru.notch)$" no_focus; hyprctl clients; }
+front() { hyprctl activewindow | sed -n 's/^\tclass: //p'; }
+log=~/.local/share/dev.aru.app/aru.log
+start() {
+  "$aru" --background >/tmp/aru.log 2>&1 & pid=$!
+  for _ in $(seq 60); do grep -qs "started in" $log && break; sleep 1; done; sleep 3
+}
+below=1300x700+70+150
+# The notch's window is far larger than the pill. The app under the empty part
+# must still get the mouse, and with it the keyboard.
+under() {
+  say "1200 800 again"; say "700 300"; say "710 310" 1
+  [ "$(front)" = foot ] || { fail "the app under the notch's empty part lost the keyboard $1"; state; }
+}
+
+# An app that writes down what it is typed. It fills the screen, and
+# Hyprland's own greeting is gone after a while.
+foot sh -c 'cat > /tmp/typed' 2>/dev/null & sleep 20
+say "1200 800" 1; shot 0-before
+start; shot 1-pill
+n=$(changed 0-before 1-pill 240x30+600+0); [ "$n" -gt 1500 ] || fail "no pill ($n pixels)"
+n=$(changed 0-before 1-pill $below); [ "$n" -lt 200 ] || fail "the desktop changed under the pill ($n pixels)"
+[ "$(front)" = foot ] || fail "the notch took the keyboard when it appeared"
+under "at rest"; shot 1-under
+
+say "700 200"; say "700 40"; for x in 690 694 698 702 706; do say "$x 14" .1; done; sleep 2
+shot 2-open
+[ "$(changed 0-before 2-open 700x250+620+150)" -gt 90000 ] || fail "hovering didn't open the board"
+say "900 700"; say "1200 800" 3
+shot 3-closed
+n=$(changed 0-before 3-closed $below); [ "$n" -lt 200 ] || fail "something of the board stayed ($n pixels)"
+
+for i in 1 2; do
+  "$aru" --command-bar; sleep 2
+  [ "$(front)" = Aru ] || fail "the command bar didn't get the keyboard ($i)"
+  say "k timer" 1.5; shot "4-bar-$i"
+  say "k !" .6; say "k !" 2
+  [ "$(front)" = foot ] || fail "the app didn't get the keyboard back ($i)"
+  say "k ok" 1
+  under "after the command bar ($i)"; shot "5-after-$i"
+  # Reading its config again makes Hyprland forget what it was asked.
+  hyprctl reload >/dev/null; sleep 2; shot "6-reloaded-$i"
+  # (Blur doesn't show on this plain app, so ask about it.)
+  [ "$(hyprctl getprop "title:^(Aru.notch)$" no_blur)" = true ] || fail "Hyprland blurs around the notch after a reload"
+  n=$(changed "5-after-$i" "6-reloaded-$i" $below); [ "$n" -lt 200 ] || fail "the desktop changed under the pill after a reload ($n pixels)"
+done
+say "1200 800 again" 1; say "k ." 1
+[ "$(cat /tmp/typed)" = okok ] || fail "typing went to the wrong place: the app got \"$(cat /tmp/typed)\""
+
+# Hyprland was once asked before the window was up, about one start in five.
+for i in 1 2 3 4 5; do
+  kill "$pid"; sleep 1; rm -f $log; start; under "after start $i"
+done
+grep -iE "panic|page stopped" $log /tmp/aru.log && fail "see the log above"
+[ $bad = 0 ] && echo "ok    Hyprland" || { cat $log; tail -5 /tmp/aru.log; }
+exit $bad

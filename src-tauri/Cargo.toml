@@ -1,6 +1,6 @@
 [package]
 name = "aru"
-version = "0.3.35"
+version = "0.3.36"
 description = "Aru: a hover notch plus mail, calendar, money and AI usage in one place."
 authors = ["Aru contributors"]
 edition = "2021"
@@ -120,7 +120,7 @@ keyring = { version = "3", features = ["windows-native", "sync-secret-service", 
 libc = "0.2"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSEnumerator", "NSObject", "NSData", "NSGeometry"] }
-objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSWorkspace", "NSRunningApplication", "NSWindow", "NSResponder", "NSScreen", "NSApplication", "NSGraphics", "NSColor", "NSColorSampler", "NSColorSpace", "NSImage", "NSBitmapImageRep", "NSImageRep", "block2"] }
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSWorkspace", "NSRunningApplication", "NSWindow", "NSResponder", "NSScreen", "NSApplication", "NSGraphics", "NSColor", "NSColorSampler", "NSColorSpace", "NSImage", "NSBitmapImageRep", "NSImageRep", "NSGraphicsContext", "objc2-core-graphics", "block2"] }
 block2 = "0.6"
 global-hotkey = "0.7"
 # The login Keychain, without its password prompt where that matters (secrets.rs).
@@ -134,7 +134,7 @@ gtk = "0.18"
 gdkx11 = "0.18"
 webkit2gtk = "2.0"
 # Active window, idle time and clipboard formats on X11 (and XWayland).
-x11rb = { version = "0.13", features = ["res", "screensaver", "shape"] }
+x11rb = { version = "0.13", features = ["randr", "res", "screensaver", "shape"] }
 global-hotkey = "0.7"
 # On Wayland (but GNOME's), the clipboard is asked for directly: XWayland's only
 # follows along while an X11 window has the keyboard.

@@ -21,12 +21,14 @@ use gtk::gdk::WindowTypeHint;
 use gtk::prelude::*;
 use tauri::WebviewWindow;
 
-use crate::system::linux as x11;
+use crate::notch::{PILL_H, PILL_SLACK};
+use crate::system::{hyprland, linux as x11};
 
 /// How far around the visible area clicks still count as on it.
 const EDGE: f64 = 6.0;
-/// The board's and the pill's lower corners, in CSS px.
+/// The board's lower corners, in CSS px, and the pill's.
 const CORNER: f64 = 14.0;
+const PILL_CORNER: f64 = 12.0;
 
 /// The notch's X11 window, 0 until it is on screen.
 static XID: AtomicU32 = AtomicU32::new(0);
@@ -68,6 +70,13 @@ pub fn sway_like() -> bool {
     x11::wayland_session() && on_its_own()
 }
 
+/// What the notch calls itself there while it isn't typed into. Hyprland lets
+/// the pointer through windows of the kinds that never type, and hands the
+/// keyboard over only when asked, so there it can stay the kind that types.
+fn resting_kind() -> WindowTypeHint {
+    if hyprland::here() { WindowTypeHint::Dock } else { WindowTypeHint::Utility }
+}
+
 /// Is it the kind that types, on those?
 static TYPES: AtomicBool = AtomicBool::new(false);
 
@@ -82,6 +91,7 @@ fn appear_as(gw: &gtk::ApplicationWindow, kind: WindowTypeHint) {
         gdk.set_type_hint(kind);
     }
     gw.show();
+    hyprland::forget_pointer();
 }
 
 /// Under X11's rules a window like this only gets keys by grabbing them,
@@ -144,7 +154,10 @@ pub fn prepare(w: &WebviewWindow) {
     gw.set_accept_focus(true);
     gw.stick();
     if !gw.is_visible() {
-        gw.set_type_hint(if sway_like() { WindowTypeHint::Utility } else { WindowTypeHint::Dock });
+        gw.set_type_hint(if sway_like() { resting_kind() } else { WindowTypeHint::Dock });
+        if hyprland::here() {
+            hyprland::leave_notch_plain();
+        }
         // Makes its X11 window now: `place` shows it a moment later.
         gw.realize();
         if on_its_own() {
@@ -188,6 +201,8 @@ pub fn shape(w: &WebviewWindow, rect: crate::notch::Rect, px: f64) {
             gtk::cairo::RectangleInt::new(0, 0, 0, 0)
         };
         gdk.input_shape_combine_region(&gtk::cairo::Region::create_rectangle(&clicks), 0, 0);
+        // The pill itself ends above the area where the pointer counts.
+        let (tall, corner) = if rect.h == PILL_H + PILL_SLACK { (PILL_H, PILL_CORNER) } else { (rect.h, CORNER) };
         // Straight to X11: GTK stops drawing the page in a window it knows
         // to have an outline.
         if let Some(x) = xid() {
@@ -197,7 +212,7 @@ pub fn shape(w: &WebviewWindow, rect: crate::notch::Rect, px: f64) {
             let soft = *SOFT.get_or_init(|| x11::wayland_session() || soft_edges(&x11::window_manager().unwrap_or_default()));
             let rows = match (soft && gdk.screen().is_composited(), shown) {
                 (true, _) => None,
-                (false, true) => Some(outline(d(rect.x), d(rect.y), d(rect.w), d(rect.h), d(CORNER))),
+                (false, true) => Some(outline(d(rect.x), d(rect.y), d(rect.w), d(tall), d(corner))),
                 (false, false) => Some(Vec::new()),
             };
             x11::set_outline(x, rows);
@@ -211,9 +226,12 @@ pub fn composited() -> bool {
 }
 
 /// Put the notch back above app windows opened or raised since. Not above
-/// menus, tooltips or a lock screen, which aren't app windows.
+/// menus, tooltips or a lock screen, which aren't app windows. MATE's panel is
+/// a dock like the notch, and comes up over it whenever the pointer touches it.
 pub fn stay_on_top() {
-    if let Some(x) = xid().filter(|_| on_its_own()) {
+    static ALONE: OnceLock<bool> = OnceLock::new();
+    let alone = || on_its_own() || x11::window_manager().is_some_and(|wm| wm.contains("Marco"));
+    if let Some(x) = xid().filter(|_| *ALONE.get_or_init(alone)) {
         if x11::app_window_above(x) {
             x11::raise(x);
         }
@@ -230,7 +248,10 @@ pub fn take_keyboard(w: &WebviewWindow) {
     let _ = w.run_on_main_thread(move || match xid() {
         Some(_) if sway_like() => {
             let Ok(gw) = w2.gtk_window() else { return };
-            if !TYPES.swap(true, Ordering::Relaxed) {
+            let typed = TYPES.swap(true, Ordering::Relaxed);
+            if hyprland::here() {
+                hyprland::focus_notch(holds_keys);
+            } else if !typed {
                 appear_as(&gw, WindowTypeHint::Dock);
             }
             hold_keys(&gw, 10);
@@ -277,7 +298,7 @@ pub fn let_go_of_keyboard(w: &WebviewWindow) {
                     if let Some(seat) = gw.display().default_seat() {
                         seat.ungrab();
                     }
-                    appear_as(&gw, WindowTypeHint::Utility);
+                    appear_as(&gw, resting_kind());
                 }
             } else if gw.is_active() && gw.is_visible() {
                 gw.hide();
