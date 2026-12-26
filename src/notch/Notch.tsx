@@ -302,10 +302,13 @@ function Notch() {
     return () => window.removeEventListener("wheel", onWheel);
   }, [set]);
 
+  // Counts what Rust said about the pointer (see the hit area, below).
+  const [hovers, setHovers] = useState(0);
   useEvent<boolean>("notch:hover", (h) => {
     // Tell Rust the page is alive; one that never answers gets reloaded.
     void api.notchHoverAck().catch(() => {});
     setHover(h);
+    setHovers((n) => n + 1);
     // Looking at the notch answers a ringing timer.
     if (h) stopRing();
     // The first-run tour in the main window waits for this.
@@ -515,7 +518,9 @@ function Notch() {
   const addToShelf = (paths: string[]) =>
     setShelf([...paths.filter((p) => !shelfRef.current.some((i) => i.value === p)).map((p) => ({ kind: "file" as const, value: p, at: Date.now() })), ...shelfRef.current]);
 
-  // Report the visible area so Rust knows where hovering counts.
+  // Report the visible area so Rust knows where hovering counts. Again after
+  // every hover: Rust goes back to the pill's area when the pointer leaves,
+  // and a pinned board stays open, so clicks would fall through most of it.
   useLayoutEffect(() => {
     // Tucked away: nothing to hover.
     if (away) return void api.notchSetHit({ x: 0, y: 0, w: 0, h: 0 });
@@ -523,7 +528,7 @@ function Notch() {
     const x = (window.innerWidth - w) / 2 + shiftOf(mode, side);
     // The pill gets a few extra pixels below so it's easy to hit.
     void api.notchSetHit({ x, y: 0, w, h: mode === "pill" ? h + 6 : h });
-  }, [mode, beside, side, away]);
+  }, [mode, beside, side, away, hovers]);
 
   return (
     <div
