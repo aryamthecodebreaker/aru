@@ -23,4 +23,4 @@ jobs:
           - { name: Alpine, image: "alpine:latest" }
     steps:
       - uses: actions/checkout@v7
-      - run: docker run --rm -v "$PWD:/aru" ${{ matrix.on.image }} sh -c 'command -v bash >/dev/null || apk add -q bash; bash /aru/scripts/verify/package-names.sh'
+      - run: docker run --rm -v "$PWD:/aru" ${{ matrix.on.image }} sh -c 'command -v bash >/dev/null || apk add -q bash 2>/dev/null || xbps-install -Sy bash >/dev/null; bash /aru/scripts/verify/package-names.sh'
