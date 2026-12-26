@@ -5,6 +5,7 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [Unreleased]
 
 - **Pick Aru's font and icons.** Settings has a new Look section, with three more fonts and three more icon styles for the notch and the main window. Today's look stays unless you change it.
+- **A pinned board takes clicks again.** Once the mouse had left it, clicks fell through to the window below, so it couldn't be unpinned. On Linux it also shrank to the pill.
 
 ## [0.3.37](docs/releases/v0.3.37.md)
 
