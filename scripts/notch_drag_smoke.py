@@ -7,6 +7,8 @@ runner) and check that it moves and stays where it was dropped. Run by
 Two ways in, both as a person would do it with a mouse:
   1. press on the pill straight away and drag it (the board never opens);
   2. hover until the board opens, then drag it by its header bar.
+
+Then it pins the board open, leaves it, comes back and unpins it.
 """
 
 import ctypes
@@ -199,6 +201,42 @@ if h:
     moved = (l8 + r8) // 2 - cx
     check("board-header drag under another always-on-top app", abs(moved + 250) <= 60, f"moved {moved} px")
     cover.kill()
+
+# 6. A pinned board still takes clicks after the pointer has been away. Up to
+#    0.3.37 only the pill's own spot did, so it couldn't be unpinned.
+if h:
+    l, t, r, b = rect(h)
+    drag_to((l + r) // 2, t + 14, 200 - (l + r) // 2, 0.12)  # room for the whole board
+    l, t, r, b = rect(h)
+    cx, z = (l + r) // 2, (r - l) / 1480
+    pin = (cx + int(641 * z), t + int(58 * z))  # Notch.tsx: SHIFT + half the board - 59, STRIP + 22
+
+    def press(x, y):
+        for s in range(1, 11):  # from the pill, as a hand would
+            move(cx + (x - cx) * s / 10, t + 14 + (y - t - 14) * s / 10)
+            time.sleep(0.02)
+        time.sleep(0.3)
+        button(True)
+        time.sleep(0.05)
+        button(False)
+        time.sleep(1.0)
+
+    move(cx, t + 14)
+    time.sleep(1.5)
+    press(*pin)
+    check("the pin button pins the board", setting("notch.pinned") == "1", f"pill at {cx}, pin at {pin}, notch.pinned={setting('notch.pinned')}")
+    move(cx, H - 100)
+    time.sleep(2)
+    # Straight to the button from below: not over the pill on the way.
+    move(pin[0], H - 100)
+    time.sleep(0.3)
+    move(*pin)
+    time.sleep(0.8)
+    button(True)
+    time.sleep(0.05)
+    button(False)
+    time.sleep(1.0)
+    check("it unpins after the pointer has been away", setting("notch.pinned") == "0", f"notch.pinned={setting('notch.pinned')}")
 
 log = os.path.join(DATA, "aru.log")
 if os.path.exists(log):
