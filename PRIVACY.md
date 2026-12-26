@@ -4,7 +4,7 @@ Aru has no Aru account and no telemetry. Your working data is stored on this dev
 
 ## What stays on your computer
 
-- Mail, calendar events, money entries, notes, clipboard history, screen time, timers and settings live in a local SQLite file in `%APPDATA%\dev.aru.app` (on a Mac, `~/Library/Application Support/dev.aru.app`).
+- Mail, calendar events, money entries, notes, clipboard history, screen time, timers and settings live in a local SQLite file in `%APPDATA%\dev.aru.app` (on a Mac, `~/Library/Application Support/dev.aru.app`). Once a day Aru copies that file next to it (`aru-copy.db`), without the clipboard history (pinned texts stay) and money entries, to go back to if a power cut damages the original. Something you delete leaves the copy within a day. A damaged file is kept as `aru-damaged.db` for 30 days.
 - App passwords, calendar links and sign-in tokens live in Windows Credential Manager (on a Mac, the login Keychain; on Linux, GNOME Keyring or KWallet).
 - **Clipboard history:** while it's on, Aru checks the clipboard every 0.6 seconds and keeps text you copy (up to 200 unpinned items; known app-password shapes and copies other apps mark as private are skipped). Copied passwords can still be saved. **Pause for 15 minutes** or **Off** (Clipboard panel, or Settings > Privacy) stops Aru reading the clipboard at all, link cleaning included; nothing copied during a pause is picked up later. Pinned items stay until you delete them; **Clear unpinned** removes the rest.
 - **Bluetooth batteries:** Aru shows the names and battery levels your system already has for connected devices. It never searches for devices, and saves none of this.
