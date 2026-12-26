@@ -38,17 +38,16 @@ fn say(ways: &[String]) -> bool {
     ways.iter().any(|w| ask(w).is_some_and(|a| a.trim() == "ok"))
 }
 
-/// Draw nothing of Hyprland's around or behind the notch, and pass it by until
-/// `take_pointer` says otherwise. Said now and whenever its config is read
-/// again, which forgets it.
+/// Draw nothing of Hyprland's around or behind the notch, now and whenever
+/// its config is read again, which forgets it.
 pub fn leave_notch_plain() {
     fn rule() {
         let known = say(&[
             format!("eval hl.window_rule({{ name = \"aru-notch\", match = {{ title = \"{NOTCH}\" }}, no_blur = true, no_shadow = true }})"),
-            format!("keyword windowrule no_blur on, no_shadow on, no_focus on, match:title {NOTCH}"),
+            format!("keyword windowrule no_blur on, no_shadow on, match:title {NOTCH}"),
         ]);
         if !known {
-            for r in ["noblur", "noshadow", "nofocus"] {
+            for r in ["noblur", "noshadow"] {
                 say(&[format!("keyword windowrulev2 {r},title:{NOTCH}")]);
             }
         }
@@ -78,8 +77,6 @@ static TOLD: AtomicU8 = AtomicU8::new(0);
 /// full size, and an app under the empty part would get no clicks or keys.
 pub fn take_pointer(on: bool) {
     let now = 1 + on as u8;
-    let was = TOLD.load(Ordering::SeqCst);
-    if was != now { crate::life::log(&format!("TEMP tell {on}, was {was}; no_focus {:?} no_blur {:?}", ask(&format!("getprop title:{NOTCH} no_focus")), ask(&format!("getprop title:{NOTCH} no_blur")))); }
     if TOLD.swap(now, Ordering::SeqCst) == now {
         return;
     }
@@ -90,6 +87,7 @@ pub fn take_pointer(on: bool) {
         format!("dispatch setprop title:{NOTCH} nofocus {pass}"),
     ]);
     // "ok" is also the answer while the window isn't up yet, so look.
+    // If not, it's told again at the next look at the pointer.
     let heard = ask(&format!("getprop title:{NOTCH} no_focus")).unwrap_or_default();
     if !known || heard.trim() == (if on { "true" } else { "false" }) || heard.contains("window not found") {
         forget_pointer();
@@ -154,10 +152,7 @@ pub fn focus_notch(wanted: fn() -> bool) {
             if !wanted() || ask("activewindow").is_some_and(|a| a.contains("title: Aru notch")) {
                 return;
             }
-            // Without the pointer it can't have the keys. Hyprland says "ok"
-            // even while the window isn't up, so it's told each time.
-            forget_pointer();
-            take_pointer(true);
+            take_pointer(true); // Without the pointer it can't have the keys.
             say(&[format!("dispatch hl.dsp.focus({{ window = \"title:{NOTCH}\" }})"), format!("dispatch focuswindow title:{NOTCH}")]);
         }
     });

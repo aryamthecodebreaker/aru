@@ -37,8 +37,13 @@ shot() { grim "$out/$1.png"; }
 say() { echo "$1" > /ptr/p; sleep "${2:-.3}"; }
 # How many pixels differ between two pictures in a part of the screen.
 changed() { magick "$out/$1.png" "$out/$2.png" -compose difference -composite -crop "$3" +repage -colorspace Gray -threshold 4% -format '%[fx:round(mean*w*h)]' info:; }
-state() { hyprctl cursorpos; hyprctl getprop "title:^(Aru.notch)$" no_focus; grep TEMP $log; }
+state() { hyprctl cursorpos; hyprctl getprop "title:^(Aru.notch)$" no_focus; hyprctl clients; }
 front() { hyprctl activewindow | sed -n 's/^\tclass: //p'; }
+log=~/.local/share/dev.aru.app/aru.log
+start() {
+  "$aru" --background >/tmp/aru.log 2>&1 & pid=$!
+  for _ in $(seq 60); do grep -qs "started in" $log && break; sleep 1; done; sleep 3
+}
 below=1300x700+70+150
 # The notch's window is far larger than the pill. The app under the empty part
 # must still get the mouse, and with it the keyboard.
@@ -51,13 +56,7 @@ under() {
 # Hyprland's own greeting is gone after a while.
 foot sh -c 'cat > /tmp/typed' 2>/dev/null & sleep 20
 say "1200 800" 1; shot 0-before
-"$aru" --background >/tmp/aru.log 2>&1 &
-log=~/.local/share/dev.aru.app/aru.log
-for _ in $(seq 60); do grep -qs "started in" $log && break; sleep 1; done; sleep 4
-if [ -n "$TRY" ] || true; then
-for k in $(seq 12); do echo "--- $k"; under "try $k"; grep TEMP $log | head -5; pkill -x aru; sleep 1; rm -f $log; "$aru" --background >/tmp/aru.log 2>&1 & 
-for _ in $(seq 60); do grep -qs "started in" $log && break; sleep .3; done; sleep 2.5; done; exit 1; fi
-shot 1-pill
+start; shot 1-pill
 n=$(changed 0-before 1-pill 240x30+600+0); [ "$n" -gt 1500 ] || fail "no pill ($n pixels)"
 n=$(changed 0-before 1-pill $below); [ "$n" -lt 200 ] || fail "the desktop changed under the pill ($n pixels)"
 [ "$(front)" = foot ] || fail "the notch took the keyboard when it appeared"
@@ -80,10 +79,17 @@ for i in 1 2; do
   under "after the command bar ($i)"; shot "5-after-$i"
   # Reading its config again makes Hyprland forget what it was asked.
   hyprctl reload >/dev/null; sleep 2; shot "6-reloaded-$i"
+  # (Blur doesn't show on this plain app, so ask about it.)
+  [ "$(hyprctl getprop "title:^(Aru.notch)$" no_blur)" = true ] || fail "Hyprland blurs around the notch after a reload"
   n=$(changed "5-after-$i" "6-reloaded-$i" $below); [ "$n" -lt 200 ] || fail "the desktop changed under the pill after a reload ($n pixels)"
 done
 say "1200 800 again" 1; say "k ." 1
 [ "$(cat /tmp/typed)" = okok ] || fail "typing went to the wrong place: the app got \"$(cat /tmp/typed)\""
+
+# Hyprland was once asked before the window was up, about one start in five.
+for i in 1 2 3 4 5; do
+  kill "$pid"; sleep 1; rm -f $log; start; under "after start $i"
+done
 grep -iE "panic|page stopped" $log /tmp/aru.log && fail "see the log above"
 [ $bad = 0 ] && echo "ok    Hyprland" || { cat $log; tail -5 /tmp/aru.log; }
 exit $bad
