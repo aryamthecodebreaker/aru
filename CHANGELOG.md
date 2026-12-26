@@ -4,6 +4,11 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Aru no longer freezes and closes while a password window is waiting**, for example to unlock the keyring at sign-in.
+- **Vault: changes made in Obsidian or another app are never saved over.** If a note changed in both places, Aru asks which one to keep.
+- **A half-typed note or snippet is still there** after the notch closes.
+- **Phone photos keep the right way up** in the image converter and previews.
+
 ## [0.3.37](docs/releases/v0.3.37.md)
 
 - **A damaged data file no longer keeps Aru from starting.** Aru makes a daily copy of settings, notes and events and goes back to it. When it can't start at all, for example because the disk is full, it says so.
