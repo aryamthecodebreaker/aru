@@ -70,6 +70,13 @@ pub fn sway_like() -> bool {
     x11::wayland_session() && on_its_own()
 }
 
+/// What the notch calls itself there while it isn't typed into. Hyprland lets
+/// the pointer through windows of the kinds that never type, and hands the
+/// keyboard over only when asked, so there it can stay the kind that types.
+fn resting_kind() -> WindowTypeHint {
+    if hyprland::here() { WindowTypeHint::Dock } else { WindowTypeHint::Utility }
+}
+
 /// Is it the kind that types, on those?
 static TYPES: AtomicBool = AtomicBool::new(false);
 
@@ -146,7 +153,7 @@ pub fn prepare(w: &WebviewWindow) {
     gw.set_accept_focus(true);
     gw.stick();
     if !gw.is_visible() {
-        gw.set_type_hint(if sway_like() { WindowTypeHint::Utility } else { WindowTypeHint::Dock });
+        gw.set_type_hint(if sway_like() { resting_kind() } else { WindowTypeHint::Dock });
         if hyprland::here() {
             hyprland::leave_notch_plain();
         }
@@ -240,13 +247,13 @@ pub fn take_keyboard(w: &WebviewWindow) {
     let _ = w.run_on_main_thread(move || match xid() {
         Some(_) if sway_like() => {
             let Ok(gw) = w2.gtk_window() else { return };
-            if !TYPES.swap(true, Ordering::Relaxed) {
+            let typed = TYPES.swap(true, Ordering::Relaxed);
+            if hyprland::here() {
+                hyprland::focus_notch(holds_keys);
+            } else if !typed {
                 appear_as(&gw, WindowTypeHint::Dock);
             }
             hold_keys(&gw, 10);
-            if hyprland::here() {
-                hyprland::focus_notch(holds_keys);
-            }
         }
         Some(x) if on_its_own() => x11::focus(x),
         Some(x) => x11::activate(x),
@@ -290,7 +297,7 @@ pub fn let_go_of_keyboard(w: &WebviewWindow) {
                     if let Some(seat) = gw.display().default_seat() {
                         seat.ungrab();
                     }
-                    appear_as(&gw, WindowTypeHint::Utility);
+                    appear_as(&gw, resting_kind());
                 }
             } else if gw.is_active() && gw.is_visible() {
                 gw.hide();

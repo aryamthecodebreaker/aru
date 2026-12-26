@@ -24,9 +24,9 @@ s 1-pill; cat ~/.local/share/dev.aru.app/aru.log; hyprctl clients | grep -E "cla
 A=/opt/squashfs-root/AppRun
 c() { hyprctl clients -j | tr -d '\n\t ' | grep -oE '"mapped":[a-z]+,"hidden":[a-z]+|"at":\[[-0-9,]+\],"size":\[[0-9,]+\]|"class":"[A-Za-z]+"' | tr '\n' ' '; echo; }
 xm() { echo "X: $(xdotool getmouselocation 2>&1 | tr '\n' ' ') hypr: $(hyprctl cursorpos)"; }
-mv_ 700 200; sleep .3; xm; mv_ 700 40; sleep .2; xm; for x in 690 692 694 696 698 700 702 704 706 708; do mv_ $x 14; sleep .1; done; xm; sleep 2; xm; s 2-open; hyprctl activewindow | grep class
+echo "active after start: $(hyprctl activewindow | grep class)"; mv_ 700 200; sleep .3; xm; mv_ 700 40; sleep .2; xm; for x in 690 692 694 696 698 700 702 704 706 708; do mv_ $x 14; sleep .1; done; xm; sleep 2; xm; s 2-open; hyprctl activewindow | grep class
 xdotool search --name "Aru notch" | while read w; do echo "win $w"; xdotool getwindowgeometry $w; done; tail -2 ~/.local/share/dev.aru.app/aru.log
-mv_ 900 700; sleep .3; mv_ 1200 800; sleep 3; s 3-closed; c
+mv_ 900 700; sleep .3; mv_ 1200 800; sleep 3; s 3-closed; xm; hyprctl activewindow | grep class
 for i in 1 2 3; do
 $A --command-bar; sleep .7; s 4-$i-a; c; sleep 1.5; hyprctl activewindow | grep -E "class"
 echo "k timer" > /ptr/p; sleep 1.5; s 4-$i-bar; echo "k !" > /ptr/p; sleep .6; echo "k !" > /ptr/p; sleep 1.5; hyprctl activewindow | grep -E "class"; c
