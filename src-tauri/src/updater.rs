@@ -279,6 +279,7 @@ enum Signed {
     /// Downloaded, now or earlier.
     Ready,
     /// This version is out, but Aru can't put it in place itself.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     ByHand(String),
     /// The newest release has nothing newer.
     Current,
