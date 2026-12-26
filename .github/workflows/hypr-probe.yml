@@ -28,7 +28,12 @@ jobs:
           cat > /tmp/mouse.py <<'P'
           import time
           from evdev import UInput, AbsInfo, ecodes as e
-          ui = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_RIGHT], e.EV_ABS: [(e.ABS_X, AbsInfo(0, 0, 1439, 0, 0, 0)), (e.ABS_Y, AbsInfo(0, 0, 899, 0, 0, 0))]}, name="pretend mouse")
+          ui = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_RIGHT], e.EV_REL: [e.REL_X, e.REL_Y]}, name="pretend mouse")
+          at = None
+          def rel(dx, dy):
+              while dx or dy:
+                  x, y = max(-40, min(40, dx)), max(-40, min(40, dy))
+                  ui.write(e.EV_REL, e.REL_X, x); ui.write(e.EV_REL, e.REL_Y, y); ui.syn(); time.sleep(.004); dx -= x; dy -= y
           kb = UInput({e.EV_KEY: list(range(1, 120))}, name="pretend keyboard")
           while True:
               for l in open("/ptr/p"):
@@ -38,7 +43,7 @@ jobs:
                           for v in (1, 0): kb.write(e.EV_KEY, k, v); kb.syn(); time.sleep(.03)
                       continue
                   x, y = map(int, l.split()[:2])
-                  ui.write(e.EV_ABS, e.ABS_X, x); ui.write(e.EV_ABS, e.ABS_Y, y); ui.syn(); time.sleep(.02)
+                  rel(-1600, -1000) if at is None or len(l.split()) > 2 else None; at = at if at and len(l.split()) < 3 else (0, 0); rel(x - at[0], y - at[1]); at = (x, y)
           P
           sudo nohup /usr/bin/python3 /tmp/mouse.py >/tmp/mouse.log 2>&1 &
           sleep 2; cat /tmp/mouse.log; ls -la /dev/input

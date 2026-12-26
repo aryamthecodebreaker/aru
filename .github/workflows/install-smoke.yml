@@ -148,9 +148,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: A desktop
+      - name: A desktop (libegl1 comes with any real one)
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox dbus-x11 >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox dbus-x11 libegl1 >/dev/null
           Xvfb :9 -noreset -screen 0 1440x900x24 >/dev/null 2>&1 &
           sleep 2; DISPLAY=:9 openbox >/dev/null 2>&1 &
       - name: Run the exact line the site tells people to paste into a terminal

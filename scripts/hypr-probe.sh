@@ -6,7 +6,7 @@ useradd -m -G video,input,seat t; mkdir -p /run/user/1000 /run/dbus; chown t /ru
 dbus-daemon --system --fork 2>/dev/null; seatd -u t & sleep 1; chmod a+rw /dev/dri/* /dev/uinput
 mkdir -p /home/t/.config/hypr; cat > /home/t/.config/hypr/hyprland.lua <<'C'
 hl.monitor({ output = "", mode = "1440x900@60", position = "auto", scale = 1 })
-hl.config({ general = { gaps_in = 5, gaps_out = 20, border_size = 2 }, decoration = { rounding = 10, shadow = { enabled = true, range = 14 }, blur = { enabled = true, size = 6, passes = 2 } } })
+hl.config({ input = { accel_profile = "flat" }, general = { gaps_in = 5, gaps_out = 20, border_size = 2 }, decoration = { rounding = 10, shadow = { enabled = true, range = 14 }, blur = { enabled = true, size = 6, passes = 2 } } })
 C
 chown -R t:t /home/t
 cat > /tmp/in.sh <<'C'
