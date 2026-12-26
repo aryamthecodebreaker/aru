@@ -10,23 +10,15 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 12
     steps:
-      - name: Names in another language
+      - name: Where the names are
         run: |
+          for a in "/System/Applications/Calendar" "/System/Applications/System Settings" "/System/Applications/Utilities/Terminal" /System/Library/CoreServices/Finder /Applications/Safari "/Applications/Google Chrome" /Applications/Firefox "/Applications/Microsoft Edge" /System/Applications/VoiceMemos /System/Applications/FindMy; do
+            r="$a.app/Contents/Resources"; echo "== $a"; ls "$r" | grep -iE "InfoPlist|^de" | head -5 | tr '\n' ' '
+            [ -f "$r/InfoPlist.loctable" ] && { plutil -extract de xml1 -o - "$r/InfoPlist.loctable" | grep -A1 "Name<" ; plutil -p "$r/InfoPlist.loctable" | grep -E '^  "' | head -60 | tr '\n' ' '; }
+            for l in de German; do [ -f "$r/$l.lproj/InfoPlist.strings" ] && plutil -p "$r/$l.lproj/InfoPlist.strings" | grep Name; done
+          done; true
           cat > n.m <<'EOF'
           #import <AppKit/AppKit.h>
-          int main(void){@autoreleasepool{ for (NSString *p in @[@"/System/Applications/Calendar.app",@"/System/Applications/Utilities/Terminal.app",@"/System/Library/CoreServices/Finder.app",@"/Applications/Safari.app",@"/System/Applications/System Settings.app",@"/System/Applications/Notes.app"]) printf("%s -> %s\n", p.UTF8String, [[NSFileManager defaultManager] displayNameAtPath:p].UTF8String); printf("langs %s\n", [[NSLocale preferredLanguages] componentsJoinedByString:@","].UTF8String);} return 0;}
+          int main(void){@autoreleasepool{ NSDictionary *d=[NSDictionary dictionaryWithContentsOfFile:@"/System/Applications/Calendar.app/Contents/Resources/InfoPlist.loctable"]; printf("%s\n",[[d[@"de"] description] UTF8String]); } return 0;}
           EOF
           clang -framework AppKit n.m -o n; ./n
-          mkdir -p P.app/Contents/MacOS; cp n P.app/Contents/MacOS/n
-          cat > P.app/Contents/Info.plist <<'EOF'
-          <?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>n</string><key>CFBundleIdentifier</key><string>x.probe</string><key>CFBundleDevelopmentRegion</key><string>English</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>
-          EOF
-          defaults write -g AppleLanguages '("de-DE")'; defaults write -g AppleLocale de_DE
-          ./n; P.app/Contents/MacOS/n
-          ls -la /Applications | head -12; ls /System/Applications | head -80 | tr '\n' ' '
-      - name: Aru in German
-        run: |
-          mkdir d; gh release download v0.3.34 -R aryamthecodebreaker/aru -p '*.dmg' -D d; hdiutil attach d/*.dmg -mountpoint /tmp/m -nobrowse -quiet; cp -R /tmp/m/Aru.app /Applications/; xattr -dr com.apple.quarantine /Applications/Aru.app
-          /Applications/Aru.app/Contents/MacOS/aru --diagnose | head -c 6000
-        env:
-          GH_TOKEN: ${{ github.token }}
