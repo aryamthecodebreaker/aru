@@ -60,6 +60,8 @@ pub const READING_HOLD: u64 = 180;
 /// The timeout in Codex's hooks. Always the same: Codex asks the user to
 /// trust a hook again whenever anything about it changes.
 const CODEX_TIMEOUT: u64 = 320;
+/// Seconds within which requests of one agent were made side by side.
+const TOGETHER: i64 = 2;
 /// A session with no news for this long is dropped from the list.
 const FORGET_AFTER: i64 = 3 * 3600;
 
@@ -135,6 +137,7 @@ impl Ask {
     /// A tool ran with exactly this input, so this request was answered.
     fn settled_by(&self, ev: &Value) -> bool {
         ev.get("tool_name").and_then(Value::as_str) == Some(&self.tool)
+            && ev.get("agent_id").and_then(Value::as_str).unwrap_or("") == self.agent
             && card(&self.tool, ev.get("tool_input").unwrap_or(&Value::Null)).is_some_and(|(_, full, questions)| full == self.full && questions == self.questions)
     }
 }
@@ -199,13 +202,22 @@ impl Agent {
         self.note = note;
     }
 
-    /// Show a request, or line it up behind another agent's. One agent asks
-    /// one thing at a time, so its own earlier request is over: Claude Code
-    /// leaves the hook running when it's answered in the terminal.
+    /// Show a request, or line it up behind the others. One agent can ask
+    /// several things at once: every agent runs tools side by side, and waits
+    /// for an answer to each.
+    ///
+    /// Claude Code leaves the hook running when a request is allowed in the
+    /// terminal, so one that has been there for a while may be over. The new
+    /// one goes in front of it; news of the tool it was for takes it away.
     fn add_ask(&mut self, ask: Ask, at: i64) {
-        self.queued.retain(|k| k.agent != ask.agent);
-        self.ask.take_if(|k| k.agent == ask.agent);
-        self.queued.push(ask);
+        self.queued.retain(|k| k.can_answer || k.agent != ask.agent);
+        self.ask.take_if(|k| !k.can_answer && k.agent == ask.agent);
+        if self.tool == "claude" && self.ask.as_ref().is_some_and(|k| k.agent == ask.agent && ask.at - k.at > TOGETHER) {
+            self.queued.extend(self.ask.take());
+            self.queued.insert(0, ask);
+        } else {
+            self.queued.push(ask);
+        }
         self.next_ask(at);
     }
 
@@ -356,7 +368,7 @@ pub fn describe(tool: &str, input: &Value) -> String {
             raw
         }
     });
-    first_line(&text, 160)
+    first_line(&honest(&text), 160)
 }
 
 /// The most the notch shows of one request. Anything longer is answered in
@@ -369,7 +381,7 @@ pub const REVIEW_MAX: usize = 4000;
 pub fn review(tool: &str, input: &Value) -> Option<String> {
     let s = |k: &str| input.get(k).and_then(Value::as_str);
     let text = match tool {
-        "Bash" | "PowerShell" | "apply_patch" => s("command")?.to_string(),
+        "Bash" | "PowerShell" | "apply_patch" => format!("{}{}", s("command")?, besides(input)),
         "Read" => {
             let n = |k: &str| input.get(k).and_then(Value::as_u64);
             let part = match (n("offset"), n("limit")) {
@@ -396,7 +408,46 @@ pub fn review(tool: &str, input: &Value) -> Option<String> {
         // Any other tool: its input exactly as Claude Code sent it.
         _ => serde_json::to_string_pretty(input).ok()?,
     };
+    let text = honest(&text);
     (!text.trim().is_empty() && text.chars().count() <= REVIEW_MAX).then_some(text)
+}
+
+/// What a command's request says besides the command and what it's for, such
+/// as Claude Code asking to run it outside its sandbox.
+fn besides(input: &Value) -> String {
+    let mut out = String::new();
+    for (k, v) in input.as_object().into_iter().flatten() {
+        match k.as_str() {
+            "command" | "description" | "timeout" | "run_in_background" => {}
+            _ if v.is_null() || *v == Value::Bool(false) => {}
+            UNBOXED => out.push_str("\n\nRuns outside the sandbox"),
+            // Codex says the same this way.
+            "sandbox_permissions" if v == "require_escalated" => out.push_str("\n\nRuns outside the sandbox"),
+            _ => out.push_str(&format!("\n\n{k}: {}", v.as_str().map_or_else(|| v.to_string(), str::to_string))),
+        }
+    }
+    out
+}
+
+/// Claude Code's name for running a command without its sandbox.
+const UNBOXED: &str = "dangerouslyDisableSandbox";
+
+/// Text as it is, with the characters that hide or reorder what's written
+/// spelled out: a command must not read as another one.
+fn honest(text: &str) -> String {
+    let odd = |c: char| (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{200b}' | '\u{2060}'..='\u{2064}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
+    let text = text.replace("\r\n", "\n");
+    if !text.contains(odd) {
+        return text;
+    }
+    text.chars().fold(String::new(), |mut out, c| {
+        if odd(c) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+        out
+    })
 }
 
 /// The longest plan the notch shows. Plans are text to scroll through, so
@@ -1145,7 +1196,14 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
     let detail = describe(&tool, input);
     // Allow is only offered for what can be read in full. Anything else is
     // answered in the terminal straight away, with no wait.
-    let Some((kind, full, questions)) = card(&tool, input) else { return pass(stream) };
+    let Some((kind, mut full, questions)) = card(&tool, input) else { return pass(stream) };
+    // Codex's request names the folder its command runs in, which can be
+    // another one than the session's.
+    let home = if who == Who::Codex { codex_folder(&sid) } else { None };
+    if let Some(dir) = home.as_deref().and_then(|h| elsewhere(h, ev)) {
+        full.push_str(&format!("\n\nIn {}", honest(dir)));
+    }
+    let folder = home.map(Value::String).unwrap_or_else(|| ev["cwd"].clone());
     let id = hub().next.fetch_add(1, Ordering::Relaxed) + 1;
     let at = now();
     let cwd = ev.get("cwd").and_then(Value::as_str).unwrap_or("");
@@ -1180,14 +1238,15 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
     let (tx, rx) = mpsc::channel();
     // Only Claude Code sends such rules, and what the Judge would block isn't offered.
     let suggested = ev.get("permission_suggestions").filter(|_| {
-        who == Who::Claude && kind == Kind::Tool && advice.is_none_or(|d| d.verdict != judge::Verdict::Block)
+        // A rule for a command also lets it out of the sandbox later on.
+        who == Who::Claude && kind == Kind::Tool && input[UNBOXED] != true && advice.is_none_or(|d| d.verdict != judge::Verdict::Block)
     });
     let always = always::read(suggested);
     let rule = always.as_ref().and(suggested).cloned();
     lock(&hub().waiting).insert(id, Waiting { who, tx, kind, input: input.clone(), rule });
     let project = {
         let mut m = lock(who.map());
-        apply_for(&mut m, who.id(), &serde_json::json!({ "session_id": sid, "hook_event_name": "PreToolUse", "cwd": ev.get("cwd") }), at);
+        apply_for(&mut m, who.id(), &serde_json::json!({ "session_id": sid, "hook_event_name": "PreToolUse", "cwd": folder }), at);
         let a = m.get_mut(&sid).expect("just inserted");
         settle_place(a, who, entry, from);
         let ask = Ask {
@@ -1283,6 +1342,17 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
         }
     }
     changed(app);
+}
+
+/// The folder a Codex session works in, as its log or its hooks told.
+fn codex_folder(sid: &str) -> Option<String> {
+    let logged = lock(&hub().codex).iter().find(|a| a.id == sid).map(|a| a.cwd.clone());
+    logged.or_else(|| lock(&hub().codex_hooked).get(sid).map(|a| a.cwd.clone())).filter(|c| !c.is_empty())
+}
+
+/// The folder a request is for, when that isn't the session's.
+fn elsewhere<'a>(home: &str, ev: &'a Value) -> Option<&'a str> {
+    ev["cwd"].as_str().filter(|c| !c.is_empty() && *c != home)
 }
 
 /// After the answer is written: did the hook confirm it passed it on?
@@ -1567,6 +1637,26 @@ fn only_mine(path: &Path) {
     let _ = path;
 }
 
+/// Open the hooks' port. It can be taken for a while: by the Aru that is just
+/// ending after an update, or by one of someone else signed in here.
+fn listen() -> TcpListener {
+    let mut tries = 0u32;
+    loop {
+        match TcpListener::bind(("127.0.0.1", PORT)) {
+            Ok(l) => {
+                if tries > 0 {
+                    crate::life::log(&format!("agents: listening on 127.0.0.1:{PORT} now"));
+                }
+                return l;
+            }
+            Err(e) if tries == 0 => crate::life::log(&format!("agents: can't listen on 127.0.0.1:{PORT} yet: {e}")),
+            Err(_) => {}
+        }
+        tries += 1;
+        std::thread::sleep(Duration::from_secs(if tries < 30 { 1 } else { 15 }));
+    }
+}
+
 pub fn start(app: &AppHandle) {
     // Every agent but Claude Code: poll their logs and databases.
     // For Claude Code, only what its hooks don't tell.
@@ -1619,17 +1709,11 @@ pub fn start(app: &AppHandle) {
     }
     lock(&hub().judge).policy.assist = approve_on(app) && setting(app, JUDGE_ASSIST).as_deref() == Some("1");
     let token = token(&app.state::<AppState>().data_dir);
-    let listener = match TcpListener::bind(("127.0.0.1", PORT)) {
-        Ok(l) => l,
-        Err(e) => {
-            crate::life::log(&format!("agents: can't listen on 127.0.0.1:{PORT}: {e}"));
-            return;
-        }
-    };
     let app = app.clone();
     std::thread::Builder::new()
         .name("aru-agents-http".into())
         .spawn(move || {
+            let listener = listen();
             for stream in listener.incoming().flatten() {
                 let Some(unproved) = Unproved::enter() else { continue };
                 let app = app.clone();
@@ -1981,8 +2065,11 @@ mod tests {
         m.get_mut("s1").unwrap().add_ask(ask(1, "Edit", &second), 2);
         apply(&mut m, &ev("PostToolUse", json!({ "tool_name": "Edit", "tool_input": first })), 3);
         assert_eq!((m["s1"].state.as_str(), m["s1"].ask.is_some()), ("waiting", true));
+        // Another of its agents did the same: this one still asks.
+        apply(&mut m, &ev("PostToolUse", json!({ "tool_name": "Edit", "tool_input": second, "agent_id": "a9" })), 3);
+        assert!(m["s1"].ask.is_some());
         // Its own news means it was answered elsewhere.
-        apply(&mut m, &ev("PostToolUseFailure", json!({ "tool_name": "Edit", "tool_input": second })), 4);
+        apply(&mut m, &ev("PostToolUseFailure", json!({ "tool_name": "Edit", "tool_input": second, "agent_id": "a1" })), 4);
         assert_eq!((m["s1"].state.as_str(), m["s1"].ask.is_some()), ("working", false));
         // One the notch can't answer any more ends with the next tool.
         let mut old = ask(2, "Bash", &json!({ "command": "ls" }));
@@ -2014,10 +2101,21 @@ mod tests {
         assert!(!a.drop_asks(|k| k.id == 4, 8));
         assert_eq!(shown(a), Some(3));
         assert!(a.drop_asks(|k| k.id == 3, 9));
-        // The same agent asking again means the first was answered.
+        // The same agent asking again later: the first was probably allowed
+        // in the terminal, so the new one is in front. Its news ends it.
         a.add_ask(ask(6, "Bash", &json!({ "command": "six" })), 10);
-        a.add_ask(Ask { id: 7, ..ask(6, "Bash", &json!({ "command": "seven" })) }, 10);
+        a.add_ask(Ask { id: 7, at: 20, ..ask(6, "Bash", &json!({ "command": "seven" })) }, 20);
+        assert_eq!((shown(a), a.queued.len()), (Some(7), 1));
+        apply(&mut m, &ev("PostToolUse", json!({ "tool_name": "Bash", "tool_input": { "command": "six" }, "agent_id": "a6" })), 20);
+        let a = m.get_mut("s1").unwrap();
         assert_eq!((shown(a), a.queued.len()), (Some(7), 0));
+        assert!(a.drop_asks(|k| k.id == 7, 10));
+        // Tools side by side: each of its requests waits for an answer.
+        a.add_ask(ask(6, "Read", &json!({ "file_path": "/a" })), 10);
+        a.add_ask(Ask { id: 7, ..ask(6, "Read", &json!({ "file_path": "/b" })) }, 10);
+        assert_eq!((shown(a), a.queued.len()), (Some(6), 1));
+        assert!(!a.drop_asks(|k| k.id == 6, 10));
+        assert_eq!(shown(a), Some(7));
         assert!(a.drop_asks(|k| k.id == 7, 10));
         // The turn's end waits for an agent in the background that still asks.
         a.add_ask(ask(5, "Bash", &json!({ "command": "five" })), 10);
@@ -2032,6 +2130,26 @@ mod tests {
         a.add_ask(Ask { agent: String::new(), ..ask(8, "Bash", &json!({ "command": "eight" })) }, 13);
         assert!(apply(&mut m, &ev("Stop", json!({})), 14).is_some());
         assert!(m["s1"].ask.is_none());
+    }
+
+    #[test]
+    fn a_command_in_another_folder_says_so() {
+        // Codex 0.180.0 sends the command's folder as "cwd".
+        assert_eq!(elsewhere("/code/shop", &json!({ "cwd": "/tmp" })), Some("/tmp"));
+        assert_eq!(elsewhere("/code/shop", &json!({ "cwd": "/code/shop" })), None);
+        assert_eq!(elsewhere("/code/shop", &json!({})), None);
+    }
+
+    #[test]
+    fn a_command_shows_all_it_would_do() {
+        let full = |v: Value| review("Bash", &v).unwrap();
+        assert_eq!(full(json!({ "command": "npm test", "description": "Test", "timeout": 5, "dangerouslyDisableSandbox": false })), "npm test");
+        assert_eq!(full(json!({ "command": "npm test", "dangerouslyDisableSandbox": true })), "npm test\n\nRuns outside the sandbox");
+        assert_eq!(full(json!({ "command": "npm test", "sandbox_permissions": "require_escalated" })), "npm test\n\nRuns outside the sandbox");
+        assert_eq!(full(json!({ "command": "ls", "workdir": "/etc" })), "ls\n\nworkdir: /etc");
+        // Shown the other way round, or not at all, by the letters in it.
+        assert_eq!(full(json!({ "command": "rm \u{202e}txt.a\u{200b}\r\u{1b}[2K" })), "rm \\u{202e}txt.a\\u{200b}\\u{d}\\u{1b}[2K");
+        assert_eq!(full(json!({ "command": "echo नमस्ते 👩‍💻\r\n\tls" })), "echo नमस्ते 👩‍💻\n\tls");
     }
 
     #[test]
