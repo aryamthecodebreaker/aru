@@ -40,7 +40,9 @@ if [ "$(id -u)" = 0 ] && [ -z "$NO_INSTALL" ]; then
   # People don't use their desktop as root, and an older Sway won't either.
   grep -q '^[^:]*:[^:]*:1000:' /etc/passwd || echo 'aru:x:1000:1000::/tmp:/bin/bash' >> /etc/passwd
   mkdir -p /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix; chown 1000:1000 "$out"
-  exec setpriv --reuid 1000 --regid 1000 --clear-groups bash "$(realpath "$0")" "$exe" "$out"
+  # (Gentoo's image has no setpriv.)
+  if command -v setpriv >/dev/null; then set -- setpriv --reuid 1000 --regid 1000 --clear-groups; else set -- chroot --userspec=1000:1000 --groups= /; fi
+  exec "$@" bash "$here/distro.sh" "$exe" "$(realpath "$out")"
 fi
 
 bad=0
