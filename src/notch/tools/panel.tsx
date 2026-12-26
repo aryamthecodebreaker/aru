@@ -9,7 +9,7 @@ import { createStore } from "../../lib/store";
 import type { PanelProps } from "../panels";
 import { nextTile } from "./grid-nav";
 import { TOOLS, toolById } from "./index";
-import { GROUPS, listedHere, onlyOn, openTool, runsHere, type ToolCtx, type ToolDef, type ToolGroup } from "./types";
+import { GROUPS, listedHere, onNotch, onlyOn, openTool, runsHere, type ToolCtx, type ToolDef, type ToolGroup } from "./types";
 
 type Shown = "All" | ToolGroup;
 /** The group picked last, kept while Aru runs. */
@@ -24,10 +24,15 @@ export function ToolsPanel(props: PanelProps) {
   const [q, setQ] = useState("");
   const show = shownGroup.use();
   const [msg, setMsg] = useState<{ title: string; body?: string; err?: boolean } | null>(null);
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
   const ctx: ToolCtx = {
     ...props,
-    flash: (title, body) => setMsg({ title, body }),
-    fail: (e) => setMsg({ title: errText(e), err: true }),
+    flash: (title, body) => (here.current ? setMsg({ title, body }) : onNotch.say?.(title, body)),
+    fail: (e) => (here.current ? setMsg({ title: errText(e), err: true }) : onNotch.say?.(errText(e))),
   };
   // Good news leaves by itself; errors stay until the next action.
   useEffect(() => {

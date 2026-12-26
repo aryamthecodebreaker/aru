@@ -28,11 +28,12 @@ export function filledName(name: string, now = new Date()): string {
 
 /** The entries of a PATH-like list that repeat an earlier one (Windows
  *  ignores case and a trailing slash). Blank entries don't count. */
-export function repeats(parts: string[]): Set<number> {
+export function repeats(parts: string[], capitals = false): Set<number> {
   const seen = new Set<string>();
   const out = new Set<number>();
   parts.forEach((p, i) => {
-    const key = p.trim().replace(/[\\/]+$/, "").toLowerCase();
+    const path = p.trim().replace(/[\\/]+$/, "");
+    const key = capitals ? path : path.toLowerCase();
     if (!key) return;
     if (seen.has(key)) out.add(i);
     seen.add(key);

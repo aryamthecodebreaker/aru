@@ -40,6 +40,9 @@ pub enum Mode {
     Ruler,
     Zoom,
     Jump,
+    /// Drag a box around words to read (Linux; elsewhere the system's own
+    /// snipping tool does it).
+    Text,
     /// Pick part of a window to crop. Rect in global units.
     Crop { x: i32, y: i32, w: i32, h: i32, title: String },
 }
@@ -83,6 +86,9 @@ struct State {
     /// Window being cropped (Windows HWND as a number).
     #[cfg_attr(not(windows), allow(dead_code))]
     crop_src: isize,
+    /// Who waits for the box of `Mode::Text`.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    boxed: Option<std::sync::mpsc::Sender<image::RgbaImage>>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -422,7 +428,9 @@ pub fn emit_overlays<S: Serialize + Clone>(event: &str, payload: &S) {
 pub fn set_mode(i: usize, mode: Mode) {
     with(|s| {
         if mode == Mode::None {
-            s.modes.remove(&i);
+            if s.modes.remove(&i) == Some(Mode::Text) {
+                s.boxed = None;
+            }
             s.shots.remove(&i);
         } else {
             // The ring would sit on top of the tool and take its first Esc.
@@ -501,6 +509,32 @@ pub fn ruler() -> Result<Value, String> {
 
 pub fn zoom() -> Result<Value, String> {
     open_on_shot(Mode::Zoom)
+}
+
+/// Lets the person drag a box, and waits for it. None when they cancel.
+#[cfg(target_os = "linux")]
+pub fn text_box() -> Result<Option<image::RgbaImage>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    with(|s| s.boxed = Some(tx));
+    let opened = open_on_shot(Mode::Text);
+    if !matches!(&opened, Ok(v) if v["opened"] == true) {
+        with(|s| s.boxed = None);
+        return opened.map(|_| None);
+    }
+    // Closing the overlay drops the other end.
+    Ok(rx.recv().ok())
+}
+
+/// The box was drawn (in the picture's own pixels): cut it out.
+fn text_make(i: usize, x: u32, y: u32, w: u32, h: u32) -> Result<Value, String> {
+    let (tx, shot) = with(|s| (s.boxed.take(), s.shots.get(&i).map(|(_, _, png)| png.clone())));
+    let cut = shot.ok_or_else(|| "no screenshot".to_string()).and_then(|png| image::load_from_memory(&png).map_err(|e| e.to_string()));
+    let cut = cut.map(|img| img.crop_imm(x, y, w, h).to_rgba8());
+    set_mode(i, Mode::None);
+    if let Some(tx) = tx {
+        let _ = tx.send(cut?);
+    }
+    Ok(json!({ "ok": true }))
 }
 
 /// Cursor jump: a small map of every screen; click to send the pointer there.
@@ -670,6 +704,7 @@ pub fn overlay_call(action: &str, args: &Value) -> Option<Result<Value, String>>
             set_mode(i, Mode::None);
             json!({ "ok": true })
         }),
+        "text-make" => idx().and_then(|i| text_make(i, num("x").max(0) as u32, num("y").max(0) as u32, num("w").max(1) as u32, num("h").max(1) as u32)),
         "crop-make" => {
             let r = crop_make(num("x"), num("y"), num("w"), num("h"), args.get("title").and_then(Value::as_str).unwrap_or("Window").to_string());
             if let Ok(i) = idx() {

@@ -71,3 +71,7 @@ export const openTool = createStore<string | null>(null);
 /** Files dropped on the notch for the file tool that's open, until its
  *  PathPicker (files/shared.tsx) takes them. */
 export const toolFiles = createStore<string[]>([]);
+
+/** How the notch itself says something, for a tool whose panel has folded away
+ *  meanwhile (it can be in the way of what's on screen). Notch.tsx sets it. */
+export const onNotch: { say: ((title: string, body?: string) => void) | null } = { say: null };

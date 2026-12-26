@@ -1,14 +1,14 @@
 // The see-through window over each screen used by the screen and mouse
 // tools (src-tauri/src/tools/screen_kit). It always draws the passive
 // effects (click rings, crosshairs, spotlight, accent strip) and becomes
-// interactive for the ruler, zoom and draw, cursor jump and window crop.
+// interactive for the ruler, zoom and draw, cursor jump, text grab (on Linux) and window crop.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Copy, Eraser, Minus, MoveUpRight, Pencil, Square, Type, Undo2, type LucideIcon } from "lucide-react";
 import { api, errText, on } from "../lib/api";
 import { IS_MAC } from "../lib/platform";
 import { besidePointer, clamp, findEdges, nearScreen, rectOf, screenToImage, toGlobal, toLocal, viewOrigin, type Mon } from "./geometry";
 
-type Mode = { kind: "none" } | { kind: "ruler" } | { kind: "zoom" } | { kind: "jump" } | { kind: "crop"; x: number; y: number; w: number; h: number; title: string };
+type Mode = { kind: "none" } | { kind: "ruler" } | { kind: "zoom" } | { kind: "jump" } | { kind: "text" } | { kind: "crop"; x: number; y: number; w: number; h: number; title: string };
 type Fx = { rings: boolean; cross: boolean; spot: boolean; follow: boolean; accent: [string[], number] | null; accent_mon: number };
 type Hello = { mon: Mon | null; mode: Mode; fx: Fx; cursor: [number, number]; mac: boolean };
 type Shot = { w: number; h: number; url: string };
@@ -71,6 +71,7 @@ export function Overlay() {
       {mode.kind === "ruler" && <Ruler mon={mon} mac={mac} />}
       {mode.kind === "zoom" && <Zoom mon={mon} />}
       {mode.kind === "jump" && <Jump mon={mon} />}
+      {mode.kind === "text" && <TextBox mon={mon} />}
       {mode.kind === "crop" && <Crop mon={mon} mode={mode} />}
       {fx.spot && cur && <Spotlight x={cur.x} y={cur.y} on={inside} />}
       {fx.follow && <FollowRing mon={mon} at={at} />}
@@ -639,6 +640,39 @@ function Jump({ mon }: { mon: Mon }) {
         ))}
       </div>
       <Hint>Click where the pointer should go · Esc to cancel</Hint>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------- text grab
+
+function TextBox({ mon }: { mon: Mon }) {
+  const { shot, err } = useShot();
+  const [a, setA] = useState<Pt | null>(null);
+  const [b, setB] = useState<Pt | null>(null);
+  useExit();
+  const r = a && b ? rectOf(a, b) : null;
+  return (
+    <div
+      className="ovl-live ovl-crop"
+      onMouseDown={(e) => {
+        if (e.button === 2) return close();
+        setA({ x: e.clientX, y: e.clientY });
+        setB({ x: e.clientX, y: e.clientY });
+      }}
+      onMouseMove={(e) => a && setB({ x: e.clientX, y: e.clientY })}
+      onMouseUp={() => {
+        setA(null);
+        setB(null);
+        if (!r || !shot || r.w < 8 || r.h < 8) return;
+        const k = (shot.w * mon.unit) / mon.w;
+        call("text-make", { x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k }).catch(close);
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {shot && <img className="ovl-shot" src={shot.url} alt="" draggable={false} />}
+      {r && <div className="ovl-box crop" style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />}
+      <Hint>{err ?? "Drag a box around the words to copy · Esc to cancel"}</Hint>
     </div>
   );
 }

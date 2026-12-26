@@ -145,7 +145,7 @@ const BANGS: Record<string, string> = { g: "google", ddg: "ddg", p: "perplexity"
 
 /** Shown with nothing typed, after what this person uses most. */
 /** Commands for things Aru can't do on Linux yet (the panels and tools hide there too). */
-const NOT_ON_LINUX = ["act:grabtext", "act:font", ...(LINUX_CAN.screen ? [] : ["act:color"])];
+const NOT_ON_LINUX = ["act:font", ...(LINUX_CAN.screen ? [] : ["act:color", "act:grabtext"])];
 const STARTERS = ["panel:clipboard", "panel:timers", "act:grabtext", "act:color", "act:awake1h", "act:inbox", "act:lock"];
 const EMPTY_ROWS = 8;
 

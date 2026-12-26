@@ -171,7 +171,7 @@ pub fn screens() -> Vec<Rect> {
         }
         let desk = list(conn, root, "_NET_CURRENT_DESKTOP").first().copied().unwrap_or(0) as usize;
         let work = list(conn, root, "_NET_WORKAREA");
-        let free = work.chunks_exact(4).nth(desk).map(|w| Rect { x: w[0] as i32, y: w[1] as i32, w: w[2] as i32, h: w[3] as i32 });
+        let free = work.as_chunks::<4>().0.get(desk).map(|w| Rect { x: w[0] as i32, y: w[1] as i32, w: w[2] as i32, h: w[3] as i32 });
         Some(all.into_iter().map(|m| free.map_or(m, |f| overlap(&m, &f))).collect())
     })
     .unwrap_or_default()

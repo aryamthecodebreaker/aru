@@ -47,7 +47,7 @@ import { DOCK_KEY, STARTER, arrange, dockIds, moreIds, togglePin } from "./dock"
 import { IconRow } from "./iconrow";
 import { droppedFiles } from "./panels/tools";
 import { toolTakesFiles } from "./tools";
-import { toolFiles } from "./tools/types";
+import { onNotch, toolFiles } from "./tools/types";
 import { statsPace } from "./pace";
 import { soundState } from "./sounds";
 import { hold, next, type Waiting } from "./notifQueue";
@@ -481,6 +481,11 @@ function Notch() {
     window.clearTimeout(peekTimer.current);
     peekTimer.current = window.setTimeout(() => setPeek(null), 4000);
   };
+  const say = (title: string, body = "") => showLocal({ kind: "command", title, body, art: null });
+  useEffect(() => {
+    onNotch.say = say;
+    return () => void (onNotch.say = null);
+  });
 
   // Files dropped on the notch go to the converter when it's open, else the shelf.
   const panelRef = useRef(panel.id);
@@ -577,7 +582,7 @@ function Notch() {
               closeCommand(false);
               pickFont();
             }}
-            flash={(title, body) => showLocal({ kind: "command", title, body, art: null })}
+            flash={say}
           />
         )}
         {mode === "open" && !(command && !cmdPanel) && (
