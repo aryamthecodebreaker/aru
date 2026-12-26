@@ -1,7 +1,7 @@
 # Installs Aru the way a visitor to tryaru.app does, against the live site and
-# the latest release, on a real Windows PC and a real Mac:
+# the latest release, on a real Windows PC, a real Mac and Linux:
 #   Windows: powershell -c "irm https://tryaru.app/install.ps1|iex"  (the Run box line)
-#   Mac:     curl -fsSL https://tryaru.app/install.sh | bash
+#   Mac and Linux: curl -fsSL https://tryaru.app/install.sh | bash
 # Runs after every release, once a day, and by hand from the Actions tab.
 name: Install from tryaru.app
 
@@ -141,3 +141,33 @@ jobs:
           v=$(defaults read "$app/Contents/Info" CFBundleShortVersionString)
           echo "latest $tag, installed $v"
           [ "$v" = "$tag" ]
+
+  linux:
+    name: Terminal line on Linux
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: A desktop
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox dbus-x11 >/dev/null
+          Xvfb :9 -noreset -screen 0 1440x900x24 >/dev/null 2>&1 &
+          sleep 2; DISPLAY=:9 openbox >/dev/null 2>&1 &
+      - name: Run the exact line the site tells people to paste into a terminal
+        run: |
+          eval "$(dbus-launch --sh-syntax)"
+          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
+          curl -fsSL https://tryaru.app/install.sh | DISPLAY=:9 bash
+      - name: Aru is installed, in the app menu and running
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -x
+          log=~/.local/share/dev.aru.app/aru.log
+          for _ in $(seq 30); do grep -qs "started in" "$log" && break; sleep 1; done
+          cat "$log"
+          test -x ~/.local/bin/Aru.AppImage
+          grep -q "^Exec=.*Aru.AppImage" ~/.local/share/applications/aru.desktop
+          pgrep -x aru
+          tag=$(gh release view --repo ${{ github.repository }} --json tagName -q .tagName | sed 's/^v//')
+          grep -q "Aru $tag starting" "$log"
