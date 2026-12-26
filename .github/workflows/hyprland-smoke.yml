@@ -1,0 +1,54 @@
+name: Hyprland smoke test
+# Uses Aru on a real Hyprland. GitHub's machines have no graphics card, so the
+# kernel's pretend screen, mouse and keyboard stand in for real ones.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src-tauri/src/linux_notch.rs"
+      - "src-tauri/src/system/hyprland.rs"
+      - "scripts/verify/hyprland.sh"
+      - "scripts/verify/pretend-mouse.py"
+      - ".github/workflows/hyprland-smoke.yml"
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "scripts/verify/hyprland.sh"
+      - ".github/workflows/hyprland-smoke.yml"
+concurrency:
+  group: hyprland-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  hyprland:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - name: Build
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev python3-evdev "linux-modules-extra-$(uname -r)"
+          npm ci && npm run build
+          cargo build --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - name: A pretend screen, mouse and keyboard
+        run: |
+          sudo modprobe vkms && sudo modprobe uinput
+          sudo nohup /usr/bin/python3 scripts/verify/pretend-mouse.py >/tmp/mouse.log 2>&1 &
+          sleep 2; cat /tmp/mouse.log; test -p /ptr/p
+      - name: Use Aru on Hyprland
+        run: |
+          docker run --rm --privileged -v /dev:/dev -v /ptr:/ptr -v /run/udev:/run/udev:ro -v "$PWD":/src -v /tmp/shots:/shots archlinux:latest \
+            bash /src/scripts/verify/hyprland.sh /src/src-tauri/target/debug/aru /shots
+      - name: Pictures
+        if: always()
+        run: |
+          for f in /tmp/shots/*.png; do
+            echo "=====BEGIN $(basename "$f" .png)"; convert "$f" -quality 70 jpg:- | base64 -w 1000; echo "=====END"
+          done
