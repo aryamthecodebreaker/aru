@@ -38,10 +38,15 @@ fn say(ways: &[String]) -> bool {
 /// its config is read again, which forgets it.
 pub fn leave_notch_plain() {
     fn rule() {
-        say(&[
+        let known = say(&[
             format!("eval hl.window_rule({{ name = \"aru-notch\", match = {{ title = \"{NOTCH}\" }}, no_blur = true, no_shadow = true, no_anim = true }})"),
             format!("keyword windowrule no_blur on, no_shadow on, no_anim on, match:title {NOTCH}"),
-        ]) || ["noblur", "noshadow", "noanim"].iter().all(|r| say(&[format!("keyword windowrulev2 {r},title:{NOTCH}")]));
+        ]);
+        if !known {
+            for r in ["noblur", "noshadow", "noanim"] {
+                say(&[format!("keyword windowrulev2 {r},title:{NOTCH}")]);
+            }
+        }
     }
     rule();
     let news = socket(".socket2.sock").and_then(|p| UnixStream::connect(p).ok());
