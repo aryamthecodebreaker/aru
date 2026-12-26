@@ -36,9 +36,11 @@ try() {
   printf '#!/bin/sh\nbspc monitor -d I\nbspc config border_width 0\n' > "$HOME/.config/bspwm/bspwmrc"; chmod +x "$HOME/.config/bspwm/bspwmrc"
   # What people's picom does to every window it isn't told to leave alone.
   echo 'backend = "xrender"; shadow = true; shadow-radius = 12; corner-radius = 10; blur-background = true; blur: { method = "gaussian"; size = 15; deviation = 6.0; };' > "$lab/rice.conf"
-  echo 'backend = "xrender";' | tee "$lab/plain.conf" > "$lab/large.conf"
+  echo 'backend = "xrender";' | tee "$lab/plain.conf" "$lab/nvidia.conf" > "$lab/large.conf"
   # Text a quarter larger, as people with sharp or far-away screens set it.
   unset GDK_DPI_SCALE; [ "$look" != large ] || export GDK_DPI_SCALE=1.25
+  # What guides for NVIDIA cards have people set for every app.
+  unset ${!WEBKIT_DISABLE_*}; [ "$look" != nvidia ] || export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
   Xvfb $DISPLAY -screen 0 1366x768x24 >/dev/null 2>&1 & pids+=($!)
   export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
   dbus-daemon --session --nofork --address="$DBUS_SESSION_BUS_ADDRESS" >/dev/null 2>&1 & pids+=($!)
@@ -58,6 +60,11 @@ try() {
   for _ in $(seq 60); do grep -qs "started in" "$log" && break; sleep 1; done
   sleep 3
   shot "$out/$name-1-pill.png"
+  # In those ways of drawing a second board shows behind the one that opens,
+  # for too short a time to catch in a picture. (Without OpenGL ES there is no
+  # other way.)
+  page=$(pgrep -g $aru -f WebKitWebProcess | head -1)
+  /sbin/ldconfig -p | grep -q libGLESv2.so.2 && tr '\0' '\n' < "/proc/$page/environ" | grep "^WEBKIT_DISABLE" && fail "the page doesn't clear old pictures"
   # The pill is at the top, a quarter of the way along.
   [ "$(changed "$out/$name-1-pill.png" 200x24+241+0)" -gt 2000 ] || fail "no pill"
   rest=$(changed "$out/$name-1-pill.png" 1366x350+0+60)
@@ -92,6 +99,6 @@ try() {
   rm -rf "$lab"
 }
 
-[ $# -gt 0 ] || set -- bspwm+rice bspwm+plain bspwm i3+plain i3+large openbox+rice xfwm4 kwin_x11 metacity marco cinnamon
+[ $# -gt 0 ] || set -- bspwm+rice bspwm+plain bspwm+nvidia bspwm i3+plain i3+large openbox+rice xfwm4 kwin_x11 metacity marco cinnamon
 for d in "$@"; do try "$d"; done
 exit $bad
