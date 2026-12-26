@@ -118,6 +118,13 @@ fn linux_env() {
     if std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("DISPLAY").is_some() {
         set("GDK_BACKEND", "x11");
     }
+    // The AppImage brings its own sound parts (tauri.linux.conf.json). Their
+    // list of what there is would otherwise take the place of the system's,
+    // and every other app would have to make it again.
+    if let (Some(_), Some(home)) = (std::env::var_os("APPDIR"), std::env::var_os("HOME")) {
+        let cache = std::env::var_os("XDG_CACHE_HOME").filter(|d| !d.is_empty()).map_or_else(|| std::path::Path::new(&home).join(".cache"), Into::into);
+        set("GST_REGISTRY", &cache.join("dev.aru.app/gstreamer.bin").to_string_lossy());
+    }
     // SAFETY: loads a system library that WebKit is about to load anyway.
     let there = |lib: &std::ffi::CStr| unsafe { !libc::dlopen(lib.as_ptr(), libc::RTLD_LAZY).is_null() };
     if there(c"libEGL.so.1") && there(c"libGLESv2.so.2") {

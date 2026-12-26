@@ -188,8 +188,17 @@ fn prop_u32(conn: &RustConnection, win: Window, name: &str) -> Option<u32> {
 pub fn active_pid() -> Option<u32> {
     with_x(|conn, root| {
         let win = prop_u32(conn, root, "_NET_ACTIVE_WINDOW").filter(|w| *w != 0)?;
-        prop_u32(conn, win, "_NET_WM_PID").filter(|p| *p != 0)
+        window_pid(conn, win)
     })
+}
+
+/// The pid of the program behind a window. The X server knows it best: an app
+/// in a sandbox (Flatpak) writes down the number it has in there, "2" or so.
+fn window_pid(conn: &RustConnection, win: Window) -> Option<u32> {
+    use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
+    let spec = ClientIdSpec { client: win, mask: ClientIdMask::LOCAL_CLIENT_PID };
+    let known = conn.res_query_client_ids(&[spec]).ok().and_then(|c| c.reply().ok()).and_then(|r| r.ids.first()?.value.first().copied());
+    known.or_else(|| prop_u32(conn, win, "_NET_WM_PID")).filter(|p| *p != 0)
 }
 
 /// The focused X11 window, or 0 when it's one of Aru's own (or none).
@@ -211,7 +220,7 @@ pub fn windows() -> Vec<(u32, u32, String)> {
         let mut ids: Vec<u32> = list.value32()?.collect();
         ids.reverse();
         let title = |w: u32| read(w, "_NET_WM_NAME", 256).map(|r| String::from_utf8_lossy(&r.value).into_owned()).unwrap_or_default();
-        Some(ids.into_iter().map(|w| (w, prop_u32(conn, w, "_NET_WM_PID").unwrap_or(0), title(w))).collect())
+        Some(ids.into_iter().map(|w| (w, window_pid(conn, w).unwrap_or(0), title(w))).collect())
     })
     .unwrap_or_default()
 }
@@ -426,10 +435,27 @@ pub fn fullscreen_on(screen: (i32, i32, i32, i32)) -> bool {
 pub fn frontmost() -> Option<String> {
     if let Some(pid) = active_pid() {
         if let Some(n) = process_name(pid) {
-            return Some(n);
+            return Some(if runs_others(&n) { active_class().unwrap_or(n) } else { n });
         }
     }
     if wayland_session() { super::wayland::front_app() } else { None }
+}
+
+/// Programs that run other apps, whose own name says nothing: "python3.12",
+/// "java", "electron39", "wine64-preloader".
+fn runs_others(program: &str) -> bool {
+    let name = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    matches!(name, "python" | "java" | "electron" | "node" | "gjs-console" | "perl" | "ruby" | "mono" | "mono-sgen") || name.starts_with("wine")
+}
+
+/// The app the focused window says it belongs to (the second half of its WM_CLASS).
+fn active_class() -> Option<String> {
+    with_x(|conn, root| {
+        let win = prop_u32(conn, root, "_NET_ACTIVE_WINDOW").filter(|w| *w != 0)?;
+        let r = conn.get_property(false, win, AtomEnum::WM_CLASS, AtomEnum::ANY, 0, 64).ok()?.reply().ok()?;
+        let text = String::from_utf8_lossy(&r.value).into_owned();
+        text.split('\0').nth(1).filter(|c| !c.is_empty()).map(str::to_string)
+    })
 }
 
 /// Linux adds " (deleted)" to a running program's path once an update has
@@ -491,7 +517,7 @@ pub fn windowed_pids() -> std::collections::HashSet<u32> {
         let list = atom(conn, "_NET_CLIENT_LIST")?;
         let r = conn.get_property(false, root, list, AtomEnum::WINDOW, 0, 4096).ok()?.reply().ok()?;
         let wins: Vec<u32> = r.value32()?.collect();
-        Some(wins.into_iter().filter_map(|w| prop_u32(conn, w, "_NET_WM_PID")).collect())
+        Some(wins.into_iter().filter_map(|w| window_pid(conn, w)).collect())
     })
     .unwrap_or_default()
 }
@@ -738,6 +764,12 @@ mod tests {
     fn an_updated_app_keeps_its_name() {
         assert_eq!(not_deleted("/usr/bin/aru (deleted)"), "/usr/bin/aru");
         assert_eq!(not_deleted("/usr/bin/aru"), "/usr/bin/aru");
+    }
+
+    #[test]
+    fn programs_that_run_other_apps() {
+        assert!(["python3.12", "java", "electron39", "wine64-preloader"].iter().all(|p| runs_others(p)));
+        assert!(!["firefox", "code", "nodepad", "gnome-terminal-server"].iter().any(|p| runs_others(p)));
     }
 
     #[test]

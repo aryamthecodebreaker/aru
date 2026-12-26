@@ -15,7 +15,31 @@
           "/usr/lib/libgpg-error.so.0": "/usr/lib/x86_64-linux-gnu/libgpg-error.so.0",
           "/usr/lib/libgmp.so.10": "/usr/lib/x86_64-linux-gnu/libgmp.so.10",
           "/usr/lib/libcom_err.so.2": "/usr/lib/x86_64-linux-gnu/libcom_err.so.2",
-          "/usr/lib/libfribidi.so.0": "/usr/lib/x86_64-linux-gnu/libfribidi.so.0"
+          "/usr/lib/libfribidi.so.0": "/usr/lib/x86_64-linux-gnu/libfribidi.so.0",
+          "/usr/lib/gstreamer-1.0/libgstalsa.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstalsa.so",
+          "/usr/lib/gstreamer-1.0/libgstapetag.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstapetag.so",
+          "/usr/lib/gstreamer-1.0/libgstapp.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstapp.so",
+          "/usr/lib/gstreamer-1.0/libgstaudioconvert.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstaudioconvert.so",
+          "/usr/lib/gstreamer-1.0/libgstaudiofx.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstaudiofx.so",
+          "/usr/lib/gstreamer-1.0/libgstaudioparsers.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstaudioparsers.so",
+          "/usr/lib/gstreamer-1.0/libgstaudioresample.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstaudioresample.so",
+          "/usr/lib/gstreamer-1.0/libgstautodetect.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstautodetect.so",
+          "/usr/lib/gstreamer-1.0/libgstcoreelements.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstcoreelements.so",
+          "/usr/lib/gstreamer-1.0/libgstflac.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstflac.so",
+          "/usr/lib/gstreamer-1.0/libgstid3demux.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstid3demux.so",
+          "/usr/lib/gstreamer-1.0/libgstmatroska.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstmatroska.so",
+          "/usr/lib/gstreamer-1.0/libgstmpg123.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstmpg123.so",
+          "/usr/lib/gstreamer-1.0/libgstogg.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstogg.so",
+          "/usr/lib/gstreamer-1.0/libgstopus.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstopus.so",
+          "/usr/lib/gstreamer-1.0/libgstplayback.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstplayback.so",
+          "/usr/lib/gstreamer-1.0/libgstpulseaudio.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstpulseaudio.so",
+          "/usr/lib/gstreamer-1.0/libgsttypefindfunctions.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgsttypefindfunctions.so",
+          "/usr/lib/gstreamer-1.0/libgstvideoconvert.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstvideoconvert.so",
+          "/usr/lib/gstreamer-1.0/libgstvideoscale.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstvideoscale.so",
+          "/usr/lib/gstreamer-1.0/libgstvolume.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstvolume.so",
+          "/usr/lib/gstreamer-1.0/libgstvorbis.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstvorbis.so",
+          "/usr/lib/gstreamer-1.0/libgstvpx.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstvpx.so",
+          "/usr/lib/gstreamer-1.0/libgstwavparse.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstwavparse.so"
         }
       }
     }

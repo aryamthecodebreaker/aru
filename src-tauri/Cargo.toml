@@ -134,7 +134,7 @@ gtk = "0.18"
 gdkx11 = "0.18"
 webkit2gtk = "2.0"
 # Active window, idle time and clipboard formats on X11 (and XWayland).
-x11rb = { version = "0.13", features = ["screensaver", "shape"] }
+x11rb = { version = "0.13", features = ["res", "screensaver", "shape"] }
 global-hotkey = "0.7"
 # On Wayland (but GNOME's), the clipboard is asked for directly: XWayland's only
 # follows along while an X11 window has the keyboard.

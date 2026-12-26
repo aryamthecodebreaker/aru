@@ -89,7 +89,7 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for Listener {
             Event::OutputLeave { output } => w.outputs.retain(|o| *o != output.id()),
             Event::State { state } => {
                 // An array of native 32-bit numbers.
-                let on = |s: State| state.chunks_exact(4).any(|c| c == (s as u32).to_ne_bytes());
+                let on = |s: State| state.as_chunks::<4>().0.contains(&(s as u32).to_ne_bytes());
                 (w.front, w.full) = (on(State::Activated), on(State::Fullscreen));
             }
             Event::Done => {
