@@ -8,6 +8,10 @@ name: Mac smoke test
 
 on:
   workflow_dispatch:
+    inputs:
+      published:
+        description: "Test the published release instead of building (minutes, on more kinds of Mac)"
+        type: boolean
   pull_request:
     paths:
       - .github/workflows/mac-smoke.yml
@@ -29,28 +33,45 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel]
+        os: ${{ fromJSON(inputs.published && '["macos-14", "macos-15", "macos-26", "macos-15-intel"]' || '["macos-latest", "macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
+        if: ${{ !inputs.published }}
         with:
           node-version: 22
           cache: npm
 
       - name: Install npm packages
+        if: ${{ !inputs.published }}
         run: npm ci
 
       - uses: dtolnay/rust-toolchain@stable
+        if: ${{ !inputs.published }}
 
       - uses: Swatinem/rust-cache@v2
+        if: ${{ !inputs.published }}
         with:
           workspaces: src-tauri
 
       - name: Build Aru.app
+        if: ${{ !inputs.published }}
         run: npx tauri build --bundles app
+
+      - name: Or take the published one
+        if: inputs.published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo ${{ github.repository }} --pattern '*_universal.dmg' --output /tmp/aru.dmg
+          hdiutil attach -nobrowse -mountpoint /tmp/aru-dmg /tmp/aru.dmg
+          mkdir -p src-tauri/target/release/bundle/macos
+          cp -R /tmp/aru-dmg/Aru.app src-tauri/target/release/bundle/macos/
+          hdiutil detach /tmp/aru-dmg
+          sw_vers; uname -m
 
       - name: Install and check the bundle
         run: |
