@@ -50,6 +50,10 @@ function tokenize(src: string): Tok[] | null {
       // "3 x 4" and "3×4" mean multiply; a bare x elsewhere is not a name we know.
       out.push({ t: "op", v: "*" });
       i++;
+    } else if (c === "−" || c === "–") {
+      // Typographic minus (U+2212, as Aru formats negatives) and en dash (from Word).
+      out.push({ t: "op", v: "-" });
+      i++;
     } else if (c === "÷") {
       out.push({ t: "op", v: "/" });
       i++;
