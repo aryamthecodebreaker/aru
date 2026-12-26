@@ -4,7 +4,7 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
-- **A damaged data file no longer keeps Aru from starting.** Aru makes a daily copy of settings, notes and events and goes back to it.
+- **A damaged data file no longer keeps Aru from starting.** Aru makes a daily copy of settings, notes and events and goes back to it. When it can't start at all, for example because the disk is full, it says so.
 - **Linux: no second notch behind the board that opens**, with the settings NVIDIA guides recommend and on small installs without OpenGL ES.
 - **Linux: on Hyprland** the notch stays at the spot you picked, and the blur stays away after a config reload.
 - **Downloads, Desktop, Documents and Pictures are found where you keep them**: another drive, OneDrive, or a name in your language.
