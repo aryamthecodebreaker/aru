@@ -343,6 +343,20 @@ pub fn let_go_of_keyboard(w: &WebviewWindow) {
     });
 }
 
+/// When the desktop's scale changes, GTK goes on drawing into a picture of the
+/// notch's old size, so half of the board is missing. The notch's window can't
+/// be resized by anyone, so nothing puts that right: resize it and back.
+fn draw_whole(view: &webkit2gtk::WebView) {
+    let view = view.clone();
+    // Once the notch has been placed for the new scale.
+    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(1200), move || {
+        let Some(top) = view.window().map(|w| w.toplevel()) else { return };
+        let (w, h) = (top.width(), top.height());
+        top.resize(w, h + 1);
+        top.resize(w, h);
+    });
+}
+
 /// Stops this far apart have nothing to do with each other.
 const CALM: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
@@ -371,6 +385,9 @@ pub fn revive(w: &WebviewWindow) {
     let app = w.app_handle().clone();
     let _ = w.with_webview(move |v| {
         use webkit2gtk::WebViewExt;
+        if label == crate::notch::LABEL {
+            v.inner().connect_scale_factor_notify(draw_whole);
+        }
         let tries = std::cell::Cell::new(0);
         let last = std::cell::Cell::new(None::<std::time::Instant>);
         v.inner().connect_web_process_terminated(move |view, why| {

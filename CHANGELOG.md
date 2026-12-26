@@ -7,7 +7,9 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Linux: no second notch when Aru is opened twice** on systems without a D-Bus session, which is common with startx and small window managers.
 - **Linux: Aru starts, and its notch stays in place, with `GDK_BACKEND=wayland`**, which guides for Sway and Hyprland recommend, and after every screen has been off.
 - **Linux: Aru says what is missing when the notch can't show**: XWayland, or a working graphics driver.
+- **Linux: the whole board shows after the screen's scale changes**, not just its left half.
 - **Linux: an AppImage in a folder Aru can't write to** offers the download page instead of an update that fails each time.
+- **"Check for updates" works on shared networks**, where GitHub answers only so many questions an hour.
 
 ## [0.3.37](docs/releases/v0.3.37.md)
 
