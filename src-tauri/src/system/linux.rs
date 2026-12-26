@@ -564,6 +564,17 @@ pub struct DesktopEntry {
     pub name: String,
     pub icon: Option<String>,
     pub exec: Option<String>,
+    /// Other names people know it by: in English, and its program's.
+    pub also: Vec<String>,
+}
+
+/// "Files" is also "Nautilus": from `org.gnome.Nautilus.desktop`, or from the
+/// program it runs. Not from what only starts another program.
+fn known_as(path: &Path, exec: Option<&str>) -> Vec<String> {
+    const STARTERS: &[&str] = &["env", "sh", "bash", "flatpak", "snap", "gtk-launch", "gapplication", "xdg-open", "pkexec", "steam", "wine"];
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let program = exec.and_then(|e| e.split_whitespace().next()).and_then(|p| p.trim_matches('"').rsplit('/').next()).filter(|p| !STARTERS.contains(p) && !runs_others(p));
+    [stem.rsplit('.').next().map(str::to_string), program.map(str::to_string)].into_iter().flatten().collect()
 }
 
 /// The `[Desktop Entry]` group of a .desktop file, for apps meant to show
@@ -646,7 +657,8 @@ pub fn desktop_entries() -> Vec<DesktopEntry> {
             }
             let Ok(text) = std::fs::read_to_string(p) else { continue };
             if let Some((name, icon, exec)) = parse_desktop(&text, locale.as_deref()) {
-                out.push(DesktopEntry { path: p.to_path_buf(), name, icon, exec });
+                let also = parse_desktop(&text, None).map(|(plain, ..)| plain).into_iter().chain(known_as(p, exec.as_deref())).collect();
+                out.push(DesktopEntry { path: p.to_path_buf(), name, icon, exec, also });
             }
         }
     }
@@ -795,6 +807,12 @@ mod tests {
         assert_eq!(parse_desktop(t, Some("de")).unwrap().0, "Dateien");
         assert_eq!(parse_desktop("[Desktop Entry]\nType=Application\nName=X\nNoDisplay=true\n", None), None);
         assert_eq!(parse_desktop("[Desktop Entry]\nType=Link\nName=X\n", None), None);
+    }
+
+    #[test]
+    fn apps_are_known_by_their_program_too() {
+        assert_eq!(known_as(Path::new("/usr/share/applications/org.gnome.Nautilus.desktop"), Some("nautilus --new-window %U")), ["Nautilus", "nautilus"]);
+        assert_eq!(known_as(Path::new("/x/com.spotify.Client.desktop"), Some("/usr/bin/flatpak run com.spotify.Client")), ["Client"]);
     }
 
     #[test]

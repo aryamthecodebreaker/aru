@@ -50,7 +50,7 @@ import { parseTranslate } from "../lib/translate";
 import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
 import { canDraw, useEmoji } from "../lib/emoji";
-import { askedFor, dropGuesses, emojiScore, fuzzy, fuzzyAny, fuzzyWords, looksLikeDomain, parseTimer } from "../lib/fuzzy";
+import { askedFor, dropGuesses, emojiScore, fuzzyAny, fuzzyWords, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useFeatures } from "../lib/features";
 import { useNotch } from "./data";
@@ -381,7 +381,7 @@ export function CommandBar(props: {
       return whole == null || (asked != null && asked > whole) ? asked : whole;
     };
     for (const a of apps) {
-      const s = find((t) => fuzzy(t, a.name));
+      const s = find((t) => fuzzyAny(t, [a.name, ...(a.also ?? [])]));
       if (s != null) push({ id: `app:${a.id}`, title: a.name, kind: "App", icon: { img: icons.get(a.id) ?? null }, score: s + 60, match: s, run: () => launch(a) });
     }
     for (const c of chromeItems()) {
