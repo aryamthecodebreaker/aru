@@ -165,7 +165,7 @@ jobs:
           set -x
           log=~/.local/share/dev.aru.app/aru.log
           for _ in $(seq 30); do grep -qs "started in" "$log" && break; sleep 1; done
-          cat "$log"
+          cat "$log" || { DISPLAY=:9 timeout 15 ~/.local/bin/Aru.AppImage; exit 1; }
           test -x ~/.local/bin/Aru.AppImage
           grep -q "^Exec=.*Aru.AppImage" ~/.local/share/applications/aru.desktop
           pgrep -x aru
