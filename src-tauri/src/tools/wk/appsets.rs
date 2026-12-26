@@ -11,7 +11,8 @@ use super::geom::Rect;
 pub struct AppWin {
     /// What people call it: "chrome", "Code", "Safari".
     pub name: String,
-    /// Program path (.exe on Windows, .app bundle on a Mac).
+    /// Program path (.exe on Windows, .app bundle on a Mac, the menu entry or
+    /// the program on Linux).
     pub path: String,
     /// Windows Store / web app id, launched through the Apps folder.
     #[serde(default)]
@@ -323,14 +324,79 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
 mod imp {
     use super::*;
+    use crate::system::linux::desktop_entries;
+    use crate::tools::wk::{geom, linux};
+    use std::collections::HashSet;
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
     pub fn capture() -> Vec<AppWin> {
-        Vec::new()
+        let entries = desktop_entries();
+        linux::app_windows()
+            .into_iter()
+            .filter_map(|w| {
+                let (name, path) = linux::starts_with(&w, &entries)?;
+                let rect = linux::frame(w.id)?;
+                let state = if w.min { "min" } else if w.max { "max" } else { "normal" };
+                Some(AppWin { name, path: path.to_string_lossy().into_owned(), aumid: None, args: String::new(), title: w.title, rect, state: state.into() })
+            })
+            .collect()
     }
-    pub fn launch(_list: Vec<AppWin>) -> Report {
-        Report::default()
+
+    fn place(id: u32, a: &AppWin, screens: &[Rect]) {
+        linux::move_to(id, &geom::fit_rect(&a.rect, screens));
+        match a.state.as_str() {
+            "max" => linux::maximise(id, true),
+            "min" => linux::minimise(id),
+            _ => {}
+        }
+    }
+
+    pub fn launch(list: Vec<AppWin>) -> Report {
+        let mut report = Report::default();
+        let screens = linux::screens();
+        let entries = desktop_entries();
+        let running = || -> Vec<(u32, String)> { linux::app_windows().iter().filter_map(|w| Some((w.id, linux::starts_with(w, &entries)?.1.to_string_lossy().into_owned()))).collect() };
+        let before = running();
+        let mut used: HashSet<u32> = HashSet::new();
+        let mut waiting: Vec<&AppWin> = Vec::new();
+        for a in &list {
+            if let Some((id, _)) = before.iter().find(|(id, path)| !used.contains(id) && matches(a, path, None)) {
+                used.insert(*id);
+                place(*id, a, &screens);
+                report.moved += 1;
+                continue;
+            }
+            match linux::launch(Path::new(&a.path)) {
+                Ok(()) => {
+                    report.started += 1;
+                    waiting.push(a);
+                }
+                Err(e) => report.failed.push(format!("{}: {e}", a.name)),
+            }
+        }
+        // New windows: up to 20 s for each app that was started to show one.
+        used.extend(before.iter().map(|(id, _)| *id));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !waiting.is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(300));
+            let now = running();
+            waiting.retain(|a| {
+                let Some((id, _)) = now.iter().find(|(id, path)| !used.contains(id) && matches(a, path, None)) else { return true };
+                // It can still be laying itself out.
+                std::thread::sleep(Duration::from_millis(250));
+                used.insert(*id);
+                place(*id, a, &screens);
+                false
+            });
+        }
+        for a in waiting {
+            report.failed.push(format!("{}: no window showed up within 20 seconds", a.name));
+        }
+        report
     }
 }
 

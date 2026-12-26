@@ -30,11 +30,53 @@ use super::linux;
 pub struct Can {
     /// See the screen, the pointer and the keys.
     pub screen: bool,
+    /// List the open windows and bring one forward.
+    pub windows: bool,
+    /// Keep a window above the others.
+    pub above: bool,
+    /// Move and resize windows. Not where the window manager tiles them.
+    pub place: bool,
+}
+
+/// Window managers that lay windows out themselves.
+const TILING: &[&str] = &["i3", "bspwm", "awesome", "xmonad", "qtile", "herbstluftwm", "dwm", "leftwm", "spectrwm", "ratpoison", "stumpwm", "notion"];
+
+fn from_manager(name: &str, supports: impl Fn(&str) -> bool) -> (bool, bool, bool) {
+    let name = name.split_whitespace().next().unwrap_or("").to_lowercase();
+    let windows = supports("_NET_CLIENT_LIST") && supports("_NET_ACTIVE_WINDOW");
+    let place = supports("_NET_MOVERESIZE_WINDOW") && !TILING.contains(&name.as_str());
+    (windows, windows && supports("_NET_WM_STATE_ABOVE"), windows && place)
 }
 
 pub fn can() -> Can {
     static CAN: OnceLock<Can> = OnceLock::new();
-    *CAN.get_or_init(|| Can { screen: !linux::wayland_session() && with(|_| Some(())).is_some() })
+    *CAN.get_or_init(|| {
+        if linux::wayland_session() || with(|_| Some(())).is_none() {
+            return Can::default();
+        }
+        // At login Aru and the window manager start together, and people's
+        // startup files often name Aru first.
+        let started = Instant::now();
+        let (name, known) = loop {
+            let (name, known) = (linux::window_manager(), supported());
+            if (name.is_some() && !known.is_empty()) || started.elapsed() > Duration::from_secs(2) {
+                break (name.unwrap_or_default(), known);
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        let (windows, above, place) = from_manager(&name, |a| known.iter().any(|k| k == a));
+        Can { screen: true, windows, above, place }
+    })
+}
+
+/// What the window manager says it answers to.
+fn supported() -> Vec<String> {
+    with(|x| {
+        let r = x.conn.get_property(false, x.root, atom(&x.conn, "_NET_SUPPORTED")?, AtomEnum::ATOM, 0, 1024).ok()?.reply().ok()?;
+        let asked: Vec<_> = r.value32()?.filter_map(|a| x.conn.get_atom_name(a).ok()).collect();
+        Some(asked.into_iter().filter_map(|c| Some(String::from_utf8_lossy(&c.reply().ok()?.name).into_owned())).collect())
+    })
+    .unwrap_or_default()
 }
 
 /// Tells every page what `can` says, before its own scripts run.
@@ -577,6 +619,15 @@ mod tests {
         assert_eq!(small.rgb(&[0x1f, 0xf8]), [255, 0, 255]);
         let other = Layout { big_endian: true, ..usual };
         assert_eq!(other.rgb(&[0, 0xFF, 0xB2, 0x3F]), [0xFF, 0xB2, 0x3F]);
+    }
+
+    #[test]
+    fn tiling_window_managers_place_their_own_windows() {
+        let all = |_: &str| true;
+        assert_eq!(from_manager("Openbox", all), (true, true, true));
+        assert_eq!(from_manager("bspwm", all), (true, true, false));
+        assert_eq!(from_manager("i3", |a| a != "_NET_WM_STATE_ABOVE"), (true, false, false));
+        assert_eq!(from_manager("", |_| false), (false, false, false));
     }
 
     #[test]

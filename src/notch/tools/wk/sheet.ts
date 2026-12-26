@@ -109,30 +109,112 @@ export const MAC: Group[] = [
   },
 ];
 
-/** Per app, matched by Windows program name or Mac app name (lowercase). */
-export const APPS: { match: string[]; name: string; win: [string, string][]; mac: [string, string][] }[] = [
+type Items = Group["items"];
+
+/** Linux: what nearly every app shares, and the desktop's own keys as it
+ *  comes. A window manager you set up yourself has only yours. */
+const DESKTOPS: { match: RegExp; name: string; items: Items }[] = [
   {
-    match: ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "arc.exe", "google chrome", "safari", "firefox", "microsoft edge", "arc", "brave browser"],
+    match: /gnome|ubuntu/,
+    name: "GNOME",
+    items: [
+      ["Super", "Overview and search"],
+      ["Super + A", "All apps"],
+      ["Super + ← / →", "Snap to a half"],
+      ["Super + ↑ / ↓", "Maximise / restore"],
+      ["Super + Shift + ← / →", "Move to the other screen"],
+      ["Super + PgUp / PgDn", "Switch workspace"],
+      ["Super + V", "Notifications and calendar"],
+      ["Super + L", "Lock the screen"],
+      ["Alt + Tab", "Switch apps"],
+      ["Alt + `", "Next window of this app"],
+      ["Alt + F2", "Run a command"],
+      ["Alt + F4", "Close the window"],
+      ["PrtScn", "Screenshot and record"],
+    ],
+  },
+  {
+    match: /kde|plasma/,
+    name: "KDE Plasma",
+    items: [
+      ["Super", "App launcher"],
+      ["Alt + Space", "Search and run (KRunner)"],
+      ["Super + W", "Overview"],
+      ["Super + arrows", "Snap to a half"],
+      ["Super + PgUp", "Maximise"],
+      ["Super + D", "Show the desktop"],
+      ["Super + E", "Files"],
+      ["Super + V", "Clipboard history"],
+      ["Super + .", "Emoji and symbols"],
+      ["Super + L", "Lock the screen"],
+      ["Alt + Tab", "Switch windows"],
+      ["Alt + `", "Next window of this app"],
+      ["Alt + F4", "Close the window"],
+      ["PrtScn", "Screenshot (Spectacle)"],
+    ],
+  },
+  {
+    match: /xfce|cinnamon|mate/,
+    name: "Desktop",
+    items: [
+      ["Alt + Tab", "Switch windows"],
+      ["Ctrl + Alt + ← / →", "Switch workspace"],
+      ["Ctrl + Alt + L", "Lock the screen"],
+      ["Alt + F2", "Run a command"],
+      ["Alt + F4", "Close the window"],
+      ["PrtScn", "Screenshot"],
+    ],
+  },
+];
+
+export function linuxGroups(desktop: string): Group[] {
+  const d = DESKTOPS.find((x) => x.match.test(desktop.toLowerCase()));
+  return [
+    {
+      title: "Everyday",
+      items: [
+        ["Ctrl + C / X / V", "Copy / cut / paste"],
+        ["Middle click", "Paste what you last selected"],
+        ["Ctrl + Z", "Undo"],
+        ["Ctrl + Shift + Z", "Redo"],
+        ["Ctrl + A", "Select all"],
+        ["Ctrl + F", "Find"],
+        ["Ctrl + S", "Save"],
+        ["Ctrl + P", "Print"],
+        ["Ctrl + Q", "Quit the app"],
+      ],
+    },
+    ...(d ? [{ title: d.name, items: d.items }] : []),
+    WINDOWS[3],
+  ];
+}
+
+/** Per app, matched by program name or Mac app name (lowercase). `linux` is
+ *  for where it differs from Windows. */
+export const APPS: { match: string[]; name: string; win: Items; mac: Items; linux?: Items }[] = [
+  {
+    match: ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "arc.exe", "google chrome", "safari", "firefox", "microsoft edge", "arc", "brave browser", "chrome", "chromium", "brave", "msedge", "vivaldi-bin", "firefox-bin", "firefox-esr", "librewolf", "zen", "epiphany"],
     name: "Browser",
     win: [["Ctrl + T", "New tab"], ["Ctrl + Shift + T", "Reopen closed tab"], ["Ctrl + W", "Close tab"], ["Ctrl + Tab", "Next tab"], ["Ctrl + L", "Address bar"], ["Ctrl + Shift + N", "Private window"], ["Ctrl + 1…9", "Go to tab"], ["F5", "Reload"]],
     mac: [["⌘ + T", "New tab"], ["⇧ + ⌘ + T", "Reopen closed tab"], ["⌘ + W", "Close tab"], ["⌃ + Tab", "Next tab"], ["⌘ + L", "Address bar"], ["⇧ + ⌘ + N", "Private window"], ["⌘ + 1…9", "Go to tab"], ["⌘ + R", "Reload"]],
   },
   {
-    match: ["code.exe", "cursor.exe", "code", "cursor", "visual studio code"],
+    match: ["code.exe", "cursor.exe", "code", "cursor", "visual studio code", "codium", "code-oss"],
     name: "Code editor",
     win: [["Ctrl + P", "Go to file"], ["Ctrl + Shift + P", "Commands"], ["Ctrl + /", "Comment line"], ["Alt + ↑ / ↓", "Move line"], ["Ctrl + D", "Select next match"], ["Ctrl + `", "Terminal"], ["F12", "Go to definition"], ["Ctrl + B", "Side bar"]],
     mac: [["⌘ + P", "Go to file"], ["⇧ + ⌘ + P", "Commands"], ["⌘ + /", "Comment line"], ["⌥ + ↑ / ↓", "Move line"], ["⌘ + D", "Select next match"], ["⌃ + `", "Terminal"], ["F12", "Go to definition"], ["⌘ + B", "Side bar"]],
   },
   {
-    match: ["explorer.exe", "finder"],
+    match: ["explorer.exe", "finder", "nautilus", "dolphin", "thunar", "nemo", "caja", "pcmanfm", "pcmanfm-qt"],
     name: "Files",
     win: [["Ctrl + N", "New window"], ["Ctrl + Shift + N", "New folder"], ["F2", "Rename"], ["Alt + ↑", "Up a folder"], ["Alt + Enter", "Properties"], ["Ctrl + L", "Address bar"], ["Shift + Delete", "Delete for good"]],
     mac: [["⌘ + N", "New window"], ["⇧ + ⌘ + N", "New folder"], ["Enter", "Rename"], ["⌘ + ↑", "Up a folder"], ["⌘ + I", "Get info"], ["⇧ + ⌘ + G", "Go to folder"], ["Space", "Quick Look"]],
   },
   {
-    match: ["winword.exe", "excel.exe", "powerpnt.exe", "microsoft word", "microsoft excel", "microsoft powerpoint", "pages", "numbers", "keynote"],
+    match: ["winword.exe", "excel.exe", "powerpnt.exe", "microsoft word", "microsoft excel", "microsoft powerpoint", "pages", "numbers", "keynote", "soffice.bin"],
     name: "Office",
     win: [["Ctrl + B / I / U", "Bold / italic / underline"], ["Ctrl + K", "Link"], ["F7", "Spelling"], ["Ctrl + Enter", "Page break (Word)"], ["F2", "Edit cell (Excel)"], ["Ctrl + ;", "Today's date (Excel)"], ["F5", "Start slideshow (PowerPoint)"]],
+    linux: [["Ctrl + B / I / U", "Bold / italic / underline"], ["Ctrl + K", "Link"], ["F7", "Spelling"], ["Ctrl + Enter", "Page break (Writer)"], ["F2", "Edit cell (Calc)"], ["Ctrl + ;", "Today's date (Calc)"], ["F5", "Start slideshow (Impress)"]],
     mac: [["⌘ + B / I / U", "Bold / italic / underline"], ["⌘ + K", "Link"], ["⌥ + ⌘ + L", "Spelling"], ["⌃ + ;", "Today's date (Excel)"], ["⇧ + ⌘ + Enter", "Start slideshow"]],
   },
   {
@@ -142,18 +224,19 @@ export const APPS: { match: string[]; name: string; win: [string, string][]; mac
     mac: [["⌘ + K", "Jump to a chat"], ["⌥ + ↑ / ↓", "Previous / next chat"], ["⇧ + Enter", "New line"], ["↑", "Edit your last message"], ["⇧ + ⌘ + M", "Mute (calls)"]],
   },
   {
-    match: ["windowsterminal.exe", "wt.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "terminal", "iterm2", "warp", "ghostty"],
+    match: ["windowsterminal.exe", "wt.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "terminal", "iterm2", "warp", "ghostty", "gnome-terminal-server", "ptyxis", "kgx", "konsole", "xfce4-terminal", "mate-terminal", "tilix", "terminator", "alacritty", "kitty", "wezterm-gui", "foot", "xterm"],
     name: "Terminal",
     win: [["Ctrl + Shift + T", "New tab"], ["Ctrl + Shift + W", "Close tab"], ["Alt + Shift + D", "Split pane"], ["Ctrl + C", "Stop the command"], ["Ctrl + R", "Search history (PowerShell)"], ["Tab", "Complete"]],
+    linux: [["Ctrl + Shift + C / V", "Copy / paste"], ["Ctrl + C", "Stop the command"], ["Ctrl + R", "Search history"], ["Tab", "Complete"], ["Ctrl + A / E", "Start / end of line"], ["Ctrl + W", "Delete a word"], ["Ctrl + L", "Clear"], ["Ctrl + D", "Close the shell"]],
     mac: [["⌘ + T", "New tab"], ["⌘ + W", "Close tab"], ["⌘ + D", "Split pane (iTerm)"], ["⌃ + C", "Stop the command"], ["⌃ + R", "Search history"], ["⌘ + K", "Clear"]],
   },
 ];
 
-export function appSheet(app: string | null | undefined, mac: boolean) {
+export function appSheet(app: string | null | undefined, os: "windows" | "mac" | "linux") {
   if (!app) return null;
   const a = app.toLowerCase();
   const hit = APPS.find((x) => x.match.includes(a));
-  return hit ? { name: hit.name, items: mac ? hit.mac : hit.win } : null;
+  return hit ? { name: hit.name, items: os === "mac" ? hit.mac : os === "linux" ? (hit.linux ?? hit.win) : hit.win } : null;
 }
 
 /** Groups and items that match a search. */

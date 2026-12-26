@@ -1,5 +1,6 @@
-//! Pin on top: keep a window above all others. Windows only; macOS gives
-//! apps no public way to change another app's window level.
+//! Pin on top: keep a window above all others. Windows, and
+//! Linux where the window manager can; macOS gives apps no public way to
+//! change another app's window level.
 //!
 //! Actions: `windows` (open windows, each with `pinned`), `toggle`
 //! ({handle}) and `toggle_front` (the window in front, for the command bar,
@@ -144,7 +145,35 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::Win;
+    use crate::tools::wk::linux;
+    use std::time::Duration;
+
+    fn describe(w: linux::Win) -> Win {
+        Win { handle: w.id.into(), title: w.title, app: w.app, pinned: w.above }
+    }
+    pub fn windows() -> Vec<Win> {
+        linux::app_windows().into_iter().map(describe).collect()
+    }
+    pub fn front() -> Option<isize> {
+        linux::target().map(|w| w.id as isize)
+    }
+    pub fn toggle(h: isize) -> Result<Win, String> {
+        let w = linux::app_windows().into_iter().find(|w| w.id as isize == h).ok_or("That window has closed.")?;
+        linux::keep_above(w.id, !w.above);
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(30));
+            if linux::is_above(w.id) != w.above {
+                return Ok(describe(linux::Win { above: !w.above, ..w }));
+            }
+        }
+        Err("Your window manager didn't allow it.".into())
+    }
+}
+
+#[cfg(target_os = "macos")]
 mod imp {
     use super::Win;
     const NO: &str = "Pin on top needs Windows: macOS doesn't let apps keep other apps' windows on top.";

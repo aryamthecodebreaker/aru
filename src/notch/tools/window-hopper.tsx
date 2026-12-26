@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { fuzzyAny } from "../../lib/fuzzy";
 import { useSettings } from "../../lib/hooks";
-import { IS_MAC } from "../../lib/platform";
+import { IS_LINUX, IS_MAC } from "../../lib/platform";
 import { Spinner, Switch } from "../../ui/controls";
 import type { ToolCtx, ToolDef } from "./types";
 import { appName } from "./wk/apps";
@@ -16,7 +16,7 @@ function WindowHopper({ flash, fail }: ToolCtx) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const keys = s["tool.window-hopper.keys"] !== "0";
+  const keys = IS_LINUX ? s["tool.window-hopper.keys"] === "1" : s["tool.window-hopper.keys"] !== "0";
   const onFail = useRef(fail);
   onFail.current = fail;
   useEffect(() => {
@@ -112,7 +112,8 @@ export const tool: ToolDef = {
   blurb: "Jump to any open window of any app.",
   icon: AppWindow,
   group: "Windows",
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
+  linuxNeeds: "windows",
   status: "ready",
   words: ["cycle app windows", "switch windows", "same app windows", "window walker", "alt tab"],
   Comp: WindowHopper,

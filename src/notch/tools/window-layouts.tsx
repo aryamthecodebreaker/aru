@@ -3,13 +3,13 @@ import { LayoutDashboard } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useSettings } from "../../lib/hooks";
-import { IS_MAC } from "../../lib/platform";
+import { IS_LINUX, IS_MAC, OS } from "../../lib/platform";
 import { Range, Switch } from "../../ui/controls";
 import type { ToolCtx, ToolDef } from "./types";
 import { DEFAULT_LAYOUT, grid, gridOf, MAX_GRID, PRESETS, presetOf, zoneStyle, type Zone } from "./wk/layouts";
 
 const K = "tool.window-layouts.";
-const MOD = IS_MAC ? "Ctrl+Option+Cmd" : "Ctrl+Alt+Win";
+const MOD = IS_MAC ? "Ctrl+Option+Cmd" : IS_LINUX ? "Ctrl+Alt+Super" : "Ctrl+Alt+Win";
 
 function Mini({ zones, active, onPick, label }: { zones: Zone[]; active?: boolean; onPick: () => void; label: string }) {
   return (
@@ -35,7 +35,7 @@ function WindowLayouts({ flash, fail }: ToolCtx) {
   }
   const gap = Number(s[`${K}gap`] ?? 8);
   const drag = s[`${K}drag`] !== "0";
-  const keys = s[`${K}keys`] !== "0";
+  const keys = IS_LINUX ? s[`${K}keys`] === "1" : s[`${K}keys`] !== "0";
   const preset = presetOf(zones);
   const own = gridOf(zones);
   const [aspect, setAspect] = useState(16 / 9);
@@ -106,7 +106,7 @@ function WindowLayouts({ flash, fail }: ToolCtx) {
           </button>
         </p>
         <div className="wl-settings">
-          {!IS_MAC && (
+          {OS === "windows" && (
             <label className="row">
               <Switch on={drag} onChange={(v) => void save("drag", v ? "1" : "0")} label="Hold Shift while dragging to snap" />
               <span>
@@ -146,7 +146,8 @@ export const tool: ToolDef = {
   blurb: "Snap windows into layouts you design.",
   icon: LayoutDashboard,
   group: "Windows",
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
+  linuxNeeds: "place",
   status: "ready",
   words: ["arrange windows", "fancyzones", "snap", "zones", "tile windows", "rectangle", "split screen"],
   Comp: WindowLayouts,

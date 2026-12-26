@@ -162,7 +162,7 @@ struct X {
 
 static X11: OnceLock<Option<Mutex<X>>> = OnceLock::new();
 
-fn with_x<T>(f: impl FnOnce(&RustConnection, Window) -> Option<T>) -> Option<T> {
+pub(crate) fn with_x<T>(f: impl FnOnce(&RustConnection, Window) -> Option<T>) -> Option<T> {
     let x = X11.get_or_init(|| {
         let (conn, screen) = x11rb::connect(None).ok()?;
         let root = conn.setup().roots.get(screen)?.root;
@@ -172,7 +172,7 @@ fn with_x<T>(f: impl FnOnce(&RustConnection, Window) -> Option<T>) -> Option<T> 
     f(&g.conn, g.root)
 }
 
-fn atom(conn: &RustConnection, name: &str) -> Option<u32> {
+pub(crate) fn atom(conn: &RustConnection, name: &str) -> Option<u32> {
     Some(conn.intern_atom(false, name.as_bytes()).ok()?.reply().ok()?.atom)
 }
 
@@ -219,7 +219,9 @@ pub fn windows() -> Vec<(u32, u32, String)> {
         let list = read(root, "_NET_CLIENT_LIST_STACKING", 4096).filter(|r| r.value_len > 0).or_else(|| read(root, "_NET_CLIENT_LIST", 4096))?;
         let mut ids: Vec<u32> = list.value32()?.collect();
         ids.reverse();
-        let title = |w: u32| read(w, "_NET_WM_NAME", 256).map(|r| String::from_utf8_lossy(&r.value).into_owned()).unwrap_or_default();
+        // (Older apps, such as xterm, only set the older name.)
+        let named = |w: u32, name: &str| read(w, name, 256).map(|r| String::from_utf8_lossy(&r.value).into_owned()).filter(|t| !t.is_empty());
+        let title = |w: u32| named(w, "_NET_WM_NAME").or_else(|| named(w, "WM_NAME")).unwrap_or_default();
         Some(ids.into_iter().map(|w| (w, window_pid(conn, w).unwrap_or(0), title(w))).collect())
     })
     .unwrap_or_default()
@@ -447,17 +449,25 @@ pub fn fullscreen_on(screen: (i32, i32, i32, i32)) -> bool {
 
 /// The name of the focused app ("firefox", "code"...).
 pub fn frontmost() -> Option<String> {
-    if let Some(pid) = active_pid() {
-        if let Some(n) = process_name(pid) {
-            return Some(if runs_others(&n) { active_class().unwrap_or(n) } else { n });
-        }
+    if let Some(n) = active_pid().and_then(|pid| app_name(pid, &active_class().unwrap_or_default())) {
+        return Some(n);
     }
     if wayland_session() { super::wayland::front_app() } else { None }
 }
 
+/// What to call the app of a window, by its program or, where that says
+/// nothing, by the window's class.
+pub fn app_name(pid: u32, class: &str) -> Option<String> {
+    let class = Some(class.to_string()).filter(|c| !c.is_empty());
+    match process_name(pid) {
+        Some(n) if runs_others(&n) => class.or(Some(n)),
+        n => n.or(class),
+    }
+}
+
 /// Programs that run other apps, whose own name says nothing: "python3.12",
 /// "java", "electron39", "wine64-preloader".
-fn runs_others(program: &str) -> bool {
+pub fn runs_others(program: &str) -> bool {
     let name = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
     matches!(name, "python" | "java" | "electron" | "node" | "gjs-console" | "perl" | "ruby" | "mono" | "mono-sgen") || name.starts_with("wine")
 }

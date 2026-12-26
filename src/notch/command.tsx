@@ -549,7 +549,7 @@ export function CommandBar(props: {
           void grabText((title, body = "") => props.flash(title, body));
         },
       },
-      ...(IS_MAC || IS_LINUX
+      ...(IS_MAC || (IS_LINUX && !LINUX_CAN.above)
         ? []
         : [
             {
