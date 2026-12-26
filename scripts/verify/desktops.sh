@@ -42,7 +42,8 @@ over() {
   point; xdotool mousemove 560 409; sleep .3; xdotool click 1; sleep .5; leave
   full; xdotool type --delay 40 "film"; sleep .3; shot "$out/$name-7-over.png"
   [ "$(notch "$out/$name-7-over.png" 200x24+241+0)" -gt 2000 ] || fail "the pill isn't over a full-screen app"
-  rest=$(notch "$out/$name-7-over.png" 1366x700+0+60)
+  # Where Aru's window is. (Arch's Xvfb has a 1280 wide screen and black beside it.)
+  rest=$(notch "$out/$name-7-over.png" 1200x480+0+60)
   [ "$rest" -lt 200 ] || fail "more than the pill shows over a full-screen app ($rest pixels)"
   point; shot "$out/$name-8-rest.png"
   [ "$(notch "$out/$name-8-rest.png" 700x300+20+60)" -lt 5000 ] || fail "resting on the pill opened the board over a full-screen app"
