@@ -1,0 +1,29 @@
+# Temporary: the published Aru on a real Hyprland, drawn on a pretend screen.
+name: Hyprland probe
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/hypr-probe.yml", "scripts/hypr-probe.sh"]
+permissions:
+  contents: read
+jobs:
+  hypr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: A pretend screen
+        run: |
+          sudo modprobe vkms || { sudo apt-get update -qq; sudo apt-get install -y -qq linux-modules-extra-$(uname -r); sudo modprobe vkms; }
+          sudo modprobe uinput || true
+          ls -la /dev/dri
+      - name: The published AppImage
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release download --repo ${{ github.repository }} --pattern '*.AppImage' --output /tmp/Aru.AppImage
+      - name: Hyprland
+        run: |
+          docker run --rm --privileged -v /dev:/dev -v /tmp:/host -v "$PWD":/src archlinux:latest bash /src/scripts/hypr-probe.sh
+      - name: Pictures
+        if: always()
+        run: |
+          for f in /tmp/shots/*.jpg; do echo "=====BEGIN $(basename "$f" .jpg)"; base64 -w 1000 "$f"; echo "=====END"; done
