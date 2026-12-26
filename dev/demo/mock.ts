@@ -18,6 +18,7 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { version } from "../../package.json";
+import { IS_MAC } from "../../src/lib/platform";
 import { dialogOpen, toolAnswers } from "./tools";
 
 // ?fresh: a brand-new install (no settings, accounts or history, tour not done).
@@ -336,6 +337,7 @@ const responses: Record<string, (a: any) => unknown> = {
     current: SETTINGS["notch.screen"] === "desk" ? "desk" : "built-in",
     follow_mouse: true,
     can_hide: true,
+    can_stay_over: !IS_MAC,
   }),
   autostart_get: () => true,
   google_client_ready: () => !FRESH && !(window as any).__aruNoGoogleKey,
@@ -715,6 +717,17 @@ if (fixture === "update-retry") {
   responses.update_install = () => {
     status = current;
     throw "Installation canceled.";
+  };
+}
+if (fixture === "vault-elsewhere") {
+  // A note on a disk that another app can write to: __aruDisk.
+  const w = window as unknown as { __aruDisk: string };
+  w.__aruDisk = "# Plan\n\nfirst line";
+  responses.vault_read = () => w.__aruDisk;
+  responses.vault_write = (a: any) => {
+    if (a.was != null && a.was !== w.__aruDisk && a.body !== w.__aruDisk) throw "CHANGED_ELSEWHERE";
+    w.__aruDisk = a.body;
+    return null;
   };
 }
 if (fixture === "note-retry") {

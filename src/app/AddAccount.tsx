@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, ExternalLink } from "lucide-react";
+import { Check, ExternalLink } from "../ui/icons";
 import { useEffect, useRef, useState } from "react";
 import { api, errText, type MailGuess } from "../lib/api";
 import { useDebounced } from "../lib/hooks";

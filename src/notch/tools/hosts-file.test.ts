@@ -6,7 +6,7 @@ import { tool } from "./hosts-file";
 import { ft } from "./files/shared";
 
 // One icon a row is most of the drawing here, and no test looks at it.
-vi.mock("lucide-react", async (real) => ({ ...(await real<object>()), Trash2: () => null }));
+vi.mock("../../ui/icons", async (real) => ({ ...(await real<object>()), Trash2: () => null }));
 vi.mock("./files/shared", () => ({ ft: vi.fn(), errText: String }));
 
 it("keeps a space while typing a second host and saves only complete names", async () => {

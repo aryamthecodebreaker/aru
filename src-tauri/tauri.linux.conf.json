@@ -13,6 +13,7 @@
       "appimage": {
         "bundleMediaFramework": false,
         "files": {
+          "/usr/share/mime/mime.cache": "/usr/share/mime/mime.cache",
           "/usr/lib/libgpg-error.so.0": "/usr/lib/x86_64-linux-gnu/libgpg-error.so.0",
           "/usr/lib/libgmp.so.10": "/usr/lib/x86_64-linux-gnu/libgmp.so.10",
           "/usr/lib/libcom_err.so.2": "/usr/lib/x86_64-linux-gnu/libcom_err.so.2",

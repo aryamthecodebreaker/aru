@@ -35,7 +35,8 @@ impl Config {
             zones: z,
             gap: gap.and_then(|g| g.parse().ok()).unwrap_or(8).clamp(0, 64),
             drag: drag != Some("0"),
-            keys: keys != Some("0"),
+            // Off until asked for on Linux, where people set their own keys.
+            keys: if cfg!(target_os = "linux") { keys == Some("1") } else { keys != Some("0") },
         }
     }
 }
@@ -124,7 +125,6 @@ pub fn screens() -> Vec<Rect> {
     imp::screens()
 }
 
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn hotkey_action(app: &AppHandle, id: u32) {
     let res = match id {
         1..=9 => snap(id as usize - 1).map(|_| ()),
@@ -546,29 +546,43 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
 mod imp {
     use super::*;
+    use crate::tools::wk::{keys_linux, linux};
+
     pub fn target() -> Option<(isize, String)> {
-        None
+        linux::target().map(|w| (w.id as isize, w.app))
     }
-    pub fn work_of(_h: isize) -> Option<Rect> {
-        None
+    pub fn work_of(h: isize) -> Option<Rect> {
+        linux::work_of(h as u32)
     }
-    pub fn move_to(_h: isize, _r: &Rect) -> bool {
-        false
+    pub fn move_to(h: isize, r: &Rect) -> bool {
+        linux::move_to(h as u32, r)
     }
     pub fn problem() -> Option<String> {
-        Some("Window layouts work on Windows and macOS".into())
+        Some("That window doesn't let itself be moved.".into())
     }
     pub fn screens() -> Vec<Rect> {
-        Vec::new()
+        linux::screens()
     }
     pub fn windows_to_fill() -> Vec<(isize, Rect)> {
-        Vec::new()
+        let work = linux::target().and_then(|w| linux::work_of(w.id)).or_else(|| linux::screens().into_iter().next());
+        let Some(work) = work else { return Vec::new() };
+        linux::app_windows().into_iter().filter(|w| !w.min && linux::work_of(w.id) == Some(work)).map(|w| (w.id as isize, work)).collect()
     }
-    pub fn start(_app: &AppHandle) {}
-    pub fn reload_keys(_app: &AppHandle) {}
+    pub fn start(app: &AppHandle) {
+        reload_keys(app);
+    }
+    /// Ctrl+Alt+Super + 1..9 and Left/Right.
+    pub fn reload_keys(app: &AppHandle) {
+        use global_hotkey::hotkey::{Code, Modifiers};
+        let mods = Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER;
+        let codes = [Code::Digit1, Code::Digit2, Code::Digit3, Code::Digit4, Code::Digit5, Code::Digit6, Code::Digit7, Code::Digit8, Code::Digit9, Code::ArrowLeft, Code::ArrowRight];
+        let on = config().keys && crate::system::x11::can().place;
+        let keys = if on { codes.into_iter().zip(1..).map(|(c, n)| (mods, c, n)).collect() } else { Vec::new() };
+        keys_linux::set(app, "zones", keys, hotkey_action);
+    }
 }
 
 #[cfg(test)]
@@ -580,7 +594,7 @@ mod tests {
         let c = Config::from_settings(None, None, None, None);
         assert_eq!(c.zones, default_zones());
         assert_eq!(c.gap, 8);
-        assert!(c.drag && c.keys);
+        assert!(c.drag && c.keys != cfg!(target_os = "linux"));
         let c = Config::from_settings(Some(r#"[{"x":0,"y":0,"w":1,"h":1}]"#), Some("200"), Some("0"), Some("0"));
         assert_eq!(c.zones.len(), 1);
         assert_eq!(c.gap, 64);

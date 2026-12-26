@@ -81,6 +81,9 @@ pub struct ScreensInfo {
     follow_mouse: bool,
     /// Aru can keep itself out of a shared screen on this system.
     can_hide: bool,
+    /// Asked to, the notch can stay in sight over full-screen apps here, and
+    /// wouldn't by itself.
+    can_stay_over: bool,
 }
 
 #[tauri::command(async)]
@@ -91,6 +94,7 @@ pub fn screens_info(app: AppHandle) -> R<ScreensInfo> {
         current: notch::current_screen(&app),
         follow_mouse: crate::screens::can_follow_mouse(),
         can_hide: crate::share::supported(),
+        can_stay_over: notch::can_stay_over(),
     })
 }
 
@@ -121,7 +125,10 @@ pub async fn update_check(app: AppHandle) -> Result<crate::updater::Status, Stri
     crate::updater::check_now(app).await
 }
 
-#[tauri::command]
+/// Async on purpose, like every command here that can end up waiting for a
+/// person: a password window for the update, or for a locked keyring. On the
+/// main thread that wait froze Aru, and hang.rs ended it after a minute.
+#[tauri::command(async)]
 pub fn update_install(app: AppHandle) -> R<()> {
     crate::updater::install(&app)
 }
@@ -141,12 +148,12 @@ pub struct Account {
     pub has_calendar: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn google_client_ready() -> bool {
     oauth::load_client().is_some()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn google_client_save(id_or_json: String, secret: String) -> R<()> {
     oauth::save_client(&oauth::parse_client_input(&id_or_json, &secret)?)
 }
@@ -154,7 +161,7 @@ pub fn google_client_save(id_or_json: String, secret: String) -> R<()> {
 /// The setup guide's last step: find the Google key file the user just
 /// downloaded (client_secret_….json in Downloads) or the JSON they copied,
 /// and save it. True once a key is saved.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn google_client_find() -> bool {
     let found = oauth::find_downloaded_client().or_else(copied_google_client);
     found.is_some_and(|c| oauth::save_client(&c).is_ok())
@@ -209,7 +216,7 @@ pub fn list_accounts(state: &AppState) -> R<Vec<Account>> {
     Ok(out)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn accounts_list(state: State<AppState>) -> R<Vec<Account>> {
     list_accounts(&state)
 }
@@ -303,7 +310,7 @@ pub fn clipboard_calendar_link() -> Option<String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_remove(app: AppHandle, state: State<AppState>, email: String) -> R<()> {
     if mail::kind_of(&state, &email) == "imap" {
         mail::forget(&email);
@@ -737,7 +744,7 @@ pub async fn usage_snapshot(state: State<'_, AppState>) -> R<usage::UsageSnapsho
     tokio::task::spawn_blocking(move || usage::snapshot(&dir)).await.map_err(|e| e.to_string())
 }
 
-fn exe_path() -> R<String> {
+pub fn exe_path() -> R<String> {
     // An AppImage runs from a temporary mount that changes every launch;
     // hooks must call the AppImage file itself.
     #[cfg(target_os = "linux")]
@@ -1360,12 +1367,14 @@ fn vault_root(state: &AppState, root: &str) -> R<PathBuf> {
     Ok(p)
 }
 
-#[tauri::command]
+// Off the main thread: a vault can be on a network drive or in a cloud folder,
+// where reading one note may take as long as the network does.
+#[tauri::command(async)]
 pub fn vault_list(state: State<AppState>) -> Vec<vault::VaultInfo> {
     vault_roots(&state).iter().map(|r| vault::info(r)).collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_add(state: State<AppState>, path: String) -> R<()> {
     if !PathBuf::from(&path).is_dir() {
         return Err("That folder does not exist.".into());
@@ -1378,7 +1387,7 @@ pub fn vault_add(state: State<AppState>, path: String) -> R<()> {
 }
 
 /// Forget a vault. Its files are not touched.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_remove(state: State<AppState>, path: String) -> R<()> {
     let roots: Vec<String> = vault_roots(&state).into_iter().filter(|r| !r.eq_ignore_ascii_case(&path)).collect();
     save_vault_roots(&state, &roots)
@@ -1390,17 +1399,17 @@ pub async fn vault_tree(state: State<'_, AppState>, root: String) -> R<Vec<vault
     tokio::task::spawn_blocking(move || vault::tree(&root)).await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_read(state: State<AppState>, root: String, rel: String) -> R<String> {
     vault::read(&vault_root(&state, &root)?, &rel)
 }
 
-#[tauri::command]
-pub fn vault_write(state: State<AppState>, root: String, rel: String, body: String) -> R<()> {
-    vault::write(&vault_root(&state, &root)?, &rel, &body)
+#[tauri::command(async)]
+pub fn vault_write(state: State<AppState>, root: String, rel: String, body: String, was: Option<String>) -> R<()> {
+    vault::write(&vault_root(&state, &root)?, &rel, &body, was.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_create(state: State<AppState>, root: String, rel: String, body: String) -> R<()> {
     vault::create(&vault_root(&state, &root)?, &rel, &body)
 }
@@ -1735,6 +1744,19 @@ mod cal_status_tests {
         let (_, st) = merge_refresh(&[], page(vec![], &[(mycal::CALENDAR, "database busy")]), &vis, &[], 0, 0);
         assert_eq!(st.attention[0].account, mycal::ACCOUNT);
         assert_eq!(st.checked, 0);
+    }
+}
+
+#[cfg(test)]
+mod waiting_tests {
+    /// These can wait for a person (a password window) or for a network drive,
+    /// which the main thread must never do: hang.rs ends Aru after a minute.
+    #[test]
+    fn commands_that_can_wait_long_stay_off_the_main_thread() {
+        let code = include_str!("commands.rs").replace("\r\n", "\n");
+        for name in ["update_install", "google_client_ready", "google_client_save", "google_client_find", "accounts_list", "account_remove", "vault_list", "vault_add", "vault_remove", "vault_read", "vault_write", "vault_create"] {
+            assert!(code.contains(&format!("#[tauri::command(async)]\npub fn {name}(")), "{name}");
+        }
     }
 }
 

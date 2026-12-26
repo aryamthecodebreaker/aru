@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Music, Video } from "lucide-react";
+import { Music, Video } from "../../ui/icons";
 import { useEffect, useState } from "react";
 import { joinableCalls, nowOrNext, revalidate, type Call } from "../../lib/calls";
 import { TOOLS } from "../tools";
@@ -14,7 +14,7 @@ import { useNotch } from "../data";
 import { mailCopy } from "../../lib/mailsummary";
 import { needsAttention } from "./google";
 import type { PanelProps } from "./index";
-import { IS_LINUX, IS_MAC, OS } from "../../lib/platform";
+import { IS_LINUX, IS_MAC } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
 import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, WAVE_KEY } from "../look";
 import { useFeatures } from "../../lib/features";
@@ -35,7 +35,7 @@ export function HomePanel({ go }: PanelProps) {
   // when the date rolls over and when the notch comes back into focus.
   const { s: settings, set: setSetting } = useSettings();
   const features = useFeatures();
-  const canHide = useAsync(() => api.screensInfo(), []).data?.can_hide;
+  const can = useAsync(() => api.screensInfo(), []).data;
   const [from, to] = dayBounds(now);
   const daySum = useAsync(() => api.moneySummary(from, to), [from]);
   // A day without money still shows in the currency your money is in.
@@ -184,13 +184,13 @@ export function HomePanel({ go }: PanelProps) {
           <Switch on={settings[WAVE_KEY] === "1"} onChange={(v) => void setSetting(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
           <span>Colour wave</span>
         </label>
-        {OS === "windows" && (
+        {can?.can_stay_over && (
           <label title="Keeps the small notch in sight over videos, games and presentations">
             <Switch on={settings[OVER_FULLSCREEN_KEY] === "1"} onChange={(v) => void setSetting(OVER_FULLSCREEN_KEY, v ? "1" : "0")} label="Stay on top of full screen" />
             <span>Stay on top of full screen</span>
           </label>
         )}
-        {canHide && (
+        {can?.can_hide && (
           <label title="People you share your screen with can't see Aru. It's missing from your own screenshots too.">
             <Switch on={settings[SHARE_HIDE_KEY] === "1"} onChange={(v) => void setSetting(SHARE_HIDE_KEY, v ? "1" : "0")} label="Hide in screen sharing" />
             <span>Hide in screen sharing</span>

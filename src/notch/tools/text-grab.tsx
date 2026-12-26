@@ -1,9 +1,9 @@
-import { ScanText, Trash2, WrapText } from "lucide-react";
+import { Copy, ScanText, Trash2, WrapText } from "../../ui/icons";
 import { useState } from "react";
 import { api, errText } from "../../lib/api";
 import { relative } from "../../lib/format";
-import { useJsonSetting } from "../../lib/hooks";
-import { IS_MAC } from "../../lib/platform";
+import { useAsync, useJsonSetting } from "../../lib/hooks";
+import { IS_LINUX, IS_MAC } from "../../lib/platform";
 import type { ToolCtx, ToolDef } from "./types";
 
 type Grab = { text?: string; cancelled?: boolean };
@@ -29,6 +29,7 @@ export async function grabText(flash: ToolCtx["flash"]): Promise<string | null> 
 function TextGrab({ flash, fail }: ToolCtx) {
   const [recent, setRecent] = useJsonSetting<Recent[]>("tool.text-grab.recent", []);
   const [busy, setBusy] = useState(false);
+  const needs = useAsync(async () => (IS_LINUX ? await api.tool<string | null>("text-grab", "needs") : null), []);
   const go = async () => {
     setBusy(true);
     const t = await grabText(flash);
@@ -44,6 +45,16 @@ function TextGrab({ flash, fail }: ToolCtx) {
         </button>
         <span className="faint grow">Works on pictures, videos and PDFs. Esc cancels. Or type “grab text” in the command bar.</span>
       </div>
+      {needs.data && (
+        <div className="notice info grab-needs">
+          <span className="grow">
+            Tesseract reads the words, and it isn't installed here yet: <code className="mono">{needs.data}</code>
+          </span>
+          <button className="btn sm" onClick={() => copy(needs.data!, "Paste it into a terminal to install")}>
+            <Copy /> Copy
+          </button>
+        </div>
+      )}
       {IS_MAC && <p className="faint">The first time, macOS asks to let Aru record the screen. Allow it, then try again.</p>}
       {recent.length === 0 && <p className="muted">The text goes straight to your clipboard, and your last ten grabs stay here to copy again.</p>}
       <ul className="list grab-list">
@@ -74,7 +85,8 @@ export const tool: ToolDef = {
   blurb: "Copy words from anything on screen.",
   icon: ScanText,
   group: "Text",
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
+  linuxNeeds: "screen",
   status: "ready",
   words: ["copy text from image", "ocr", "grab text", "copy text from screen", "text extractor", "screenshot text", "read text"],
   Comp: TextGrab,

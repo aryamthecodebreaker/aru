@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowLeft, Check, Copy, ExternalLink } from "lucide-react";
+import { ArrowLeft, Check, Copy, ExternalLink } from "../ui/icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errText } from "../lib/api";
 import { Notice, Spinner } from "../ui/controls";

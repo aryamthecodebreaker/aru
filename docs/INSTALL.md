@@ -47,6 +47,6 @@ What's different on Linux:
 - **Now playing** follows every player that shows in your desktop's media controls (Spotify, Firefox, Chrome, VLC, Rhythmbox...). **Volume** works with PipeWire or PulseAudio and has a per-app list.
 - **Passwords** live in your keyring (GNOME Keyring or KWallet), unlocked when you log in.
 - **Startup apps** lists and switches your XDG autostart entries. **Screen time** reads the window in front (X11 apps only on Wayland, where GNOME also reports idle time).
-- **Not on Linux yet:** the colour picker, font finder, Snippets and 21 of the 34 tools (the ones that hook into Windows or macOS). They're left out of the Tools panel rather than shown greyed out.
+- **Not on Linux yet:** the font finder, Snippets and 8 of the 34 tools (the ones that hook into Windows or macOS). They're left out of the Tools panel rather than shown greyed out. The colour picker, Screen ruler, Zoom & draw, Mouse helpers, Window hopper, Pin on top, Window layouts, App sets and Text grab need an X11 session: Wayland doesn't let apps see the screen or other apps' windows, so they're left out there too. A tiling window manager (i3, bspwm...) places windows itself, so it has no Window layouts or App sets, and Pin on top only where it can. Text grab reads with Tesseract: Aru shows how to install it if it's missing. Their shortcuts start off; turn on the ones you want in each tool.
 
 Releases are not code-signed yet. See the [code signing policy](../CODE_SIGNING.md).

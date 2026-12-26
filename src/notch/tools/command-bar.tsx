@@ -1,4 +1,4 @@
-import { Command } from "lucide-react";
+import { Command } from "../../ui/icons";
 import { api } from "../../lib/api";
 import { prettyKey } from "./screen-kit";
 import type { ToolDef } from "./types";

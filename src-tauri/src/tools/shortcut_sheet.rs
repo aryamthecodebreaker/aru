@@ -25,8 +25,8 @@ pub fn call(app: &AppHandle, action: &str, _args: Value) -> Result<Value, String
             super::key_remapper::apply(app)?;
             Ok(Value::Null)
         }
-        // The program you were using before opening the notch: "code.exe" / "Safari".
-        "front_app" => Ok(json!({ "app": front_app() })),
+        // The program you were using before opening the notch: "code.exe" / "Safari" / "code".
+        "front_app" => Ok(json!({ "app": front_app(), "desktop": std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default() })),
         _ => Err(super::unknown("shortcut-sheet", action)),
     }
 }
@@ -43,9 +43,12 @@ fn front_app() -> Option<String> {
     wk::mac::target_app().map(|(_, n)| n)
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
 fn front_app() -> Option<String> {
-    None
+    if crate::system::x11::can().windows {
+        return wk::linux::target().map(|w| w.app);
+    }
+    crate::system::linux::frontmost().filter(|n| n != "aru")
 }
 
 /// "shortcut-sheet:hold" true while the Windows key is held long enough,

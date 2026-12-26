@@ -149,8 +149,12 @@ fn folder(pattern: &str) -> Option<String> {
 /// "python" is also "python3.12".
 const OPEN_ENDED: &[&str] = &[
     "sh", "bash", "zsh", "dash", "fish", "ksh", "pwsh", "powershell", "cmd", "eval", "exec", "python", "py", "node", "deno", "bun", "npx", "bunx", "uvx", "ruby", "perl", "php", "rm", "del",
-    "erase", "rd", "rmdir", "remove-item", "ri", "iex", "invoke-expression",
+    "erase", "rd", "rmdir", "remove-item", "ri", "iex", "invoke-expression", "nodejs", "osascript", "source", "tsx", "ts-node", "lua", "rscript", "julia", "busybox", "start-process", "saps",
+    "parallel",
 ];
+/// Programs whose options run or delete anything, wherever they are in the
+/// line: "find . -delete", "awk 'BEGIN { system(...) }'".
+const HIDES_A_COMMAND: &[&str] = &["find", "awk", "gawk", "mawk", "nawk"];
 /// Programs that run others with full rights.
 const ELEVATED: &[&str] = &["sudo", "su", "doas", "runas", "gsudo"];
 /// Commands that run the command written after them, and how many names (a
@@ -176,6 +180,14 @@ const RUNNERS: &[(&[&str], usize)] = &[
     (&["ssh"], 1),
     (&["env"], 0),
     (&["xargs"], 0),
+    (&["command"], 0),
+    (&["builtin"], 0),
+    (&["setsid"], 0),
+    (&["stdbuf"], 0),
+    (&["watch"], 0),
+    (&["npm", "x"], 0),
+    (&["bundle", "exec"], 0),
+    (&["mise", "exec"], 0),
     (&["timeout"], 0),
     (&["nohup"], 0),
     (&["nice"], 0),
@@ -201,6 +213,9 @@ fn runs_anything(command: &str, open: bool) -> bool {
         rest = &rest[rest.iter().take_while(|w| is_assignment(w)).count()..];
         let Some((first, args)) = rest.split_first() else { return true };
         let name = program(first);
+        if open && HIDES_A_COMMAND.contains(&name.as_str()) {
+            return true;
+        }
         if name.is_empty() || first.contains('*') || ELEVATED.contains(&name.as_str()) {
             return true;
         }
@@ -335,6 +350,12 @@ mod tests {
         }
         for c in ["del /f /s /q *", "rmdir /s /q *", "del /a:h *", "bash -c '*'", "python3 -c \"*\"", "A=1 sudo *", "node * --eval x", "ssh box '*'", "cmd /c del *", "cmd /c \"del *\"", "ssh box \"rm *\"", "cmd /c powershell -Command *", "erase *", "del /é*"] {
             assert_eq!(told(json!([{ "toolName": "Bash", "ruleContent": c }])), None, "{c}");
+        }
+        for c in ["find *", "find . *", "find . -name x *", "awk *", "nodejs *", "osascript *", "source *", ". *", "command *", "setsid *", "npm x *", "bundle exec *", "tsx *"] {
+            assert_eq!(told(json!([{ "toolName": "Bash", "ruleContent": c }])), None, "{c}");
+        }
+        for c in ["find . -name x", "awk '{print $1}' a.txt", "source .venv/bin/activate", "bundle exec rspec *", "bundle install *"] {
+            assert!(told(json!([{ "toolName": "Bash", "ruleContent": c }])).is_some(), "{c}");
         }
         assert_eq!(told(json!([{ "toolName": "Cmd", "ruleContent": "bash *" }])), None);
         assert!(told(json!([{ "toolName": "Bash", "ruleContent": "bash /opt/build.sh *" }, { "toolName": "Bash", "ruleContent": "cmd /c npm run *" }])).is_some());

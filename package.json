@@ -1,7 +1,7 @@
 {
   "name": "aru",
   "private": true,
-  "version": "0.3.37",
+  "version": "0.3.38",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -26,6 +26,10 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@fontsource-variable/atkinson-hyperlegible-next": "6.0.0",
+    "@fontsource-variable/figtree": "6.0.0",
+    "@fontsource-variable/geist": "6.0.0",
+    "@phosphor-icons/core": "2.1.1",
     "@tauri-apps/cli": "^2",
     "@types/node": "^26.6.2",
     "@types/react": "^19.1.8",

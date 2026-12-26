@@ -260,9 +260,10 @@ jobs:
           scripts/verify/app.py setup > /tmp/setup.log 2>&1 || { tail -20 /tmp/setup.log; exit 1; }
           npm install -g @anthropic-ai/claude-code
           status=0
-          scripts/verify/app.py start && scripts/verify/app.py freeze 30 && scripts/verify/app.py leaks 18 || status=1
+          scripts/verify/app.py start && scripts/verify/app.py freeze 30 && scripts/verify/app.py leaks 18 && scripts/verify/app.py keyring || status=1
           scripts/verify/app.py stop
           python3 scripts/verify/claude.py || status=1
+          sudo apt-get install -y xterm tesseract-ocr >/dev/null 2>&1; scripts/verify/linux-tools.sh || status=1
           for f in /tmp/aru-verify/shots/*.png; do echo "=====BEGIN $(basename "$f" .png)"; base64 -w0 "$f"; echo; echo "=====END"; done
           exit $status
 
@@ -314,5 +315,5 @@ jobs:
           status=0; scripts/verify/desktops.sh /tmp/aru/Aru.AppImage ${{ matrix.only }} || status=1
           # The sound parts the AppImage brings, next to this system's newer ones.
           if command -v pulseaudio >/dev/null; then scripts/verify/sound.sh /tmp/aru/Aru.AppImage || status=1; fi
-          if [ $status = 1 ]; then for f in /tmp/aru-desktops/*-[1235]-*.png; do echo "=====BEGIN $(basename "$f" .png)"; base64 -w0 "$f"; echo; echo "=====END"; done; fi
+          if [ $status = 1 ]; then for f in /tmp/aru-desktops/*-[1235678]-*.png; do echo "=====BEGIN $(basename "$f" .png)"; base64 -w0 "$f"; echo; echo "=====END"; done; fi
           exit $status

@@ -145,7 +145,7 @@ Aru is a station departure board for one person's day. A matte black housing han
 
 The notch grows in place, hanging from the screen edge: a pill (240x30) running a rotating LED ticker, a peek (420x76) for alerts, and an open board (820x448) with a 44px header strip, a scrolling body, and a 44px row of panel icons. When the notch sits beside Numa (left or right position), the open board adds a 30px top strip that keeps the 240px pill in place above the board. The shipped sizes differ from the direction contract (pill 220x34, board 820x420); the build is the record. The main window is a 36px title bar over a 196px rail and a view area, separated by hairlines.
 
-Imagery provenance: none generated. Album art and emoji come from the OS and the user's data; icons are Lucide line SVGs.
+Imagery provenance: none generated. Album art and emoji come from the OS and the user's data; icons are Lucide line SVGs, or one of three Phosphor styles picked in Settings › Look. Import them from `src/ui/icons`, never straight from Lucide; `scripts/icons.mjs` adds a new one.
 
 **Key Characteristics:**
 - Matte black housing, three stepped charcoal panels, hairline 1px rules.
@@ -201,7 +201,7 @@ A near-black neutral ladder with one amber voice for live readings and one quiet
 ### Named Rules
 **The Readout Rule.** Live numbers (percentages, timers, counts, money in the notch, the ticker) render on the LED canvas. Prose, names and controls never do.
 
-**The One Family Rule.** Segoe UI Variable is the only UI face; display and text optical sizes are the only split.
+**The One Family Rule.** One UI face at a time: Segoe UI Variable, or the one picked in Settings › Look (Geist, Figtree, Atkinson Hyperlegible Next). Each of those is scaled to Segoe UI's width (`src/styles/fonts.css`), so layouts are still drawn for Segoe UI. Display and text optical sizes are the only split.
 
 ## Layout
 

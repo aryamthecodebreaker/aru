@@ -49,6 +49,38 @@ fn without_appdir(name: &str, value: &str, dir: &str) -> Option<String> {
     (!kept.is_empty()).then(|| kept.join(":"))
 }
 
+/// Put this process' environment back to that, just before Aru starts itself
+/// again after an update. The new copy would take what Aru set for itself
+/// (GDK_BACKEND, GST_REGISTRY...) for the desktop's own and hand it to every
+/// app it opens.
+pub fn restore_env() {
+    let was = outside_env();
+    for (k, _) in std::env::vars_os() {
+        if !was.iter().any(|(name, _)| *name == k) && k != "APPIMAGE" {
+            std::env::remove_var(k);
+        }
+    }
+    was.iter().for_each(|(k, v)| std::env::set_var(k, v));
+}
+
+/// Can Aru put a new version in its own place? Not when a package manager or
+/// an administrator put it where the user can't write.
+pub fn can_replace_itself() -> bool {
+    if matches!(tauri::utils::platform::bundle_type(), Some(tauri::utils::config::BundleType::Deb)) {
+        return has("dpkg");
+    }
+    let image = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()).map(PathBuf::from);
+    image.or_else(|| std::env::current_exe().ok()).is_some_and(|f| replaceable(&f))
+}
+
+fn replaceable(file: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    // Its folder: the old file is moved out of it and a new one made.
+    let Some(dir) = file.parent().and_then(|d| std::ffi::CString::new(d.as_os_str().as_bytes()).ok()) else { return false };
+    // SAFETY: a terminated string that outlives the call.
+    unsafe { libc::access(dir.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+}
+
 /// A command for another program, to run as if started from the desktop.
 /// Use this instead of `Command::new` for anything that isn't Aru itself.
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
@@ -162,7 +194,7 @@ struct X {
 
 static X11: OnceLock<Option<Mutex<X>>> = OnceLock::new();
 
-fn with_x<T>(f: impl FnOnce(&RustConnection, Window) -> Option<T>) -> Option<T> {
+pub(crate) fn with_x<T>(f: impl FnOnce(&RustConnection, Window) -> Option<T>) -> Option<T> {
     let x = X11.get_or_init(|| {
         let (conn, screen) = x11rb::connect(None).ok()?;
         let root = conn.setup().roots.get(screen)?.root;
@@ -172,7 +204,12 @@ fn with_x<T>(f: impl FnOnce(&RustConnection, Window) -> Option<T>) -> Option<T> 
     f(&g.conn, g.root)
 }
 
-fn atom(conn: &RustConnection, name: &str) -> Option<u32> {
+/// Is there an X server (or XWayland) to talk to?
+pub fn x_answers() -> bool {
+    with_x(|_, _| Some(())).is_some()
+}
+
+pub(crate) fn atom(conn: &RustConnection, name: &str) -> Option<u32> {
     Some(conn.intern_atom(false, name.as_bytes()).ok()?.reply().ok()?.atom)
 }
 
@@ -219,7 +256,9 @@ pub fn windows() -> Vec<(u32, u32, String)> {
         let list = read(root, "_NET_CLIENT_LIST_STACKING", 4096).filter(|r| r.value_len > 0).or_else(|| read(root, "_NET_CLIENT_LIST", 4096))?;
         let mut ids: Vec<u32> = list.value32()?.collect();
         ids.reverse();
-        let title = |w: u32| read(w, "_NET_WM_NAME", 256).map(|r| String::from_utf8_lossy(&r.value).into_owned()).unwrap_or_default();
+        // (Older apps, such as xterm, only set the older name.)
+        let named = |w: u32, name: &str| read(w, name, 256).map(|r| String::from_utf8_lossy(&r.value).into_owned()).filter(|t| !t.is_empty());
+        let title = |w: u32| named(w, "_NET_WM_NAME").or_else(|| named(w, "WM_NAME")).unwrap_or_default();
         Some(ids.into_iter().map(|w| (w, window_pid(conn, w).unwrap_or(0), title(w))).collect())
     })
     .unwrap_or_default()
@@ -341,6 +380,17 @@ pub fn focus(win: u32) {
     });
 }
 
+/// Call a window an urgent notification. KDE keeps ordinary ones under
+/// full-screen apps and has its own name for these.
+pub fn urgent(win: u32) {
+    with_x(|conn, _| {
+        use x11rb::protocol::xproto::PropMode;
+        use x11rb::wrapper::ConnectionExt as _;
+        let kinds = [atom(conn, "_KDE_NET_WM_WINDOW_TYPE_CRITICAL_NOTIFICATION")?, atom(conn, "_NET_WM_WINDOW_TYPE_NOTIFICATION")?];
+        conn.change_property32(PropMode::REPLACE, win, atom(conn, "_NET_WM_WINDOW_TYPE")?, AtomEnum::ATOM, &kinds).ok()?.check().ok()
+    });
+}
+
 pub fn raise(win: u32) {
     with_x(|conn, _| {
         use x11rb::protocol::xproto::{ConfigureWindowAux, StackMode};
@@ -439,25 +489,35 @@ pub fn fullscreen_on(screen: (i32, i32, i32, i32)) -> bool {
         }
         let g = conn.get_geometry(win).ok()?.reply().ok()?;
         let at = conn.translate_coordinates(win, root, 0, 0).ok()?.reply().ok()?;
+        // Its border, which some (xterm on i3) keep in full screen, counts too.
+        let edge = i32::from(g.border_width);
         let (l, t) = (i32::from(at.dst_x), i32::from(at.dst_y));
-        Some(crate::notch::covers((l, t, l + i32::from(g.width), t + i32::from(g.height)), screen))
+        Some(crate::notch::covers((l - edge, t - edge, l + i32::from(g.width) + edge, t + i32::from(g.height) + edge), screen))
     })
     .unwrap_or(false)
 }
 
 /// The name of the focused app ("firefox", "code"...).
 pub fn frontmost() -> Option<String> {
-    if let Some(pid) = active_pid() {
-        if let Some(n) = process_name(pid) {
-            return Some(if runs_others(&n) { active_class().unwrap_or(n) } else { n });
-        }
+    if let Some(n) = active_pid().and_then(|pid| app_name(pid, &active_class().unwrap_or_default())) {
+        return Some(n);
     }
     if wayland_session() { super::wayland::front_app() } else { None }
 }
 
+/// What to call the app of a window, by its program or, where that says
+/// nothing, by the window's class.
+pub fn app_name(pid: u32, class: &str) -> Option<String> {
+    let class = Some(class.to_string()).filter(|c| !c.is_empty());
+    match process_name(pid) {
+        Some(n) if runs_others(&n) => class.or(Some(n)),
+        n => n.or(class),
+    }
+}
+
 /// Programs that run other apps, whose own name says nothing: "python3.12",
 /// "java", "electron39", "wine64-preloader".
-fn runs_others(program: &str) -> bool {
+pub fn runs_others(program: &str) -> bool {
     let name = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
     matches!(name, "python" | "java" | "electron" | "node" | "gjs-console" | "perl" | "ruby" | "mono" | "mono-sgen") || name.starts_with("wine")
 }
@@ -809,6 +869,12 @@ mod tests {
     fn apps_are_known_by_their_program_too() {
         assert_eq!(known_as(Path::new("/usr/share/applications/org.gnome.Nautilus.desktop"), Some("nautilus --new-window %U")), ["Nautilus", "nautilus"]);
         assert_eq!(known_as(Path::new("/x/com.spotify.Client.desktop"), Some("/usr/bin/flatpak run com.spotify.Client")), ["Client"]);
+    }
+
+    #[test]
+    fn a_copy_in_a_read_only_place_is_not_replaced() {
+        assert!(!replaceable(Path::new("/proc/self/exe")), "not even an administrator can write there");
+        assert!(replaceable(&std::env::temp_dir().join("Aru.AppImage")));
     }
 
     #[test]

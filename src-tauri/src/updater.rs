@@ -158,8 +158,13 @@ pub fn start(app: &AppHandle) {
                     let guard = pending.begin()?;
                     check(&app, guard).await
                 });
-                if !matches!(task.await, Ok(Ok(()))) {
-                    log("update check didn't finish; trying again later");
+                let why = match task.await {
+                    Ok(Ok(())) => None,
+                    Ok(Err(e)) => Some(e),
+                    Err(e) => Some(e.to_string()),
+                };
+                if let Some(e) = why {
+                    log(&format!("update check didn't finish; trying again later ({e})"));
                 }
             }
             tokio::time::sleep(CLOCK_TICK).await;
@@ -237,11 +242,17 @@ fn reconcile_manual(known: &mut Option<Manual>, rel: &Manual, current: &str) -> 
 /// `_guard` keeps an install or another check from running meanwhile.
 async fn check(app: &AppHandle, _guard: tokio::sync::MutexGuard<'_, ()>) -> Result<(), String> {
     let st = app.state::<Pending>();
-    if signed(app).await {
-        return Ok(());
-    }
-    // No signed update came through: see if GitHub has a newer release anyway.
-    let Some(rel) = latest_release(app).await else {
+    let rel = match signed(app).await {
+        Signed::Ready => return Ok(()),
+        // Known already, so there's nothing left to ask GitHub, whose answers
+        // are limited per network.
+        Signed::ByHand(version) => Some(release_page(version)),
+        // See if GitHub has a newer release anyway. Not being told, on a
+        // network over that limit, is no reason to say it can't be reached.
+        Signed::Current => latest_release(app).await.or_else(|| Some(release_page(app.package_info().version.to_string()))),
+        Signed::None => latest_release(app).await,
+    };
+    let Some(rel) = rel else {
         return Err("Couldn't reach GitHub. Check your connection and try again.".into());
     };
     let current = app.package_info().version.to_string();
@@ -264,26 +275,49 @@ async fn check(app: &AppHandle, _guard: tokio::sync::MutexGuard<'_, ()>) -> Resu
     Ok(())
 }
 
-/// The signed path. True when an update is downloaded (now or earlier).
-async fn signed(app: &AppHandle) -> bool {
+enum Signed {
+    /// Downloaded, now or earlier.
+    Ready,
+    /// This version is out, but Aru can't put it in place itself.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    ByHand(String),
+    /// The newest release has nothing newer.
+    Current,
+    /// It couldn't be found out or downloaded.
+    None,
+}
+
+fn release_page(version: String) -> Manual {
+    Manual { url: format!("https://github.com/{REPO}/releases/tag/v{version}"), version }
+}
+
+/// The signed path.
+async fn signed(app: &AppHandle) -> Signed {
     let updater = match app.updater() {
         Ok(u) => u,
         Err(e) => {
             log(&format!("updater unavailable: {e}"));
-            return false;
+            return Signed::None;
         }
     };
     let update = match updater.check().await {
         Ok(Some(u)) => u,
-        Ok(None) => return app.state::<Pending>().ready.lock().is_ok_and(|p| p.is_some()),
+        Ok(None) if app.state::<Pending>().ready.lock().is_ok_and(|p| p.is_some()) => return Signed::Ready,
+        Ok(None) => return Signed::Current,
         Err(e) => {
             log(&format!("update check failed: {e}"));
-            return false;
+            return Signed::None;
         }
     };
     let already = app.state::<Pending>().ready.lock().ok().and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
     if already.as_deref() == Some(update.version.as_str()) {
-        return true;
+        return Signed::Ready;
+    }
+    // Or it would fetch the whole file and fail again every half hour.
+    #[cfg(target_os = "linux")]
+    if !crate::system::linux::can_replace_itself() {
+        log(&format!("update {} found, but this copy can't be written to", update.version));
+        return Signed::ByHand(update.version);
     }
     log(&format!("update {} found; downloading", update.version));
     // download() verifies the signature against the public key before it returns.
@@ -291,7 +325,7 @@ async fn signed(app: &AppHandle) -> bool {
         Ok(bytes) => {
             let version = update.version.clone();
             let state = app.state::<Pending>();
-            let Ok(mut ready) = state.ready.lock() else { return false };
+            let Ok(mut ready) = state.ready.lock() else { return Signed::None };
             *ready = Some((update, bytes));
             drop(ready);
             if let Ok(mut manual) = state.manual.lock() {
@@ -299,11 +333,11 @@ async fn signed(app: &AppHandle) -> bool {
             }
             log(&format!("update {version} downloaded and verified"));
             let _ = app.emit("update:status", status(app));
-            true
+            Signed::Ready
         }
         Err(e) => {
             log(&format!("update download failed: {e}"));
-            false
+            Signed::None
         }
     }
 }
@@ -351,6 +385,8 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
         Ok(()) => log("saved sign-ins handed to the new version"),
         Err(e) => log(&format!("saved sign-ins not handed over, so the Mac will ask once: {e}")),
     }
+    #[cfg(target_os = "linux")]
+    crate::system::linux::restore_env();
     app.restart();
 }
 
@@ -383,10 +419,7 @@ mod tests {
     }
 
     fn release(version: &str) -> Manual {
-        Manual {
-            version: version.to_owned(),
-            url: format!("https://github.com/{REPO}/releases/tag/v{version}"),
-        }
+        release_page(version.to_owned())
     }
 
     #[test]

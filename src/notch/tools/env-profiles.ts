@@ -2,6 +2,8 @@
  *  remembered before anything is changed, and forgotten only once every one
  *  of them is back. */
 
+import { OS } from "../../lib/platform";
+
 export type Var = { name: string; value: string; expand: boolean };
 /** A named set of your variables, switched on and off together. `saved` holds what was there before. */
 export type Profile = { name: string; vars: { name: string; value: string }[]; on: boolean; saved?: (Var | null)[] };
@@ -16,7 +18,8 @@ export type Env = {
 
 export const expandOf = (value: string, was?: boolean) => !!was || (value.match(/%/g)?.length ?? 0) >= 2;
 
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/** Windows doesn't care about capitals in a name. Linux and macOS do: http_proxy and HTTP_PROXY are two. */
+export const sameName = (a: string, b: string) => (OS === "windows" ? a.toLowerCase() === b.toLowerCase() : a === b);
 const replace = (all: Profile[], i: number, p: Partial<Profile>) => all.map((x, j) => (j === i ? { ...x, ...p } : x));
 
 /** Put back what was there before. Tries every variable, then reports the first that failed. */
@@ -47,11 +50,11 @@ export async function toggleProfile(all: Profile[], i: number, env: Env): Promis
   // Read again: the profile that just went off has put your own values back.
   const now = await env.list();
   const p = next[i];
-  const saved = p.vars.map((v) => now.find((u) => same(u.name, v.name)) ?? null);
+  const saved = p.vars.map((v) => now.find((u) => sameName(u.name, v.name)) ?? null);
   // Saved before the first change, so closing Aru halfway can't lose them.
   await env.save(replace(next, i, { on: true, saved }));
   try {
-    for (const v of p.vars) await env.put(v.name, { ...v, expand: expandOf(v.value) });
+    for (const v of p.vars) await env.put(v.name, { ...v, expand: OS === "windows" && expandOf(v.value) });
   } catch (e) {
     // All or nothing. If putting back fails too, the profile stays on with your values kept.
     await restore(p, saved, env.put);

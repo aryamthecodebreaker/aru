@@ -1,6 +1,6 @@
 import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { CalendarPlus, ChevronLeft, ChevronRight, ExternalLink, MapPin, Pencil, Plus, Repeat, Trash2, Video, X } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, ExternalLink, MapPin, Pencil, Plus, Repeat, Trash2, Video, X } from "../ui/icons";
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { api, errText, MY_EVENTS, type Account, type CalEvent, type EventsPage, type MyEvent } from "../lib/api";
 import { addDays, dayMonthShort, mondayOf, relative, startOfDay, time, wallHours, weekDays, weekdayShort } from "../lib/format";

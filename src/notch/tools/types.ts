@@ -1,6 +1,6 @@
 import type { FC, ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
-import { OS, type Os } from "../../lib/platform";
+import type { IconType } from "../../ui/icons";
+import { LINUX_CAN, OS, type LinuxCan, type Os } from "../../lib/platform";
 import { createStore } from "../../lib/store";
 import type { PanelProps } from "../panels";
 
@@ -27,10 +27,12 @@ export type ToolDef = {
   name: string;
   /** One line under the name. */
   blurb: string;
-  icon: LucideIcon;
+  icon: IconType;
   group: ToolGroup;
   /** Where it works. Tiles say "Windows only" / "Mac only" when it's one. */
   platforms: ToolPlatform[];
+  /** On Linux, what the desktop has to allow. Left out where it doesn't. */
+  linuxNeeds?: keyof LinuxCan;
   /** "soon" tiles are greyed out and stay out of the command bar. */
   status: "ready" | "soon";
   /** Extra words that find it in the command bar and the panel's search. */
@@ -52,7 +54,7 @@ export type ToolDef = {
   panel?: string;
 };
 
-export const runsHere = (t: ToolDef) => t.platforms.includes(OS);
+export const runsHere = (t: ToolDef) => t.platforms.includes(OS) && (OS !== "linux" || !t.linuxNeeds || LINUX_CAN[t.linuxNeeds]);
 
 const OS_LABEL: Record<Os, string> = { windows: "Windows", mac: "Mac", linux: "Linux" };
 
@@ -69,3 +71,7 @@ export const openTool = createStore<string | null>(null);
 /** Files dropped on the notch for the file tool that's open, until its
  *  PathPicker (files/shared.tsx) takes them. */
 export const toolFiles = createStore<string[]>([]);
+
+/** How the notch itself says something, for a tool whose panel has folded away
+ *  meanwhile (it can be in the way of what's on screen). Notch.tsx sets it. */
+export const onNotch: { say: ((title: string, body?: string) => void) | null } = { say: null };

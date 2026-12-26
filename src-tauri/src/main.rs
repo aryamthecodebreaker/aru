@@ -11,7 +11,9 @@ fn main() {
         return;
     }
     // `aru.exe --aru-hook`: a Claude Code hook event on stdin (agents.rs).
-    if args.get(1).map(String::as_str) == Some("--aru-hook") {
+    // Claude Code before it knew "args" in a hook starts just `aru.exe`, and so
+    // may others that read its settings: that must not open Aru's window.
+    if args.get(1).map(String::as_str) == Some("--aru-hook") || (args.len() == 1 && aru_lib::agents::started_as_hook()) {
         aru_lib::agents::run_hook();
         return;
     }
@@ -119,8 +121,11 @@ fn linux_env() {
             std::env::set_var(k, v);
         }
     };
-    if std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("DISPLAY").is_some() {
-        set("GDK_BACKEND", "x11");
+    // Guides for Sway and Hyprland set GDK_BACKEND=wayland for every app, which
+    // makes the notch an ordinary window (and on X11 Aru couldn't start). So
+    // whenever an X server answers, it's X11, whatever was asked.
+    if x11rb::connect(None).is_ok() {
+        std::env::set_var("GDK_BACKEND", "x11");
     }
     // The AppImage brings its own sound parts (tauri.linux.conf.json). Their
     // list of what there is would otherwise take the place of the system's,

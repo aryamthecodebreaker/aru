@@ -1,4 +1,4 @@
-import { ArrowRight, Keyboard, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, Keyboard, Plus, Trash2 } from "../../ui/icons";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useJsonSetting, useSettings } from "../../lib/hooks";

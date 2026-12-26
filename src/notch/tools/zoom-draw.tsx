@@ -1,4 +1,4 @@
-import { ZoomIn } from "lucide-react";
+import { ZoomIn } from "../../ui/icons";
 import { IS_MAC } from "../../lib/platform";
 import { act, Keys, StartCard, useStatus, type KeyStatus } from "./screen-kit";
 import type { ToolCtx, ToolDef } from "./types";
@@ -47,7 +47,8 @@ export const tool: ToolDef = {
   blurb: "Zoom in and draw on the screen.",
   icon: ZoomIn,
   group: "Screen",
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
+  linuxNeeds: "screen",
   status: "ready",
   words: ["draw on screen", "zoom", "magnify", "annotate", "draw", "presentation", "pen"],
   Comp: ZoomScreen,

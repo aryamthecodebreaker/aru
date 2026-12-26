@@ -1,4 +1,4 @@
-import { Pipette } from "lucide-react";
+import { Pipette } from "../../ui/icons";
 import type { ToolDef } from "./types";
 
 /** The colour picked last. */
@@ -14,7 +14,8 @@ export const tool: ToolDef = {
   blurb: "Pick a colour from anywhere on screen.",
   icon: Pipette,
   group: "Screen",
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
+  linuxNeeds: "screen",
   status: "ready",
   mark: ({ s }) => <LastColour recent={s["color.recent"]} />,
   run: (ctx) => ctx.pickColor(),

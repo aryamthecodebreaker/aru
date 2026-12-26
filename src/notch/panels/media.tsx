@@ -17,8 +17,8 @@ import {
   VolumeX,
   Waves,
   Wind,
-  type LucideIcon,
-} from "lucide-react";
+  type IconType,
+} from "../../ui/icons";
 import { useEffect, useRef, useState } from "react";
 import { api, errText, type Mixer } from "../../lib/api";
 import { clock } from "../../lib/format";
@@ -84,7 +84,7 @@ export function MediaPanel() {
             <SkipBack />
           </button>
           <button className="np-play" aria-label={media.playing ? "Pause" : "Play"} onClick={() => control("toggle")}>
-            {media.playing ? <Pause /> : <Play />}
+            {media.playing ? <Pause solid /> : <Play solid />}
           </button>
           <button className="icon-btn lg" aria-label="Next" onClick={() => control("next")}>
             <SkipForward />
@@ -239,7 +239,7 @@ export function VolumePanel() {
 
 // ------------------------------------------------------------------- sounds
 
-const SOUND_ICON: Record<SoundId, LucideIcon> = {
+const SOUND_ICON: Record<SoundId, IconType> = {
   rain: CloudRain,
   forest: Trees,
   cafe: Coffee,

@@ -1,4 +1,4 @@
-import { Copy, MonitorSmartphone, RefreshCw } from "lucide-react";
+import { Copy, MonitorSmartphone, RefreshCw } from "../../ui/icons";
 import { useEffect, useState } from "react";
 import { api, on } from "../../lib/api";
 import { useSettings } from "../../lib/hooks";

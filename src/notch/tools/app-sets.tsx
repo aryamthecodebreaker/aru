@@ -1,4 +1,4 @@
-import { Camera, Layers, Play, RefreshCw, Trash2, X } from "lucide-react";
+import { Camera, Layers, Play, RefreshCw, Trash2, X } from "../../ui/icons";
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { useJsonSetting } from "../../lib/hooks";
@@ -167,7 +167,8 @@ export const tool: ToolDef = {
   blurb: "Open several apps in their places.",
   icon: Layers,
   group: "Windows",
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
+  linuxNeeds: "place",
   status: "ready",
   words: ["open apps together", "workspaces", "launch set", "open apps", "layout"],
   Comp: AppSets,

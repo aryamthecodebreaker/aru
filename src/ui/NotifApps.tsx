@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check } from "./icons";
 import { api } from "../lib/api";
 import type { NotifApp, NotifState } from "../lib/notifs";
 import { AppIcon } from "./AppIcon";

@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUp, File, FolderOpen, FileSearch, Folder, Music, Film, Type, FileText } from "lucide-react";
+import { ArrowLeft, ArrowUp, File, FolderOpen, FileSearch, Folder, Music, Film, Type, FileText } from "../../ui/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAsync, useJsonSetting } from "../../lib/hooks";
 import { Notice, Seg, Spinner } from "../../ui/controls";

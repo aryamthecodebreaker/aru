@@ -1,4 +1,4 @@
-import { Crop } from "lucide-react";
+import { Crop } from "../../ui/icons";
 import { act, StartCard, useStatus, type KeyStatus } from "./screen-kit";
 import type { ToolCtx, ToolDef } from "./types";
 

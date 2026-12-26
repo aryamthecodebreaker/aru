@@ -1,6 +1,6 @@
 // Chrome profiles: open Chrome (or a saved site) in the profile you pick,
 // or Incognito. The list is read from Chrome's own files on this computer.
-import { VenetianMask, X } from "lucide-react";
+import { VenetianMask, X } from "../ui/icons";
 import { useEffect, useRef } from "react";
 import { api, type ChromeProfile } from "../lib/api";
 import { useAsync } from "../lib/hooks";

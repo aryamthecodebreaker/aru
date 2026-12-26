@@ -1,4 +1,4 @@
-import { Crosshair, Expand, EyeOff, Locate, LocateFixed, Lock, MousePointer2, MousePointerClick, Navigation, type LucideIcon } from "lucide-react";
+import { Crosshair, Expand, EyeOff, Locate, LocateFixed, Lock, MousePointer2, MousePointerClick, Navigation, type IconType } from "../../ui/icons";
 import type { ReactNode } from "react";
 import { useSettings } from "../../lib/hooks";
 import { IS_MAC } from "../../lib/platform";
@@ -13,7 +13,7 @@ type Status = {
 };
 
 /** One helper: what it is, its switch or button, and its shortcut if it has one. */
-function Helper({ icon: Icon, name, children, on, onChange, action, status }: { icon: LucideIcon; name: string; children: ReactNode; on?: boolean; onChange?: (v: boolean) => void; action?: ReactNode; status?: KeyStatus }) {
+function Helper({ icon: Icon, name, children, on, onChange, action, status }: { icon: IconType; name: string; children: ReactNode; on?: boolean; onChange?: (v: boolean) => void; action?: ReactNode; status?: KeyStatus }) {
   return (
     <div className={`sk-card ${on ? "on" : ""}`}>
       <div className="row sk-row">
@@ -102,7 +102,8 @@ export const tool: ToolDef = {
   blurb: "Find the pointer, show clicks.",
   icon: MousePointer2,
   group: "Keys",
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
+  linuxNeeds: "screen",
   status: "ready",
   words: ["locate pointer", "find my mouse", "follow", "ring", "highlight pointer", "crosshairs", "highlighter", "cursor", "click rings", "jump", "wrap", "click lock", "hide cursor"],
   Comp: MouseScreen,

@@ -1,4 +1,4 @@
-import { Monitor, RefreshCw } from "lucide-react";
+import { Monitor, RefreshCw } from "../../ui/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText } from "../../lib/api";
 import { throttle } from "../../lib/throttle";

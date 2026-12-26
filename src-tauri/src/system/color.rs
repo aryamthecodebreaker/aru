@@ -21,9 +21,8 @@ pub fn from_colorref(c: u32, x: i32, y: i32) -> Picked {
     Picked { hex: format!("#{r:02X}{g:02X}{b:02X}"), r, g, b, x, y }
 }
 
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub enum Event {
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Hover(Picked),
     Picked(Picked),
     Cancelled,
@@ -168,13 +167,8 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
-mod imp {
-    use super::*;
-    pub fn pick(_on: impl Fn(Event) + Send + 'static) -> Result<(), String> {
-        Err("Only on Windows".into())
-    }
-}
+#[cfg(target_os = "linux")]
+use super::x11 as imp;
 
 #[cfg(test)]
 mod tests {

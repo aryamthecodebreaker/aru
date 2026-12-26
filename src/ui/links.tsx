@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy } from "./icons";
 import { useState } from "react";
 import { api } from "../lib/api";
 import { splitLinks } from "../lib/links";

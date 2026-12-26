@@ -3,9 +3,10 @@
 //!
 //! Type `rg` in a terminal without ripgrep installed and the terminal says
 //! "rg isn't installed: winget install --id BurntSushi.ripgrep.MSVC -e" (or
-//! `brew install ripgrep` on a Mac). It's a short block Aru adds to your
-//! PowerShell profiles (Windows) or ~/.zshrc (Mac) between marker lines, so
-//! it works with Aru closed and comes out cleanly when switched off.
+//! `brew install ripgrep` on a Mac, `sudo pacman -S ripgrep` on Arch). It's a
+//! short block Aru adds to your PowerShell profiles (Windows), ~/.zshrc (Mac)
+//! or the files of the shells you have (Linux) between marker lines, so it
+//! works with Aru closed and comes out cleanly when switched off.
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -46,10 +47,128 @@ pub const KNOWN: &[(&str, &str, &str)] = &[
     ("codex", "npm:@openai/codex", "npm:@openai/codex"), ("supabase", "Supabase.CLI", "supabase/tap/supabase"), ("wrangler", "npm:wrangler", "npm:wrangler"),
 ];
 
-/// The install line for a command on this platform ("windows" / "mac").
+/// The Linux package managers Aru knows, and how each installs.
+pub const MANAGERS: &[(&str, &str, &str)] = &[
+    ("apt", "apt-get", "sudo apt install"),
+    ("dnf", "dnf", "sudo dnf install"),
+    ("pacman", "pacman", "sudo pacman -S"),
+    ("zypper", "zypper", "sudo zypper install"),
+    ("xbps", "xbps-install", "sudo xbps-install -S"),
+    ("apk", "apk", "sudo apk add"),
+];
+
+/// Linux packages: the command, the name most distributions give its package,
+/// and where that's another one ("-" = not in that distribution). Commands in
+/// `KNOWN` that npm installs aren't repeated here.
+/// scripts/verify/package-names.sh asks each distribution about all of them.
+pub const LINUX: &[(&str, &str, &str)] = &[
+    ("git", "git", ""),
+    ("gh", "gh", "pacman:github-cli xbps:github-cli apk:github-cli"),
+    ("node", "nodejs", "zypper:nodejs-default"),
+    ("npm", "npm", "dnf:nodejs-npm zypper:npm-default xbps:nodejs"),
+    ("npx", "npm", "dnf:nodejs-npm zypper:npm-default xbps:nodejs"),
+    ("python", "python3", "apt:python-is-python3 dnf:python-unversioned-command pacman:python zypper:- xbps:-"),
+    ("python3", "python3", "pacman:python zypper:python313-base"),
+    ("pip", "python3-pip", "pacman:python-pip zypper:python313-pip apk:py3-pip"),
+    ("pip3", "python3-pip", "pacman:python-pip zypper:python313-pip apk:py3-pip"),
+    ("uv", "uv", "apt:- zypper:-"),
+    ("ruff", "ruff", "apt:- zypper:-"),
+    ("rg", "ripgrep", ""),
+    ("fd", "fd", "apt:- dnf:fd-find"),
+    ("bat", "bat", "apt:-"),
+    ("jq", "jq", ""),
+    ("yq", "yq", "pacman:go-yq apk:yq-go"),
+    ("fzf", "fzf", ""),
+    ("eza", "eza", "dnf:-"),
+    ("zoxide", "zoxide", ""),
+    ("delta", "git-delta", "xbps:delta apk:delta"),
+    ("lazygit", "lazygit", "apt:- dnf:-"),
+    ("starship", "starship", "apt:- dnf:-"),
+    ("tldr", "tealdeer", "dnf:tldr apk:-"),
+    ("btop", "btop", ""),
+    ("htop", "htop", ""),
+    ("nvim", "neovim", ""),
+    ("vim", "vim", "dnf:vim-enhanced"),
+    ("hx", "helix", "apt:-"),
+    ("docker", "docker", "apt:docker.io dnf:docker-cli"),
+    ("kubectl", "kubectl", "apt:- dnf:- zypper:kubernetes-client xbps:-"),
+    ("helm", "helm", "apt:-"),
+    ("k9s", "k9s", "apt:- dnf:-"),
+    ("minikube", "minikube", "apt:- dnf:- apk:-"),
+    ("terraform", "terraform", "apt:- dnf:- zypper:- xbps:- apk:-"),
+    ("go", "go", "apt:golang-go dnf:golang"),
+    ("cargo", "rustup", "dnf:cargo"),
+    ("rustc", "rustup", "dnf:rust"),
+    ("rustup", "rustup", ""),
+    ("java", "default-jdk", "dnf:java-latest-openjdk pacman:jdk-openjdk zypper:java-21-openjdk xbps:openjdk21 apk:openjdk21"),
+    ("javac", "default-jdk", "dnf:java-latest-openjdk-devel pacman:jdk-openjdk zypper:java-21-openjdk-devel xbps:openjdk21 apk:openjdk21"),
+    ("mvn", "maven", "xbps:apache-maven"),
+    ("gradle", "gradle", "dnf:- zypper:-"),
+    ("kotlin", "kotlin", "dnf:- zypper:- xbps:kotlin-bin apk:-"),
+    ("ffmpeg", "ffmpeg", "dnf:ffmpeg-free zypper:ffmpeg-7"),
+    ("ffprobe", "ffmpeg", "dnf:ffmpeg-free zypper:ffmpeg-7"),
+    ("magick", "imagemagick", "apt:- dnf:ImageMagick zypper:ImageMagick xbps:ImageMagick"),
+    ("7z", "7zip", ""),
+    ("curl", "curl", ""),
+    ("wget", "wget", "dnf:wget2-wget"),
+    ("deno", "deno", "apt:- dnf:- zypper:- xbps:-"),
+    ("pnpm", "pnpm", "apt:- zypper:-"),
+    ("yarn", "yarn", "apt:- dnf:yarnpkg"),
+    ("az", "azure-cli", "apt:- xbps:- apk:-"),
+    ("aws", "aws-cli", "apt:- dnf:awscli2"),
+    ("php", "php-cli", "pacman:php zypper:php8-cli xbps:php apk:php84"),
+    ("composer", "composer", "zypper:php-composer2"),
+    ("ruby", "ruby", ""),
+    ("perl", "perl", ""),
+    ("lua", "lua", "apt:lua5.4 zypper:lua54 xbps:- apk:-"),
+    ("zig", "zig", "apt:-"),
+    ("cmake", "cmake", ""),
+    ("ninja", "ninja", "apt:ninja-build dnf:ninja-build apk:samurai"),
+    ("make", "make", ""),
+    ("gcc", "gcc", ""),
+    ("clang", "clang", ""),
+    ("nmap", "nmap", "xbps:-"),
+    ("sqlite3", "sqlite", "apt:sqlite3 zypper:sqlite3"),
+    ("psql", "postgresql", "apt:postgresql-client pacman:postgresql-libs apk:postgresql17-client xbps:postgresql17-client"),
+    ("mysql", "mariadb", "apt:mariadb-client pacman:mariadb-clients zypper:mariadb-client xbps:mariadb-client apk:mariadb-client"),
+    ("redis-cli", "redis", "apt:redis-tools dnf:valkey-compat-redis pacman:valkey"),
+    ("ollama", "ollama", "apt:- dnf:- xbps:-"),
+    ("yt-dlp", "yt-dlp", ""),
+    ("hugo", "hugo", ""),
+    ("pandoc", "pandoc", "dnf:pandoc-cli pacman:pandoc-cli zypper:- apk:pandoc-cli"),
+    ("tree", "tree", ""),
+    ("watch", "procps", "dnf:procps-ng pacman:procps-ng xbps:procps-ng apk:procps-ng"),
+    ("gpg", "gnupg", "apt:gpg dnf:gnupg2 zypper:gpg2"),
+    ("ssh-copy-id", "openssh", "apt:openssh-client dnf:openssh-clients zypper:openssh-clients"),
+    ("rsync", "rsync", ""),
+    ("tmux", "tmux", ""),
+    ("http", "httpie", "zypper:-"),
+    ("micro", "micro", "zypper:micro-editor"),
+    ("nano", "nano", ""),
+    ("just", "just", ""),
+    ("act", "act", "apt:- dnf:-"),
+    // Not a command people type: Text grab reads with it.
+    ("tesseract", "tesseract-ocr", "dnf:tesseract pacman:tesseract%tesseract-data-eng xbps:tesseract-ocr%tesseract-ocr-eng apk:tesseract-ocr%tesseract-ocr-data-eng"),
+];
+
+/// The packages a command comes in, for one Linux package manager.
+fn linux_package(cmd: &str, manager: &str) -> Option<String> {
+    let (_, usual, others) = LINUX.iter().find(|k| k.0 == cmd)?;
+    let pkg = others.split(' ').find_map(|o| o.strip_prefix(manager)?.strip_prefix(':')).unwrap_or(usual);
+    (pkg != "-").then(|| pkg.replace('%', " "))
+}
+
+/// The install line for a command here ("windows", "mac" or a Linux package manager).
 pub fn suggestion(cmd: &str, os: &str) -> Option<String> {
     let c = cmd.trim().to_lowercase();
     let c = c.strip_suffix(".exe").unwrap_or(&c);
+    if !matches!(os, "windows" | "mac") {
+        if let Some(n) = KNOWN.iter().find(|k| k.0 == c).and_then(|k| k.2.strip_prefix("npm:")) {
+            return Some(format!("npm install -g {n}"));
+        }
+        let (_, _, install) = MANAGERS.iter().find(|m| m.0 == os)?;
+        return Some(format!("{install} {}", linux_package(c, os)?));
+    }
     let (_, win, brew) = KNOWN.iter().find(|k| k.0 == c)?;
     let pkg = if os == "mac" { brew } else { win };
     if *pkg == "-" {
@@ -115,14 +234,94 @@ command_not_found_handler() {{
     )
 }
 
+/// Every command with an install line for one Linux package manager.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linux_tips(manager: &str) -> Vec<(&'static str, String)> {
+    let npm = KNOWN.iter().filter(|k| k.2.starts_with("npm:")).map(|k| k.0);
+    LINUX.iter().map(|k| k.0).chain(npm).filter_map(|c| Some((c, suggestion(c, manager)?))).collect()
+}
+
+/// The bash and zsh blocks for Linux. Distributions often have a handler of
+/// their own: it still answers for the commands Aru doesn't know.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn linux_block(shell: &str, manager: &str) -> String {
+    let tips = linux_tips(manager);
+    if shell == "fish" {
+        let cases: Vec<String> = tips.iter().map(|(c, s)| format!("    case {c}\n      set tip '{s}'")).collect();
+        return format!(
+            r#"{BEGIN}
+# Added by Aru (Tools > Command helper). Switch it off there to remove it.
+if functions -q fish_command_not_found; and not functions fish_command_not_found | string match -q '*aru_before*'
+  functions -c fish_command_not_found aru_before_not_found
+end
+function fish_command_not_found
+  set -l tip
+  switch $argv[1]
+{cases}
+  end
+  if test -n "$tip"
+    printf "\n  %s isn't installed. To get it:\n    %s\n\n" $argv[1] $tip >&2
+  else if functions -q aru_before_not_found
+    aru_before_not_found $argv
+  else
+    printf "fish: Unknown command: %s\n" $argv[1] >&2
+  end
+end
+{END}"#,
+            cases = cases.join("\n")
+        );
+    }
+    let cases: Vec<String> = tips.iter().map(|(c, s)| format!("    {c}) tip='{s}' ;;")).collect();
+    // The two shells differ in the function's name and how it's copied.
+    let (name, keep) = if shell == "zsh" {
+        ("command_not_found_handler", "functions[aru_before_not_found]=$functions[command_not_found_handler]")
+    } else {
+        ("command_not_found_handle", r#"eval "aru_before_not_found ${{aru_was#command_not_found_handle}}""#)
+    };
+    let keep = keep.replace("{{", "{").replace("}}", "}");
+    let show = if shell == "zsh" { "${functions[command_not_found_handler]-}" } else { "$(declare -f command_not_found_handle)" };
+    format!(
+        r#"{BEGIN}
+# Added by Aru (Tools > Command helper). Switch it off there to remove it.
+aru_was="{show}"
+case "$aru_was" in
+  '' | *aru_before_not_found*) ;;
+  *) {keep} ;;
+esac
+unset aru_was
+{name}() {{
+  local tip=''
+  case "$1" in
+{cases}
+  esac
+  if [ -n "$tip" ]; then
+    printf "\n  %s isn't installed. To get it:\n    %s\n\n" "$1" "$tip" >&2
+  elif typeset -f aru_before_not_found >/dev/null; then
+    aru_before_not_found "$@"
+    return
+  else
+    printf "%s: command not found\n" "$1" >&2
+  fi
+  return 127
+}}
+{END}"#,
+        cases = cases.join("\n")
+    )
+}
+
 /// `text` with Aru's block removed (and the blank line before it).
 pub fn without_block(text: &str) -> String {
-    let (Some(a), Some(b)) = (text.find(BEGIN), text.find(END)) else { return text.to_string() };
+    without(text, (BEGIN, END))
+}
+
+/// The same for any block between two marker lines (env_vars has one too).
+pub fn without(text: &str, (begin, end): (&str, &str)) -> String {
+    let (Some(a), Some(b)) = (text.find(begin), text.find(end)) else { return text.to_string() };
     if b < a {
         return text.to_string();
     }
     let before = text[..a].trim_end_matches(['\n', '\r']);
-    let after = text[b + END.len()..].trim_start_matches(['\n', '\r']);
+    let after = text[b + end.len()..].trim_start_matches(['\n', '\r']);
     match (before.is_empty(), after.is_empty()) {
         (true, _) => after.to_string(),
         (false, true) => format!("{before}\n"),
@@ -131,8 +330,8 @@ pub fn without_block(text: &str) -> String {
 }
 
 /// `text` with Aru's block added at the end (replacing an older one).
-pub fn with_block(text: &str, block: &str) -> String {
-    let base = without_block(text);
+fn with(text: &str, block: &str, marks: (&str, &str)) -> String {
+    let base = without(text, marks);
     let base = base.trim_end_matches(['\n', '\r']);
     if base.is_empty() {
         format!("{block}\n")
@@ -191,12 +390,16 @@ fn read_profile(path: &std::path::Path) -> Result<Option<(String, Encoding)>, St
 
 /// Add or remove Aru's block in one profile.
 fn update_profile(path: &std::path::Path, on: bool, block: &str) -> Result<(), String> {
+    update_marked(path, on, block, (BEGIN, END))
+}
+
+pub fn update_marked(path: &std::path::Path, on: bool, block: &str, marks: (&str, &str)) -> Result<(), String> {
     let found = read_profile(path)?;
     if found.is_none() && !on {
         return Ok(());
     }
     let (old, enc) = found.unwrap_or((String::new(), Encoding::Utf8));
-    let new = if on { with_block(&old, block) } else { without_block(&old) };
+    let new = if on { with(&old, block, marks) } else { without(&old, marks) };
     if new == old {
         return Ok(());
     }
@@ -218,6 +421,8 @@ struct Status {
     shells: Vec<Shell>,
     /// Why PowerShell won't load profiles, if it won't.
     blocked: Option<String>,
+    /// What installs things here: "windows", "mac" or a Linux package manager.
+    manager: Option<&'static str>,
 }
 
 fn status() -> Status {
@@ -228,14 +433,24 @@ fn status() -> Status {
             Shell { name, path: path.to_string_lossy().into(), on }
         })
         .collect();
-    Status { shells, blocked: imp::blocked() }
+    Status { shells, blocked: imp::blocked(), manager: here() }
+}
+
+/// What installs programs on this computer.
+pub fn here() -> Option<&'static str> {
+    #[cfg(target_os = "linux")]
+    return MANAGERS.iter().find(|m| crate::system::linux::has(m.1)).map(|m| m.0);
+    #[cfg(not(target_os = "linux"))]
+    Some(if cfg!(target_os = "macos") { "mac" } else { "windows" })
 }
 
 fn set(on: bool) -> Result<(), String> {
-    let block = imp::block();
+    if on && here().is_none() {
+        return Err("Aru doesn't know this system's package manager yet".into());
+    }
     let mut errors = Vec::new();
     for (name, path) in imp::profiles() {
-        if let Err(e) = update_profile(&path, on, &block) {
+        if let Err(e) = update_profile(&path, on, &imp::block(&name)) {
             errors.push(format!("{name}: {e}"));
         }
     }
@@ -260,7 +475,7 @@ pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String
         }
         "lookup" => {
             let cmd: String = wk::arg(&args, "command")?;
-            Ok(json!({ "tip": suggestion(&cmd, if cfg!(target_os = "macos") { "mac" } else { "windows" }) }))
+            Ok(json!({ "tip": here().and_then(|m| suggestion(&cmd, m)) }))
         }
         _ => Err(super::unknown("command-helper", action)),
     }
@@ -295,7 +510,7 @@ mod imp {
         ]
     }
 
-    pub fn block() -> String {
+    pub fn block(_shell: &str) -> String {
         powershell_block()
     }
 
@@ -325,7 +540,38 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::*;
+    use crate::system::linux::{has, home};
+    use std::path::PathBuf;
+
+    /// The shells that are installed.
+    pub fn profiles() -> Vec<(String, PathBuf)> {
+        let Some(h) = home() else { return Vec::new() };
+        let dir = |var: &str, usual: PathBuf| std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or(usual);
+        [
+            ("bash", h.join(".bashrc")),
+            ("zsh", dir("ZDOTDIR", h.clone()).join(".zshrc")),
+            ("fish", dir("XDG_CONFIG_HOME", h.join(".config")).join("fish/config.fish")),
+        ]
+        .into_iter()
+        .filter(|(name, _)| has(name))
+        .map(|(name, path)| (name.into(), path))
+        .collect()
+    }
+    pub fn block(shell: &str) -> String {
+        linux_block(shell, here().unwrap_or(""))
+    }
+    pub fn blocked() -> Option<String> {
+        None
+    }
+    pub fn allow_scripts() -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
 mod imp {
     use super::*;
     use std::path::PathBuf;
@@ -336,7 +582,7 @@ mod imp {
             None => Vec::new(),
         }
     }
-    pub fn block() -> String {
+    pub fn block(_shell: &str) -> String {
         zsh_block()
     }
     pub fn blocked() -> Option<String> {
@@ -350,6 +596,58 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn with_block(text: &str, block: &str) -> String {
+        with(text, block, (BEGIN, END))
+    }
+
+    #[test]
+    fn linux_packages() {
+        assert_eq!(suggestion("rg", "pacman").as_deref(), Some("sudo pacman -S ripgrep"));
+        assert_eq!(suggestion("gh", "xbps").as_deref(), Some("sudo xbps-install -S github-cli"));
+        assert_eq!(suggestion("gh", "apt").as_deref(), Some("sudo apt install gh"));
+        assert_eq!(suggestion("lazygit", "apt"), None);
+        assert_eq!(suggestion("vercel", "dnf").as_deref(), Some("npm install -g vercel"));
+        assert_eq!(suggestion("tesseract", "pacman").as_deref(), Some("sudo pacman -S tesseract tesseract-data-eng"));
+        let managers: Vec<&str> = MANAGERS.iter().map(|m| m.0).collect();
+        let mut seen = std::collections::HashSet::new();
+        for (c, usual, others) in LINUX {
+            assert!(seen.insert(*c), "{c} twice");
+            assert!(!usual.is_empty() && !c.contains(' '));
+            for o in others.split_whitespace() {
+                let (m, p) = o.split_once(':').unwrap();
+                assert!(managers.contains(&m) && !p.is_empty(), "{c}: {o}");
+            }
+        }
+    }
+
+    /// Runs the block in each shell that's here, twice over as a re-read
+    /// profile would, with a handler of the distribution's own before it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_linux_blocks_work_in_real_shells() {
+        for (shell, before) in [
+            ("bash", "command_not_found_handle() { echo \"distro: $1\" >&2; return 5; }"),
+            ("zsh", "command_not_found_handler() { echo \"distro: $1\" >&2; return 5; }"),
+            ("fish", "function fish_command_not_found; echo \"distro: $argv[1]\" >&2; end"),
+        ] {
+            if !crate::system::linux::has(shell) {
+                continue;
+            }
+            let block = linux_block(shell, "xbps");
+            // A name no computer has, in place of one that may be installed.
+            let block = block.replace("gradle", "aru-gradle-test");
+            let run = |script: String| {
+                let out = std::process::Command::new(shell).args(["-c", &script]).output().unwrap();
+                String::from_utf8_lossy(&out.stderr).into_owned()
+            };
+            let err = run(format!("{before}\n{block}\n{block}\naru-gradle-test x\naru-nobody-has-this"));
+            assert!(err.contains("aru-gradle-test isn't installed. To get it:\n    sudo xbps-install -S aru-gradle-test"), "{shell}: {err}");
+            assert_eq!(err.matches("distro: aru-nobody-has-this").count(), 1, "{shell}: {err}");
+            let err = run(format!("{block}\naru-nobody-has-this"));
+            assert!(err.contains("aru-nobody-has-this") && !err.contains("isn't installed"), "{shell}: {err}");
+        }
+    }
 
     #[test]
     fn suggests_per_platform() {

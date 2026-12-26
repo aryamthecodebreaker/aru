@@ -1,4 +1,4 @@
-import { Ruler } from "lucide-react";
+import { Ruler } from "../../ui/icons";
 import { IS_MAC } from "../../lib/platform";
 import { act, Keys, StartCard, useStatus, type KeyStatus } from "./screen-kit";
 import type { ToolCtx, ToolDef } from "./types";
@@ -39,7 +39,8 @@ export const tool: ToolDef = {
   blurb: "Measure anything on screen in pixels.",
   icon: Ruler,
   group: "Screen",
-  platforms: ["windows", "mac"],
+  platforms: ["windows", "mac", "linux"],
+  linuxNeeds: "screen",
   status: "ready",
   words: ["measure pixels", "measure", "pixels", "ruler", "distance", "spacing"],
   Comp: RulerScreen,

@@ -1,4 +1,4 @@
-import { Languages } from "lucide-react";
+import { Languages } from "../../ui/icons";
 import { api } from "../../lib/api";
 import { ToggleRow } from "./screen-kit";
 import type { ToolCtx, ToolDef } from "./types";

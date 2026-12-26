@@ -1,4 +1,4 @@
-import { Bell, BellOff, Droplet, Pause, Play, Plus, X } from "lucide-react";
+import { Bell, BellOff, Droplet, Pause, Play, Plus, X } from "../../ui/icons";
 import { useState } from "react";
 import { api, errText, type Timer } from "../../lib/api";
 import { CHIME_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, volumeOf, type ChimeSetting } from "../../lib/chime";

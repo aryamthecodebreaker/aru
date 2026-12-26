@@ -4,7 +4,31 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.38](docs/releases/v0.3.38.md)
+
+- **Pick Aru's font and icons.** Settings has a new Look section, with three more fonts and three more icon styles for the notch and the main window. Today's look stays unless you change it.
 - **A pinned board takes clicks again.** Once the mouse had left it, clicks fell through to the window below, so it couldn't be unpinned. On Linux it also shrank to the pill.
+- **Coding agents: every request shows up.** When an agent asked several things at once, only one appeared and the agent kept waiting. They now come one after the other.
+- **Connecting Claude Code never replaces settings Aru can't read**, and links and private files stay as they were.
+- **Coding agents:** the card says when a command runs outside the sandbox or in another folder, Aru's window no longer opens by itself with older versions of Claude Code, and requests still arrive when Aru's port was busy at start.
+- **Aru no longer freezes and closes while a password window is waiting**, for example to unlock the keyring at sign-in.
+- **Vault: changes made in Obsidian or another app are never saved over.** If a note changed in both places, Aru asks which one to keep.
+- **A half-typed note or snippet is still there** after the notch closes.
+- **Phone photos keep the right way up** in the image converter and previews.
+- **Linux: no second notch when Aru is opened twice** on systems without a D-Bus session, which is common with startx and small window managers.
+- **Linux: Aru starts, and its notch stays in place, with `GDK_BACKEND=wayland`**, which guides for Sway and Hyprland recommend, and after every screen has been off.
+- **Linux: Aru says what is missing when the notch can't show**: XWayland, or a working graphics driver.
+- **Linux: the AppImage no longer crashes when it shows a message** on systems without the shared MIME database.
+- **Linux: the whole board shows after the screen's scale changes**, not just its left half.
+- **Linux: no holes in Aru's window** where the notch's board was, on desktops without a compositor.
+- **Linux: an AppImage in a folder Aru can't write to** offers the download page instead of an update that fails each time.
+- **"Check for updates" works on shared networks**, where GitHub answers only so many questions an hour.
+- **Linux: Stay on top of full screen.** Switch it on from Home or in Settings and the small notch stays in sight over videos, games and presentations; click it to open. On X11 desktops, except MATE.
+- **Linux: four more tools** on X11: the colour picker, Screen ruler, Zoom & draw and Mouse helpers (find my pointer, click rings, crosshairs, wrap around the edges, pointer jump).
+- **Linux: five window tools** on X11: Window hopper, Pin on top, Window layouts, App sets and the Shortcut cheat sheet (that one on Wayland too), each where the window manager allows it.
+- **Linux: Text grab** (X11, reads with Tesseract), **Hosts file** and **Command helper**, which knows apt, dnf, pacman, zypper, xbps and apk in bash, zsh and fish.
+- **Linux and Mac: Environment variables.** The ones you make in Aru reach bash, zsh and fish; your own shell files stay as you wrote them.
+- **The notch shows a picked colour or an alert in full** when it arrives as the board folds away; on Linux it could be cut off.
 
 ## [0.3.37](docs/releases/v0.3.37.md)
 

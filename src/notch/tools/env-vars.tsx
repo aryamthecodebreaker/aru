@@ -1,9 +1,10 @@
-import { ArrowDown, ArrowUp, Copy, History, Layers, Plus, Search, Trash2, Undo2, Variable, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, History, Layers, Plus, Search, Trash2, Undo2, Variable, X } from "../../ui/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { useJsonSetting } from "../../lib/hooks";
+import { OS } from "../../lib/platform";
 import { Notice, Seg, Spinner, Switch } from "../../ui/controls";
-import { expandOf, toggleProfile, type Profile, type Var } from "./env-profiles";
+import { expandOf, sameName, toggleProfile, type Profile, type Var } from "./env-profiles";
 import { repeats } from "./files/names";
 import { errText, fmtDate, ft } from "./files/shared";
 import type { ToolCtx, ToolDef } from "./types";
@@ -14,32 +15,44 @@ type Vars = { user: Var[]; system: Var[]; supported: boolean };
 type Change = { at: number; scope: string; name: string; old: Var | null; new: Var | null };
 type Scope = "user" | "system";
 
-const isList = (name: string, value: string) => /path|dirs$/i.test(name) || (value.includes(";") && value.split(";").length > 2);
+const WIN = OS === "windows";
+/** What stands between the entries of PATH and lists like it. */
+const SEP = WIN ? ";" : ":";
+// A colon is common in ordinary values too (https://…), so off Windows only the name tells.
+const isList = (name: string, value: string) => /path|dirs$/i.test(name) || (WIN && value.split(SEP).length > 2);
 
 function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Scope; init: Var | null; taken: string[]; onSave: (old: string | null, v: Var) => Promise<void>; onCancel: () => void; onDelete?: () => void | Promise<void> }) {
   const [name, setName] = useState(init?.name ?? "");
   const [value, setValue] = useState(init?.value ?? "");
   const [asList, setAsList] = useState(init ? isList(init.name, init.value) : false);
   const [busy, setBusy] = useState(false);
-  const parts = value.split(";");
-  const twice = useMemo(() => (asList ? repeats(value.split(";")) : new Set<number>()), [asList, value]);
+  const parts = value.split(SEP);
+  const twice = useMemo(() => (asList ? repeats(value.split(SEP), !WIN) : new Set<number>()), [asList, value]);
   const last = useRef<HTMLUListElement>(null);
   const [added, setAdded] = useState(0);
   useEffect(() => {
     if (added) last.current?.querySelector<HTMLInputElement>("li:nth-last-child(2) input")?.focus();
   }, [added]);
-  const setPart = (i: number, s: string) => setValue(parts.map((p, j) => (j === i ? s : p)).join(";"));
+  const rename = (n: string) => {
+    setName(n);
+    // Without the PATH there already is, a terminal finds no commands.
+    if (!WIN && !init && n === "PATH" && !value) {
+      setValue("$PATH");
+      setAsList(true);
+    }
+  };
+  const setPart = (i: number, s: string) => setValue(parts.map((p, j) => (j === i ? s : p)).join(SEP));
   const move = (i: number, d: number) => {
     const p = [...parts];
     const [x] = p.splice(i, 1);
     p.splice(i + d, 0, x);
-    setValue(p.join(";"));
+    setValue(p.join(SEP));
   };
-  const clash = name.trim() && taken.some((t) => t.toLowerCase() === name.trim().toLowerCase() && t.toLowerCase() !== init?.name.toLowerCase());
+  const clash = name.trim() && taken.some((t) => sameName(t, name.trim()) && !(init && sameName(t, init.name)));
   return (
     <div className="env-edit">
       <div className="row">
-        <input className="field grow" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" spellCheck={false} autoFocus={!init} />
+        <input className="field grow" placeholder="Name" value={name} onChange={(e) => rename(e.target.value)} aria-label="Name" spellCheck={false} autoFocus={!init} />
         <label className="row ft-toggle">
           <Switch on={asList} onChange={setAsList} label="Edit as a list" />
           <span>List</span>
@@ -57,17 +70,17 @@ function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Sco
               <button className="icon-btn" aria-label="Move down" disabled={i === parts.length - 1} onClick={() => move(i, 1)}>
                 <ArrowDown />
               </button>
-              <button className="icon-btn" aria-label="Remove entry" onClick={() => setValue(parts.filter((_, j) => j !== i).join(";"))}>
+              <button className="icon-btn" aria-label="Remove entry" onClick={() => setValue(parts.filter((_, j) => j !== i).join(SEP))}>
                 <X />
               </button>
             </li>
           ))}
           <li className="row">
-            <button className="btn sm ghost" onClick={() => (setValue(value ? `${value};` : ""), setAdded(added + 1))}>
+            <button className="btn sm ghost" onClick={() => (setValue(value ? `${value}${SEP}` : ""), setAdded(added + 1))}>
               <Plus /> Add entry
             </button>
             {twice.size > 0 && (
-              <button className="btn sm ghost" onClick={() => setValue(parts.filter((_, i) => !twice.has(i)).join(";"))}>
+              <button className="btn sm ghost" onClick={() => setValue(parts.filter((_, i) => !twice.has(i)).join(SEP))}>
                 <X /> Remove {twice.size} repeated
               </button>
             )}
@@ -95,7 +108,7 @@ function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Sco
             <Trash2 /> Delete
           </button>
         )}
-        <span className="grow faint">{scope === "system" ? "Saving asks Windows for permission." : "Apps you open from now on see the change."}</span>
+        <span className="grow faint">{scope === "system" ? "Saving asks Windows for permission." : WIN ? "Apps you open from now on see the change." : "Terminals you open from now on see it."}</span>
         <button className="btn sm ghost" onClick={onCancel}>
           Cancel
         </button>
@@ -104,8 +117,8 @@ function Editor({ scope, init, taken, onSave, onCancel, onDelete }: { scope: Sco
           disabled={busy || !name.trim() || !!clash}
           onClick={async () => {
             setBusy(true);
-            const clean = asList ? value.split(";").filter((s) => s.trim()).join(";") : value;
-            await onSave(init?.name ?? null, { name: name.trim(), value: clean, expand: expandOf(clean, init?.expand) }).finally(() => setBusy(false));
+            const clean = asList ? value.split(SEP).filter((s) => s.trim()).join(SEP) : value;
+            await onSave(init?.name ?? null, { name: name.trim(), value: clean, expand: WIN && expandOf(clean, init?.expand) }).finally(() => setBusy(false));
           }}
         >
           {busy ? <Spinner size={14} /> : null} Save
@@ -180,13 +193,13 @@ function EnvVars({ flash, fail }: ToolCtx) {
   };
 
   if (!vars) return err ? <Notice>{err}</Notice> : <Spinner />;
-  if (!vars.supported) return <Notice info>Environment variables are edited on Windows.</Notice>;
+  if (!vars.supported) return <Notice info>Environment variables can't be edited here.</Notice>;
 
   return (
     <div className="ft env">
       <div className="row wrap">
         <Seg label="View" value={view} onChange={setView} options={[{ value: "vars", label: "Variables" }, { value: "profiles", label: <span className="ft-seg-ico"><Layers width={13} /> Profiles</span> }, { value: "history", label: <span className="ft-seg-ico"><History width={13} /> Changes</span> }]} />
-        {view === "vars" && (
+        {view === "vars" && WIN && (
           <Seg label="Whose" value={scope} onChange={(s) => (setScope(s), setEditing(null))} options={[{ value: "user", label: `Yours ${vars.user.length}` }, { value: "system", label: `System ${vars.system.length}` }]} />
         )}
       </div>
@@ -231,14 +244,18 @@ function EnvVars({ flash, fail }: ToolCtx) {
                 <li key={v.name} className="env-li">
                   <button className="env-row" onClick={() => setEditing(v)} title={v.value}>
                     <span className="env-name truncate">{v.name}</span>
-                    <span className="faint truncate">{isList(v.name, v.value) ? `${v.value.split(";").filter(Boolean).length} entries · ${v.value}` : v.value || "(empty)"}</span>
+                    <span className="faint truncate">{isList(v.name, v.value) ? `${v.value.split(SEP).filter(Boolean).length} entries · ${v.value}` : v.value || "(empty)"}</span>
                   </button>
                   <button className="icon-btn" aria-label={`Copy the value of ${v.name}`} title="Copy value" onClick={() => void api.clipCopy(v.value).then(() => flash(`Copied ${v.name}`), fail)}>
                     <Copy />
                   </button>
                 </li>
               ))}
-              {list.length === 0 && <li className="faint">Nothing matches.</li>}
+              {list.length === 0 && (
+                <li className="faint">
+                  {WIN || q ? "Nothing matches." : "Variables you make here work in every terminal you open after. The ones in your own shell files stay there, and Aru doesn't change them. For more folders in PATH, make one called PATH and add them."}
+                </li>
+              )}
             </ul>
           </>
         ))}
@@ -262,7 +279,7 @@ function EnvVars({ flash, fail }: ToolCtx) {
           {draft ? (
             <div className="env-edit">
               <input className="field" placeholder="Profile name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label="Profile name" />
-              <textarea className="field env-value" placeholder={"One per line:\nJAVA_HOME=C:\\Java\\jdk-21\nNODE_ENV=development"} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} aria-label="Variables" spellCheck={false} />
+              <textarea className="field env-value" placeholder={`One per line:\nJAVA_HOME=${WIN ? "C:\\Java\\jdk-21" : "~/jdk-21"}\nNODE_ENV=development`} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} aria-label="Variables" spellCheck={false} />
               <div className="row">
                 <span className="grow" />
                 <button className="btn sm ghost" onClick={() => setDraft(null)}>
@@ -299,7 +316,7 @@ function EnvVars({ flash, fail }: ToolCtx) {
             <li key={i} className="row env-change">
               <div className="grow ft-holder-main">
                 <span className="truncate">
-                  <strong>{c.name}</strong> <span className="faint">({c.scope === "system" ? "system" : "yours"})</span> {c.new == null ? "deleted" : c.old == null ? "added" : "changed"}
+                  <strong>{c.name}</strong> {WIN && <span className="faint">({c.scope === "system" ? "system" : "yours"})</span>} {c.new == null ? "deleted" : c.old == null ? "added" : "changed"}
                 </span>
                 <span className="faint">{fmtDate(c.at)}</span>
               </div>
@@ -327,8 +344,8 @@ export const tool: ToolDef = {
   blurb: "Edit PATH and friends, with undo.",
   icon: Variable,
   group: "Developer",
-  platforms: ["windows"],
+  platforms: ["windows", "mac", "linux"],
   status: "ready",
-  words: ["edit path", "env", "path variable", "environment", "java home", "system variables"],
+  words: ["edit path", "env", "path variable", "environment", "java home", "system variables", "export"],
   Comp: EnvVars,
 };

@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 
 use gtk::gdk::WindowTypeHint;
 use gtk::prelude::*;
-use tauri::WebviewWindow;
+use tauri::{Manager, WebviewWindow};
 
 use crate::notch::{PILL_H, PILL_SLACK};
 use crate::system::{hyprland, linux as x11};
@@ -140,6 +140,53 @@ pub fn under_top_bar() -> bool {
     })
 }
 
+/// The notch is standing over a full-screen app. (On GNOME it stays at the
+/// height of the bar, now hidden: only docks may go higher.)
+static OVER: AtomicBool = AtomicBool::new(false);
+
+/// Where "Stay on top of full screen" has been seen to work. MATE keeps even
+/// urgent notifications under the full-screen app in use, and Wayland desktops
+/// don't all tell when there is one.
+pub fn can_stay_over() -> bool {
+    static CAN: OnceLock<bool> = OnceLock::new();
+    *CAN.get_or_init(|| !x11::wayland_session() && !x11::window_manager().is_some_and(|wm| wm.contains("Marco")))
+}
+
+/// Desktops put docks under a full-screen app and urgent notifications over
+/// it, so there the notch becomes one while it stands over such an app.
+/// Called once a second; it steps down only when told twice, as closing the
+/// board leaves no app in front for a moment. A window the desktop doesn't
+/// manage is above everything already.
+pub fn stand_over(w: &WebviewWindow, on: bool) {
+    static NOT_ASKED: AtomicU32 = AtomicU32::new(0);
+    if on_its_own() || !can_stay_over() {
+        return;
+    }
+    let not_asked = if on { 0 } else { NOT_ASKED.load(Ordering::Relaxed).saturating_add(1) };
+    NOT_ASKED.store(not_asked, Ordering::Relaxed);
+    if OVER.load(Ordering::Relaxed) == on || not_asked == 1 {
+        return;
+    }
+    OVER.store(on, Ordering::Relaxed);
+    let w = w.clone();
+    let _ = w.clone().run_on_main_thread(move || {
+        let Ok(gw) = w.gtk_window() else { return };
+        // Desktops only look at a window's kind when it appears.
+        gw.hide();
+        if let Some(gdk) = gw.window() {
+            gdk.set_type_hint(if on { WindowTypeHint::Notification } else { WindowTypeHint::Dock });
+            gw.display().sync();
+        }
+        if let Some(x) = xid().filter(|_| on) {
+            x11::urgent(x);
+        }
+        // The app keeps the keyboard.
+        gw.set_focus_on_map(false);
+        gw.show();
+        gw.set_focus_on_map(true);
+    });
+}
+
 /// The desktop's text size in hundredths of a dot per inch: 9600 is usual.
 static TEXT_DPI: AtomicU32 = AtomicU32::new(9600);
 
@@ -247,7 +294,14 @@ pub fn shape(w: &WebviewWindow, rect: crate::notch::Rect, px: f64) {
                 (false, true) => Some(outline(d(rect.x), d(rect.y), d(rect.w), d(tall), d(corner))),
                 (false, false) => Some(Vec::new()),
             };
+            let cut = rows.is_some();
             x11::set_outline(x, rows);
+            // Aru's own window doesn't draw again what the notch covered:
+            // GTK misses it when it's another window of its own.
+            let main = w2.app_handle().get_webview_window(crate::MAIN).filter(|m| cut && m.is_visible().unwrap_or(false));
+            if let Some(main) = main.and_then(|m| m.gtk_window().ok()) {
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || main.queue_draw());
+            }
         }
     });
 }
@@ -343,20 +397,62 @@ pub fn let_go_of_keyboard(w: &WebviewWindow) {
     });
 }
 
+/// When the desktop's scale changes, GTK goes on drawing into a picture of the
+/// notch's old size, so half of the board is missing. The notch's window can't
+/// be resized by anyone, so nothing puts that right: resize it and back.
+fn draw_whole(view: &webkit2gtk::WebView) {
+    let view = view.clone();
+    // Once the notch has been placed for the new scale.
+    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(1200), move || {
+        let Some(top) = view.window().map(|w| w.toplevel()) else { return };
+        let (w, h) = (top.width(), top.height());
+        top.resize(w, h + 1);
+        top.resize(w, h);
+    });
+}
+
+/// Stops this far apart have nothing to do with each other.
+const CALM: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// How often a page has stopped in a row, this time included. Counted anew
+/// after a calm while: Aru runs for weeks, and five stops in a month are no
+/// reason to leave a window blank.
+fn stops(before: u32, since_last: Option<std::time::Duration>) -> u32 {
+    if since_last.is_some_and(|t| t < CALM) { before + 1 } else { 1 }
+}
+
+/// WebKit draws nothing at all without a working OpenGL (EGL): its page stops
+/// each time it's loaded. Aru would run with no sign of itself, so say so.
+fn cannot_draw(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    if let Some(w) = app.get_webview_window(crate::notch::LABEL) {
+        let _ = w.hide();
+    }
+    let text = "Aru's notch stopped five times in a row. This nearly always means this system's graphics (OpenGL) aren't working.\n\nInstall or update the graphics driver (Mesa, or NVIDIA's), restart the computer, then open Aru again.";
+    app.dialog().message(text).title("Aru can't draw its notch").kind(MessageDialogKind::Warning).show(|_| {});
+}
+
 /// A page's process can be ended by the system (short of memory) or crash,
 /// which leaves its window blank for good. Load the page again, a few times.
 pub fn revive(w: &WebviewWindow) {
     let label = w.label().to_string();
+    let app = w.app_handle().clone();
     let _ = w.with_webview(move |v| {
         use webkit2gtk::WebViewExt;
+        if label == crate::notch::LABEL {
+            v.inner().connect_scale_factor_notify(draw_whole);
+        }
         let tries = std::cell::Cell::new(0);
+        let last = std::cell::Cell::new(None::<std::time::Instant>);
         v.inner().connect_web_process_terminated(move |view, why| {
-            tries.set(tries.get() + 1);
+            tries.set(stops(tries.get(), last.replace(Some(std::time::Instant::now())).map(|t| t.elapsed())));
             let again = tries.get() <= 5;
             crate::life::log(&format!("{label} window: its page stopped ({why:?}), {}", if again { "loading it again" } else { "leaving it" }));
             if again {
                 let view = view.clone();
                 gtk::glib::timeout_add_seconds_local_once(tries.get(), move || view.reload());
+            } else if label == crate::notch::LABEL {
+                cannot_draw(&app);
             }
         });
     });
@@ -365,6 +461,13 @@ pub fn revive(w: &WebviewWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_stops_close_together_leave_a_window_blank() {
+        let soon = Some(std::time::Duration::from_secs(5));
+        assert_eq!((stops(0, None), stops(1, soon), stops(5, soon)), (1, 2, 6));
+        assert_eq!(stops(5, Some(CALM)), 1);
+    }
 
     #[test]
     fn tiling_window_managers_leave_the_notch_alone() {

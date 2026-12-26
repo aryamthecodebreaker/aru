@@ -1,4 +1,4 @@
-import { BellRing, EyeOff, X } from "lucide-react";
+import { BellRing, EyeOff, X } from "../../ui/icons";
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { useNow } from "../../lib/hooks";

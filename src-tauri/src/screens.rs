@@ -135,6 +135,8 @@ pub fn list(w: &WebviewWindow) -> Vec<Screen> {
         .available_monitors()
         .unwrap_or_default()
         .iter()
+        // With every screen off, XWayland leaves one of no size.
+        .filter(|m| m.size().width > 0 && m.size().height > 0)
         .map(|m| {
             let name = m.name().cloned().unwrap_or_default();
             Screen { id: if name.is_empty() { "screen".into() } else { name.clone() }, name, main: main == Some(area(m)), area: area(m), scale: m.scale_factor() * crate::linux_notch::text_scale(), camera: None }

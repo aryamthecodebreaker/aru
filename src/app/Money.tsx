@@ -1,5 +1,5 @@
 import { Retry } from "../ui/Retry";
-import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Eye, EyeOff, RefreshCw } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Eye, EyeOff, RefreshCw } from "../ui/icons";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { monthlyLine, subEvidence, subKey, subLine } from "../lib/subs";
 import { api, errText, type Txn } from "../lib/api";

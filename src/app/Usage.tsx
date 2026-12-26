@@ -1,5 +1,5 @@
 import { Retry } from "../ui/Retry";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw } from "../ui/icons";
 import { useEffect } from "react";
 import { AiUsage } from "../notch/panels/ai";
 import { api } from "../lib/api";

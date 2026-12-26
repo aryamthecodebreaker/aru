@@ -29,6 +29,8 @@ mod mycal;
 mod news;
 mod notch;
 mod notifs;
+#[cfg(target_os = "linux")]
+mod only_one;
 pub mod opencode;
 mod screens;
 pub mod secrets;
@@ -429,30 +431,58 @@ fn opener() -> impl tauri::plugin::Plugin<tauri::Wry> {
     tauri_plugin_opener::init()
 }
 
+/// Aru was started while it runs.
+fn launched_again(app: &tauri::AppHandle, args: &[String]) {
+    // `aru --command-bar`: open or close the command bar (Linux
+    // desktops bind their own shortcut to this; see launcher.rs).
+    if args.iter().any(|a| a == "--command-bar") {
+        notch::command_toggle(app);
+    } else if !args.iter().any(|a| a == "--background") {
+        show_main(app);
+    }
+}
+
+/// On Wayland the notch needs XWayland (see main.rs). Without it there would
+/// be a window in the middle of the screen that never opens, so say so.
+#[cfg(target_os = "linux")]
+fn no_room_for_the_notch(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    life::log("no X server answers, so there is no notch");
+    let text = "The notch needs XWayland, and it isn't running on this desktop.\n\nOn niri, install xwayland-satellite. On Sway, Hyprland and others, install XWayland and leave it switched on. Then log in again.\n\nAru's own window works without it.";
+    app.dialog().message(text).title("Aru can't show its notch").kind(MessageDialogKind::Warning).show(|_| {});
+}
+
+/// Tells the pages which tools this desktop can run (Linux only).
+fn this_desktop() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    let b = tauri::plugin::Builder::<tauri::Wry>::new("this-desktop");
+    #[cfg(target_os = "linux")]
+    let b = b.js_init_script(system::x11::page_script());
+    b.build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     start::begin();
     life::install_panic_log();
+    #[cfg(target_os = "linux")]
+    let later_copies = match only_one::turn(&std::env::args().collect::<Vec<_>>()) {
+        Some(only_one::Turn::Told) => return,
+        Some(only_one::Turn::First(listener)) => listener,
+        None => None,
+    };
     let app = tauri::Builder::default()
         // A second launch shows the window, unless it's a background start
         // (login, or the watchdog) finding Aru already running.
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            // `aru --command-bar`: open or close the command bar (Linux
-            // desktops bind their own shortcut to this; see launcher.rs).
-            if args.iter().any(|a| a == "--command-bar") {
-                notch::command_toggle(app);
-            } else if !args.iter().any(|a| a == "--background") {
-                show_main(app);
-            }
-        }))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| launched_again(app, &args)))
         .plugin(opener())
+        .plugin(this_desktop())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--background"])))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(notch::NotchState::default())
         .manage(updater::Pending::default())
-        .setup(|app| {
+        .setup(move |app| {
             // Logged here, not before the builder: a second copy (from the
             // sign-in or unlock task) exits in the single-instance plugin.
             life::log(&format!("Aru {} starting {:?}", env!("CARGO_PKG_VERSION"), std::env::args().skip(1).collect::<Vec<_>>()));
@@ -483,7 +513,22 @@ pub fn run() {
                 show_main(app.handle());
                 start::mark("main window");
             }
-            build_notch(app.handle())?;
+            #[cfg(target_os = "linux")]
+            if let Some(l) = later_copies {
+                let handle = app.handle().clone();
+                only_one::listen(l, move |args| launched_again(&handle, &args));
+            }
+            #[cfg(target_os = "linux")]
+            let room = system::linux::x_answers();
+            #[cfg(not(target_os = "linux"))]
+            let room = true;
+            if room {
+                build_notch(app.handle())?;
+            }
+            #[cfg(target_os = "linux")]
+            if !room {
+                no_room_for_the_notch(app.handle());
+            }
             start::mark("notch window");
             if let Err(e) = notch::place(app.handle()) {
                 eprintln!("notch: {e}");
@@ -672,6 +717,8 @@ pub fn run() {
             if let Some(state) = _app.try_state::<AppState>() {
                 commands::write_screentime(&state);
             }
+            #[cfg(target_os = "linux")]
+            only_one::done();
         }
     });
 }

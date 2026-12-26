@@ -16,7 +16,7 @@ together, for people and coding agents: `.claude/skills/aryam-verify/SKILL.md`.
 | Clippy and Rust tests | `ci.yml`, Windows, macOS and Linux | Native code compiles and its tests pass on each OS. |
 | Demo checks | `demo-checks.yml`, Linux browser | Every notch panel and main-window section renders against the mock with no unknown command and no page error, at normal and narrow widths, plus the scenarios below. Screenshots and `results.json` are uploaded. |
 | The real app, read and clicked | `scripts/verify/app.py`, Linux | It starts, opens, says what it should, wakes after its processes were frozen, and doesn't grow. |
-| Real Claude Code | `scripts/verify/claude.py`, Linux | Claude Code asks Aru, the notch shows it, and Claude Code does what was clicked; Judge's Auto answers something and never a deletion. |
+| Real Claude Code | `scripts/verify/claude.py`, Linux | Claude Code asks Aru, the notch shows it (each one, when it asks several things at once), and Claude Code does what was clicked; Judge's Auto answers something and never a deletion. |
 | The installed app | `scripts/verify/installed.ps1`, Windows; also in `install-smoke.yml` | A released Aru opens, its panels agree with each other and with Windows, and its log is clean. |
 | Mac walkthrough | `mac-qa.yml` (manual) | The real app launches on a macOS runner and each panel opens. |
 | Mac and install smoke | `mac-smoke.yml`, `install-smoke.yml` | Installers install, start and uninstall. |
@@ -77,6 +77,8 @@ that fixes it removes the gap marker in `scripts/demo-check.mjs`.
 | N02 | The closed pill: each message effect, nobody at the computer, battery saver, a song playing | One frame per new picture; still when nobody is there; in battery saver only text that has to crawl moves; the song's bar doesn't glide | Demo `N02-pill-redraws`, Rust `looks_at_the_pointer_only_as_often_as_it_must` | Automated |
 | C01-world-clock | World clock: add a country by name, type a time, convert from another clock | Ten clocks to start, typed country added, New York reads the right converted time, clicking a clock makes it the source | Demo `C01-world-clock` + `src/lib/worldclock.test.ts` | Passes |
 | W05 | Chrome side tabs: one profile, all Gmails, a profile that is closed | Every open window of that profile moves at once, others stay; a closed one waits and moves on opening | Demo `tools-chrome-tabs`, Rust `chrome_tabs::tests`, and `real_chrome` drives the real Chrome in tools-smoke.yml | Automated; a signed-in, syncing Google account is not |
+| W06 | Linux: pick a colour, measure, zoom and draw, crosshairs, click rings, Ctrl twice, wrap; Esc and right-click | The size and colour are copied, the overlay goes, the app before gets the keyboard back; none of it shows on Wayland | `scripts/verify/linux-tools.sh` on Openbox, bspwm, i3, Xfwm4, Metacity | Automated; two real screens are not |
+| W07 | Linux: bring a window forward, pin it, half the screen, save and open an app set, grab text, command helper, a variable in PATH | Each does its job in the real app; what the window manager can't do isn't offered | `scripts/verify/linux-tools.sh` on Openbox, bspwm, i3, Metacity; package names on 7 distributions (`package-names.yml`); variables in real shells (Rust tests, also on macOS) | Automated; the Hosts file's password window was tried by hand, and the Mac variables screen only through its tests |
 | L01 | Translate: tool and `translate hello to tamil` | Indian languages first, opens Google Translate in the browser with the text filled in; nothing leaves Aru before the click | Demo `L01-translate` + `src/lib/translate.test.ts` | Passes |
 
 Store evidence by case ID, platform and commit: the `demo-check` artifact
@@ -105,7 +107,8 @@ drags the notch across, unplugs and replugs the screen, follows the mouse,
 changes the scale, and checks that Aru is missing from a screen grab only
 when asked. On real displays, before calling a release done: drag near an
 edge, unplug a display, sleep and wake, and play a full-screen video (the pill tucks away, or stays with
-**Stay on top of full screen** on). On a Mac also check a
+**Stay on top of full screen** on; on Linux `desktops.sh` covers X11, except
+GNOME, and MATE and Wayland don't offer it). On a Mac also check a
 menu-bar-only session.
 
 ## Release gates

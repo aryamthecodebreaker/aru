@@ -6,6 +6,8 @@
 #   - hovering doesn't open the board, or leaving it doesn't close it
 #   - the command bar doesn't get the keys, or the app before it doesn't get
 #     them back
+#   - "Stay on top of full screen", switched on from Home, doesn't keep the
+#     pill over a full-screen app, takes the app's keys, or opens without a click
 #
 #   scripts/verify/desktops.sh Aru.AppImage           every one installed here
 #   scripts/verify/desktops.sh Aru.AppImage bspwm+rice
@@ -22,8 +24,42 @@ im() { if has magick; then magick "$@"; else convert "$@"; fi; }
 shot() { if has magick; then magick import -window root "$1"; else import -window root "$1"; fi; }
 fail() { echo "FAIL  $name: $1"; bad=1; }
 
+# How many pixels of a part of the screen aren't the full-screen app's magenta.
+notch() { im "$1" -crop "$2" +repage -fuzz 5% -fill black +opaque '#ff00ff' -fill white -opaque '#ff00ff' -negate -colorspace Gray -format '%[fx:round(mean*w*h)]' info:; }
+
 # How many pixels differ from the empty desktop in a part of the screen.
 changed() { im "$1" "$out/$name-0-before.png" -compose difference -composite -crop "$2" +repage -colorspace Gray -threshold 4% -format '%[fx:round(mean*w*h)]' info:; }
+
+over() {
+  leave() { for y in 150 400 520 640 740; do xdotool mousemove 1200 $y; sleep .05; done; sleep 2; }
+  point() { xdotool mousemove 341 80; sleep .2; xdotool mousemove 341 14; sleep .2; xdotool mousemove 341 11; sleep 2; }
+  # Clicked, as some desktops don't give a window that opens itself the keys.
+  full() { xterm -fullscreen +sb -bg '#ff00ff' -fg '#ff00ff' -cr '#ff00ff' -bw 0 -e "cat > $lab/movie" & movie=$!; sleep 2; xdotool mousemove 1200 700 click 1; sleep 4; }
+  point; xdotool mousemove 560 409; sleep .3; shot "$out/$name-6-home.png"; leave
+  full; shot "$out/$name-7-tucked.png"
+  [ "$(notch "$out/$name-7-tucked.png" 200x24+241+0)" -lt 100 ] || fail "the pill didn't tuck away under a full-screen app"
+  kill $movie; sleep 2
+  point; xdotool mousemove 560 409; sleep .3; xdotool click 1; sleep .5; leave
+  full; xdotool type --delay 40 "film"; sleep .3; shot "$out/$name-7-over.png"
+  [ "$(notch "$out/$name-7-over.png" 200x24+241+0)" -gt 2000 ] || fail "the pill isn't over a full-screen app"
+  # Where Aru's window is. (Arch's Xvfb has a 1280 wide screen and black beside it.)
+  rest=$(notch "$out/$name-7-over.png" 1200x480+0+60)
+  [ "$rest" -lt 200 ] || fail "more than the pill shows over a full-screen app ($rest pixels)"
+  point; shot "$out/$name-8-rest.png"
+  [ "$(notch "$out/$name-8-rest.png" 700x300+20+60)" -lt 5000 ] || fail "resting on the pill opened the board over a full-screen app"
+  xdotool click 1; sleep 2; shot "$out/$name-8-click.png"
+  [ "$(notch "$out/$name-8-click.png" 700x300+20+60)" -gt 90000 ] || fail "a click didn't open the board over a full-screen app"
+  leave; sleep 2; shot "$out/$name-8-left.png"
+  [ "$(notch "$out/$name-8-left.png" 200x24+241+0)" -gt 2000 ] || fail "the pill went once the board closed over a full-screen app"
+  xdotool key --clearmodifiers "${key:-alt+space}"; sleep 1.8
+  xdotool type --delay 40 "12*12"; sleep .8; shot "$out/$name-8-bar.png"
+  [ "$(notch "$out/$name-8-bar.png" 700x60+20+60)" -gt 20000 ] || fail "the command bar didn't open over a full-screen app"
+  xdotool key Escape; sleep .5; xdotool key Escape; sleep 3
+  xdotool type --delay 40 "goeson"; xdotool key Return; sleep .5
+  [ "$(cat "$lab/movie")" = "filmgoeson" ] || fail "the full-screen app lost its keys: it got \"$(cat "$lab/movie")\""
+  kill $movie; sleep 4; shot "$out/$name-9-done.png"
+  [ "$(changed "$out/$name-9-done.png" 200x24+241+0)" -gt 2000 ] || fail "no pill after the full-screen app closed"
+}
 
 try() {
   name=$1; wm=${1%%+*}; look=${1#*+}; [ "$look" = "$1" ] && look=""
@@ -91,6 +127,8 @@ try() {
   xdotool type --delay 40 "two"; xdotool key Return; sleep .5
   [ "$(cat "$lab/typed")" = "onetwo" ] || fail "typing went to the wrong place: the app got \"$(cat "$lab/typed")\""
   shot "$out/$name-5-after.png"
+  # Its switch is the third on Home. MATE has none: it can't work there.
+  [ "$look" = large ] || [ "$wm" = marco ] || over
   grep -iE "panic|page stopped" "$log" "$lab/out.log" && fail "see the log above"
   [ $bad = 0 ] && echo "ok    $name" || { cat "$log"; tail -5 "$lab/out.log"; }
   # An AppImage runs the app as a child, so end the whole group.

@@ -339,6 +339,8 @@ export type ScreensInfo = {
   current: string | null;
   follow_mouse: boolean;
   can_hide: boolean;
+  /** "Stay on top of full screen" does something here. */
+  can_stay_over: boolean;
 };
 
 export const api = {
@@ -488,7 +490,8 @@ export const api = {
   vaultRemove: (path: string) => call<void>("vault_remove", { path }),
   vaultTree: (root: string) => call<VaultNode[]>("vault_tree", { root }),
   vaultRead: (root: string, rel: string) => call<string>("vault_read", { root, rel }),
-  vaultWrite: (root: string, rel: string, body: string) => call<void>("vault_write", { root, rel, body }),
+  /** `was`: the text as Aru last knew it; refused with CHANGED_ELSEWHERE if the file differs. */
+  vaultWrite: (root: string, rel: string, body: string, was: string | null) => call<void>("vault_write", { root, rel, body, was }),
   vaultCreate: (root: string, rel: string, body: string) => call<void>("vault_create", { root, rel, body }),
   vaultSearch: (root: string, q: string) => call<VaultHit[]>("vault_search", { root, q }),
 

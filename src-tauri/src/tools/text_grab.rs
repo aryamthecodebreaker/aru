@@ -1,9 +1,11 @@
 //! Text grab: pick part of the screen with the system's own snipping tool,
 //! then read its text with the OCR built into the OS (Windows.Media.Ocr on
-//! Windows, the Vision framework on macOS). Nothing leaves the computer.
-//! The text goes on the clipboard.
+//! Windows, the Vision framework on macOS). Linux has neither: Aru shows its
+//! own box to drag, and Tesseract reads it if it's installed. Nothing leaves
+//! the computer. The text goes on the clipboard.
 //!
-//! Actions: `grab` -> {text} or {cancelled: true}; `file` ({path}) -> {text}.
+//! Actions: `grab` -> {text} or {cancelled: true}; `file` ({path}) -> {text};
+//! `needs` -> null, or how to install what's missing.
 //! `aru --ocr <image>` prints what it reads (debug builds), for CI.
 
 use serde_json::{json, Value};
@@ -15,13 +17,13 @@ pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String
             None => Ok(json!({ "cancelled": true })),
             Some(text) => {
                 let text = tidy(&text);
-                #[cfg(any(windows, target_os = "macos"))]
                 if !text.is_empty() {
                     crate::system::clipboard::native::write_text(&text)?;
                 }
                 Ok(json!({ "text": text }))
             }
         },
+        "needs" => Ok(json!(needs())),
         "file" => {
             let path = args.get("path").and_then(Value::as_str).ok_or("Which image?")?;
             Ok(json!({ "text": tidy(&imp::ocr_file(std::path::Path::new(path))?) }))
@@ -31,6 +33,16 @@ pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String
 }
 
 pub fn start(_app: &AppHandle) {}
+
+/// How to install what reads the text, if it isn't there.
+fn needs() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    if !crate::system::linux::has("tesseract") {
+        use super::command_helper::{here, suggestion};
+        return Some(here().and_then(|m| suggestion("tesseract", m)).unwrap_or_else(|| "tesseract".into()));
+    }
+    None
+}
 
 /// `aru --ocr <image>`.
 pub fn cli(path: &str) {
@@ -272,14 +284,77 @@ function run(argv) {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
 mod imp {
+    use crate::system::linux::command;
+    use image::RgbaImage;
     use std::path::Path;
-    pub fn ocr_file(_path: &Path) -> Result<String, String> {
-        Err("Text grab needs Windows or macOS".into())
+
+    /// The language of the desktop and English, as far as they're installed.
+    /// All of them at once would be slow and read worse.
+    pub fn languages(installed: &str, desktop: &str) -> Option<String> {
+        let have: Vec<&str> = installed.lines().map(str::trim).filter(|l| !l.is_empty() && !l.contains(' ') && *l != "osd" && *l != "equ").collect();
+        let two = desktop.get(..2).unwrap_or("en");
+        // Tesseract's names have three letters.
+        const NAMES: &[(&str, &str)] = &[
+            ("ar", "ara"), ("bg", "bul"), ("bn", "ben"), ("cs", "ces"), ("da", "dan"), ("de", "deu"), ("el", "ell"), ("es", "spa"), ("et", "est"),
+            ("fa", "fas"), ("fi", "fin"), ("fr", "fra"), ("he", "heb"), ("hi", "hin"), ("hr", "hrv"), ("hu", "hun"), ("id", "ind"), ("it", "ita"),
+            ("ja", "jpn"), ("ko", "kor"), ("lt", "lit"), ("lv", "lav"), ("nb", "nor"), ("nl", "nld"), ("no", "nor"), ("pl", "pol"), ("pt", "por"),
+            ("ro", "ron"), ("ru", "rus"), ("sk", "slk"), ("sl", "slv"), ("sr", "srp"), ("sv", "swe"), ("ta", "tam"), ("te", "tel"), ("th", "tha"),
+            ("tr", "tur"), ("uk", "ukr"), ("vi", "vie"),
+        ];
+        let zh = if desktop.starts_with("zh_TW") || desktop.starts_with("zh_HK") { "chi_tra" } else { "chi_sim" };
+        let own = if two == "zh" { Some(zh) } else { NAMES.iter().find(|n| n.0 == two).map(|n| n.1) };
+        let mut use_: Vec<&str> = own.into_iter().chain(["eng"]).filter(|l| have.contains(l)).collect();
+        use_.dedup();
+        if use_.is_empty() {
+            use_.extend(have.first());
+        }
+        (!use_.is_empty()).then(|| use_.join("+"))
     }
+
+    pub fn ocr(img: &RgbaImage) -> Result<String, String> {
+        if let Some(how) = super::needs() {
+            return Err(format!("Text grab reads with Tesseract. To get it: {how}"));
+        }
+        let list = command("tesseract").arg("--list-langs").output().map_err(|e| e.to_string())?;
+        // Older versions print the list as if it were an error.
+        let list = String::from_utf8_lossy(if list.stdout.is_empty() { &list.stderr } else { &list.stdout }).into_owned();
+        let desktop = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|v| !v.is_empty())).unwrap_or_default();
+        let langs = languages(&list, &desktop).ok_or("Tesseract has no languages installed. Add its English data (often called tesseract-data-eng).")?;
+        // It is made for scanned paper: words on a screen are three times smaller.
+        let (w, h) = img.dimensions();
+        let grey = image::imageops::grayscale(img);
+        let times = if w.max(h) <= 1300 { 3 } else if w.max(h) <= 2600 { 2 } else { 1 };
+        let mut big = image::imageops::resize(&grey, w * times, h * times, image::imageops::FilterType::CatmullRom);
+        // And for dark words on a light page.
+        let light = big.pixels().map(|p| p[0] as u64).sum::<u64>() / big.pixels().len().max(1) as u64;
+        if light < 128 {
+            image::imageops::invert(&mut big);
+        }
+        let file = super::super::temp_path("text-grab", "png");
+        big.save(&file).map_err(|e| e.to_string())?;
+        // 6: one block of text, which is what people drag a box around.
+        let out = command("tesseract").arg(&file).args(["stdout", "--psm", "6", "--dpi", "300", "-l", &langs]).output();
+        let _ = std::fs::remove_file(&file);
+        let out = out.map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(format!("Tesseract couldn't read the text ({})", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        // It guesses empty lines from the space between two; the others don't.
+        Ok(String::from_utf8_lossy(&out.stdout).lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join("\n"))
+    }
+
+    pub fn ocr_file(path: &Path) -> Result<String, String> {
+        ocr(&image::open(path).map_err(|e| format!("Can't open that image ({e})"))?.to_rgba8())
+    }
+
     pub fn grab() -> Result<Option<String>, String> {
-        Err("Text grab needs Windows or macOS".into())
+        // Say so before anyone drags a box for nothing.
+        if let Some(how) = super::needs() {
+            return Err(format!("It reads with Tesseract. To get it: {how}"));
+        }
+        crate::tools::mouse_helpers::kit::text_box()?.map(|img| ocr(&img)).transpose()
     }
 }
 
@@ -302,6 +377,17 @@ mod tests {
         let img = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).unwrap().to_rgba8();
         assert_eq!(img.get_pixel(0, 0).0, [0, 0, 255, 255]);
         assert_eq!(img.get_pixel(1, 0).0, [255, 0, 0, 255]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn picks_tesseract_languages() {
+        let list = "List of available languages in \"/usr/share/tessdata/\" (3):\ndeu\neng\nosd\n";
+        assert_eq!(imp::languages(list, "de_DE.UTF-8").as_deref(), Some("deu+eng"));
+        assert_eq!(imp::languages(list, "fr_FR.UTF-8").as_deref(), Some("eng"));
+        assert_eq!(imp::languages(list, "").as_deref(), Some("eng"));
+        assert_eq!(imp::languages("osd\nfra\n", "C").as_deref(), Some("fra"));
+        assert_eq!(imp::languages("osd\n", "en_US"), None);
     }
 
     #[test]

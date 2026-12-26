@@ -14,12 +14,17 @@ moves the mouse, presses keys, reads what is on screen and takes pictures.
     scripts/verify/app.py set KEY VALUE      change a setting; use it before start --keep
     scripts/verify/app.py freeze 30          stop Aru dead for 30 s, as sleep does, then check it wakes
     scripts/verify/app.py leaks 40           open and close every panel 40 times, watch the memory
+    scripts/verify/app.py keyring            does Aru go on while the system asks for the keyring's password?
     scripts/verify/app.py check              still running, no crash or stall in the log
     scripts/verify/app.py stop
 
 Build first: npm run build && cargo build --features tauri/custom-protocol
 --manifest-path src-tauri/Cargo.toml (a plain cargo build shows an empty window:
 it looks for the dev server).
+
+ARU_WM=bspwm (or any other window manager installed) and ARU_COMPOSITOR=none
+before start try Aru on another kind of desktop; ARU_LAB and ARU_DISPLAY keep
+two runs apart.
 
 Everything lives in /tmp/aru-verify with its own home folder, so your own
 Aru, Claude Code and Codex settings are never touched. What Aru shows is read
@@ -44,10 +49,10 @@ DATA = HOME / ".local/share/dev.aru.app"
 SHOTS = LAB / "shots"
 EXE = Path(os.environ.get("ARU_EXE", REPO / "src-tauri/target/debug/aru"))
 SCREEN = (1440, 900)
-DISPLAY = ":87"  # out of the way of a real screen, or another test's
+DISPLAY = os.environ.get("ARU_DISPLAY", ":87")  # out of the way of a real screen, or another test's
 PACKAGES = (
     "libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev "
-    "xvfb openbox xcompmgr xdotool x11-utils imagemagick hsetroot xclip dbus-x11 gnome-keyring pulseaudio pulseaudio-utils "
+    "xvfb openbox xcompmgr xdotool x11-utils imagemagick hsetroot xclip dbus-x11 gnome-keyring libsecret-tools pulseaudio pulseaudio-utils "
     "python3-gi gir1.2-atspi-2.0 at-spi2-core"
 )
 
@@ -146,8 +151,11 @@ def start(keep=False):
     spawn("dbus", "dbus-daemon", "--session", "--nofork", f"--address={address}")
     (LAB / "bus").write_text(address)
     until(10, "a session bus", lambda: (LAB / "run/bus").exists())
-    spawn("openbox", "openbox")
-    spawn("xcompmgr", "xcompmgr")  # without it the see-through notch is a black block
+    wm = os.environ.get("ARU_WM", "openbox")
+    spawn(wm, wm)
+    drawer = os.environ.get("ARU_COMPOSITOR", "xcompmgr")
+    if drawer != "none":
+        spawn(drawer, drawer)
     sh("sh", "-c", "printf verify | gnome-keyring-daemon --unlock --components=secrets")
     sh("sh", "-c", "pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink sink_name=verify && pactl set-default-sink verify")
     spawn("a11y", "/usr/libexec/at-spi-bus-launcher", "--launch-immediately")
@@ -392,6 +400,28 @@ def freeze(secs):
     print(f"PASS  the notch opens and answers after {secs} s asleep")
 
 
+def keyring():
+    """Aru starts while the login keyring is locked, as after an automatic
+    login: the system asks for its password, and whoever is away for a minute
+    must find Aru still there. (It froze, and then ended itself.)"""
+    os.kill(aru_pid(), signal.SIGTERM)
+    until(10, "Aru to close", lambda: not aru_pid())
+    with sqlite3.connect(DATA / "aru.db", timeout=10) as db:
+        db.execute("insert or replace into accounts(email, added_at, color, needs_auth, kind) values('sam@example.com', 1, '#7c9cff', 0, 'imap')")
+    for key in ("ical.sam@example.com", "imap.sam@example.com", "google.client"):
+        sh("secret-tool", "store", "--label=made up", "service", f"dev.aru.app/{key}", "username", "default", "target", "default", "application", "rust-keyring", input="made up")
+    sh("gdbus", "call", "--session", "--dest", "org.freedesktop.secrets", "--object-path", "/org/freedesktop/secrets", "--method", "org.freedesktop.Secret.Service.Lock", "['/org/freedesktop/secrets/collection/login']")
+    log = DATA / "aru.log"
+    log.unlink(missing_ok=True)
+    spawn("aru", EXE)
+    until(20, "the password window", lambda: sh("xdotool", "search", "--name", "Unlock Login Keyring"))
+    time.sleep(26)  # hang.rs speaks up after 20 s
+    shot("keyring")
+    if not aru_pid() or "not responding" in log.read_text(errors="replace"):
+        fail(f"Aru stands still behind the password window (picture: {SHOTS}/keyring.png)")
+    print("PASS  Aru goes on while the system asks for a password")
+
+
 def leaks(rounds):
     open_notch()
     click("Apps", "notch")
@@ -444,6 +474,7 @@ def run(argv):
         "shot": lambda: shot(rest[0]),
         "freeze": lambda: freeze(int(rest[0])),
         "leaks": lambda: leaks(int(rest[0])),
+        "keyring": keyring,
         "check": check,
     }
     if cmd not in todo:

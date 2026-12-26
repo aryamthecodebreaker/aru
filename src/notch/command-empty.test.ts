@@ -14,7 +14,7 @@ vi.mock("../lib/hooks", () => ({
 vi.mock("../lib/features", () => ({ useFeatures: () => ({ panelOn: () => true, toolOn: () => true }) }));
 vi.mock("../lib/api", async (real) => ({
   ...(await real<typeof import("../lib/api")>()),
-  api: { launcherApps: async () => [], chromeProfiles: async () => [], clipHistory: async () => [], notes: async () => [], awakeGet: async () => 0, screensInfo: async () => ({ screens: [], current: null, follow_mouse: false, can_hide: false }) },
+  api: { launcherApps: async () => [], chromeProfiles: async () => [], clipHistory: async () => [], notes: async () => [], awakeGet: async () => 0, screensInfo: async () => ({ screens: [], current: null, follow_mouse: false, can_hide: false, can_stay_over: false }) },
 }));
 
 let host: HTMLElement;

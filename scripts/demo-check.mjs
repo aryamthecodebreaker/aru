@@ -482,6 +482,54 @@ await scenario("write-note-retry", "w=notch&fixture=note-retry", async (page) =>
   return "";
 });
 
+// The board closes when the mouse leaves it, half way through a note too.
+await check("write-draft-kept", async (page) => {
+  const boxes = { Notes: [".notesp-new textarea", "Half a note"], Snippets: ['.notesp-new [aria-label="Snippet text"]', "Half a phrase"] };
+  for (const [panel, [box, words]] of Object.entries(boxes)) {
+    await openBoard(page, panel);
+    await page.locator(box).fill(words);
+    await page.evaluate(() => window.__aruEmit("notch:hover", false));
+    await page.locator(box).waitFor({ state: "detached", timeout: 5000 });
+    await openBoard(page, panel);
+    const now = await page.locator(box).inputValue();
+    if (now !== words) return `${panel}: closing the notch left "${now}" of what was typed`;
+  }
+  return "";
+}, "w=notch", undefined, SYSTEMS.windows);
+
+// Obsidian open on the same note: neither side's words may vanish.
+await scenario("vault-elsewhere", "fixture=vault-elsewhere", async (page) => {
+  page.setDefaultTimeout(5000);
+  await page.locator("nav.rail .rail-btn", { hasText: "Vault" }).first().click();
+  await page.locator(".tree-row", { hasText: "Projects" }).click();
+  await page.locator(".tree-row", { hasText: "Launch plan" }).click();
+  await page.locator(".editor .seg button", { hasText: "Edit" }).click();
+  const box = page.locator(".editor textarea");
+  const disk = () => page.evaluate(() => window.__aruDisk);
+  const elsewhere = (t) => page.evaluate((t) => void (window.__aruDisk = t), t);
+  // Nothing typed here: coming back to Aru shows the other app's version.
+  await elsewhere("from Obsidian");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForTimeout(300);
+  if (await box.inputValue() !== "from Obsidian") return "still shows the old text after another app changed it";
+  // Typed in both places: ask, and write over nothing meanwhile.
+  await elsewhere("more from Obsidian");
+  await box.fill("typed in Aru");
+  await page.waitForTimeout(1200);
+  if (await disk() !== "more from Obsidian") return `Aru wrote over the other app's words with "${await disk()}"`;
+  await page.screenshot({ path: `${OUT}/vault-elsewhere.png` });
+  await page.locator(".editor .link-btn", { hasText: "Keep what's here" }).click();
+  await page.waitForTimeout(300);
+  if (await disk() !== "typed in Aru") return "Keep what's here didn't save it";
+  await elsewhere("third version");
+  await box.fill("typed again");
+  await page.waitForTimeout(1200);
+  await page.locator(".editor .link-btn", { hasText: "use the other version" }).click();
+  await page.waitForTimeout(1200);
+  if (await box.inputValue() !== "third version" || await disk() !== "third version") return "use the other version kept something else";
+  return await page.locator(".editor .link-btn").count() ? "still asks which one to keep" : "";
+});
+
 // Answers `command` `ms` later than the mock does, like a slow network.
 const slow = (page, command, ms) =>
   page.evaluate(
@@ -1229,8 +1277,8 @@ await scenario("N01-news-opt-in", "w=notch&fresh", async (page) => {
 });
 
 // "Stay on top of full screen": the pill tucks away until it's switched on on
-// Home. Windows only, so a Mac doesn't offer it.
-await check("over-fullscreen", async (page) => {
+// Home. A Mac shows it over full screen anyway, so doesn't offer it.
+for (const os of ["windows", "linux"]) await check(`over-fullscreen-${os}`, async (page) => {
   const away = () => page.locator(".hang.away").count();
   const full = async (on) => {
     await page.evaluate((x) => window.__aruEmit("notch:fullscreen", x), on);
@@ -1248,7 +1296,7 @@ await check("over-fullscreen", async (page) => {
   await page.waitForTimeout(600);
   await full(true);
   return (await away()) ? "the pill should stay once switched on" : "";
-}, "w=notch", undefined, SYSTEMS.windows);
+}, "w=notch", undefined, SYSTEMS[os]);
 await check("over-fullscreen-mac", async (page) => {
   await openBoard(page);
   return (await page.getByRole("switch", { name: "Stay on top of full screen" }).count()) ? "a Mac shouldn't offer it" : "";
@@ -1485,6 +1533,50 @@ await scenario("S01-settings-sections", "", async (page) => {
   await page.locator(".settings-body").evaluate((e) => e.scrollTo({ top: 1, behavior: "instant" }));
   await page.waitForTimeout(200);
   return (await nav.locator("[aria-current]").innerText()) === "Email accounts" ? "" : "the list doesn't follow the scroll";
+});
+
+// S03: each font and icon style from Settings > Look shows on the notch, cuts
+// off no text the usual look shows, and goes back.
+await scenario("S03-look", "w=notch", async (page) => {
+  const pick = (font, icons) =>
+    page.evaluate(
+      async (saved) => {
+        for (const [key, value] of saved) await window.__TAURI_INTERNALS__.invoke("settings_set", { key, value });
+      },
+      [["look.font", font], ["look.icons", icons]],
+    );
+  // The icon of the Mail button, and every text that doesn't fit its box.
+  const seen = async () => {
+    await page.waitForTimeout(400);
+    return page.evaluate(async () => {
+      await document.fonts.ready;
+      const cut = [...document.querySelectorAll(".shell *")].filter((e) => !e.closest("svg, canvas") && e.clientWidth > 0 && getComputedStyle(e).display !== "inline" && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2));
+      return {
+        icon: document.querySelector(".apps-btn svg").innerHTML,
+        font: getComputedStyle(document.querySelector(".apps-btn")).fontFamily.split(",")[0],
+        loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, "")),
+        cut: cut.map((e) => `${e.className}: ${e.textContent.slice(0, 40)}`),
+      };
+    });
+  };
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.waitForTimeout(500);
+  await page.locator("button.apps-btn").click();
+  const own = await seen();
+  const icons = new Set([own.icon]);
+  for (const [font, name, style] of [["geist", "Aru Geist", "thin"], ["figtree", "Aru Figtree", "bold"], ["atkinson", "Aru Atkinson", "solid"]]) {
+    await pick(font, style);
+    const now = await seen();
+    icons.add(now.icon);
+    if (!now.font.includes(name) || !now.loaded.includes(name)) return `${font} isn't shown (${now.font})`;
+    const cut = now.cut.filter((c) => !own.cut.includes(c));
+    if (cut.length) return `${font} cuts off: ${cut.join(" | ")}`;
+    await page.screenshot({ path: `${OUT}/look-${font}-${style}.png` });
+  }
+  if (icons.size !== 4) return "the icon styles look the same";
+  await pick("no-such-font", "no-such-style");
+  const back = await seen();
+  return back.icon === own.icon && back.font === own.font ? "" : "an unknown look doesn't fall back to Aru's own";
 });
 
 // S02: Resize, at the top of Settings, changes the notch's size and puts it back.

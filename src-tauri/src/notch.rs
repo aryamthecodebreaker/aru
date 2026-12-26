@@ -1011,6 +1011,15 @@ fn stays_over_fullscreen(app: &AppHandle) -> bool {
     crate::db::get_setting(&db, "notch.over_fullscreen").as_deref() == Some("1")
 }
 
+/// Whether that setting does anything here. A Mac shows the notch over
+/// full-screen apps anyway.
+pub fn can_stay_over() -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::linux_notch::can_stay_over();
+    #[cfg(not(target_os = "linux"))]
+    cfg!(windows)
+}
+
 /// Whether the pointer resting on the notch opens the board by itself.
 pub fn hover_opens(click_only: bool, board_open: bool) -> bool {
     !click_only && !board_open
@@ -1737,8 +1746,15 @@ fn check_screen(app: &AppHandle, w: &WebviewWindow, inside: bool, fullscreen: &m
         let _ = app.emit_to(LABEL, "notch:fullscreen", now);
     }
     #[cfg(target_os = "linux")]
-    if !now || stays_over_fullscreen(app) {
-        crate::linux_notch::stay_on_top();
+    {
+        let over = stays_over_fullscreen(app);
+        // Not while it's in use: it would lose the keyboard.
+        if !busy {
+            crate::linux_notch::stand_over(w, now && over);
+        }
+        if !now || over {
+            crate::linux_notch::stay_on_top();
+        }
     }
     if now && *lifts < LIFTS && stays_over_fullscreen(app) && under_front_app(w) {
         *lifts += 1;

@@ -1,6 +1,6 @@
 // Small answers to a click, shared by the panels: "Copied" after a copy, and
 // Undo after a delete.
-import { Check, Copy, Undo2 } from "lucide-react";
+import { Check, Copy, Undo2 } from "../ui/icons";
 import { useEffect, useRef, useState } from "react";
 import { api, errText } from "../lib/api";
 
