@@ -37,6 +37,30 @@ pub fn xid() -> Option<u32> {
     Some(XID.load(Ordering::Relaxed)).filter(|x| *x != 0)
 }
 
+static SHOWN: AtomicBool = AtomicBool::new(false);
+static SCALE: AtomicU32 = AtomicU32::new(1);
+
+pub fn on_show() -> bool {
+    SHOWN.load(Ordering::Relaxed)
+}
+
+pub fn scale() -> f64 {
+    SCALE.load(Ordering::Relaxed) as f64
+}
+
+fn follow(gw: &gtk::ApplicationWindow) {
+    static FOLLOWED: OnceLock<()> = OnceLock::new();
+    if FOLLOWED.set(()).is_err() {
+        return;
+    }
+    let shown = |gw: &gtk::ApplicationWindow| SHOWN.store(gw.is_visible(), Ordering::Relaxed);
+    let scale = |gw: &gtk::ApplicationWindow| SCALE.store(gw.scale_factor().max(1) as u32, Ordering::Relaxed);
+    shown(gw);
+    scale(gw);
+    gw.connect_visible_notify(shown);
+    gw.connect_scale_factor_notify(scale);
+}
+
 /// Window managers that place a dock where it asks to be.
 fn keeps_docks(wm: &str) -> bool {
     let wm = wm.to_lowercase();
@@ -155,6 +179,7 @@ pub fn watch_text_size() {
 /// On the main thread.
 pub fn prepare(w: &WebviewWindow) {
     let Ok(gw) = w.gtk_window() else { return };
+    follow(&gw);
     gw.set_keep_above(true);
     gw.set_skip_taskbar_hint(true);
     gw.set_skip_pager_hint(true);
