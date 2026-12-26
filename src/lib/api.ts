@@ -339,6 +339,8 @@ export type ScreensInfo = {
   current: string | null;
   follow_mouse: boolean;
   can_hide: boolean;
+  /** "Stay on top of full screen" does something here. */
+  can_stay_over: boolean;
 };
 
 export const api = {

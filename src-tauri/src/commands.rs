@@ -81,6 +81,9 @@ pub struct ScreensInfo {
     follow_mouse: bool,
     /// Aru can keep itself out of a shared screen on this system.
     can_hide: bool,
+    /// Asked to, the notch can stay in sight over full-screen apps here, and
+    /// wouldn't by itself.
+    can_stay_over: bool,
 }
 
 #[tauri::command(async)]
@@ -91,6 +94,7 @@ pub fn screens_info(app: AppHandle) -> R<ScreensInfo> {
         current: notch::current_screen(&app),
         follow_mouse: crate::screens::can_follow_mouse(),
         can_hide: crate::share::supported(),
+        can_stay_over: notch::can_stay_over(),
     })
 }
 

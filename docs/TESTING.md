@@ -105,7 +105,8 @@ drags the notch across, unplugs and replugs the screen, follows the mouse,
 changes the scale, and checks that Aru is missing from a screen grab only
 when asked. On real displays, before calling a release done: drag near an
 edge, unplug a display, sleep and wake, and play a full-screen video (the pill tucks away, or stays with
-**Stay on top of full screen** on). On a Mac also check a
+**Stay on top of full screen** on; on Linux `desktops.sh` covers X11, except
+GNOME, and MATE and Wayland don't offer it). On a Mac also check a
 menu-bar-only session.
 
 ## Release gates
