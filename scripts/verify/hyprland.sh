@@ -37,13 +37,14 @@ shot() { grim "$out/$1.png"; }
 say() { echo "$1" > /ptr/p; sleep "${2:-.3}"; }
 # How many pixels differ between two pictures in a part of the screen.
 changed() { magick "$out/$1.png" "$out/$2.png" -compose difference -composite -crop "$3" +repage -colorspace Gray -threshold 4% -format '%[fx:round(mean*w*h)]' info:; }
+state() { hyprctl cursorpos; hyprctl getprop "title:^(Aru.notch)$" no_focus; hyprctl clients; hyprctl layers; }
 front() { hyprctl activewindow | sed -n 's/^\tclass: //p'; }
 below=1300x700+70+150
 # The notch's window is far larger than the pill. The app under the empty part
 # must still get the mouse, and with it the keyboard.
 under() {
   say "1200 800 again"; say "700 300"; say "710 310" 1
-  [ "$(front)" = foot ] || fail "the app under the notch's empty part lost the keyboard $1"
+  [ "$(front)" = foot ] || { fail "the app under the notch's empty part lost the keyboard $1"; state; }
 }
 
 # An app that writes down what it is typed. It fills the screen, and
