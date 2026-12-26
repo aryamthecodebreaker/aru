@@ -1303,6 +1303,12 @@ fn on_show(w: &WebviewWindow) -> bool {
         // SAFETY: a query; a dead handle only answers no.
         return unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(h) }.as_bool();
     }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = w;
+        crate::linux_notch::on_show()
+    }
+    #[cfg(not(target_os = "linux"))]
     w.is_visible().unwrap_or(false)
 }
 
@@ -1335,13 +1341,13 @@ fn whereabouts(app: &AppHandle, w: &WebviewWindow) -> Option<(PhysicalPosition<f
         // Asked from X11 directly: Tauri's answers wake the main thread, and
         // on Wayland they say the pointer is still where it left the notch.
         use crate::system::linux::{corner, pointer, Pointer};
-        let _ = app;
+        let _ = (app, w);
         let (left, top) = corner(crate::linux_notch::xid()?)?;
         let (x, y) = match pointer()? {
             Pointer::At(x, y) => (x, y),
             Pointer::Elsewhere => (left - 100_000, top + 100_000),
         };
-        Some((PhysicalPosition::new(x as f64, y as f64), PhysicalPosition::new(left, top), w.scale_factor().ok()? * crate::linux_notch::text_scale()))
+        Some((PhysicalPosition::new(x as f64, y as f64), PhysicalPosition::new(left, top), crate::linux_notch::scale() * crate::linux_notch::text_scale()))
     }
     #[cfg(windows)]
     Some((app.cursor_position().ok()?, w.outer_position().ok()?, w.scale_factor().ok()?))
