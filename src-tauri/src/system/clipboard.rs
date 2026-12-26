@@ -336,6 +336,11 @@ pub mod linux {
     pub fn write_text(text: &str) -> Result<(), String> {
         with(|c| c.set_text(text.to_string())).map_err(|_| "could not write to the clipboard".to_string())
     }
+
+    pub fn write_picture(img: &image::RgbaImage) -> Result<(), String> {
+        let data = arboard::ImageData { width: img.width() as usize, height: img.height() as usize, bytes: img.as_raw().into() };
+        with(|c| c.set_image(data)).map_err(|_| "could not write to the clipboard".to_string())
+    }
 }
 
 /// This platform's clipboard (Windows, macOS or Linux).

@@ -5,7 +5,8 @@
 #   scripts/verify/linux-tools.sh                 Openbox with a compositor
 #   scripts/verify/linux-tools.sh bspwm none      another window manager, no compositor
 #
-# Needs what `app.py setup` installs, xterm and xprop (x11-utils). Pictures land in the shots
+# Needs what `app.py setup` installs, xterm and xprop (x11-utils),
+# and tesseract-ocr for Text grab. Pictures land in the shots
 # folder app.py prints. To run several at once, give each its own ARU_LAB and
 # ARU_DISPLAY.
 cd "$(dirname "$0")/../.."
@@ -102,6 +103,31 @@ if has "Window layouts"; then
   for w in $(xdotool search --class '^XTerm$'); do eval "$(xdotool getwindowgeometry --shell "$w")"; n=$((n + 1)); [ "$X" -ge 700 ] && [ "$WIDTH" -ge 600 ] && there=yes; done
   [ $n = 2 ] && [ $there = yes ] && ok "a saved set starts the app again and puts the windows back" || fail "a saved set: $n windows, one in the right half: $there"
 else echo "skip  window layouts and app sets: not offered here"; fi
+
+# ---- text, command and variable tools
+if command -v tesseract >/dev/null; then
+  xterm -fa Monospace -fs 12 -T Words -geometry 44x4+300+640 -e "tput civis; printf 'Meet at the harbour\nBring three tickets'; sleep 600" & words=$!
+  sleep 1.5
+  tool Text "Text grab"; app click "Grab text from the screen" notch; sleep 1.2
+  read -r X Y WIDTH HEIGHT < <(xwininfo -id "$(xdotool search --name '^Words$' | tail -1)" | awk '/Absolute|Width|Height/ {printf "%s ", $NF} END {print ""}')
+  xdotool mousemove $((X + 2)) $((Y + 1)); sleep .1; xdotool mousedown 1; sleep .1
+  xdotool mousemove $((X + 200)) $((Y + 30)); sleep .1; xdotool mousemove $((X + WIDTH - 20)) $((Y + HEIGHT - 6)); sleep .1; shot grab; xdotool mouseup 1; sleep 2.5
+  [ "$(clip)" = $'Meet at the harbour\nBring three tickets' ] && ok "text grab copies the words" || fail "text grab copied \"$(clip)\""
+  app read notch | grep -q "Text copied" && ok "and the notch says so" || fail "the notch doesn't say the text is copied"
+  kill $words
+else echo "skip  text grab: Tesseract isn't installed"; fi
+
+home=$ARU_LAB/home
+tool Developer "Command helper"; app click "Command helper" notch; sleep .5
+if grep -q "Aru command helper" "$home/.bashrc" 2>/dev/null; then
+  HOME=$home bash -c '. ~/.bashrc; vercel' 2>&1 | grep -q "npm install -g vercel" && ok "a terminal says how to get a command" || fail "command helper: the terminal says nothing"
+  app click "Command helper" notch; sleep .5
+  grep -q "Aru command helper" "$home/.bashrc" 2>/dev/null && fail "command helper stays after switching off" || ok "command helper comes out again"
+else fail "command helper isn't in .bashrc"; fi
+
+tool Developer "Environment variables"; app click "New" notch; app click "Name" notch; xdotool type --delay 40 PATH; sleep .4
+app click "Add entry" notch; xdotool type --delay 40 '~/aru-test'; app click "Save" notch; sleep .5
+HOME=$home bash -lc 'echo $PATH' | grep -q ":$home/aru-test$" && ok "a new terminal has the variable" || fail "variables: a new terminal doesn't have it"
 
 app check || bad=1
 kill $xterm 2>/dev/null; app stop

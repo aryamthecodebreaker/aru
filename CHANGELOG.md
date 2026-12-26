@@ -6,6 +6,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 - **Linux: four more tools** on X11: the colour picker, Screen ruler, Zoom & draw and Mouse helpers (find my pointer, click rings, crosshairs, wrap around the edges, pointer jump).
 - **Linux: five window tools** on X11: Window hopper, Pin on top, Window layouts, App sets and the Shortcut cheat sheet (that one on Wayland too), each where the window manager allows it.
+- **Linux: Text grab** (X11, reads with Tesseract), **Hosts file** and **Command helper**, which knows apt, dnf, pacman, zypper, xbps and apk in bash, zsh and fish.
+- **Linux and Mac: Environment variables.** The ones you make in Aru reach bash, zsh and fish; your own shell files stay as you wrote them.
 - **The notch shows a picked colour or an alert in full** when it arrives as the board folds away; on Linux it could be cut off.
 
 ## [0.3.37](docs/releases/v0.3.37.md)

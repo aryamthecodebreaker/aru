@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Copy, Eraser, Minus, MoveUpRight, Pencil, Square, Type, Undo2, type LucideIcon } from "lucide-react";
 import { api, errText, on } from "../lib/api";
-import { IS_MAC } from "../lib/platform";
+import { IS_LINUX, IS_MAC } from "../lib/platform";
 import { besidePointer, clamp, findEdges, nearScreen, rectOf, screenToImage, toGlobal, toLocal, viewOrigin, type Mon } from "./geometry";
 
 type Mode = { kind: "none" } | { kind: "ruler" } | { kind: "zoom" } | { kind: "jump" } | { kind: "text" } | { kind: "crop"; x: number; y: number; w: number; h: number; title: string };
@@ -465,9 +465,12 @@ function Zoom({ mon }: { mon: Mon }) {
     const cv = canvas.current;
     if (!cv) return;
     try {
-      const blob = await new Promise<Blob | null>((res) => cv.toBlob(res, "image/png"));
-      if (!blob) throw new Error("no image");
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      if (IS_LINUX) await call("copy-picture", { png: cv.toDataURL("image/png").split(",")[1] });
+      else {
+        const blob = await new Promise<Blob | null>((res) => cv.toBlob(res, "image/png"));
+        if (!blob) throw new Error("no image");
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      }
       setFlash("Copied to clipboard");
     } catch {
       setFlash("Couldn't copy the picture");

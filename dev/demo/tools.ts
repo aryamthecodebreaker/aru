@@ -176,7 +176,7 @@ function setVar({ scope, old_name, var: next }: { scope: "user" | "system"; old_
 // ----------------------------------------------- helper, sharing, overlay
 
 const PACKAGES: Record<string, string> = { jq: "jqlang.jq", rg: "BurntSushi.ripgrep.MSVC", git: "Git.Git", ffmpeg: "Gyan.FFmpeg", node: "OpenJS.NodeJS.LTS" };
-const helper = { shells: [{ name: "PowerShell 7", path: `${HOME}/Documents/PowerShell/profile.ps1`, on: false }, { name: "Windows PowerShell", path: `${HOME}/Documents/WindowsPowerShell/profile.ps1`, on: false }], blocked: null };
+const helper = { shells: [{ name: "PowerShell 7", path: `${HOME}/Documents/PowerShell/profile.ps1`, on: false }, { name: "Windows PowerShell", path: `${HOME}/Documents/WindowsPowerShell/profile.ps1`, on: false }], blocked: null, manager: "windows" };
 const mouse = { clickLock: false };
 
 /** The frozen screenshot the ruler and zoom draw on: a made-up desktop. */
