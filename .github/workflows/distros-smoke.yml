@@ -47,7 +47,7 @@ jobs:
   use:
     name: ${{ matrix.on }} (${{ matrix.kind }}, ${{ matrix.arch }})
     needs: build
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.arch == 'arm' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     strategy:

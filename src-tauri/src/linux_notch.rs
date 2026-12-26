@@ -247,7 +247,14 @@ pub fn shape(w: &WebviewWindow, rect: crate::notch::Rect, px: f64) {
                 (false, true) => Some(outline(d(rect.x), d(rect.y), d(rect.w), d(tall), d(corner))),
                 (false, false) => Some(Vec::new()),
             };
+            let cut = rows.is_some();
             x11::set_outline(x, rows);
+            // Aru's own window doesn't draw again what the notch covered:
+            // GTK misses it when it's another window of its own.
+            let main = w2.app_handle().get_webview_window(crate::MAIN).filter(|m| cut && m.is_visible().unwrap_or(false));
+            if let Some(main) = main.and_then(|m| m.gtk_window().ok()) {
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || main.queue_draw());
+            }
         }
     });
 }

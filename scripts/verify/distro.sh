@@ -3,6 +3,7 @@
 #   - it doesn't start, or the notch, board or command bar don't work (desktops.sh)
 #   - it can't reach its updates
 #   - without a D-Bus session, opening Aru again makes a second one
+#   - its own window has holes once the notch's board has closed over it
 #   - GDK_BACKEND=wayland, which guides tell people to set, breaks it
 #   - on Sway the notch is a window like any other, or it is lost or stuck
 #     once every screen has been off
@@ -65,6 +66,14 @@ up "with GDK_BACKEND=wayland on X11"
 sleep 1; timeout 20 "$exe" >"$lab/second.log" 2>&1 & sleep 6
 n=$(copies); [ "$n" = 1 ] || fail "opening Aru again made $n of them"
 xwininfo -name Aru >/dev/null 2>&1 || fail "opening Aru again didn't show its window"
+# Without a compositor Aru's window has to draw again what the board covered.
+# (The tour is skipped first: it moves. The greeting at the top may stay.)
+at() { xdotool mousemove "$1" "$2"; sleep "${3:-.2}"; }
+xdotool windowmove "$(xdotool search --name '^Aru$' | tail -1)" 60 0; sleep 1; at 846 550; xdotool click 1; sleep 1; at 1300 740 2; import -window root "$lab/before.png"
+at 341 80; at 341 14; at 341 11 2; import -window root "$lab/open.png"; at 1300 150; at 1300 740 2; import -window root "$out/window-after-board.png"
+gone() { compare -metric AE -extract 1366x670+0+90 "$lab/before.png" "$1" null: 2>&1 | grep -oE '^[0-9]+' || echo 9999; }
+grep -q "notch: open" "$log" && [ "$(gone "$lab/open.png")" -gt 5000 ] || fail "the board didn't open over Aru's window"
+[ "$(gone "$out/window-after-board.png")" -lt 100 ] || fail "Aru's window has holes where the board was"
 # The first look for an update comes a minute after the start.
 sleep 58; # (There are no releases for ARM yet.)
 grep -h "update check\|updater unavailable" "$log" | grep -v linux-aarch64 && fail "Aru can't reach its updates here"
