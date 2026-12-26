@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **A pinned board takes clicks again.** Once the mouse had left it, clicks fell through to the window below, so it couldn't be unpinned. On Linux it also shrank to the pill.
+
 ## [0.3.37](docs/releases/v0.3.37.md)
 
 - **A damaged data file no longer keeps Aru from starting.** Aru makes a daily copy of settings, notes and events and goes back to it. When it can't start at all, for example because the disk is full, it says so.
