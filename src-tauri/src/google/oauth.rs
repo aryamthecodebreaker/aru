@@ -79,8 +79,7 @@ pub fn parse_client_input(id_or_json: &str, secret: &str) -> Result<Client, Stri
 /// The newest Google OAuth key file ("client_secret_<id>.json") downloaded
 /// in the last two hours, from the Downloads folder.
 pub fn find_downloaded_client() -> Option<Client> {
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
-    newest_client_in(&std::path::PathBuf::from(home).join("Downloads"), Duration::from_secs(2 * 3600))
+    newest_client_in(&crate::system::controls::downloads_dir()?, Duration::from_secs(2 * 3600))
 }
 
 fn newest_client_in(dir: &std::path::Path, max_age: Duration) -> Option<Client> {

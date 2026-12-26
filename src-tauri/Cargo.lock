@@ -120,6 +120,7 @@ dependencies = [
  "block2",
  "chrono",
  "chrono-tz",
+ "dirs 6.0.0",
  "futures-util",
  "gdkx11",
  "global-hotkey",

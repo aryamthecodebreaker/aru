@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/tools-smoke.yml
       - src-tauri/src/tools/**
+      - src-tauri/src/system/controls.rs
 
 permissions:
   contents: read
@@ -33,6 +34,13 @@ jobs:
         run: cargo build --locked --manifest-path src-tauri/Cargo.toml
       - name: Move a real Chrome's tabs to the side and back
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib chrome_tabs::tests::real_chrome -- --ignored --nocapture
+      - name: Find a Downloads folder kept elsewhere
+        shell: powershell
+        run: |
+          $env:ARU_MOVED = "$env:RUNNER_TEMP\My files"
+          New-Item -ItemType Directory $env:ARU_MOVED | Out-Null
+          Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" "{374DE290-123F-4565-9164-39C4925E467B}" $env:ARU_MOVED
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib moved_downloads -- --ignored
       - name: OCR reads a picture of text
         shell: powershell
         run: |

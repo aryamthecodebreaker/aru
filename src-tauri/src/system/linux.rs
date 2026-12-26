@@ -764,24 +764,6 @@ fn opens(url: &str) -> bool {
     ["https://", "http://", "mailto:", "tel:"].iter().any(|s| url.starts_with(s))
 }
 
-/// The XDG Downloads folder (localised names like ~/Téléchargements).
-pub fn downloads_dir() -> Option<PathBuf> {
-    let h = home()?;
-    let cfg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| h.join(".config"));
-    if let Ok(text) = std::fs::read_to_string(cfg.join("user-dirs.dirs")) {
-        for line in text.lines() {
-            if let Some(v) = line.strip_prefix("XDG_DOWNLOAD_DIR=") {
-                let v = v.trim().trim_matches('"').replace("$HOME", &h.to_string_lossy());
-                let p = PathBuf::from(v);
-                if p.is_dir() {
-                    return Some(p);
-                }
-            }
-        }
-    }
-    Some(h.join("Downloads"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -22,6 +22,7 @@ tauri-plugin-notification = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
+dirs = "6"
 serde_json = "1"
 # http2: a mail list is one request per message; HTTP/2 sends them together over
 # one connection instead of opening a new TLS connection for each.
