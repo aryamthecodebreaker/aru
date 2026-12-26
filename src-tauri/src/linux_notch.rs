@@ -343,22 +343,6 @@ pub fn let_go_of_keyboard(w: &WebviewWindow) {
     });
 }
 
-/// When the desktop's scale changes, a window keeps its size in GTK's units,
-/// and WebKit goes on drawing at the old scale, into a corner of the window.
-/// A page one line shorter for a moment makes it draw anew.
-fn redraw_at_scale(view: &webkit2gtk::WebView) {
-    let view = view.clone();
-    // After the window itself has been placed for the new scale.
-    let nudge = move |by: i32| {
-        let a = view.allocation();
-        view.size_allocate(&gtk::Allocation::new(a.x(), a.y(), a.width(), (a.height() + by).max(1)));
-    };
-    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
-        nudge(-1);
-        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(100), move || nudge(1));
-    });
-}
-
 /// Stops this far apart have nothing to do with each other.
 const CALM: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
@@ -373,6 +357,9 @@ fn stops(before: u32, since_last: Option<std::time::Duration>) -> u32 {
 /// each time it's loaded. Aru would run with no sign of itself, so say so.
 fn cannot_draw(app: &tauri::AppHandle) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    if let Some(w) = app.get_webview_window(crate::notch::LABEL) {
+        let _ = w.hide();
+    }
     let text = "Aru's notch stopped five times in a row. This nearly always means this system's graphics (OpenGL) aren't working.\n\nInstall or update the graphics driver (Mesa, or NVIDIA's), restart the computer, then open Aru again.";
     app.dialog().message(text).title("Aru can't draw its notch").kind(MessageDialogKind::Warning).show(|_| {});
 }
@@ -384,7 +371,6 @@ pub fn revive(w: &WebviewWindow) {
     let app = w.app_handle().clone();
     let _ = w.with_webview(move |v| {
         use webkit2gtk::WebViewExt;
-        v.inner().connect_scale_factor_notify(redraw_at_scale);
         let tries = std::cell::Cell::new(0);
         let last = std::cell::Cell::new(None::<std::time::Instant>);
         v.inner().connect_web_process_terminated(move |view, why| {

@@ -69,7 +69,8 @@ jobs:
       - name: Use Aru there
         run: |
           mkdir -p shots; chmod +x aru/*
-          docker run --rm --shm-size 1g -v "$PWD:/src:ro" -v "$PWD/shots:/shots" ${{ matrix.on }} bash /src/scripts/verify/distro.sh "/src/$(ls aru/*.${{ matrix.kind }})" /shots
+          docker run --rm --shm-size 1g -v "$PWD:/src:ro" -v "$PWD/shots:/shots" ${{ matrix.on }} sh -c \
+            'command -v bash >/dev/null || { xbps-install -Syu xbps; xbps-install -Sy bash; } >/dev/null; exec bash /src/scripts/verify/distro.sh "$0" /shots' "/src/$(ls aru/*.${{ matrix.kind }})"
       - name: Pictures
         if: always()
         run: |

@@ -26,7 +26,7 @@ if [ "$(id -u)" = 0 ] && [ -z "$NO_INSTALL" ]; then
   elif command -v pacman; then
     pacman -Syu --noconfirm --needed xorg-server-xvfb openbox xdotool imagemagick feh xterm dbus mesa libglvnd procps-ng xorg-xwininfo xorg-xprop ttf-dejavu sway foot grim xorg-xwayland
   elif command -v zypper; then
-    zypper -n install --no-recommends xorg-x11-server-Xvfb openbox xdotool ImageMagick feh xterm dbus-1-daemon Mesa Mesa-dri Mesa-libEGL1 libGLESv2-2 procps xwininfo xprop dejavu-fonts sway foot grim xwayland util-linux findutils gawk
+    zypper -n --ignore-unknown install --no-recommends xorg-x11-server-Xvfb openbox xdotool ImageMagick feh xterm dbus-1-daemon Mesa Mesa-dri Mesa-libEGL1 libGLESv2-2 procps xwininfo xprop dejavu-fonts sway foot grim xwayland util-linux findutils gawk
   elif command -v xbps-install; then
     xbps-install -Syu xbps; xbps-install -Syu; xbps-install -Sy xorg-server-xvfb openbox xdotool ImageMagick feh xterm dbus mesa-dri libEGL libGLES procps-ng xwininfo xprop dejavu-fonts-ttf sway foot grim xorg-server-xwayland util-linux coreutils
   elif command -v emerge; then
@@ -36,6 +36,10 @@ if [ "$(id -u)" = 0 ] && [ -z "$NO_INSTALL" ]; then
     emerge -q --autounmask-write=y --autounmask-continue=y --getbinpkg --noreplace x11-base/xorg-server x11-wm/openbox x11-misc/xdotool media-gfx/imagemagick media-gfx/feh x11-terms/xterm sys-apps/dbus media-libs/mesa x11-apps/xwininfo media-fonts/dejavu
   fi >$log 2>&1
   for p in Xvfb openbox xdotool xterm feh dbus-daemon xwininfo; do command -v $p >/dev/null || { echo "FAIL  couldn't install $p"; tail -15 $log; exit 1; }; done
+  # People don't use their desktop as root, and an older Sway won't either.
+  grep -q '^[^:]*:[^:]*:1000:' /etc/passwd || echo 'aru:x:1000:1000::/tmp:/bin/bash' >> /etc/passwd
+  mkdir -p /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix; chown 1000:1000 "$out"
+  exec setpriv --reuid 1000 --regid 1000 --clear-groups bash "$(realpath "$0")" "$exe" "$out"
 fi
 
 bad=0
@@ -62,7 +66,8 @@ sleep 1; timeout 20 "$exe" >"$lab/second.log" 2>&1 & sleep 6
 n=$(copies); [ "$n" = 1 ] || fail "opening Aru again made $n of them"
 xwininfo -name Aru >/dev/null 2>&1 || fail "opening Aru again didn't show its window"
 # The first look for an update comes a minute after the start.
-sleep 58; grep -h "update check\|updater unavailable" "$log" && fail "Aru can't reach its updates here"
+sleep 58; # (There are no releases for ARM yet.)
+grep -h "update check\|updater unavailable" "$log" | grep -v linux-aarch64 && fail "Aru can't reach its updates here"
 finish "no D-Bus"; kill $x; sleep .5
 
 if ! command -v sway >/dev/null || ! command -v dbus-run-session >/dev/null; then echo "skip  Sway: not here"; [ $bad = 0 ] && echo "ok    $PRETTY_NAME"; exit $bad; fi
@@ -95,7 +100,9 @@ finish Sway; swaymsg exit >/dev/null; sleep 1
 echo "-- Sway without XWayland"
 sway_with "xwayland disable"
 managed && fail "a notch that can't work is on screen"
-swaymsg -t get_tree | grep -q "can't show its notch" || fail "Aru doesn't say that XWayland is missing"
+said() { swaymsg -t get_tree | grep -q "can't show its notch"; }
+for _ in $(seq 20); do said && break; sleep .5; done
+said || { fail "Aru doesn't say that XWayland is missing"; cat "$log"; tail -20 "$lab/out.log"; swaymsg -t get_tree | grep '"name"'; pgrep -a aru; }
 grim "$out/sway-3-no-xwayland.png"
 finish "no XWayland"; swaymsg exit >/dev/null
 

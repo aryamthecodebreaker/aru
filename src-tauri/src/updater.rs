@@ -158,8 +158,13 @@ pub fn start(app: &AppHandle) {
                     let guard = pending.begin()?;
                     check(&app, guard).await
                 });
-                if !matches!(task.await, Ok(Ok(()))) {
-                    log("update check didn't finish; trying again later");
+                let why = match task.await {
+                    Ok(Ok(())) => None,
+                    Ok(Err(e)) => Some(e),
+                    Err(e) => Some(e.to_string()),
+                };
+                if let Some(e) = why {
+                    log(&format!("update check didn't finish; trying again later ({e})"));
                 }
             }
             tokio::time::sleep(CLOCK_TICK).await;
