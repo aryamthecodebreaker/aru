@@ -24,13 +24,13 @@ jobs:
           cp src-tauri/target/debug/aru /tmp/aru
       - name: A pretend mouse
         run: |
-          sudo modprobe uinput; mkfifo -m 666 /tmp/ptr
+          sudo modprobe uinput; sudo mkdir -m 755 /ptr; sudo mkfifo -m 666 /ptr/p; sudo chmod 666 /ptr/p
           cat > /tmp/mouse.py <<'P'
           import time
           from evdev import UInput, AbsInfo, ecodes as e
           ui = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_RIGHT], e.EV_ABS: [(e.ABS_X, AbsInfo(0, 0, 1439, 0, 0, 0)), (e.ABS_Y, AbsInfo(0, 0, 899, 0, 0, 0))]}, name="pretend mouse")
           while True:
-              for l in open("/tmp/ptr"):
+              for l in open("/ptr/p"):
                   x, y = map(int, l.split()[:2])
                   ui.write(e.EV_ABS, e.ABS_X, x); ui.write(e.EV_ABS, e.ABS_Y, y); ui.syn(); time.sleep(.02)
           P
@@ -46,7 +46,7 @@ jobs:
         run: gh release download --repo ${{ github.repository }} --pattern '*.AppImage' --output /tmp/Aru.AppImage
       - name: Hyprland
         run: |
-          docker run --rm --privileged -v /dev:/dev -v /tmp:/host -v /run/udev:/run/udev:ro -v "$PWD":/src archlinux:latest bash /src/scripts/hypr-probe.sh
+          docker run --rm --privileged -v /dev:/dev -v /tmp:/host -v /ptr:/ptr -v /run/udev:/run/udev:ro -v "$PWD":/src archlinux:latest bash /src/scripts/hypr-probe.sh
       - name: Pictures
         if: always()
         run: |

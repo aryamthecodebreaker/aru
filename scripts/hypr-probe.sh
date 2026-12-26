@@ -17,17 +17,20 @@ export HYPRLAND_INSTANCE_SIGNATURE=$(ls $XDG_RUNTIME_DIR/hypr | head -1) WAYLAND
 echo "sig $HYPRLAND_INSTANCE_SIGNATURE wl $WAYLAND_DISPLAY"; hyprctl monitors | head -4
 foot & sleep 2
 s() { grim /tmp/$1.png && magick /tmp/$1.png -quality 60 /host/shots/$1.jpg; }
-mv_() { echo "$1 $2" > /host/ptr; }
+mv_() { echo "$1 $2" > /ptr/p; }
 s 0-before
 /opt/squashfs-root/AppRun --background > /tmp/aru.out 2>&1 & sleep 12
 s 1-pill; cat ~/.local/share/dev.aru.app/aru.log; hyprctl clients | grep -E "class|title|at:|size|xwayland|floating" 
 A=/opt/squashfs-root/AppRun
+c() { hyprctl clients -j | tr -d '\n\t ' | grep -oE '"mapped":[a-z]+,"hidden":[a-z]+|"at":\[[-0-9,]+\],"size":\[[0-9,]+\]|"class":"[A-Za-z]+"' | tr '\n' ' '; echo; }
 mv_ 700 200; sleep .3; mv_ 700 40; sleep .2; mv_ 700 14; sleep .2; mv_ 701 12; sleep 3; hyprctl cursorpos; s 2-open
-mv_ 900 700; sleep .3; mv_ 1200 800; sleep 3; s 3-closed
-$A --command-bar; sleep 2; echo "--- active with the bar open"; hyprctl activewindow | grep -E "class|title"
-wtype -d 60 "timer"; sleep 1; s 4-bar; wtype -k Escape; sleep .6;  wtype -k Escape; sleep 1.5; hyprctl activewindow | grep -E "class|title"
-wtype -d 60 "echo hello"; sleep 1; s 5-after
-hyprctl reload; sleep 2; s 6-reload; $A --command-bar; sleep 1.5; s 7-bar-again; wtype -k Escape; sleep 1
+mv_ 900 700; sleep .3; mv_ 1200 800; sleep 3; s 3-closed; c
+for i in 1 2 3; do
+$A --command-bar; sleep .7; s 4-$i-a; c; sleep 1.5; hyprctl activewindow | grep -E "class"
+wtype -d 60 "timer"; sleep 1; s 4-$i-bar; wtype -k Escape; sleep .6;  wtype -k Escape; sleep 1.5; hyprctl activewindow | grep -E "class"; c
+wtype -d 60 "x"; sleep 1; s 5-$i-after
+[ $i = 1 ] && { hyprctl reload; sleep 2; }
+done
 tail -8 ~/.local/share/dev.aru.app/aru.log
 C
 su t -c "dbus-run-session bash /tmp/in.sh"; tail -30 /tmp/hypr.log

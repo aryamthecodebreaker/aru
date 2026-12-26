@@ -39,11 +39,11 @@ fn say(ways: &[String]) -> bool {
 pub fn leave_notch_plain() {
     fn rule() {
         let known = say(&[
-            format!("eval hl.window_rule({{ name = \"aru-notch\", match = {{ title = \"{NOTCH}\" }}, no_blur = true, no_shadow = true, no_anim = true }})"),
-            format!("keyword windowrule no_blur on, no_shadow on, no_anim on, match:title {NOTCH}"),
+            format!("eval hl.window_rule({{ name = \"aru-notch\", match = {{ title = \"{NOTCH}\" }}, no_blur = true, no_shadow = true }})"),
+            format!("keyword windowrule no_blur on, no_shadow on, match:title {NOTCH}"),
         ]);
         if !known {
-            for r in ["noblur", "noshadow", "noanim"] {
+            for r in ["noblur", "noshadow"] {
                 say(&[format!("keyword windowrulev2 {r},title:{NOTCH}")]);
             }
         }
