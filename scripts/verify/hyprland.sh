@@ -39,6 +39,12 @@ say() { echo "$1" > /ptr/p; sleep "${2:-.3}"; }
 changed() { magick "$out/$1.png" "$out/$2.png" -compose difference -composite -crop "$3" +repage -colorspace Gray -threshold 4% -format '%[fx:round(mean*w*h)]' info:; }
 front() { hyprctl activewindow | sed -n 's/^\tclass: //p'; }
 below=1300x700+70+150
+# The notch's window is far larger than the pill. The app under the empty part
+# must still get the mouse, and with it the keyboard.
+under() {
+  say "1200 800 again"; say "700 300"; say "710 310" 1
+  [ "$(front)" = foot ] || fail "the app under the notch's empty part lost the keyboard $1"
+}
 
 # An app that writes down what it is typed. It fills the screen, and
 # Hyprland's own greeting is gone after a while.
@@ -51,6 +57,7 @@ shot 1-pill
 n=$(changed 0-before 1-pill 240x30+600+0); [ "$n" -gt 1500 ] || fail "no pill ($n pixels)"
 n=$(changed 0-before 1-pill $below); [ "$n" -lt 200 ] || fail "the desktop changed under the pill ($n pixels)"
 [ "$(front)" = foot ] || fail "the notch took the keyboard when it appeared"
+under "at rest"; shot 1-under
 
 say "700 200"; say "700 40"; for x in 690 694 698 702 706; do say "$x 14" .1; done; sleep 2
 shot 2-open
@@ -66,12 +73,12 @@ for i in 1 2; do
   say "k !" .6; say "k !" 2
   [ "$(front)" = foot ] || fail "the app didn't get the keyboard back ($i)"
   say "k ok" 1
-  say "1200 780"; say "1200 800" 1; shot "5-after-$i"
+  under "after the command bar ($i)"; shot "5-after-$i"
   # Reading its config again makes Hyprland forget what it was asked.
   hyprctl reload >/dev/null; sleep 2; shot "6-reloaded-$i"
   n=$(changed "5-after-$i" "6-reloaded-$i" $below); [ "$n" -lt 200 ] || fail "the desktop changed under the pill after a reload ($n pixels)"
 done
-say "k ." 1
+say "1200 800 again" 1; say "k ." 1
 [ "$(cat /tmp/typed)" = okok ] || fail "typing went to the wrong place: the app got \"$(cat /tmp/typed)\""
 grep -iE "panic|page stopped" $log /tmp/aru.log && fail "see the log above"
 [ $bad = 0 ] && echo "ok    Hyprland" || { cat $log; tail -5 /tmp/aru.log; }

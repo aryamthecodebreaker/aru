@@ -1,5 +1,5 @@
 """A mouse and keyboard Linux takes for real ones. Reads /ptr/p: "700 14" moves
-the pointer there, "k hello" types ("!" is Escape, "." is Enter). As root."""
+the pointer there ("700 14 again" by way of the corner), "k hello" types ("!" is Escape, "." is Enter). As root."""
 import os
 import time
 
@@ -33,8 +33,10 @@ while True:
                     keyboard.syn()
                     time.sleep(0.03)
             continue
-        # From the top left corner each time: a desktop may move the pointer too.
-        move(-1600, -1000) if at is None else None
-        x, y = map(int, line.split())
-        move(x - (at or (0, 0))[0], y - (at or (0, 0))[1])
+        # Counted from the top left corner, if a desktop moved the pointer too.
+        x, y = map(int, line.split()[:2])
+        if at is None or "again" in line:
+            move(-1600, -1000)
+            at = (0, 0)
+        move(x - at[0], y - at[1])
         at = (x, y)
