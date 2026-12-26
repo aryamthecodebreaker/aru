@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Pick Aru's font and icons.** Settings has a new Look section, with three more fonts and three more icon styles for the notch and the main window. Today's look stays unless you change it.
+
 ## [0.3.37](docs/releases/v0.3.37.md)
 
 - **A damaged data file no longer keeps Aru from starting.** Aru makes a daily copy of settings, notes and events and goes back to it. When it can't start at all, for example because the disk is full, it says so.
