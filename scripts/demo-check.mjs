@@ -482,6 +482,54 @@ await scenario("write-note-retry", "w=notch&fixture=note-retry", async (page) =>
   return "";
 });
 
+// The board closes when the mouse leaves it, half way through a note too.
+await check("write-draft-kept", async (page) => {
+  const boxes = { Notes: [".notesp-new textarea", "Half a note"], Snippets: ['.notesp-new [aria-label="Snippet text"]', "Half a phrase"] };
+  for (const [panel, [box, words]] of Object.entries(boxes)) {
+    await openBoard(page, panel);
+    await page.locator(box).fill(words);
+    await page.evaluate(() => window.__aruEmit("notch:hover", false));
+    await page.locator(box).waitFor({ state: "detached", timeout: 5000 });
+    await openBoard(page, panel);
+    const now = await page.locator(box).inputValue();
+    if (now !== words) return `${panel}: closing the notch left "${now}" of what was typed`;
+  }
+  return "";
+}, "w=notch", undefined, SYSTEMS.windows);
+
+// Obsidian open on the same note: neither side's words may vanish.
+await scenario("vault-elsewhere", "fixture=vault-elsewhere", async (page) => {
+  page.setDefaultTimeout(5000);
+  await page.locator("nav.rail .rail-btn", { hasText: "Vault" }).first().click();
+  await page.locator(".tree-row", { hasText: "Projects" }).click();
+  await page.locator(".tree-row", { hasText: "Launch plan" }).click();
+  await page.locator(".editor .seg button", { hasText: "Edit" }).click();
+  const box = page.locator(".editor textarea");
+  const disk = () => page.evaluate(() => window.__aruDisk);
+  const elsewhere = (t) => page.evaluate((t) => void (window.__aruDisk = t), t);
+  // Nothing typed here: coming back to Aru shows the other app's version.
+  await elsewhere("from Obsidian");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForTimeout(300);
+  if (await box.inputValue() !== "from Obsidian") return "still shows the old text after another app changed it";
+  // Typed in both places: ask, and write over nothing meanwhile.
+  await elsewhere("more from Obsidian");
+  await box.fill("typed in Aru");
+  await page.waitForTimeout(1200);
+  if (await disk() !== "more from Obsidian") return `Aru wrote over the other app's words with "${await disk()}"`;
+  await page.screenshot({ path: `${OUT}/vault-elsewhere.png` });
+  await page.locator(".editor .link-btn", { hasText: "Keep what's here" }).click();
+  await page.waitForTimeout(300);
+  if (await disk() !== "typed in Aru") return "Keep what's here didn't save it";
+  await elsewhere("third version");
+  await box.fill("typed again");
+  await page.waitForTimeout(1200);
+  await page.locator(".editor .link-btn", { hasText: "use the other version" }).click();
+  await page.waitForTimeout(1200);
+  if (await box.inputValue() !== "third version" || await disk() !== "third version") return "use the other version kept something else";
+  return await page.locator(".editor .link-btn").count() ? "still asks which one to keep" : "";
+});
+
 // Answers `command` `ms` later than the mock does, like a slow network.
 const slow = (page, command, ms) =>
   page.evaluate(

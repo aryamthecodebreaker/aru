@@ -93,6 +93,7 @@ pub fn start(app: AppHandle) {
         let answered = Arc::new(AtomicU64::new(0));
         let mut sent = 0u64;
         let mut silent = 0u32;
+        let began = std::time::Instant::now();
         loop {
             std::thread::sleep(TICK);
             let ok = answered.load(Ordering::SeqCst) >= sent;
@@ -111,14 +112,14 @@ pub fn start(app: AppHandle) {
                 Act::Dump => {
                     // Before the dump, which can take half a minute.
                     let waiting = main_state(main_id);
-                    let began = std::time::Instant::now();
+                    let dumping = std::time::Instant::now();
                     let saved = dump();
                     crate::life::log(&format!(
                         "main thread not responding for {} s{}{}",
                         DUMP_AFTER as u64 * TICK.as_secs(),
                         waiting.map(|w| format!("; {w}")).unwrap_or_default(),
                         // Slow here means the whole PC was struggling, not just Aru.
-                        saved.map(|p| format!("; saved {p} in {:.1} s", began.elapsed().as_secs_f32())).unwrap_or_default()
+                        saved.map(|p| format!("; saved {p} in {:.1} s", dumping.elapsed().as_secs_f32())).unwrap_or_default()
                     ));
                 }
                 Act::Exit => {
@@ -127,10 +128,10 @@ pub fn start(app: AppHandle) {
                     // win32k (SetWindowLongPtr). This exit never ran, and
                     // Windows killed the frozen Aru about 85 s in instead.
                     crate::life::log(&format!(
-                        "main thread still not responding after {} s; ending so the watchdog restarts Aru",
+                        "main thread still not responding after {} s; ending so Aru can start again",
                         EXIT_AFTER as u64 * TICK.as_secs()
                     ));
-                    end_now();
+                    end_now(began.elapsed());
                 }
             }
         }
@@ -141,16 +142,40 @@ pub fn start(app: AppHandle) {
 /// handlers and DLL detach (WebView2 included), which can wait on the hung
 /// main thread; terminating skips them.
 #[cfg(windows)]
-fn end_now() -> ! {
+fn end_now(_up: Duration) -> ! {
     use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
     // SAFETY: ending our own process.
     let _ = unsafe { TerminateProcess(GetCurrentProcess(), EXIT_HUNG as u32) };
     std::process::exit(EXIT_HUNG)
 }
 
+/// Only Windows has the watchdog (life.rs), so here Aru leaves a shell behind
+/// that starts it again. Not when it hung right from the start: it would only
+/// do so again, over and over.
 #[cfg(not(windows))]
-fn end_now() -> ! {
+fn end_now(up: Duration) -> ! {
+    if worth_restarting(up) {
+        if let Ok(exe) = crate::commands::exe_path() {
+            let _ = restart_after(1, &exe).spawn();
+        }
+    }
     std::process::exit(EXIT_HUNG)
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn worth_restarting(up: Duration) -> bool {
+    up >= Duration::from_secs(180)
+}
+
+/// Starts `exe` in the background once this Aru, `secs` from now, is gone.
+#[cfg(not(windows))]
+fn restart_after(secs: u32, exe: &str) -> std::process::Command {
+    use std::process::Stdio;
+    let mut c = std::process::Command::new("/bin/sh");
+    // `$0` is the path as it is, whatever is in it.
+    c.args(["-c", &format!("sleep {secs}; exec \"$0\" --background"), exe]);
+    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    c
 }
 
 /// What the main thread is doing, from the kernel's own list: "waiting for a
@@ -282,6 +307,21 @@ mod tests {
         drop(stop);
         t.join().unwrap();
         assert_eq!(main_state(0), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn starts_again_where_there_is_no_watchdog() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("aru $(x) 'again' {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("aru");
+        std::fs::write(&exe, "#!/bin/sh\necho \"$1\" > \"$(dirname \"$0\")/started\"\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(restart_after(0, &exe.to_string_lossy()).status().unwrap().success());
+        assert_eq!(std::fs::read_to_string(dir.join("started")).unwrap(), "--background\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(worth_restarting(Duration::from_secs(3600)) && !worth_restarting(Duration::from_secs(70)), "hung from the start");
     }
 
     #[test]

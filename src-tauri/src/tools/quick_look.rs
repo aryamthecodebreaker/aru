@@ -256,11 +256,14 @@ fn image_data(path: &Path, mime: &str, max: u32, room: &Room, moving: bool, p: &
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(room.unpacked);
     reader.limits(limits);
-    let img = reader.decode().map_err(|e| match e {
+    let mut img = reader.decode().map_err(|e| match e {
         image::ImageError::Limits(_) => TOO_BIG.to_string(),
         e => format!("Couldn't read this image: {e}"),
     })?;
-    let img = img.thumbnail(max, max);
+    img = img.thumbnail(max, max);
+    if let Ok(r) = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format() {
+        img.apply_orientation(crate::system::convert::turn_of(r));
+    }
     let mut out = std::io::Cursor::new(Vec::new());
     if img.color().has_alpha() {
         img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
@@ -443,7 +446,8 @@ pub fn camera_thumbnail(path_str: &str, size: u32) -> Option<(String, u32, u32)>
     if img.width().max(img.height()) < 100 || a.abs_diff(b) * 50 > a.max(b) {
         return None;
     }
-    let img = if img.width() > size || img.height() > size { img.thumbnail(size, size) } else { img };
+    let mut img = if img.width() > size || img.height() > size { img.thumbnail(size, size) } else { img };
+    img.apply_orientation(photo.orientation().unwrap_or(image::metadata::Orientation::NoTransforms));
     let mut out = std::io::Cursor::new(Vec::new());
     img.to_rgb8().write_to(&mut out, image::ImageFormat::Jpeg).ok()?;
     Some((format!("data:image/jpeg;base64,{}", b64(&out.into_inner())), img.width(), img.height()))

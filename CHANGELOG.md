@@ -8,6 +8,10 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Coding agents: every request shows up.** When an agent asked several things at once, only one appeared and the agent kept waiting. They now come one after the other.
 - **Connecting Claude Code never replaces settings Aru can't read**, and links and private files stay as they were.
 - **Coding agents:** the card says when a command runs outside the sandbox or in another folder, Aru's window no longer opens by itself with older versions of Claude Code, and requests still arrive when Aru's port was busy at start.
+- **Aru no longer freezes and closes while a password window is waiting**, for example to unlock the keyring at sign-in.
+- **Vault: changes made in Obsidian or another app are never saved over.** If a note changed in both places, Aru asks which one to keep.
+- **A half-typed note or snippet is still there** after the notch closes.
+- **Phone photos keep the right way up** in the image converter and previews.
 
 ## [0.3.37](docs/releases/v0.3.37.md)
 

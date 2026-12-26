@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errText, type Note } from "../../lib/api";
 import { plural, relative, textMeta } from "../../lib/format";
 import { saveSetting, useAsync, useJsonSetting, useNow, useSettings } from "../../lib/hooks";
+import { createSession } from "../../lib/store";
 import { createTextSave } from "../../lib/textSave";
 import { Notice, Range, Seg, Switch } from "../../ui/controls";
 import { Led, type LedEffect } from "../../ui/Led";
@@ -137,10 +138,14 @@ export function ScratchpadPanel() {
 
 // -------------------------------------------------------------------- notes
 
+// Typed but not saved yet: the board closes when the mouse leaves it.
+const useNoteDraft = createSession("");
+const useNoteEditing = createSession<Note | null>(null);
+
 export function NotesPanel() {
   const notes = useAsync(() => api.notes(), []);
-  const [draft, setDraft] = useState("");
-  const [editing, setEditing] = useState<Note | null>(null);
+  const [draft, setDraft] = useNoteDraft();
+  const [editing, setEditing] = useNoteEditing();
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const now = useNow(60_000);
@@ -242,15 +247,19 @@ export function NotesPanel() {
 
 type Snippet = { trigger: string; text: string };
 
+const useTrigger = createSession("");
+const useSnippetText = createSession("");
+const useSnippetEditing = createSession<string | null>(null);
+
 /** Shortcut → phrase pairs. Rust's keyboard hook does the swapping (snippets.rs). */
 export function SnippetsPanel() {
   const { s, set } = useSettings();
   const [list] = useJsonSetting<Snippet[]>("snippets.items", []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [trigger, setTrigger] = useState("");
-  const [text, setText] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
+  const [trigger, setTrigger] = useTrigger();
+  const [text, setText] = useSnippetText();
+  const [editing, setEditing] = useSnippetEditing();
   const { copied, copy, error: copyError } = useCopyFeedback();
   const { undo, offerUndo, clearUndo } = useUndo();
   const on = s["snippets.on"] !== "0";
