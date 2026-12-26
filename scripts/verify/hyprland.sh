@@ -101,7 +101,7 @@ for i in 1 2; do
   # Reading its config again makes Hyprland forget what it was asked.
   hyprctl reload >/dev/null; sleep 2; shot "6-reloaded-$i"
   # (Blur doesn't show on this plain app, so ask about it.)
-  [ "$(hyprctl getprop "title:^(Aru.notch)$" no_blur)" = true ] || fail "Hyprland blurs around the notch after a reload"
+  for p in no_blur noblur; do hyprctl getprop "title:^(Aru.notch)$" $p; done | grep -qx true || fail "Hyprland blurs around the notch after a reload"
   n=$(changed "5-after-$i" "6-reloaded-$i" $below); [ "$n" -lt 200 ] || fail "the desktop changed under the pill after a reload ($n pixels)"
 done
 say "1200 800 again" 1; say "k ." 1

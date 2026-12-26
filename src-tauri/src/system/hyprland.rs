@@ -100,8 +100,12 @@ pub fn take_pointer(on: bool) -> bool {
     let known = set("no_focus", !on);
     // Look whether it was heard. If not, it's told again at the next look at
     // the pointer.
-    let heard = ask(&format!("getprop title:{NOTCH} no_focus")).unwrap_or_default();
-    if !known || heard.trim() == (if on { "true" } else { "false" }) || heard.contains("window not found") {
+    let wrong = if on { "true" } else { "false" };
+    let missed = ["no_focus", "nofocus"].iter().any(|prop| {
+        let heard = ask(&format!("getprop title:{NOTCH} {prop}")).unwrap_or_default();
+        heard.trim() == wrong || heard.contains("window not found")
+    });
+    if !known || missed {
         forget_pointer();
         return false;
     }
