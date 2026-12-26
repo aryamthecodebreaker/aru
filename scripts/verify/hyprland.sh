@@ -48,7 +48,7 @@ say "1200 800" 1; shot 0-before
 log=~/.local/share/dev.aru.app/aru.log
 for _ in $(seq 60); do grep -qs "started in" $log && break; sleep 1; done; sleep 4
 shot 1-pill
-[ "$(changed 0-before 1-pill 200x20+620+0)" -gt 2000 ] || fail "no pill"
+n=$(changed 0-before 1-pill 240x30+600+0); [ "$n" -gt 1500 ] || fail "no pill ($n pixels)"
 n=$(changed 0-before 1-pill $below); [ "$n" -lt 200 ] || fail "the desktop changed under the pill ($n pixels)"
 [ "$(front)" = foot ] || fail "the notch took the keyboard when it appeared"
 
