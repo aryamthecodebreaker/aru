@@ -20,6 +20,25 @@ pub struct App {
     pub name: String,
     /// The Start menu's id for it (an AUMID, or a known-folder path).
     pub id: String,
+    /// What else it's called: its file, or its name in English. Never shown.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
+}
+
+impl App {
+    fn new(name: String, id: String) -> Self {
+        App { name, id, also: Vec::new() }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn also(mut self, names: impl IntoIterator<Item = String>) -> Self {
+        for n in names {
+            if !n.is_empty() && !std::iter::once(&self.name).chain(&self.also).any(|had| had.eq_ignore_ascii_case(&n)) {
+                self.also.push(n);
+            }
+        }
+        self
+    }
 }
 
 /// The shortcut setting `command.hotkey`. Off, or modifiers + Space.
@@ -231,7 +250,7 @@ mod imp {
                 }
                 let Some(item) = one[0].take() else { break };
                 if let (Some(name), Some(id)) = (name_of(&item, SIGDN_NORMALDISPLAY), name_of(&item, SIGDN_PARENTRELATIVEPARSING)) {
-                    out.push(App { name, id });
+                    out.push(App::new(name, id));
                 }
                 if out.len() > 2000 {
                     break;
@@ -607,8 +626,14 @@ mod mac_apps {
         dirs
     }
 
+    /// An app under the name Finder shows for it: "Kalender" on a German Mac.
+    fn app(file: &str, path: &Path, lang: Option<&str>) -> App {
+        let name = lang.and_then(|l| crate::system::macos::name_in(path, l)).unwrap_or_else(|| file.to_string());
+        App::new(name, path.to_string_lossy().to_string()).also([file.to_string()])
+    }
+
     /// `.app` bundles in `dir`, and one folder deeper (e.g. "Microsoft Office").
-    fn bundles_in(dir: &Path, depth: u8, out: &mut Vec<App>) {
+    fn bundles_in(dir: &Path, depth: u8, lang: Option<&str>, out: &mut Vec<App>) {
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         for e in rd.flatten() {
             let p = e.path();
@@ -617,20 +642,22 @@ mod mac_apps {
                 continue;
             }
             if let Some(stem) = name.strip_suffix(".app") {
-                out.push(App { name: stem.to_string(), id: p.to_string_lossy().to_string() });
+                out.push(app(stem, &p, lang));
             } else if depth > 0 && p.is_dir() {
-                bundles_in(&p, depth - 1, out);
+                bundles_in(&p, depth - 1, lang, out);
             }
         }
     }
 
     pub fn list_apps() -> Vec<App> {
         let mut out = Vec::new();
+        // Files are named in English.
+        let lang = crate::system::macos::language().filter(|l| !l.starts_with("en"));
         for d in app_dirs() {
-            bundles_in(&d, 1, &mut out);
+            bundles_in(&d, 1, lang.as_deref(), &mut out);
         }
         // Finder lives among the system's own helpers.
-        out.push(App { name: "Finder".into(), id: "/System/Library/CoreServices/Finder.app".into() });
+        out.push(app("Finder", Path::new("/System/Library/CoreServices/Finder.app"), lang.as_deref()));
         out
     }
 
@@ -653,7 +680,7 @@ mod linux_apps {
     use crate::system::linux;
 
     pub fn list_apps() -> Vec<App> {
-        linux::desktop_entries().into_iter().map(|e| App { name: e.name, id: e.path.to_string_lossy().to_string() }).collect()
+        linux::desktop_entries().into_iter().map(|e| App::new(e.name, e.path.to_string_lossy().to_string()).also(e.also)).collect()
     }
 
     pub fn icon_png(id: &str, px: i32) -> Option<Vec<u8>> {
@@ -781,7 +808,7 @@ mod tests {
 
     #[test]
     fn app_list_is_tidy() {
-        let a = |n: &str, id: &str| App { name: n.into(), id: id.into() };
+        let a = |n: &str, id: &str| App::new(n.into(), id.into());
         let got = tidy(vec![
             a("spotify", "SpotifyAB.Spotify!Spotify"),
             a("Uninstall Foo", "foo-uninstall"),

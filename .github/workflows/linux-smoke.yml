@@ -29,6 +29,7 @@ on:
       - src-tauri/src/judge.rs
       - scripts/verify/*.py
       - scripts/verify/desktops.sh
+      - scripts/verify/sound.sh
       - src-tauri/src/launcher.rs
       - src-tauri/src/lib.rs
       - src-tauri/src/main.rs
@@ -50,7 +51,7 @@ jobs:
       - name: Install build and desktop packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev \
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-alsa gstreamer1.0-pulseaudio ibus-gtk3 fcitx5-frontend-gtk3 \
             xvfb openbox xcompmgr xdotool x11-utils imagemagick xclip dbus-x11 gnome-keyring pulseaudio pulseaudio-utils weston xwayland file sqlite3
 
       - uses: actions/setup-node@v7
@@ -82,6 +83,13 @@ jobs:
           file $b/appimage/*.AppImage
           cp $b/appimage/*.AppImage /tmp/Aru.AppImage
           chmod +x /tmp/Aru.AppImage
+          # Typing Hindi, Japanese, Chinese... goes through these.
+          (cd /tmp && ./Aru.AppImage --appimage-extract >/dev/null)
+          for m in ibus fcitx5; do
+            grep -q "im-$m.so" /tmp/squashfs-root/usr/lib/gtk-3.0/3.0.0/immodules.cache && [ -e /tmp/squashfs-root/usr/lib/im-$m.so ] || { echo "::error::the AppImage can't type through $m"; exit 1; }
+          done
+          ls /tmp/squashfs-root/usr/lib/gstreamer-1.0 | wc -l
+          rm -rf /tmp/squashfs-root
 
       - uses: actions/upload-artifact@v7
         with:
@@ -210,6 +218,10 @@ jobs:
           pkill -f Aru.AppImage || true
           pkill -x aru || true
 
+      - name: The timer can be heard
+        if: success() || failure()
+        run: scripts/verify/sound.sh /tmp/Aru.AppImage
+
       - name: Start on Wayland (XWayland)
         if: success() || failure()
         run: |
@@ -272,7 +284,7 @@ jobs:
             install: xbps-install -Syu xbps && xbps-install -Syu && xbps-install -y bash xorg-server-xvfb dbus xdotool ImageMagick feh xterm bspwm i3 openbox xfwm4 picom mesa-dri libglvnd dejavu-fonts-ttf procps-ng util-linux
           - name: Arch
             image: archlinux:latest
-            install: pacman -Syu --noconfirm xorg-server-xvfb dbus xdotool imagemagick feh xterm bspwm i3-wm openbox xfwm4 picom mesa ttf-dejavu procps-ng
+            install: pacman -Syu --noconfirm xorg-server-xvfb dbus xdotool imagemagick feh xterm bspwm i3-wm openbox xfwm4 picom mesa ttf-dejavu procps-ng pulseaudio sqlite
           - name: Fedora
             image: fedora:latest
             install: dnf install -y xorg-x11-server-Xvfb dbus-daemon xdotool ImageMagick feh xterm bspwm i3 openbox xfwm4 picom mesa-dri-drivers mesa-libEGL mesa-libGL libglvnd-gles dejavu-sans-fonts procps-ng util-linux
@@ -300,5 +312,7 @@ jobs:
         run: |
           chmod +x /tmp/aru/Aru.AppImage
           status=0; scripts/verify/desktops.sh /tmp/aru/Aru.AppImage ${{ matrix.only }} || status=1
+          # The sound parts the AppImage brings, next to this system's newer ones.
+          if command -v pulseaudio >/dev/null; then scripts/verify/sound.sh /tmp/aru/Aru.AppImage || status=1; fi
           if [ $status = 1 ]; then for f in /tmp/aru-desktops/*-[1235]-*.png; do echo "=====BEGIN $(basename "$f" .png)"; base64 -w0 "$f"; echo; echo "=====END"; done; fi
           exit $status

@@ -55,6 +55,67 @@ pub fn frontmost() -> Option<String> {
     })
 }
 
+/// The language people see their Mac in, such as "de-DE".
+pub fn language() -> Option<String> {
+    autoreleasepool(|_| objc2_foundation::NSLocale::preferredLanguages().iter().next().map(|l| l.to_string()))
+}
+
+/// The ways Apple writes a language, best first: "pt-BR" is "pt_BR" in the
+/// system's own apps, and Chinese goes by country or by script.
+fn spellings(lang: &str) -> Vec<String> {
+    let parts: Vec<&str> = lang.split('-').collect();
+    let base = parts[0];
+    let mut all = vec![lang.replace('-', "_"), lang.to_string()];
+    match (base, parts.get(1).copied()) {
+        ("zh", Some("Hant")) => {
+            all.extend(parts.get(2).map(|c| format!("zh_{c}")));
+            all.extend(["zh_TW".into(), "zh-Hant".into()]);
+        }
+        ("zh", _) => all.extend(["zh_CN".into(), "zh-Hans".into()]),
+        ("nb", _) => all.push("no".into()),
+        _ => {}
+    }
+    all.push(base.to_string());
+    all
+}
+
+/// An app's name in a language, as Finder shows it. None: it has none.
+pub fn name_in(app: &std::path::Path, lang: &str) -> Option<String> {
+    use objc2_foundation::NSString;
+    let resources = app.join("Contents/Resources");
+    let spellings = spellings(lang);
+    autoreleasepool(|_| {
+        // SAFETY: Foundation's own reader of property lists, asked only for
+        // values that are checked to be there and to be what is expected.
+        let read = |p: &std::path::Path| -> *mut AnyObject {
+            let path = NSString::from_str(&p.to_string_lossy());
+            unsafe { objc2::msg_send![objc2::class!(NSDictionary), dictionaryWithContentsOfFile: &*path] }
+        };
+        let get = |from: *mut AnyObject, key: &str| -> *mut AnyObject {
+            let is_dict = !from.is_null() && unsafe { objc2::msg_send![from, isKindOfClass: objc2::class!(NSDictionary)] };
+            if !is_dict {
+                return std::ptr::null_mut();
+            }
+            let key = NSString::from_str(key);
+            unsafe { objc2::msg_send![from, objectForKey: &*key] }
+        };
+        let name = |of: *mut AnyObject| {
+            ["CFBundleDisplayName", "CFBundleName"].iter().find_map(|k| {
+                let v = unsafe { get(of, k).as_ref() }?.downcast_ref::<NSString>()?.to_string();
+                // Some names say where they may be broken at the end of a line.
+                Some(v.replace('\u{ad}', "")).filter(|n| !n.trim().is_empty())
+            })
+        };
+        // The system's apps keep every language in one file, others a folder for each.
+        let table = resources.join("InfoPlist.loctable");
+        if table.exists() {
+            let all = read(&table);
+            return spellings.iter().find_map(|l| name(get(all, l)));
+        }
+        spellings.iter().map(|l| resources.join(format!("{l}.lproj/InfoPlist.strings"))).find(|p| p.exists()).and_then(|p| name(read(&p)))
+    })
+}
+
 /// AppKit keeps windows below the menu bar ("constrains" their frame). The
 /// notch lives in the menu bar, so the window class Tauri made it with gets
 /// its own `constrainFrameRect:toScreen:` that leaves the frame alone for
@@ -312,16 +373,20 @@ pub fn leave_full_screen(w: &tauri::WebviewWindow) {
 pub fn keep_running_on_quit(app: &tauri::AppHandle) {
     use objc2::ffi;
     use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
 
     static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
-    static POWERING_OFF: AtomicBool = AtomicBool::new(false);
+    // When macOS last said so. Someone can still cancel a log out, and Cmd+Q
+    // goes back to hiding the window then.
+    static POWERING_OFF: Mutex<Option<Instant>> = Mutex::new(None);
+    const LOG_OUT_TAKES: Duration = Duration::from_secs(120);
     const TERMINATE_CANCEL: usize = 0;
     const TERMINATE_NOW: usize = 1;
 
     type ShouldTerminate = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize;
     unsafe extern "C-unwind" fn should_terminate(_this: *mut AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> usize {
-        if POWERING_OFF.load(Ordering::SeqCst) {
+        if POWERING_OFF.lock().is_ok_and(|at| at.is_some_and(|t| t.elapsed() < LOG_OUT_TAKES)) {
             crate::life::log("macOS is logging out or shutting down; quitting");
             return TERMINATE_NOW;
         }
@@ -352,10 +417,28 @@ pub fn keep_running_on_quit(app: &tauri::AppHandle) {
         let center: *mut AnyObject = objc2::msg_send![&*NSWorkspace::sharedWorkspace(), notificationCenter];
         let name = objc2_foundation::NSString::from_str("NSWorkspaceWillPowerOffNotification");
         let block = block2::RcBlock::new(|_note: *mut AnyObject| {
-            POWERING_OFF.store(true, Ordering::SeqCst);
+            if let Ok(mut at) = POWERING_OFF.lock() {
+                *at = Some(Instant::now());
+            }
         });
         let nil: *mut AnyObject = std::ptr::null_mut();
         let observer: *mut AnyObject = objc2::msg_send![center, addObserverForName: &*name, object: nil, queue: nil, usingBlock: &*block];
         let _ = observer; // kept by the centre for the life of the app
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn apps_have_names_in_other_languages() {
+        let calendar = Path::new("/System/Applications/Calendar.app");
+        assert_eq!(name_in(calendar, "de-DE").as_deref(), Some("Kalender"));
+        assert_eq!(name_in(Path::new("/System/Applications/System Settings.app"), "de").as_deref(), Some("Systemeinstellungen"));
+        assert!(name_in(calendar, "zh-Hans-CN").is_some_and(|n| !n.is_ascii()));
+        assert_eq!(name_in(calendar, "xx"), None);
+        assert_eq!(name_in(Path::new("/nope.app"), "de"), None);
     }
 }

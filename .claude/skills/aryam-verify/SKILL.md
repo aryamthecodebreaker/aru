@@ -41,6 +41,7 @@ delete, skip or loosen a check to save time; choose which ones run when.
 | Claude Code asking, Judge, sessions in the list | a `check_...` in `scripts/verify/claude.py` |
 | The real window: opening, clicks, waking, memory | `scripts/verify/app.py` |
 | The notch on other Linux window managers, and what a release AppImage does there | `scripts/verify/desktops.sh Aru.AppImage` |
+| Whether a release AppImage can be heard (timer chime, focus sounds) | `scripts/verify/sound.sh Aru.AppImage` |
 | Installed Aru on Windows | `scripts/verify/installed.ps1` |
 
 Prove a new check can fail: break the code on purpose, see FAIL, put it back.

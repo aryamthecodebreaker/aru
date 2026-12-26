@@ -406,7 +406,13 @@ pub fn all_windows() -> Result<Vec<HopWin>, String> {
         return Err(need_access());
     }
     let mut out = Vec::new();
-    for pid in regular_apps_front_to_back() {
+    // Then the apps with every window in the Dock.
+    let mut pids = regular_apps_front_to_back();
+    let me = std::process::id();
+    let rest = crate::system::macos::regular_app_pids().into_iter().filter(|p| *p != me && !pids.contains(&(*p as i32)));
+    let rest: Vec<i32> = rest.map(|p| p as i32).collect();
+    pids.extend(rest);
+    for pid in pids {
         let app = app_name(pid);
         for (i, w) in windows_of(pid).iter().enumerate() {
             let title = attr(w.0, "AXTitle").and_then(|t| unsafe { to_string(t.0) }).unwrap_or_default();

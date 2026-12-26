@@ -188,8 +188,17 @@ fn prop_u32(conn: &RustConnection, win: Window, name: &str) -> Option<u32> {
 pub fn active_pid() -> Option<u32> {
     with_x(|conn, root| {
         let win = prop_u32(conn, root, "_NET_ACTIVE_WINDOW").filter(|w| *w != 0)?;
-        prop_u32(conn, win, "_NET_WM_PID").filter(|p| *p != 0)
+        window_pid(conn, win)
     })
+}
+
+/// The pid of the program behind a window. The X server knows it best: an app
+/// in a sandbox (Flatpak) writes down the number it has in there, "2" or so.
+fn window_pid(conn: &RustConnection, win: Window) -> Option<u32> {
+    use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
+    let spec = ClientIdSpec { client: win, mask: ClientIdMask::LOCAL_CLIENT_PID };
+    let known = conn.res_query_client_ids(&[spec]).ok().and_then(|c| c.reply().ok()).and_then(|r| r.ids.first()?.value.first().copied());
+    known.or_else(|| prop_u32(conn, win, "_NET_WM_PID")).filter(|p| *p != 0)
 }
 
 /// The focused X11 window, or 0 when it's one of Aru's own (or none).
@@ -211,7 +220,7 @@ pub fn windows() -> Vec<(u32, u32, String)> {
         let mut ids: Vec<u32> = list.value32()?.collect();
         ids.reverse();
         let title = |w: u32| read(w, "_NET_WM_NAME", 256).map(|r| String::from_utf8_lossy(&r.value).into_owned()).unwrap_or_default();
-        Some(ids.into_iter().map(|w| (w, prop_u32(conn, w, "_NET_WM_PID").unwrap_or(0), title(w))).collect())
+        Some(ids.into_iter().map(|w| (w, window_pid(conn, w).unwrap_or(0), title(w))).collect())
     })
     .unwrap_or_default()
 }
@@ -399,8 +408,11 @@ pub fn app_window_above(win: u32) -> bool {
 }
 
 /// Is the window in front full screen, on the screen at (x, y, width, height)?
-/// Only X11 windows can be seen on Wayland.
+/// On Wayland that's X11 windows, and all of them where the desktop tells.
 pub fn fullscreen_on(screen: (i32, i32, i32, i32)) -> bool {
+    if wayland_session() && super::wayland::fullscreen_on((screen.0, screen.1)) {
+        return true;
+    }
     with_x(|conn, root| {
         let win = prop_u32(conn, root, "_NET_ACTIVE_WINDOW").filter(|w| *w != 0)?;
         if prop_u32(conn, win, "_NET_WM_PID") == Some(std::process::id()) {
@@ -423,10 +435,27 @@ pub fn fullscreen_on(screen: (i32, i32, i32, i32)) -> bool {
 pub fn frontmost() -> Option<String> {
     if let Some(pid) = active_pid() {
         if let Some(n) = process_name(pid) {
-            return Some(n);
+            return Some(if runs_others(&n) { active_class().unwrap_or(n) } else { n });
         }
     }
-    None
+    if wayland_session() { super::wayland::front_app() } else { None }
+}
+
+/// Programs that run other apps, whose own name says nothing: "python3.12",
+/// "java", "electron39", "wine64-preloader".
+fn runs_others(program: &str) -> bool {
+    let name = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    matches!(name, "python" | "java" | "electron" | "node" | "gjs-console" | "perl" | "ruby" | "mono" | "mono-sgen") || name.starts_with("wine")
+}
+
+/// The app the focused window says it belongs to (the second half of its WM_CLASS).
+fn active_class() -> Option<String> {
+    with_x(|conn, root| {
+        let win = prop_u32(conn, root, "_NET_ACTIVE_WINDOW").filter(|w| *w != 0)?;
+        let r = conn.get_property(false, win, AtomEnum::WM_CLASS, AtomEnum::ANY, 0, 64).ok()?.reply().ok()?;
+        let text = String::from_utf8_lossy(&r.value).into_owned();
+        text.split('\0').nth(1).filter(|c| !c.is_empty()).map(str::to_string)
+    })
 }
 
 /// Linux adds " (deleted)" to a running program's path once an update has
@@ -444,7 +473,7 @@ pub fn process_name(pid: u32) -> Option<String> {
 }
 
 /// Seconds since the last key press or mouse move. X11 screen saver
-/// extension first, then GNOME's idle monitor (works on Wayland too).
+/// extension; on Wayland, what the desktop tells, or GNOME's idle monitor.
 pub fn idle_secs() -> u64 {
     if !wayland_session() {
         let ms = with_x(|conn, root| {
@@ -454,6 +483,8 @@ pub fn idle_secs() -> u64 {
         if let Some(ms) = ms {
             return ms as u64 / 1000;
         }
+    } else if let Some(secs) = super::wayland::idle_secs() {
+        return secs;
     }
     run(
         "gdbus",
@@ -486,7 +517,7 @@ pub fn windowed_pids() -> std::collections::HashSet<u32> {
         let list = atom(conn, "_NET_CLIENT_LIST")?;
         let r = conn.get_property(false, root, list, AtomEnum::WINDOW, 0, 4096).ok()?.reply().ok()?;
         let wins: Vec<u32> = r.value32()?.collect();
-        Some(wins.into_iter().filter_map(|w| prop_u32(conn, w, "_NET_WM_PID")).collect())
+        Some(wins.into_iter().filter_map(|w| window_pid(conn, w)).collect())
     })
     .unwrap_or_default()
 }
@@ -533,6 +564,17 @@ pub struct DesktopEntry {
     pub name: String,
     pub icon: Option<String>,
     pub exec: Option<String>,
+    /// Other names people know it by: in English, and its program's.
+    pub also: Vec<String>,
+}
+
+/// "Files" is also "Nautilus": from `org.gnome.Nautilus.desktop`, or from the
+/// program it runs. Not from what only starts another program.
+fn known_as(path: &Path, exec: Option<&str>) -> Vec<String> {
+    const STARTERS: &[&str] = &["env", "sh", "bash", "flatpak", "snap", "gtk-launch", "gapplication", "xdg-open", "pkexec", "steam", "wine"];
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let program = exec.and_then(|e| e.split_whitespace().next()).and_then(|p| p.trim_matches('"').rsplit('/').next()).filter(|p| !STARTERS.contains(p) && !runs_others(p));
+    [stem.rsplit('.').next().map(str::to_string), program.map(str::to_string)].into_iter().flatten().collect()
 }
 
 /// The `[Desktop Entry]` group of a .desktop file, for apps meant to show
@@ -615,7 +657,8 @@ pub fn desktop_entries() -> Vec<DesktopEntry> {
             }
             let Ok(text) = std::fs::read_to_string(p) else { continue };
             if let Some((name, icon, exec)) = parse_desktop(&text, locale.as_deref()) {
-                out.push(DesktopEntry { path: p.to_path_buf(), name, icon, exec });
+                let also = parse_desktop(&text, None).map(|(plain, ..)| plain).into_iter().chain(known_as(p, exec.as_deref())).collect();
+                out.push(DesktopEntry { path: p.to_path_buf(), name, icon, exec, also });
             }
         }
     }
@@ -736,6 +779,12 @@ mod tests {
     }
 
     #[test]
+    fn programs_that_run_other_apps() {
+        assert!(["python3.12", "java", "electron39", "wine64-preloader"].iter().all(|p| runs_others(p)));
+        assert!(!["firefox", "code", "nodepad", "gnome-terminal-server"].iter().any(|p| runs_others(p)));
+    }
+
+    #[test]
     fn pages_can_only_open_links() {
         assert!(opens("https://tryaru.app") && opens("mailto:a@example.com"));
         assert!(!opens("file:///etc/passwd") && !opens("/usr/bin/true") && !opens("-h"));
@@ -758,6 +807,12 @@ mod tests {
         assert_eq!(parse_desktop(t, Some("de")).unwrap().0, "Dateien");
         assert_eq!(parse_desktop("[Desktop Entry]\nType=Application\nName=X\nNoDisplay=true\n", None), None);
         assert_eq!(parse_desktop("[Desktop Entry]\nType=Link\nName=X\n", None), None);
+    }
+
+    #[test]
+    fn apps_are_known_by_their_program_too() {
+        assert_eq!(known_as(Path::new("/usr/share/applications/org.gnome.Nautilus.desktop"), Some("nautilus --new-window %U")), ["Nautilus", "nautilus"]);
+        assert_eq!(known_as(Path::new("/x/com.spotify.Client.desktop"), Some("/usr/bin/flatpak run com.spotify.Client")), ["Client"]);
     }
 
     #[test]

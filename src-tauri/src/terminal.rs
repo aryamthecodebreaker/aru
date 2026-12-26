@@ -11,6 +11,8 @@
 //!   to show the tab with the agent's tty.
 //! - Linux: X11 windows only. Wayland doesn't let one app raise another.
 //!
+//! An agent in tmux is shown in the terminal attached to its session.
+//!
 //! Nothing here reads what is on the terminal, or types into it.
 
 use std::path::Path;
@@ -191,8 +193,55 @@ pub fn show_codex(host: Host, project: &str, cwd: &str, session_started: i64) ->
 
 /// Bring the agent's window forward. Says why when it can't.
 pub fn show(host: Host, project: &str) -> Result<(), String> {
-    let chain = chain(host).ok_or(ENDED)?;
-    os::show(&chain, project)
+    let own = chain(host).ok_or(ENDED)?;
+    // Inside tmux the window belongs to whoever is attached to the session.
+    #[cfg(unix)]
+    if let Some(client) = tmux::client(&own).and_then(running).and_then(chain) {
+        return os::show(&client, project);
+    }
+    os::show(&own, project)
+}
+
+#[cfg(unix)]
+mod tmux {
+    use super::{processes, Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+
+    /// The `tmux` in a terminal that shows this agent's session (the one used
+    /// last, if several do), turned to the agent's pane. None outside tmux, or
+    /// when nobody is attached.
+    pub fn client(chain: &[u32]) -> Option<u32> {
+        let mut sys = processes();
+        let server = chain.iter().map(|p| Pid::from_u32(*p)).find(|p| sys.process(*p).is_some_and(|p| p.name().to_string_lossy().starts_with("tmux")))?;
+        let agent = Pid::from_u32(chain[0]);
+        let more = ProcessRefreshKind::nothing().with_exe(UpdateKind::Always).with_environ(UpdateKind::Always);
+        sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[server, agent]), true, more);
+        let env: Vec<String> = sys.process(agent)?.environ().iter().map(|v| v.to_string_lossy().into_owned()).collect();
+        let (socket, pane) = place(&env)?;
+        // The same program as the server: it may not be on Aru's PATH.
+        let program = sys.process(server)?.exe()?;
+        let ask = |args: &[&str]| {
+            #[cfg(target_os = "linux")]
+            let mut cmd = crate::system::linux::command(program);
+            #[cfg(not(target_os = "linux"))]
+            let mut cmd = std::process::Command::new(program);
+            let out = cmd.args(["-S", socket]).args(args).output().ok()?;
+            out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+        };
+        let last = last_used(&ask(&["list-clients", "-t", pane, "-F", "#{client_activity} #{client_pid}"])?)?;
+        let _ = ask(&["select-window", "-t", pane]);
+        let _ = ask(&["select-pane", "-t", pane]);
+        Some(last)
+    }
+
+    /// The server's socket and the pane, from what tmux tells its programs.
+    pub(super) fn place(env: &[String]) -> Option<(&str, &str)> {
+        let get = |k: &str| env.iter().find_map(|v| v.strip_prefix(k)?.strip_prefix('=')).filter(|v| !v.is_empty());
+        Some((get("TMUX")?.split(',').next()?, get("TMUX_PANE")?))
+    }
+
+    pub(super) fn last_used(clients: &str) -> Option<u32> {
+        clients.lines().filter_map(|l| l.split_once(' ').and_then(|(at, pid)| Some((at.parse::<u64>().ok()?, pid.trim().parse().ok()?)))).max().map(|(_, pid)| pid)
+    }
 }
 
 #[cfg(windows)]
@@ -461,6 +510,16 @@ mod tests {
         assert_eq!(climb(1300, list), [1300, 1200, 610, 500]);
         assert_eq!(climb(9, list), [9]);
         assert_eq!(climb(7, "7 8\n8 7\n"), [7, 8]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_the_terminal_around_tmux() {
+        let env = ["HOME=/home/a", "TMUX=/tmp/tmux-1000/default,1234,0", "TMUX_PANE=%3"].map(str::to_string);
+        assert_eq!(tmux::place(&env), Some(("/tmp/tmux-1000/default", "%3")));
+        assert_eq!(tmux::place(&env[..1]), None);
+        assert_eq!(tmux::last_used("1766700000 41\n1766700050 42\n"), Some(42));
+        assert_eq!(tmux::last_used(""), None);
     }
 
     #[test]

@@ -73,7 +73,7 @@ pub fn find(paths: &[String]) -> Result<Report, String> {
 }
 
 /// Parse `lsof -F pcn` output into holders.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_lsof(out: &str) -> Vec<Holder> {
     let mut v: Vec<Holder> = Vec::new();
     for line in out.lines() {
@@ -205,16 +205,59 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+/// Linux keeps the list itself, so this works without lsof, which many
+/// systems don't come with.
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::Holder;
+    use std::path::{Path, PathBuf};
+
+    pub fn holders(given: &[String], _files: &[String]) -> Result<Vec<Holder>, String> {
+        let wanted: Vec<PathBuf> = given.iter().map(|g| std::fs::canonicalize(g).unwrap_or_else(|_| g.into())).collect();
+        let proc = std::fs::read_dir("/proc").map_err(|e| e.to_string())?;
+        Ok(proc.flatten().filter_map(|e| holder(e.file_name().to_str()?.parse().ok()?, &e.path(), &wanted)).collect())
+    }
+
+    /// Other people's programs can't be looked into, and are left out.
+    fn holder(pid: u32, proc: &Path, wanted: &[PathBuf]) -> Option<Holder> {
+        let mut files: Vec<String> = Vec::new();
+        let mut see = |p: &Path| {
+            // A folder is in use when anything inside it is.
+            if files.len() < 20 && wanted.iter().any(|w| p.starts_with(w)) {
+                let p = p.to_string_lossy().into_owned();
+                if !files.contains(&p) {
+                    files.push(p);
+                }
+            }
+        };
+        for link in std::fs::read_dir(proc.join("fd")).ok()?.flatten().map(|f| f.path()).chain([proc.join("cwd"), proc.join("exe")]) {
+            if let Ok(p) = std::fs::read_link(link) {
+                see(&p);
+            }
+        }
+        // Files read straight from memory, such as libraries.
+        for line in std::fs::read_to_string(proc.join("maps")).unwrap_or_default().lines() {
+            if let Some(i) = line.find('/') {
+                see(Path::new(&line[i..]));
+            }
+        }
+        if files.is_empty() {
+            return None;
+        }
+        let name = crate::system::linux::process_name(pid)?;
+        let can_end = pid > 1 && !crate::system::procs::is_critical(&name);
+        let exe = std::fs::read_link(proc.join("exe")).ok().map(|e| e.to_string_lossy().into_owned());
+        Some(Holder { pid, name, exe, files, can_end })
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod imp {
     use super::{parse_lsof, Holder};
     use std::path::Path;
 
     pub fn holders(given: &[String], files: &[String]) -> Result<Vec<Holder>, String> {
         let lsof = if Path::new("/usr/sbin/lsof").exists() { "/usr/sbin/lsof" } else { "lsof" };
-        #[cfg(target_os = "linux")]
-        let mut cmd = crate::system::linux::command(lsof);
-        #[cfg(not(target_os = "linux"))]
         let mut cmd = std::process::Command::new(lsof);
         cmd.arg("-w").arg("-F").arg("pcn");
         // Folders: +D walks them (and catches processes whose working
@@ -345,7 +388,7 @@ mod tests {
         assert!(r.holders.iter().any(|h| h.pid == child.id()), "{:?}", r.holders);
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn sees_another_process_holding_a_file() {
         let f = std::env::temp_dir().join(format!("aru-locked-{}.txt", std::process::id()));

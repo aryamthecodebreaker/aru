@@ -13,7 +13,7 @@ Checks:
 npx tsc -b; npx vitest run; cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-Build an installer: `npm run tauri build` (NSIS on Windows). On a Mac: `npm run tauri build -- --target universal-apple-darwin --bundles app,dmg` (needs `rustup target add aarch64-apple-darwin x86_64-apple-darwin`). On Linux: `npm run tauri build -- --bundles appimage,deb`.
+Build an installer: `npm run tauri build` (NSIS on Windows). On a Mac: `npm run tauri build -- --target universal-apple-darwin --bundles app,dmg` (needs `rustup target add aarch64-apple-darwin x86_64-apple-darwin`). On Linux: `npm run tauri build -- --bundles appimage,deb`. The AppImage carries its own sound and typing plugins, so build it on Ubuntu 22.04 with `gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-alsa gstreamer1.0-pulseaudio ibus-gtk3 fcitx5-frontend-gtk3` installed too.
 
 **No Windows PC or Rust?** `npm run demo` runs the real interface in your browser against made-up data (`dev/demo/mock.ts`). Open `/dev/demo/?w=notch` for the notch. It's the fastest way to work on panels and styles. See [CONTRIBUTING.md](../CONTRIBUTING.md).
 

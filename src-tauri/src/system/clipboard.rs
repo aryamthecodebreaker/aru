@@ -281,8 +281,10 @@ pub mod mac {
     }
 }
 
-/// Linux (X11, and Wayland through XWayland's clipboard bridge). There's
-/// no change counter, so `sequence` is a hash of what's on the clipboard.
+/// Linux: X11, or Wayland itself where the desktop lets apps follow the
+/// clipboard (KDE, Sway, Hyprland...). GNOME doesn't, but keeps XWayland's
+/// clipboard up to date. There's no change counter, so `sequence` is a hash of
+/// what's on the clipboard.
 /// KeePassXC, KDE Wallet and other password managers mark copies with
 /// `x-kde-passwordManagerHint`; those stay out of history.
 #[cfg(target_os = "linux")]
@@ -309,8 +311,22 @@ pub mod linux {
         h.finish() as u32
     }
 
+    /// The formats of what's on the clipboard, from the same side as the text.
+    fn formats() -> Option<Vec<String>> {
+        use wl_clipboard_rs::paste::{get_mime_types, ClipboardType, Error, Seat};
+        if crate::system::linux::wayland_session() {
+            match get_mime_types(ClipboardType::Regular, Seat::Unspecified) {
+                Ok(types) => return Some(types.into_iter().collect()),
+                Err(Error::ClipboardEmpty | Error::NoSeats) => return None,
+                Err(_) => {} // no such protocol here: XWayland has it
+            }
+        }
+        crate::system::linux::clipboard_targets()
+    }
+
     pub fn read_text() -> Option<String> {
-        let targets = crate::system::linux::clipboard_targets().unwrap_or_default();
+        // Not knowing the formats is not knowing whether it's a password.
+        let targets = formats()?;
         if super::is_private(targets.iter().any(|t| PRIVATE_TARGETS.contains(&t.as_str())), None) {
             return None;
         }

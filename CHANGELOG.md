@@ -4,6 +4,15 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+## [0.3.35](docs/releases/v0.3.35.md)
+
+- **Linux: Aru can be heard.** The AppImage's timer chime and focus sounds were silent, and Quick look couldn't play songs or videos.
+- **Linux: type Hindi, Japanese, Chinese** and other languages through IBus or Fcitx in the AppImage.
+- **Linux: clipboard history, idle time and quiet updates work on KDE, Sway and other Wayland desktops**, and the notch leaves full-screen videos on Sway alone.
+- **Linux:** screen time names Flatpak, Wine and Python apps right, and the command bar finds apps by their program's name.
+- **Mac: the command bar knows apps by their name in your language**, Window hopper lists apps whose windows are all in the Dock, and Command-Q keeps the notch after a cancelled log out.
+- **Show terminal finds agents inside tmux** on Linux and Mac.
+
 ## [0.3.34](docs/releases/v0.3.34.md)
 
 - **Mac: Lock Mac locks at once**, Aru's window keeps the keyboard, and closing it in full screen no longer spoils its size.

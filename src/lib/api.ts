@@ -303,7 +303,8 @@ export const agentLabel = (a: Pick<Agent, "title" | "project">): string => a.tit
 export type Alert = { kind: string; title: string; body: string; art: string | null; /** The app a Windows notification came from. */ from?: string | null; /** What it is about: a newer one about the same thing takes its place. */ about?: string | null };
 export type HitRect = { x: number; y: number; w: number; h: number };
 /** An app from the Start menu, for the command bar. */
-export type LauncherApp = { name: string; id: string };
+/** `also`: other names it's found by, such as its name in English. */
+export type LauncherApp = { name: string; id: string; also?: string[] };
 /** A Google Chrome profile, read from Chrome's own files on this computer. */
 export type ChromeProfile = { dir: string; name: string; email: string | null; color: string | null; picture: string | null };
 /** The command bar shortcut setting ("auto", "off" or a chord) and the chord registered now. */

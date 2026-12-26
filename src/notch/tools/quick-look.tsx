@@ -133,9 +133,13 @@ export function PreviewView({ p, open }: { p: Preview; open?: (path: string) => 
   const [source, setSource] = useState(false);
   const blobMime = p.kind === "pdf" || p.kind === "video" || p.kind === "audio" ? p.mime : "";
   const blob = useBlobUrl(blobMime ? p.data : null, blobMime);
+  // Not every computer can play every format (MP4 on Linux, for one).
+  const [silent, setSilent] = useState<string | null>(null);
+  const cantPlay = () => setSilent(blob);
   useEffect(() => setSource(false), [p.path]);
 
   if (p.note) return <Notice info>{p.note}</Notice>;
+  if (blob && silent === blob) return <Notice info>Aru can't play this one here. Open it to play it in its own app.</Notice>;
   let body: React.ReactNode = null;
   switch (p.kind) {
     case "image":
@@ -148,10 +152,10 @@ export function PreviewView({ p, open }: { p: Preview; open?: (path: string) => 
       body = blob && <iframe className="ql-frame" src={blob} title={p.name} />;
       break;
     case "video":
-      body = blob && <video className="ql-img" src={blob} controls />;
+      body = blob && <video className="ql-img" src={blob} controls onError={cantPlay} />;
       break;
     case "audio":
-      body = blob && <audio src={blob} controls className="ql-audio" />;
+      body = blob && <audio src={blob} controls className="ql-audio" onError={cantPlay} />;
       break;
     case "font":
       body = <FontSample p={p} />;
