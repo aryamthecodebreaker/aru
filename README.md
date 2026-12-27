@@ -86,6 +86,28 @@ Prefer a file? Get the `.exe`, `.dmg`, `.deb` or `.AppImage` from [Releases](../
 
 Aru has no account, no server and no telemetry. Remote images in email stay blocked until you ask, so senders can't tell when you read them. Connected features talk straight to their own providers: your mail provider and calendar link, Google if you sign in with it, Open-Meteo and Photon for weather and city search, Frankfurter for currency rates, the news sites you add yourself if you turn News on, LRCLIB for song lyrics if you turn them on, and GitHub for updates. Clipboard history and screen time can each be paused for 15 minutes or switched off. The [privacy policy](PRIVACY.md) lists what each feature sends, when, and how to turn it off.
 
+## Roadmap
+
+<!-- The same list is on tryaru.app/roadmap/: change both. -->
+
+What's coming to Aru. No dates, and plans can change.
+
+**Now**
+- **Easier Google sign-in.** Fewer steps to connect Gmail.
+- **Answer Antigravity from the notch.** Allow or Deny, if Antigravity lets Aru do it.
+- **More Mac and Linux fixes.**
+
+**Next**
+- **Faster mail.** In iCloud, Yahoo and other app password accounts, emails with big attachments open quickly.
+- **Faster Money setup.** The first sync takes minutes, not hours.
+
+**Ideas, not started** ([want to build one?](https://github.com/aryamthecodebreaker/aru/issues?q=is%3Aopen+label%3A%22good+first+issue%22%2C%22help+wanted%22))
+- **More tools on Mac.** [Snippets](https://github.com/aryamthecodebreaker/aru/issues/115), [pin a window on top](https://github.com/aryamthecodebreaker/aru/issues/114), [monitor brightness](https://github.com/aryamthecodebreaker/aru/issues/113).
+- **Birthdays.** [Events that repeat every year](https://github.com/aryamthecodebreaker/aru/issues/100).
+- **Your own Pomodoro.** [Pick the focus and break lengths](https://github.com/aryamthecodebreaker/aru/issues/106).
+
+Missing something? [Ask for it](https://github.com/aryamthecodebreaker/aru/issues).
+
 ## Contribute
 
 Aru is Rust and React on [Tauri](https://tauri.app). You don't need Windows or Rust to work on the interface: `npm install`, then `npm run demo` runs it in your browser with made-up data.
