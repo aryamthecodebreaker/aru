@@ -20,6 +20,11 @@ const hook = claude.hooks.PermissionRequest?.at(-1).hooks[0] ?? claude.hooks.Ses
 const status = claude.statusLine.command;
 const codex = Object.values(read(".codex", "hooks.json").hooks).flat().flatMap((g) => g.hooks).find((h) => h.command.includes("--aru-codex-hook")).command;
 
+// The way it's written for a name with a space in it, which is for PowerShell.
+const alias = codex.match(/if exist (\S+)/)[1];
+const spaced = `if (Test-Path -LiteralPath '${alias}') { & '${alias}' --aru-codex-hook }`;
+const codexRuns = [["cmd.exe", codex], ["powershell.exe", codex], ["powershell.exe", spaced]];
+
 function run(name, start) {
   return new Promise((done) => {
     let heard = "";
@@ -59,14 +64,14 @@ console.log("Claude Code:", hook.command, hook.args, "\nstatus line:", status, "
 const c = await run("Claude Code", direct);
 if (gone) {
   want(c.code === 0 && !c.out && !c.err, "Claude Code would say that a hook failed");
-  for (const shell of ["cmd.exe", "powershell.exe"]) {
-    const x = await run(`Codex, ${shell}`, () => spawn(codex, { shell, windowsHide: true }));
+  for (const [shell, line] of codexRuns) {
+    const x = await run(`Codex, ${shell}`, () => spawn(line, { shell, windowsHide: true }));
     want(x.code === 0 && !x.out && !x.err, `Codex would say that a hook failed (${shell})`);
   }
 } else {
   want(c.token && c.out === answer && c.code === 0, "Claude Code's hook didn't bring back Aru's answer");
-  for (const shell of ["cmd.exe", "powershell.exe"]) {
-    const x = await run(`Codex, ${shell}`, () => spawn(codex, { shell, windowsHide: true }));
+  for (const [shell, line] of codexRuns) {
+    const x = await run(`Codex, ${shell}`, () => spawn(line, { shell, windowsHide: true }));
     want(x.token && x.out.includes(answer), `Codex's hook through ${shell}`);
   }
   for (const bash of ["C:\\Program Files\\Git\\bin\\bash.exe"]) {

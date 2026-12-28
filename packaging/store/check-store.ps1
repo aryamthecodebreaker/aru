@@ -60,7 +60,10 @@ New-Item -ItemType Directory -Force "$HOME\.claude", "$HOME\.codex" | Out-Null
   statusLine = @{ type = "command"; command = "`"C:/Gone/aru.exe`" --aru-statusline" }
   hooks      = @{ SessionStart = @(@{ hooks = @(@{ type = "command"; command = $old; args = @("--aru-hook"); timeout = 10 }) }) }
 } | ConvertTo-Json -Depth 9 | Set-Content "$HOME\.claude\settings.json"
-@{ hooks = @{ SessionStart = @(@{ hooks = @(@{ type = "command"; command = "$env:LOCALAPPDATA\Microsoft\WindowsApps\aru.exe --aru-codex-hook"; timeout = 10 }) }) } } |
+# Codex's hooks are only written when someone connects it, so this is what Aru
+# writes then (codex_command in agents.rs).
+$alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\aru.exe"
+@{ hooks = @{ SessionStart = @(@{ hooks = @(@{ type = "command"; command = "C:\Windows\System32\cmd.exe /d /c if exist $alias $alias --aru-codex-hook"; timeout = 10 }) }) } } |
   ConvertTo-Json -Depth 9 | Set-Content "$HOME\.codex\hooks.json"
 
 "== Install"
