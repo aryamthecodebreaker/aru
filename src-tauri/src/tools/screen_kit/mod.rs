@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use tauri::window::Color;
 use tauri::{AppHandle, Emitter, EventTarget, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const OVL: &str = "tool-ovl-";
@@ -290,16 +291,21 @@ fn mac_float(w: &WebviewWindow) {
     });
 }
 
+/// The overlay's colour behind its page. Only Linux has one: there it shows a
+/// frozen screen and isn't see-through. A see-through window must have none,
+/// not even one with alpha 0: Windows paints the red, green and blue anyway
+/// and adds them to everything below, a whitish film over the whole screen.
+const BACKDROP: Option<Color> = if cfg!(target_os = "linux") { Some(Color(20, 20, 22, 255)) } else { None };
+
 fn overlay(app: &AppHandle, i: usize, m: &Mon) -> Option<WebviewWindow> {
     if let Some(w) = app.get_webview_window(&label(i)) {
         return Some(w);
     }
-    let w = WebviewWindowBuilder::new(app, label(i), WebviewUrl::App(format!("index.html?w=overlay&m={i}").into()))
+    let mut b = WebviewWindowBuilder::new(app, label(i), WebviewUrl::App(format!("index.html?w=overlay&m={i}").into()))
         .title("Aru overlay")
         // On Linux it only ever shows a frozen screen, and without a
         // compositor see-through would be black.
         .transparent(!cfg!(target_os = "linux"))
-        .background_color(tauri::window::Color(20, 20, 22, if cfg!(target_os = "linux") { 255 } else { 0 }))
         .decorations(false)
         .shadow(false)
         .always_on_top(true)
@@ -309,7 +315,11 @@ fn overlay(app: &AppHandle, i: usize, m: &Mon) -> Option<WebviewWindow> {
         // On a Mac the first click on a window of a background app only
         // brings it forward; the jump map and crop picker need that click.
         .accept_first_mouse(true)
-        .visible(false)
+        .visible(false);
+    if let Some(c) = BACKDROP {
+        b = b.background_color(c);
+    }
+    let w = b
         .build()
         .map_err(|e| crate::life::log(&format!("screen tools: overlay failed: {e}")))
         .ok()?;
@@ -919,4 +929,16 @@ fn watch() {
 /// A tool shortcut for the UI: what it is and whether it registered.
 pub fn key_status(app: &AppHandle, k: hotkeys::Key) -> Value {
     json!({ "key": hotkeys::shortcut_text(app, k), "default": k.default(), "active": hotkeys::active(k), "setting": k.setting() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_see_through_overlay_has_no_backdrop() {
+        // Any colour that isn't opaque tints the whole screen on Windows.
+        assert!(BACKDROP.is_none_or(|c| c.3 == 255));
+        assert_eq!(BACKDROP.is_some(), cfg!(target_os = "linux"));
+    }
 }
