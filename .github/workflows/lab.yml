@@ -1,0 +1,15 @@
+name: Update lab
+on:
+  push:
+    branches: ["claude/project-thread-amexm3"]
+    paths: ["packaging/store/lab/**", ".github/workflows/lab.yml"]
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - shell: pwsh
+        run: ./packaging/store/lab/lab.ps1
