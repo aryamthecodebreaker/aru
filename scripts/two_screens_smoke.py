@@ -316,8 +316,14 @@ check("the board opens on the second screen", user32.GetAncestor(hit, 2) == h, f
 move(bx, by + 700)
 time.sleep(1.5)
 
-# Unplug it, then plug it back in.
+# Unplug it with the pointer jump's map open on the main screen, then plug it
+# back in.
+move(main[0] + main[2] // 2, main[1] + main[3] // 2)
+time.sleep(0.5)
+press_jump()
+opened = wait(jump_map, 10)
 if plug(False):
+    check("unplugged: an open jump map closes", opened and wait(lambda: not jump_map(), 15), f"map opened: {opened}")
     ok = wait(lambda: hangs_on(h, screens()[0]), 8)
     check("unplugged: back on the main screen", ok, f"{rect(h)}")
     check("unplugged: the choice is kept", setting("notch.screen") == chosen)

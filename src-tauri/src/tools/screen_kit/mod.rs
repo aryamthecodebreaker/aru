@@ -225,6 +225,13 @@ pub fn several_screens() -> bool {
 fn follow_screens(several: &mut bool) {
     if std::mem::replace(several, several_screens()) != *several {
         hotkeys::reload();
+        if !*several {
+            // An open map would still offer the screen that's gone.
+            let open: Vec<usize> = with(|s| s.modes.iter().filter(|(_, m)| **m == Mode::Jump).map(|(i, _)| *i).collect());
+            for i in open {
+                set_mode(i, Mode::None);
+            }
+        }
         if let Some(app) = app() {
             let _ = app.emit("screen-kit:screens", ());
         }
