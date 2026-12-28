@@ -157,6 +157,11 @@ const PAIR: Record<string, string> = {
   kcal: "kJ", cal: "kJ", kJ: "kcal", kWh: "kJ",
 };
 
+/** Word labels take an s when the number isn't 1: "14 days", "1 day". Symbols don't. */
+const PLURAL: Record<string, string> = { day: "days", week: "weeks", year: "years", cup: "cups", acre: "acres", bit: "bits" };
+/** `shown` is the number as written, so "1" after rounding still counts as one. */
+const unitWord = (label: string, shown: string): string => (shown !== "1" && shown !== "-1" && PLURAL[label] ? PLURAL[label] : label);
+
 function convertUnits(amount: number, fromS: string, toS: string | null, said?: string): Converted | null {
   const ft = TEMPS[fromS.trim().toLowerCase()];
   if (ft) {
@@ -181,7 +186,8 @@ function convertUnits(amount: number, fromS: string, toS: string | null, said?: 
   // Nobody is "5.91 feet" tall.
   const inches = Math.round(v * 12);
   const tall = to.label === "ft" && from.dim === "len" && v >= 1 && v < 10 && inches % 12 ? ` (${Math.floor(inches / 12)} ft ${inches % 12} in)` : "";
-  return { title: `${nice(v)} ${to.label}${tall}`, sub: `${said ?? `${nice(amount)} ${from.label}`} =`, copy: nice(v).replace(/,/g, "") };
+  const shown = nice(v);
+  return { title: `${shown} ${unitWord(to.label, shown)}${tall}`, sub: `${said ?? `${nice(amount)} ${unitWord(from.label, nice(amount))}`} =`, copy: shown.replace(/,/g, "") };
 }
 
 // --------------------------------------------------------------- currencies
