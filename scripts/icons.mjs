@@ -59,7 +59,8 @@ const NAMES = Object.fromEntries(
   Snowflake snowflake              Sparkles sparkle                 Square square
   SquareTerminal terminal-window   Star star                        StickyNote note
   Sun sun                          SunMoon circle-half              Sunrise sun-horizon
-  Sunset sun-horizon               TextCursorInput textbox          Timer timer
+  Sunset sun-horizon               TextCursorInput textbox          Ticket ticket
+  Timer timer
   Trash2 trash                     Trees tree-evergreen             Type text-t
   Undo2 arrow-u-up-left            Variable function                VenetianMask mask-happy
   Video video-camera               Volume1 speaker-low              Volume2 speaker-high

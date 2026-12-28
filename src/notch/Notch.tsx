@@ -31,13 +31,14 @@ import {
   VolumeX,
   type IconType,
 } from "../ui/icons";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useMemo, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api, errText, type Alert, type CommandStatus, type FontInfo, type Level, type Picked, type Timer, type UpdateStatus } from "../lib/api";
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, chimeOf, onRinging, ring, ringSecondsOf, stopRing, volumeOf } from "../lib/chime";
 import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { fontCss, fontDetail, fontStyle } from "../lib/font";
 import { AppFace } from "../ui/AppIcon";
 import { Meter } from "../ui/controls";
+import { columns } from "../lib/ledfont";
 import { Led, type LedEffect } from "../ui/Led";
 import { Spread } from "../ui/Spread";
 import { STAR_DONE } from "../lib/star";
@@ -53,7 +54,8 @@ import { onNotch, toolFiles } from "./tools/types";
 import { statsPace } from "./pace";
 import { soundState } from "./sounds";
 import { hold, next, type Waiting } from "./notifQueue";
-import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, waitsItsTurn, type TickerKey } from "./ticker";
+import { DOT_SAYS, dotMood, dotSteps } from "./dot";
+import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, waitsItsTurn, withDot, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
 import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, SCALE_KEY, WAVE_KEY, scaleOf, stepScale } from "./look";
 import { useFeatures } from "../lib/features";
@@ -630,7 +632,7 @@ function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; re
   const waiting = d.agents.some((a) => a.state === "waiting");
   // Someone waiting on you is never hidden by turning the agents reading off.
   const shown = waiting && !enabled.includes("agents") ? [...enabled, "agents" as const] : enabled;
-  const items = rotation(tickerItems(shown, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, mail: d.mail, weather: d.weather, media: d.media, unit, agents: d.agents, timers: d.timers }), waiting);
+  const items = withDot(rotation(tickerItems(shown, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, mail: d.mail, weather: d.weather, media: d.media, unit, agents: d.agents, timers: d.timers }), waiting), enabled.includes("dot"), waiting);
   const [i, setI] = useState(0);
   const current = items.length ? items[i % items.length] : null;
 
@@ -672,11 +674,33 @@ function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; re
           frozen={frozen}
           calm={d.stats?.saver}
         />
+      ) : current?.key === "dot" ? (
+        <DotFace key={i} visit={Math.floor(i / items.length)} frozen={frozen} resting={resting} />
       ) : (
         <Led key={current?.key} text={current?.text ?? "ARU"} dot={2.4} align="center" className={`grow pill-led ${frozen ? "unseen" : ""}`} frozen={frozen} />
       )}
     </div>
   );
+}
+
+/** How long each of Dot's steps stays up. */
+const DOT_MS = 170;
+const ledWidth = (text: string) => columns(text).length;
+
+/** Dot's turn on the pill. What it does is settled as it comes in. */
+function DotFace({ visit, frozen, resting }: { visit: number; frozen: boolean; resting: boolean }) {
+  const d = useNotch();
+  const [mood] = useState(() => dotMood({ now: Date.now(), resting, visit, stats: d.stats, agents: d.agents, media: d.media, timers: d.timers, events: d.events, weather: d.weather }));
+  const still = frozen || !!d.stats?.saver || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const steps = useMemo(() => dotSteps(mood, ledWidth, still), [mood, still]);
+  const [n, setN] = useState(0);
+  const last = steps.length - 1;
+  useEffect(() => {
+    if (n >= last) return;
+    const id = window.setTimeout(() => setN(n + 1), DOT_MS);
+    return () => window.clearTimeout(id);
+  }, [n, last]);
+  return <Led text={steps[Math.min(n, last)]} dot={2.4} align="center" className={`grow pill-led ${frozen ? "unseen" : ""}`} frozen label={DOT_SAYS[mood]} />;
 }
 
 /** The volume or brightness you just set, for a moment. */

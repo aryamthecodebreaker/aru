@@ -301,6 +301,36 @@ const step = async (page) => {
   await page.waitForTimeout(200);
 };
 
+// ---- Dot on the closed pill, and the day ticket
+await scenario("Y01-dot-visits-and-stops", "w=notch&fresh", async (page) => {
+  const led = page.locator(".pill-led");
+  for (let i = 0; i < 120 && !/^Dot/.test((await led.getAttribute("aria-label")) ?? ""); i++) await page.clock.runFor(1000);
+  if (!/^Dot/.test((await led.getAttribute("aria-label")) ?? "")) return "Dot never came";
+  for (let i = 0; i < 30; i++) await page.clock.runFor(100);
+  const look = () => page.evaluate(() => document.querySelector(".pill-led").toDataURL());
+  const a = await look();
+  await page.screenshot({ path: `${OUT}/dot.png` });
+  for (let i = 0; i < 4; i++) await page.clock.runFor(100);
+  if (!/^Dot/.test((await led.getAttribute("aria-label")) ?? "")) return "Dot left before its turn was over";
+  return (await look()) === a ? "" : "Dot is still moving at the end of its turn";
+});
+await scenario("Y02-day-ticket", "w=notch", async (page) => {
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "Day ticket" }).click();
+  const said = await page.locator(".tkt canvas").getAttribute("aria-label");
+  if (!/At the screen: 6h 24m/.test(said)) return `the ticket says "${said}"`;
+  await page.getByRole("button", { name: "Save picture" }).click();
+  await page.getByText("Saved in your Pictures").waitFor({ timeout: 3000 });
+  await page.screenshot({ path: `${OUT}/ticket.png` });
+});
+await scenario("Y02-day-ticket-empty", "w=notch&fresh", async (page) => {
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "Day ticket" }).click();
+  await page.getByText("Nothing to print yet").waitFor({ timeout: 3000 });
+});
+
 await scenario("update-status", "w=notch&fixture=update-status", async (page) => {
   await openBoard(page);
   const version = page.locator("button.ver");

@@ -4,7 +4,7 @@ import { agentLabel } from "../lib/api";
 import { clock, tempC } from "../lib/format";
 import { mailTicker, summarizeUnread, type MailSummary } from "../lib/mailsummary";
 
-export const TICKER_KEYS = ["time", "timer", "agents", "cpu", "mem", "claude", "codex", "meeting", "mail", "weather", "battery", "music"] as const;
+export const TICKER_KEYS = ["time", "timer", "agents", "cpu", "mem", "claude", "codex", "meeting", "mail", "weather", "battery", "music", "dot"] as const;
 export type TickerKey = (typeof TICKER_KEYS)[number];
 
 export const TICKER_LABELS: Record<TickerKey, string> = {
@@ -20,6 +20,7 @@ export const TICKER_LABELS: Record<TickerKey, string> = {
   weather: "Weather",
   battery: "Battery",
   music: "Now playing",
+  dot: "Dot, a tiny creature",
 };
 
 export type TickerInput = {
@@ -126,6 +127,12 @@ export function rotation(items: { key: TickerKey; text: string }[], agentsWaitin
   const rest = items.filter((x) => x !== ask);
   if (!rest.length) return [ask];
   return rest.flatMap((x) => [ask, x]);
+}
+
+/** Dot's turn comes after the readings. It stays away while an agent waits on
+ *  you, and doesn't come on its own: with nothing to read, the pill says ARU. */
+export function withDot(items: { key: TickerKey; text: string }[], on: boolean, agentsWaiting: boolean): { key: TickerKey; text: string }[] {
+  return on && !agentsWaiting && items.length ? [...items, { key: "dot", text: "DOT" }] : items;
 }
 
 type Peekable = { kind: string };

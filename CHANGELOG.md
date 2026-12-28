@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Meet Dot.** A tiny cat made of the pill's own lights takes a turn between the readings. It dances when music plays, types along with your agents, naps at night, and now and then finds a star. It moves for about three seconds, then holds still, and it stays away while an agent waits on you. Switch it off under **Ticker** in Settings.
+- **Day ticket.** Your day as a train ticket, to save as a picture and share: hours at the screen, apps used, Claude messages. Only counts are printed, never names. It's behind **Apps** and **More**.
 - **Linux:** **Less work while nobody's at the computer.** New readings on the closed notch change in place instead of sliding in. On a computer without a graphics card, Aru's idle processor use fell from about 8% of one core to under 2%.
 
 ## [0.3.44](docs/releases/v0.3.44.md)

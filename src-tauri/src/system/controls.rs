@@ -149,6 +149,36 @@ pub fn recent_files(dir: &Path, days: u64) -> Vec<Download> {
 }
 
 /// Open Explorer (or Finder) with the file selected.
+/// Writes a day ticket to `dir`, beside any saved before: it never replaces a file.
+pub fn save_ticket(dir: &Path, png: &str, day: &str) -> Result<String, String> {
+    use base64::Engine;
+    use std::io::Write;
+    if day.len() != 10 || !day.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
+        return Err("That isn't a day.".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(png).map_err(|_| "The picture didn't come through.")?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("The picture didn't come through.".into());
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    for n in 1..1000 {
+        let name = if n == 1 { format!("Aru day ticket {day}.png") } else { format!("Aru day ticket {day} ({n}).png") };
+        let path = dir.join(name);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut f) => {
+                if let Err(e) = f.write_all(&bytes) {
+                    let _ = std::fs::remove_file(&path);
+                    return Err(e.to_string());
+                }
+                return Ok(path.to_string_lossy().into_owned());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("There are too many tickets for that day already.".into())
+}
+
 pub fn show_in_folder(path: &str) -> Result<(), String> {
     if !Path::new(path).exists() {
         return Err("That file is no longer there.".into());
@@ -641,6 +671,19 @@ mod tests {
     fn moved_downloads() {
         let moved = PathBuf::from(std::env::var_os("ARU_MOVED").expect("ARU_MOVED"));
         assert_eq!(downloads_dir(), Some(moved));
+    }
+
+    #[test]
+    fn a_ticket_never_replaces_a_file() {
+        use base64::Engine;
+        let dir = std::env::temp_dir().join(format!("aru-ticket-{}", std::process::id()));
+        let png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nrest");
+        let a = save_ticket(&dir, &png, "2026-12-28").unwrap();
+        let b = save_ticket(&dir, &png, "2026-12-28").unwrap();
+        assert!(a != b && Path::new(&a).exists() && Path::new(&b).exists());
+        assert!(save_ticket(&dir, &png, "../../evil1").is_err());
+        assert!(save_ticket(&dir, "bm90IGEgcGljdHVyZQ==", "2026-12-28").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

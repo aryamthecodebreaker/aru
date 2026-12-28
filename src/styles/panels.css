@@ -4171,3 +4171,16 @@ label.ctl-row {
   color: var(--ink);
   font-weight: 600;
 }
+
+/* Day ticket: the picture itself, as wide as the board's height allows. */
+.tkt {
+  display: grid;
+  gap: 10px;
+}
+.tkt canvas {
+  display: block;
+  width: min(100%, 460px);
+  height: auto;
+  margin: 0 auto;
+  border-radius: var(--r-2);
+}
