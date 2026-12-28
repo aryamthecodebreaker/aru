@@ -14,7 +14,7 @@ import time
 from ctypes import wintypes
 
 import psutil
-from PIL import ImageGrab
+from PIL import ImageChops, ImageGrab
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.SetProcessDPIAware()
@@ -176,6 +176,17 @@ def warmth(x, y, by=45):
     return [r - b for r, _, b in img.getdata()]
 
 
+def tinted(before, after):
+    """Share of the screen (in %) whose colours changed between two pictures."""
+    r, g, b = ImageChops.difference(before, after).split()
+    most = ImageChops.lighter(ImageChops.lighter(r, g), b).histogram()
+    return 100 * sum(most[6:]) / sum(most)
+
+
+def screen():
+    return ImageGrab.grab().convert("RGB")
+
+
 def shot(name):
     ImageGrab.grab(all_screens=True).save(os.path.join(SHOTS, f"{name}.png"))
 
@@ -257,8 +268,14 @@ try:
     check("zoom opens, draws, closes", ok and closed)
 
     # ---- crosshairs on and off
+    move(W / 3, H / 3)
+    time.sleep(0.6)
+    plain = screen()
     chord(VK_LWIN, VK_MENU, ord("X"))
     ok = wait(overlay_visible, 8, "crosshairs")
+    time.sleep(1)
+    part = tinted(plain, screen())
+    check("crosshairs leave the rest of the screen's colours alone", ok and part < 5, f"{part:.1f}% of the screen changed")
     move(W / 3, H / 3)
     time.sleep(0.6)
     shot("crosshairs")
@@ -266,12 +283,27 @@ try:
     off = wait(lambda: not overlay_visible(), 4, "crosshairs off")
     check("crosshairs toggle", ok and off)
 
-    # ---- click rings
+    # ---- click rings: a see-through window that must not tint the screen,
+    # and a ring that shows after a quick click and is gone a moment later
+    move(W / 2, H / 2)
+    time.sleep(0.6)
+    plain = screen()
     chord(VK_LWIN, VK_MENU, ord("H"))
     ok = wait(overlay_visible, 8, "click rings")
+    time.sleep(1)
+    part = tinted(plain, screen())
+    shot("rings-on")
+    check("click rings leave the screen's colours alone", ok and part < 5, f"{part:.1f}% of the screen changed")
+    cold = warmth(W / 2, H / 2)
     click(W / 2, H / 2)
-    time.sleep(0.15)
+    lit = 0
+    for _ in range(8):  # it grows and fades within 0.65 s
+        lit = max(lit, sum(1 for a, b in zip(cold, warmth(W / 2, H / 2)) if b - a > 40))
+        time.sleep(0.03)
     shot("click-ring")
+    time.sleep(1)
+    left = sum(1 for a, b in zip(cold, warmth(W / 2, H / 2)) if b - a > 40)
+    check("a quick click shows a ring that fades", lit > 100 and left < 20, f"ring px={lit}, left={left}")
     chord(VK_LWIN, VK_MENU, ord("H"))
     off = wait(lambda: not overlay_visible(), 4, "click rings off")
     check("click rings toggle", ok and off)
