@@ -39,7 +39,7 @@ function Wait-Aru($what, $seconds = 90) {
 
 function Show-Log {
   Get-ChildItem "$env:APPDATA\dev.aru.app\aru.log", "$env:LOCALAPPDATA\Packages\Aru.TestBuild_*\LocalCache\Roaming\dev.aru.app\aru.log" -ErrorAction SilentlyContinue |
-    ForEach-Object { "--- $_"; Get-Content $_ }
+    ForEach-Object { "--- $_"; Get-Content $_ } | Out-Host
 }
 
 function Stop-Aru {

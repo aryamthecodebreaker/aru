@@ -6,7 +6,7 @@ Import-Certificate -FilePath "$o/t.cer" -CertStoreLocation Cert:\LocalMachine\Tr
 $bin = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending)[0].DirectoryName
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 "Session: $((Get-Process -Id $PID).SessionId) $(whoami)"
-$winmd = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\UnionMetadata\*\Windows.winmd" | Sort-Object FullName -Descending)[0].FullName
+$winmd = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\UnionMetadata\10*\Windows.winmd" | Sort-Object FullName -Descending)[0].FullName
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $refs = "/r:$winmd", "/r:$fw\System.Runtime.dll", "/r:$fw\System.Runtime.WindowsRuntime.dll", "/r:$fw\System.Runtime.InteropServices.WindowsRuntime.dll"
 function Pack($v, $ver) {
