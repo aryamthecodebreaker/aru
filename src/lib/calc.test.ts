@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calc, formatCalc } from "./calc";
+import { calc, evaluate, formatCalc } from "./calc";
 import { fuzzy, parseDuration, parseTimer } from "./fuzzy";
 
 describe("calc", () => {
@@ -163,4 +163,60 @@ describe("calculator noise and percentages", () => {
     expect(calc("2+3\t*4")).toBe(14);
     expect(calc("constructor(5)+1")).toBeNull();
   });
+});
+
+describe("advanced sums", () => {
+  it.each([
+    // The ones that used to offer only a web search.
+    ["log10(100)", 2], ["2(3+4)", 14], ["2e3+1", 2001], ["sin(30 deg)", 0.5], ["3 squared", 9], ["100 choose 2", 4950], ["5!", 120],
+    // Scientific notation, and e as a number.
+    ["1e3", 1000], ["1.5E-3 * 2", 0.003], ["2e+1", 20], ["2e*3", 6 * Math.E], ["2e^2", 2 * Math.E ** 2],
+    // A "*" left out.
+    ["(1+2)(3+4)", 21], ["2pi", 2 * Math.PI], ["2π", 2 * Math.PI], ["3sqrt(4)", 6], ["2(3)", 6], ["2pi^2", 2 * Math.PI ** 2], ["6/2(1+2)", 9], ["-2(3)", -6], ["2√16", 8],
+    // Factorials, powers, picking.
+    ["0!", 1], ["-3!", -6], ["2^3!", 64], ["5!/3!", 20], ["(0.1*30)!", 6], ["3²+4²", 25], ["2 cubed", 8], ["-3 squared", -9], ["2 to the power of 10", 1024],
+    ["52 choose 5", 2598960], ["5 permute 2", 20], ["ncr(5,2)", 10], ["npr(5,2)", 20], ["2*5 choose 2", 20], ["5 choose 0", 1], ["1000000000 choose 2", 499999999500000000],
+    // Remainders. % still means per cent, or a remainder between two numbers.
+    ["7 mod 2", 1], ["-7 mod 3", 2], ["-7 % 3", -1], ["7.5 mod 2", 1.5], ["2 + 7 mod 4", 5],
+    // Lists. Commas separate in them, and stay thousands elsewhere.
+    ["max(3,5)", 5], ["max(1,200)", 200], ["min(4, 2, 8)", 2], ["avg(1,2,6)", 3], ["gcd(12, 18)", 6], ["lcm(4,6)", 12], ["pow(2,8)", 256],
+    ["log(8, 2)", 3], ["log(1000,10)", 3], ["log(1,000)", 3], ["sqrt(1,024)", 32], ["round(3.14159, 2)", 3.14], ["round(1.005, 2)", 1.01], ["round(0.0000001, 2)", 0],
+    // Without brackets, and in words.
+    ["sqrt 16", 4], ["√16 + 9", 13], ["square root of 16", 4], ["cube root of 27", 3], ["sin 30°", 0.5], ["ln e", 1], ["12 plus 5", 17], ["10 divided by 4", 2.5], ["6 times 7", 42], ["15 percent of 80", 12],
+    // Angles.
+    ["cos(60°)", 0.5], ["tan(45 degrees)", 1], ["sin(180 deg)", 0], ["sin((30+60) deg)", 1], ["sin(90 deg - 60 deg)", 0.5], ["cos(2*30 deg)", 0.5], ["sin(1 rad)", Math.sin(1)],
+    ["asin(1) in degrees", 90], ["pi/2 to deg", 90], ["180 deg to rad", Math.PI], ["arctan(1) in degrees", 45], ["sinh(0) + cosh(0)", 1],
+    ["acos(sqrt(2)*sqrt(2)/2)", 0],
+  ])("%s", (q, v) => {
+    expect(calc(q), q).not.toBeNull();
+    expect(calc(q)! / (v || 1)).toBeCloseTo(v ? 1 : 0, 9);
+  });
+
+  it.each([
+    ["1/0", "divide by zero"], ["5 % 0", "divide by zero"], ["5 mod 0", "divide by zero"], ["0^-1", "divide by zero"], ["1/(1/0)", "divide by zero"], ["1/sin(pi)", "divide by zero"],
+    ["sqrt(-1)", "square root"], ["2 + sqrt(-4)*3", "square root"], ["log(0)", "above 0"], ["ln(-1)", "above 0"], ["log(8, 1)", "base"], ["asin(2)", "-1 to 1"],
+    ["tan(90 deg)", "tan"], ["tan(pi/2)", "tan"], ["(-8)^(1/3)", "fractional"], ["2.5!", "whole numbers"], ["(-1)!", "whole numbers"], ["5 choose 2.5", "whole numbers"], ["2 choose 5", "more than"],
+    ["gcd(1.5, 2)", "whole numbers"], ["171!", "too big"], ["10^400", "too big"], ["exp(1000)", "too big"],
+  ])("says why %s has no answer", (q, why) => {
+    expect(evaluate(q), q).toEqual({ problem: expect.stringContaining(why) });
+    expect(calc(q)).toBeNull();
+  });
+
+  it("says when an angle was in radians", () => {
+    expect(evaluate("sin(30)")).toMatchObject({ radians: true });
+    expect(evaluate("asin(1)")).toMatchObject({ radians: true });
+    expect(evaluate("asin(1) in degrees")).toEqual({ value: 90, degrees: true });
+    for (const q of ["sin(30 deg)", "sin(pi/2)", "sin(1 rad)", "2+2"]) expect(evaluate(q), q).not.toHaveProperty("radians");
+  });
+
+  it.each([
+    // Half typed.
+    "1/", "sqrt(", "sqrt(-1", "5 choose", "max(3,", "2(3+", "sin(30 d", "1/0 +", "3 plus",
+    // Could be read two ways: no answer beats a wrong one.
+    "5!!", "sin(30 + 15 deg)", "sin 2pi", "sqrt 2^2", "180/2 deg", "sin(30) in degrees", "45 + 45 in degrees",
+    // Not sums.
+    "42", "pi", "5e", "2 e", "72 deg", "20° + 5°", "90 degrees", "plus 500", "300 (2006)", "1917 (2019)", "(800) 555-1234", "1 (800) 555-1234", "1(800)555-1234",
+    "hello!", "round 2", "floor 3", "max 3", "iphone 15 pro max", "minecraft mod", "life of pi", "3 idiots", "5 times", "3 times a day", "canal plus",
+    "choose", "mod", "squared", "sum 41", "log4j", "sin city", "e2e tests", "1/0 error", "c++", "5 km to mi", "72f", "100 usd to inr", "$20", "time in tokyo", "5pm london to ist", "tea 5m", "25m",
+  ])("leaves %s alone", (q) => expect(evaluate(q)).toBeNull());
 });

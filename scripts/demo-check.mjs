@@ -2010,6 +2010,29 @@ await scenario("B01-command-bar", "w=notch", async (page) => {
   return titles.every((t) => /calendar|event/i.test(t)) ? "" : `loose matches for "calendar": ${titles.join(" / ")}`;
 });
 
+// B02: sums. An answer to copy, or why there is none, and then Enter must
+// still search the web, never copy.
+await scenario("B02-calculator", "w=notch", async (page) => {
+  await page.evaluate(() => window.__aruEmit("notch:command", true));
+  const box = page.getByLabel("Command bar");
+  const first = page.locator(".cmd-row.on .cmd-title");
+  const said = page.locator(".cmd-problem");
+  for (const [q, answer] of [["2(3+4)", "= 14"], ["100 choose 2", "= 4,950"], ["sin(30 deg)", "= 0.5"], ["asin(1) in degrees", "= 90°"]]) {
+    await box.fill(q);
+    await page.waitForTimeout(100);
+    const got = await first.innerText();
+    if (!got.startsWith(answer)) return `${q} shows "${got}"`;
+    if (await said.count()) return `${q} has an answer and a problem`;
+  }
+  for (const q of ["1/0", "sqrt(-1)"]) {
+    await box.fill(q);
+    await page.waitForTimeout(100);
+    if (!(await said.count())) return `${q} doesn't say why it has no answer`;
+    if (!/^Search/.test(await first.innerText())) return `Enter on ${q} no longer searches`;
+  }
+  return "";
+});
+
 // P01: memory. Open the board, visit every panel, close it, many times
 // over; after garbage collection the page must settle back, not keep
 // growing (docs/TESTING.md, "Memory"). Also holds the settled JS heap of
