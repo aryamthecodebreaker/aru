@@ -1903,8 +1903,17 @@ fn sh_quoted(s: &str) -> String {
 /// One of Aru's hooks for Claude Code. There is nothing to run on a Mac or
 /// Linux to remove Aru: people just delete it. Claude Code would then say
 /// "hook failed" under every message, so there the hook looks for Aru first.
-/// On Windows the uninstaller takes the hooks out (goodbye.rs).
+/// On Windows the uninstaller takes the hooks out (goodbye.rs), except for
+/// the Store build, which Windows removes without asking it.
 fn claude_hook(exe: &str, timeout: u64, windows: bool) -> Value {
+    if windows && crate::startup::is_alias(exe) {
+        // cmd takes a folder with spaces without quotes, which Claude Code
+        // would escape in a way cmd can't read. Going there first also means
+        // no other aru.exe, such as one in the project, is ever run.
+        let line = r"cd /d %LOCALAPPDATA%\Microsoft\WindowsApps && aru.exe --aru-hook 2>nul & exit 0";
+        let cmd = format!(r"{}\System32\cmd.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
+        return serde_json::json!({ "type": "command", "command": cmd, "args": ["/d", "/c", line], "timeout": timeout });
+    }
     if windows {
         return serde_json::json!({ "type": "command", "command": exe, "args": ["--aru-hook"], "timeout": timeout });
     }
@@ -2550,6 +2559,18 @@ mod tests {
         }
         let there = run(&of("/bin/echo"));
         assert_eq!(String::from_utf8_lossy(&there.stdout), "--aru-hook\n");
+    }
+
+    /// Windows takes the Store build away without running anything of Aru's.
+    #[test]
+    fn store_hooks_are_quiet_once_aru_is_gone() {
+        let hook = claude_hook(r"C:\Users\Jo Li\AppData\Local\Microsoft\WindowsApps\aru.exe", 10, true);
+        assert!(hook["command"].as_str().unwrap().ends_with(r"\System32\cmd.exe"));
+        let line = hook["args"][2].as_str().unwrap();
+        assert!(line.ends_with("& exit 0") && !line.contains('"'), "{line}");
+        assert!(is_ours(&hook));
+        let own = claude_hook(r"C:\Users\Jo Li\AppData\Local\Aru\aru.exe", 10, true);
+        assert_eq!(own["args"], json!(["--aru-hook"]));
     }
 
     #[test]

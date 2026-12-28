@@ -43,6 +43,8 @@ pub mod soak;
 mod snippets;
 mod start;
 mod startup;
+#[cfg(windows)]
+mod store_update;
 mod updater;
 mod system;
 mod timers;

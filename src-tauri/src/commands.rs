@@ -774,6 +774,9 @@ pub fn exe_path() -> R<String> {
     if let Some(p) = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()) {
         return Ok(p.to_string_lossy().into_owned());
     }
+    if let Some(alias) = crate::startup::alias() {
+        return Ok(alias);
+    }
     Ok(std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned())
 }
 

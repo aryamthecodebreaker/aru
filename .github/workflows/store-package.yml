@@ -1,15 +1,27 @@
 name: Store package
 
-# Packs a published release for the Microsoft Store, installs it on a clean
-# Windows machine and checks that coding agents can reach it there. Nothing is
+# Packs this Aru for the Microsoft Store and takes it through its life on a
+# clean Windows machine: install, connect coding agents, update while it runs,
+# remove. Then Microsoft's own certification kit looks at it. Nothing is
 # submitted.
 on:
   workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - packaging/AppxManifest.xml
+      - packaging/make-msix.ps1
+      - packaging/store/*.ps1
+      - packaging/store/*.mjs
+      - .github/workflows/store-package.yml
   pull_request:
     paths:
       - packaging/AppxManifest.xml
       - packaging/make-msix.ps1
-      - packaging/store/check-hooks.ps1
+      - packaging/store/*.ps1
+      - packaging/store/*.mjs
+      - src-tauri/src/startup.rs
+      - src-tauri/src/store_update.rs
       - .github/workflows/store-package.yml
 
 permissions:
@@ -18,21 +30,46 @@ permissions:
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - name: Get aru.exe from the latest release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build aru.exe
         run: |
-          gh release download --repo $env:GITHUB_REPOSITORY --pattern '*-setup.exe' --dir $env:RUNNER_TEMP
-          if ($LASTEXITCODE) { exit 1 }
-          Start-Process (Get-Item "$env:RUNNER_TEMP/*-setup.exe").FullName '/S' -Wait
-          Get-Process aru -ErrorAction SilentlyContinue | Stop-Process -Force
-          Copy-Item "$env:LOCALAPPDATA\Aru\aru.exe" "$env:RUNNER_TEMP\aru.exe"
-          Start-Process "$env:LOCALAPPDATA\Aru\uninstall.exe" '/S' -Wait
-      - name: Install the package and check it
+          npm ci
+          npx tauri build --no-bundle
+
+      - name: Install, update and remove it
         shell: pwsh
-        timeout-minutes: 6
-        run: ./packaging/store/check-hooks.ps1 -Exe "$env:RUNNER_TEMP\aru.exe"
+        timeout-minutes: 12
+        run: ./packaging/store/check-store.ps1 -Exe src-tauri/target/release/aru.exe
+
+      # It says what the Store would. Its verdict isn't the Store's, and it
+      # can fail to run at all, so it's here to be read.
+      - name: Windows App Certification Kit
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $kit = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          $msix = Get-Item "$env:RUNNER_TEMP/msix/Aru_0.3.2_x64.msix"
+          & $kit reset
+          & $kit test -appxpackagepath $msix.FullName -reportoutputpath "$env:RUNNER_TEMP\wack.xml"
+          [xml] $r = Get-Content "$env:RUNNER_TEMP\wack.xml"
+          "Overall: $($r.REPORT.OVERALL_RESULT)"
+          foreach ($t in $r.SelectNodes("//TEST")) {
+            "$($t.RESULT.InnerText)  $($t.NAME)"
+            if ($t.RESULT.InnerText -ne 'PASS') { $t.MESSAGES.MESSAGE | ForEach-Object { "      $($_.TEXT)" } }
+          }
