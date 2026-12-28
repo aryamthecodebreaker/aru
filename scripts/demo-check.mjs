@@ -1147,6 +1147,11 @@ await scenario("EM1-emoji-show-early", "w=notch", async (page) => {
   const smileys = await cells.count();
   if (smileys < 100) return `only ${smileys} smileys`;
   if (!(first < reads / 4)) return `${first} of ${reads} emoji were checked before any showed`;
+  // Windows' emoji are a third wider than their font size: still no sideways
+  // scrolling. A box stands in for that font.
+  const wide = await page.addStyleTag({ content: ".emo-grid button { font-size: 0 } .emo-grid button::before { content: ''; width: 36px; height: 26px }" });
+  if (await page.locator(".emo-grid").evaluate((e) => e.scrollWidth > e.clientWidth)) return "wide emoji make the grid scroll sideways";
+  await wide.evaluate((e) => e.remove());
   // Another group half way through: none of the first one's are left.
   await page.locator('.emo-groups [aria-label="People"]').click();
   await page.locator('.emo-groups [aria-label="Food"]').click();
