@@ -14,6 +14,14 @@ describe("units", () => {
     expect(convert("5 in to cm", null)[0].title).toBe("12.7 cm");
     expect(convert("90 min to hours", null)[0].title).toBe("1.5 h");
   });
+  it("pluralises word units unless the number is 1", () => {
+    expect(convert("2 weeks in days", null)[0]).toMatchObject({ title: "14 days", sub: "2 weeks =" });
+    expect(convert("1 week in days", null)[0]).toMatchObject({ title: "7 days", sub: "1 week =" });
+    expect(convert("1 day to h", null)[0]).toMatchObject({ title: "24 h", sub: "1 day =" });
+    expect(convert("5 acres", null)[0]).toMatchObject({ sub: "5 acres =" });
+    expect(convert("3 cups to ml", null)[0]).toMatchObject({ title: "720 ml", sub: "3 cups =" });
+    expect(convert("1 year to days", null)[0].title).toBe("365.25 days");
+  });
   it("offers metric/imperial when no target", () => {
     expect(convert("5 km", null)[0].title).toBe("3.11 mi");
     expect(convert("70kg", null)[0].title).toBe("154.32 lb");
