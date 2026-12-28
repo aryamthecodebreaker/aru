@@ -1635,6 +1635,16 @@ pub async fn downloads_list(days: u64) -> R<Vec<controls::Download>> {
     blocking(move || controls::recent_files(&dir, days.clamp(1, 30))).await
 }
 
+/// Saves the day ticket (a PNG in base64) among the user's pictures; returns where.
+#[tauri::command]
+pub async fn ticket_save(png: String, day: String) -> R<String> {
+    blocking(move || {
+        let dir = dirs::picture_dir().or_else(controls::downloads_dir).ok_or("Can't find your Pictures folder.")?;
+        controls::save_ticket(&dir, &png, &day)
+    })
+    .await?
+}
+
 #[tauri::command]
 pub async fn show_in_folder(path: String) -> R<()> {
     blocking(move || controls::show_in_folder(&path)).await?

@@ -2,8 +2,8 @@
 // run it, with a stand-in for Aru that listens in its place.
 //
 //   node packaging/store/hooks.mjs          each has to reach Aru
-//   node packaging/store/hooks.mjs gone     Aru is removed: Claude Code's
-//                                           has to do nothing, quietly
+//   node packaging/store/hooks.mjs gone     Aru is removed: they have to do
+//                                           nothing, quietly
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import net from "node:net";
@@ -59,6 +59,10 @@ console.log("Claude Code:", hook.command, hook.args, "\nstatus line:", status, "
 const c = await run("Claude Code", direct);
 if (gone) {
   want(c.code === 0 && !c.out && !c.err, "Claude Code would say that a hook failed");
+  for (const shell of ["cmd.exe", "powershell.exe"]) {
+    const x = await run(`Codex, ${shell}`, () => spawn(codex, { shell, windowsHide: true }));
+    want(x.code === 0 && !x.out && !x.err, `Codex would say that a hook failed (${shell})`);
+  }
 } else {
   want(c.token && c.out === answer && c.code === 0, "Claude Code's hook didn't bring back Aru's answer");
   for (const shell of ["cmd.exe", "powershell.exe"]) {

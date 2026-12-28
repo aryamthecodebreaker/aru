@@ -718,6 +718,7 @@ pub fn run() {
             commands::lock_pc,
             commands::downloads_list,
             commands::show_in_folder,
+            commands::ticket_save,
             commands::file_open,
             commands::image_convert,
             commands::color_pick,

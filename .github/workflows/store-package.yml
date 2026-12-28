@@ -53,7 +53,7 @@ jobs:
 
       - name: Install, update and remove it
         shell: pwsh
-        timeout-minutes: 12
+        timeout-minutes: 15
         run: ./packaging/store/check-store.ps1 -Exe src-tauri/target/release/aru.exe
 
       # As Partner Center wants it, unsigned.

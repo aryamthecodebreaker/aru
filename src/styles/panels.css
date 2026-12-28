@@ -1448,6 +1448,11 @@ button.dropzone:hover {
   filter: grayscale(1);
   opacity: 0.6;
 }
+.emo-tone button {
+  filter: none;
+  opacity: 1;
+}
+.emo-groups button[aria-expanded="true"],
 .emo-groups button[aria-selected="true"],
 .emo-groups button:hover {
   background: var(--panel-2);
@@ -1460,12 +1465,21 @@ button.dropzone:hover {
   gap: 2px;
   overflow: hidden;
 }
+.emo-recent.all {
+  flex-wrap: wrap;
+}
+.emo-recent button[aria-pressed="true"] {
+  background: var(--panel-3);
+}
 .emo-recent .faint {
+  white-space: nowrap;
   margin-right: 6px;
   font-size: 11px;
 }
 .emo-recent button {
-  width: 30px;
+  flex: none;
+  min-width: 30px;
+  padding: 0 2px;
   height: 30px;
   font-size: 18px;
 }
@@ -1478,7 +1492,17 @@ button.dropzone:hover {
 }
 .emo-grid button {
   height: 38px;
-  font-size: 22px;
+  padding: 0;
+  font-size: 26px;
+}
+.emo-grid button.text {
+  font-family: var(--font);
+  font-size: 18px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.emo-grid button.text[style] {
+  font-size: 13px;
 }
 .emo-recent button:hover,
 .emo-grid button:hover {
@@ -4339,4 +4363,17 @@ label.ctl-row {
   gap: 8px;
   color: var(--ink);
   font-weight: 600;
+}
+
+/* Day ticket: the picture itself, as wide as the board's height allows. */
+.tkt {
+  display: grid;
+  gap: 10px;
+}
+.tkt canvas {
+  display: block;
+  width: min(100%, 460px);
+  height: auto;
+  margin: 0 auto;
+  border-radius: var(--r-2);
 }

@@ -89,6 +89,18 @@ Start-Sleep 15
 Stop-Aru
 Test-Hooks "updated"
 
+"== Update without the alias"
+# As if switched off in Settings > Apps > App execution aliases.
+Remove-Item "$env:LOCALAPPDATA\Microsoft\WindowsApps\aru.exe" -Force
+Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!Aru"
+Wait-Aru "third start" | Out-Null
+Start-Sleep 70
+Add-AppxPackage (New-Package "0.3.3") -ForceTargetApplicationShutdown
+$after = Wait-Aru "after the update without the alias"
+"After:  $($after.Path)"
+if ($after.Path -notmatch '_1\.3\.3\.0_') { Show-Log; throw "the old version is still running" }
+Stop-Aru
+
 "== Remove"
 Get-AppxPackage Aru.TestBuild | Remove-AppxPackage
 Test-Hooks "removed" "gone"

@@ -67,8 +67,10 @@ fn watch(app: &AppHandle) -> windows::core::Result<PackageCatalog> {
     let app = app.clone();
     let catalog = PackageCatalog::OpenForCurrentPackage()?;
     // Aru has well under a second left from the first of these.
-    catalog.PackageUpdating(&TypedEventHandler::<PackageCatalog, PackageUpdatingEventArgs>::new(move |_, _| {
-        if come_back() {
+    catalog.PackageUpdating(&TypedEventHandler::<PackageCatalog, PackageUpdatingEventArgs>::new(move |_, e| {
+        if e.as_ref().is_some_and(|e| e.ErrorCode().is_ok_and(|code| code.is_err())) {
+            stay();
+        } else if come_back() {
             log("Windows is updating Aru");
             crate::commands::write_screentime(&app.state::<crate::AppState>());
         }
@@ -77,18 +79,29 @@ fn watch(app: &AppHandle) -> windows::core::Result<PackageCatalog> {
     Ok(catalog)
 }
 
+/// Whoever starts the new version, while it waits.
+static WAITING: Mutex<Option<Child>> = Mutex::new(None);
+
+/// The update failed, so nobody has to wait for it. Should another be on its
+/// way, Windows' next word about it leaves a new one.
+fn stay() {
+    if let Some(mut child) = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
 /// Leaves a hidden command line behind that starts the new version once this
 /// one is gone, and gives up after about a quarter of an hour. Windows lets it
 /// be while it ends Aru, because it isn't part of the package. False when one
 /// is waiting already.
 fn come_back() -> bool {
-    static WAITING: Mutex<Option<Child>> = Mutex::new(None);
     let mut waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner());
     if waiting.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) {
         return false;
     }
-    let package = match Package::Current().and_then(|p| p.Id()).and_then(|id| id.FullName()) {
-        Ok(name) => name.to_string(),
+    let line = match Package::Current().and_then(|p| p.Id()).and_then(|id| Ok((id.FullName()?, id.Name()?, id.FamilyName()?))) {
+        Ok((full, name, family)) => waiter(&full.to_string(), &name.to_string(), &family.to_string(), crate::startup::alias().is_some()),
         Err(e) => {
             log(&format!("Aru doesn't know its own package: {e}"));
             return true;
@@ -96,7 +109,7 @@ fn come_back() -> bool {
     };
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let system = format!(r"{}\System32", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
-    match Command::new(format!(r"{system}\cmd.exe")).raw_arg(waiter(&package)).current_dir(system).creation_flags(CREATE_NO_WINDOW).spawn() {
+    match Command::new(format!(r"{system}\cmd.exe")).raw_arg(line).current_dir(system).creation_flags(CREATE_NO_WINDOW).spawn() {
         Ok(child) => *waiting = Some(child),
         Err(e) => log(&format!("Aru won't come back by itself after an update: {e}")),
     }
@@ -104,14 +117,20 @@ fn come_back() -> bool {
 }
 
 /// Windows keeps a key for each package this user has, with the version in its
-/// name: once it's gone, so is the version. No alias then means that Aru was
-/// removed, or that Windows is still at it.
-fn waiter(package: &str) -> String {
-    let key = format!(r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages\{package}");
-    let aru = r"%LOCALAPPDATA%\Microsoft\WindowsApps\aru.exe";
-    format!(
-        r#"/d /c "for /l %i in (1,1,900) do ((reg.exe query "{key}" >nul 2>nul || if exist "{aru}" (start "" "{aru}" --background & exit)) & ping.exe -n 2 127.0.0.1 >nul)""#
-    )
+/// name: once it's gone, so is the version. The new one then starts through
+/// the alias, in the background. With the alias switched off (Settings > Apps >
+/// App execution aliases) it starts like from the Start menu, which can't tell
+/// it to keep its window closed. Neither there means that Aru was removed, or
+/// that Windows is still at it.
+fn waiter(full: &str, name: &str, family: &str, alias: bool) -> String {
+    let keys = r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    let next = if alias {
+        let aru = r"%LOCALAPPDATA%\Microsoft\WindowsApps\aru.exe";
+        format!(r#"if exist "{aru}" (start "" "{aru}" --background & exit)"#)
+    } else {
+        format!(r#"(reg.exe query "{keys}" /k /f "{name}_*" >nul 2>nul && start "" "shell:AppsFolder\{family}!Aru" && exit)"#)
+    };
+    format!(r#"/d /c "for /l %i in (1,1,900) do ((reg.exe query "{keys}\{full}" >nul 2>nul || {next}) & ping.exe -n 2 127.0.0.1 >nul)""#)
 }
 
 /// Doesn't return when there is an update: Windows ends Aru to install it.
@@ -129,9 +148,31 @@ fn update(app: &AppHandle) -> windows::core::Result<()> {
     log("installing an update from the Store");
     crate::commands::write_screentime(&app.state::<crate::AppState>());
     come_back();
-    let state = store.TrySilentDownloadAndInstallStorePackageUpdatesAsync(&updates)?.get()?.OverallState()?;
-    if state != StorePackageUpdateState::Completed {
-        log(&format!("the Store didn't install the update (state {})", state.0));
+    let done = store.TrySilentDownloadAndInstallStorePackageUpdatesAsync(&updates).and_then(|o| o.get()).and_then(|r| r.OverallState());
+    if done != Ok(StorePackageUpdateState::Completed) {
+        stay();
+        log(&format!("the Store didn't install the update (state {})", done?.0));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_waits_for_an_update_that_failed() {
+        let ping = Command::new("ping.exe").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        *WAITING.lock().unwrap() = Some(ping);
+        let began = std::time::Instant::now();
+        stay();
+        assert!(WAITING.lock().unwrap().is_none() && began.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn starts_the_new_version_without_the_alias_too() {
+        let line = |alias| waiter("Me.Aru_1.3.1.0_x64__abc", "Me.Aru", "Me.Aru_abc", alias);
+        assert!(line(true).contains("--background") && !line(true).contains("AppsFolder"));
+        assert!(line(false).contains(r"shell:AppsFolder\Me.Aru_abc!Aru") && line(false).contains(r#"/f "Me.Aru_*""#));
+    }
 }

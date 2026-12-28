@@ -5,8 +5,16 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [Unreleased]
 
 - **Windows:** **Ready for the Microsoft Store.** A copy from the Store updates itself while Aru is running and comes back by itself, and your coding agents stay connected through updates.
+- **Meet Dot.** A tiny cat made of the pill's own lights takes a turn between the readings. It dances when music plays, types along with your agents, naps at night, and now and then finds a star. It moves for about three seconds, then holds still, and it stays away while an agent waits on you. Switch it off under **Ticker** in Settings.
+- **Make Dot yours**, under **Dot** in Settings. Give it a name, a colour and a pace, and choose how often it comes by and what it reacts to. It can be a cat, dog, bunny, bear, duck, ghost, robot or a crab with a beach ball, or draw your own, light by light.
+- **Day ticket.** Your day as a train ticket, to save as a picture and share: hours at the screen, apps used, Claude messages. Only counts are printed, never names. It's behind **Apps** and **More**.
+- **A cleverer calculator in the command bar.** It now reads `2(3+4)`, `2e3+1`, `5!`, `7 mod 2`, `3 squared`, `100 choose 2`, `log(8, 2)`, `max(3, 5)`, `square root of 16`, `sin(30 deg)` and `asin(1) in degrees`. A sum with no answer, such as `1/0` or `sqrt(-1)`, says why.
 - **See what's running on your computer (Windows).** A new panel, What's running, lists every program in plain words with who made it, what starts by itself and what joined that list lately, and what is using your microphone, camera or internet. Odd things are marked "worth a look" with the reason. It isn't an antivirus, it only looks while it's open, and nothing leaves your computer.
 - **Linux:** **Less work while nobody's at the computer.** New readings on the closed notch change in place instead of sliding in. On a computer without a graphics card, Aru's idle processor use fell from about 8% of one core to under 2%.
+- **Emoji show up right away.** On Windows the panel froze for up to a few seconds the first time while it checked every emoji. The first ones now show at once, and they're a little bigger.
+- **More emoji.** Every skin tone: pick yours once, or right-click an emoji for all of its versions. Two new groups have characters (₹ → ∞ ½ é) and text faces like `¯\_(ツ)_/¯`. Anything your computer can't draw stays hidden.
+- **Find emoji by what you mean.** `lol`, `good luck`, `wfh` and `diwali` work, words can be in any order, and a typo like `brithday` still finds 🎂. The command bar's `:` search does the same.
+- **Names for icons, by keyboard too.** Tab to an icon in the open notch to see its name. The emoji groups show theirs as quickly.
 
 ## [0.3.44](docs/releases/v0.3.44.md)
 
