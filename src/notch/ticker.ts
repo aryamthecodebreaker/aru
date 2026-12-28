@@ -20,7 +20,7 @@ export const TICKER_LABELS: Record<TickerKey, string> = {
   weather: "Weather",
   battery: "Battery",
   music: "Now playing",
-  dot: "Dot, a tiny creature",
+  dot: "Dot",
 };
 
 export type TickerInput = {

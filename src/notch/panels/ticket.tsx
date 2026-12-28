@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText } from "../../lib/api";
 import { isoDay } from "../../lib/format";
-import { useAsync, useNow } from "../../lib/hooks";
+import { useAsync, useNow, useSettings } from "../../lib/hooks";
 import { FILE_MANAGER } from "../../lib/platform";
 import { drawTicket, TICKET_H, TICKET_W, ticketLines } from "../../lib/ticket";
 import { Notice } from "../../ui/controls";
 import { FolderOpen, Save } from "../../ui/icons";
-import { STAND } from "../dot";
+import { bodyOf, DOT_KEY, dotLook } from "../dotlook";
 
 /** Today as a train ticket: a picture to save and share. */
 export function TicketPanel() {
   const now = useNow(60_000);
+  const { s } = useSettings();
+  const pet = s[DOT_KEY];
   const today = isoDay(now);
   // A tracker that's switched off isn't an error here: its lines stay off.
   const read = useAsync(async () => {
@@ -28,13 +30,13 @@ export function TicketPanel() {
     const font = getComputedStyle(document.body).fontFamily;
     const draw = () => {
       const ctx = canvas.current?.getContext("2d");
-      if (!gone && ctx && read.data) drawTicket(ctx, lines, now, read.data.week, STAND, font);
+      if (!gone && ctx && read.data) drawTicket(ctx, lines, now, read.data.week, bodyOf(dotLook(pet)).stand, font);
     };
     draw();
     // The first drawing can come before the letters have loaded.
     void document.fonts?.ready.then(draw);
     return () => void (gone = true);
-  }, [lines, read.data, now]);
+  }, [lines, read.data, now, pet]);
 
   if (read.data && !lines.length)
     return <Notice info>Nothing to print yet. Your ticket fills in as you use your computer today, from Screen time and Claude Code.</Notice>;

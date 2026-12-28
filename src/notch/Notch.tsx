@@ -38,7 +38,6 @@ import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { fontCss, fontDetail, fontStyle } from "../lib/font";
 import { AppFace } from "../ui/AppIcon";
 import { Meter } from "../ui/controls";
-import { columns } from "../lib/ledfont";
 import { Led, type LedEffect } from "../ui/Led";
 import { Spread } from "../ui/Spread";
 import { STAR_DONE } from "../lib/star";
@@ -54,7 +53,9 @@ import { onNotch, toolFiles } from "./tools/types";
 import { statsPace } from "./pace";
 import { soundState } from "./sounds";
 import { hold, next, type Waiting } from "./notifQueue";
-import { DOT_SAYS, dotMood, dotSteps } from "./dot";
+import { dotMood } from "./dot";
+import { DOT_KEY, dotLook } from "./dotlook";
+import { DotShow } from "./dotshow";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, waitsItsTurn, withDot, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
 import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, SCALE_KEY, WAVE_KEY, scaleOf, stepScale } from "./look";
@@ -640,9 +641,12 @@ function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; re
   // (not the text), so a reading that changes every second, like a timer
   // counting down, can't keep restarting the wait and stall the rotation.
   const hasItems = items.length > 0;
+  const every = dotLook(s[DOT_KEY]).every;
   useEffect(() => {
     if (!current || message) return;
-    const id = window.setTimeout(() => setI((n) => n + 1), dwell(current.text, 15) * 1000);
+    // Between its visits, Dot's turn is passed over.
+    const after = items[(i + 1) % items.length].key === "dot" && Math.floor((i + 1) / items.length) % every ? 2 : 1;
+    const id = window.setTimeout(() => setI((n) => n + after), dwell(current.text, 15) * 1000);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [i, current?.key, hasItems, !message]);
@@ -675,7 +679,7 @@ function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; re
           calm={d.stats?.saver}
         />
       ) : current?.key === "dot" ? (
-        <DotFace key={i} visit={Math.floor(i / items.length)} frozen={frozen} resting={resting} />
+        <DotFace key={i} visit={Math.floor(i / items.length / every)} frozen={frozen} resting={resting} />
       ) : (
         <Led key={current?.key} text={current?.text ?? "ARU"} dot={2.4} align="center" className={`grow pill-led ${frozen ? "unseen" : ""}`} frozen={frozen} />
       )}
@@ -683,24 +687,13 @@ function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; re
   );
 }
 
-/** How long each of Dot's steps stays up. */
-const DOT_MS = 170;
-const ledWidth = (text: string) => columns(text).length;
-
 /** Dot's turn on the pill. What it does is settled as it comes in. */
 function DotFace({ visit, frozen, resting }: { visit: number; frozen: boolean; resting: boolean }) {
   const d = useNotch();
-  const [mood] = useState(() => dotMood({ now: Date.now(), resting, visit, stats: d.stats, agents: d.agents, media: d.media, timers: d.timers, events: d.events, weather: d.weather }));
-  const still = frozen || !!d.stats?.saver || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const steps = useMemo(() => dotSteps(mood, ledWidth, still), [mood, still]);
-  const [n, setN] = useState(0);
-  const last = steps.length - 1;
-  useEffect(() => {
-    if (n >= last) return;
-    const id = window.setTimeout(() => setN(n + 1), DOT_MS);
-    return () => window.clearTimeout(id);
-  }, [n, last]);
-  return <Led text={steps[Math.min(n, last)]} dot={2.4} align="center" className={`grow pill-led ${frozen ? "unseen" : ""}`} frozen label={DOT_SAYS[mood]} />;
+  const { s } = useSettings();
+  const look = useMemo(() => dotLook(s[DOT_KEY]), [s[DOT_KEY]]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [mood] = useState(() => dotMood({ now: Date.now(), resting, visit, off: look.off, stats: d.stats, agents: d.agents, media: d.media, timers: d.timers, events: d.events, weather: d.weather }));
+  return <DotShow mood={mood} look={look} dot={2.4} still={frozen || !!d.stats?.saver} className={`grow pill-led ${frozen ? "unseen" : ""}`} />;
 }
 
 /** The volume or brightness you just set, for a moment. */
