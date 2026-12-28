@@ -41,7 +41,7 @@ const DEMO = [
   [["src/notch/panels/{agents,judge}*"], "A01,P01-c,P02,P03,P04,P05"],
   [["src/notch/panels/tools*", "src/notch/tools/**", "src/overlay/**"], "tools-"],
   [["src/notch/panels/google*", "src/app/Inbox*", "src/lib/{unread,mail}*"], "M0,I0,mail"],
-  [["src/notch/command*"], "B01"],
+  [["src/notch/command*"], "B01,B02"],
   [["src/notch/panels/timers*"], "T0,C01"],
   [["src/notch/panels/{media,lyrics}*"], "media,lyrics"],
   [["src/notch/panels/news*"], "N01-news"],

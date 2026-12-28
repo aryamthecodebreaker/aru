@@ -889,6 +889,23 @@ button.ver:not(.ready):hover:not(:disabled) {
   background: var(--danger-wash);
   font-size: 12px;
 }
+/* Why a sum has no answer. Not a result, and nothing broke, so not red. */
+.cmd-problem {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink);
+  font-size: 13px;
+}
+.cmd-problem svg {
+  width: 16px;
+  height: 16px;
+  color: var(--ink-3);
+}
 .cmd-list {
   flex: 1;
   min-height: 0;
