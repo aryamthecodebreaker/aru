@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import listUrl from "emojibase-data/en/compact.json?url";
 
 export type Emoji = { unicode: string; label: string; tags?: string[]; group?: number };
@@ -78,4 +78,32 @@ export function canDraw(emoji: string): boolean {
   const ok = canvas.measureText(emoji).width < single * 1.6 && inColour(canvas, emoji);
   known.set(emoji, ok);
   return ok;
+}
+
+// Checking an emoji draws it, which takes Windows 2 to 10 ms the first time:
+// seconds for a whole group. So check a few per frame and show those already.
+const SLICE_MS = 24;
+
+/** The first `max` of `list` the font can draw, growing until `done`.
+ *  `list` must keep its identity between renders. */
+export function useDrawable(list: Emoji[], max = Infinity): { shown: Emoji[]; done: boolean } {
+  const [state, setState] = useState<{ shown: Emoji[]; done: boolean }>({ shown: [], done: false });
+  useLayoutEffect(() => {
+    const found: Emoji[] = [];
+    let at = 0;
+    let frame = 0;
+    const more = () => {
+      const end = performance.now() + SLICE_MS;
+      while (at < list.length && found.length < max && performance.now() < end) {
+        const e = list[at++];
+        if (canDraw(e.unicode)) found.push(e);
+      }
+      const done = at >= list.length || found.length >= max;
+      setState({ shown: [...found], done });
+      if (!done) frame = requestAnimationFrame(more);
+    };
+    more();
+    return () => cancelAnimationFrame(frame);
+  }, [list, max]);
+  return state;
 }

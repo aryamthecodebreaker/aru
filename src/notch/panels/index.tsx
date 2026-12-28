@@ -1,4 +1,5 @@
 import {
+  Activity,
   BellRing,
   Bot,
   CalendarDays,
@@ -39,6 +40,7 @@ import { HomePanel } from "./home";
 import { NewsPanel } from "./news";
 import { NotifsPanel } from "./notifs";
 import { MediaPanel, SoundsPanel, VolumePanel } from "./media";
+import { RunningPanel } from "./running";
 import { ControlsPanel, DownloadsPanel, ScreenTimePanel, StatsPanel, WeatherPanel } from "./system";
 import { TicketPanel } from "./ticket";
 import { TimersPanel } from "./timers";
@@ -91,6 +93,7 @@ const ALL_PANELS: PanelDef[] = [
   { id: "converter", title: "Image converter", icon: ImageUp, Comp: ConverterPanel },
   { id: "timers", title: "Timers", icon: Timer, Comp: TimersPanel },
   { id: "stats", title: "System", icon: Cpu, Comp: StatsPanel, guide: () => "Live" },
+  { id: "running", title: "What's running", icon: Activity, Comp: RunningPanel, windowsOnly: true },
   { id: "tools", title: "Tools", icon: Wrench, Comp: ToolsPanel, guide: () => `${TOOLS.filter(listedHere).length} power tools` },
   { id: "screentime", title: "Screen time", icon: Hourglass, Comp: ScreenTimePanel },
   { id: "ticket", title: "Day ticket", icon: Ticket, Comp: TicketPanel, guide: short },

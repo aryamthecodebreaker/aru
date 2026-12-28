@@ -11,6 +11,9 @@ on:
       - src-tauri/src/tools/**
       - src-tauri/src/system/controls.rs
       - src-tauri/src/snippets.rs
+      - src-tauri/src/system/running/**
+      - src/notch/panels/running.tsx
+      - scripts/running_smoke.mjs
       - scripts/verify/mac-tools.py
       - scripts/verify/mac-page.swift
 
@@ -34,8 +37,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - name: Build aru.exe (debug)
-        run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build aru.exe (debug, bundled interface)
+        run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - name: What's running finds odd programs made for it
+        run: npm install --no-save playwright-core@1 && node scripts/running_smoke.mjs src-tauri/target/debug/aru.exe
+      - name: Print the pictures
+        if: always()
+        shell: bash
+        run: |
+          for f in running-shots/*.jpg; do
+            [ -f "$f" ] || continue
+            echo "=====BEGIN $(basename "${f%.jpg}")"
+            base64 -w 1000 "$f"
+            echo "=====END"
+          done
       - name: Move a real Chrome's tabs to the side and back
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib chrome_tabs::tests::real_chrome -- --ignored --nocapture
       - name: Find a Downloads folder kept elsewhere

@@ -594,6 +594,45 @@ Object.assign(responses, {
     ],
   }),
   procs_end: (a: any) => { (window as any).__aruEnded = a.pids; return a.pids.length; },
+  running_look: () => {
+    const now = Math.floor(Date.now() / 1000);
+    const p = (name: string, file: string, dir: string, by: string | null, more: object = {}) => ({
+      key: `${dir}\\${file}`.toLowerCase(), name, file, exe: `${dir}\\${file}`, pids: [4000 + name.length], app: false, in_windows: dir.startsWith("C:\\Windows"), me: false,
+      maker: { trust: "signed", name: by }, flags: [], commands: [`${dir}\\${file}`], since: now - 8000, added: now - 40 * 86400, mic: false, camera: false, servers: [], ...more,
+    });
+    const programs = [
+      p("Aru", "aru.exe", "C:\\Users\\alex\\AppData\\Local\\Aru", null, { me: true, maker: { trust: "unsigned", name: "Aru contributors" } }),
+      p("Browser", "browser.exe", "C:\\Program Files\\Browser", "Example Browser Company", { app: true, pids: [4100, 4120, 4188], servers: ["203.0.113.7:443", "203.0.113.20:443", "[2001:db8::5]:443"] }),
+      p("Video calls", "calls.exe", "C:\\Program Files\\Calls", "Example Calls Inc.", { app: true, mic: true, camera: true, servers: ["198.51.100.4:443"] }),
+      p("Audio helper", "helper.exe", "C:\\Program Files\\Audio", "Example Audio Ltd"),
+      p("Desktop Window Manager", "dwm.exe", "C:\\Windows\\System32", "Microsoft Corporation"),
+      p("Host Process for Windows Services", "svchost.exe", "C:\\Windows\\System32", "Microsoft Corporation", { pids: Array.from({ length: 74 }, (_, i) => 900 + i), commands: ["C:\\Windows\\System32\\svchost.exe -k netsvcs -p"] }),
+      ...((window as any).__aruEnded ? [] : [p("svchost", "svchost.exe", "C:\\Users\\alex\\AppData\\Local\\Temp\\a1", null, { pids: [6660], maker: { trust: "unsigned", name: null }, flags: ["pretends", "unsigned", "temp"], servers: ["192.0.2.66:8080"] })]),
+      p("Little tool", "tool.exe", "C:\\Tools", null, { maker: { trust: "unsigned", name: "Sam Example" }, flags: ["unsigned"] }),
+    ];
+    return {
+      programs, checking: 0,
+      uses: [
+        { what: "mic", name: "Video calls", exe: "C:\\Program Files\\Calls\\calls.exe", from: now - 900, to: null },
+        { what: "camera", name: "Video calls", exe: "C:\\Program Files\\Calls\\calls.exe", from: now - 880, to: null },
+        { what: "mic", name: "Browser", exe: "C:\\Program Files\\Browser\\browser.exe", from: now - 90000, to: now - 88000 },
+      ],
+    };
+  },
+  running_starters: () => {
+    const now = Math.floor(Date.now() / 1000);
+    const s = (id: string, name: string, how: string, by: string | null, more: object = {}) => ({
+      id: `${how}|${id}`, name, how, when: how === "task" ? ["signin"] : [], command: `"C:\\Program Files\\${name}\\${id}.exe" /background`, exe: `C:\\Program Files\\${name}\\${id}.exe`, me: false, maker: { trust: "signed", name: by }, flags: [], added: now - 60 * 86400, ...more,
+    });
+    return [
+      s("music", "Music", "signin", "Example Music AB"),
+      s("audiosvc", "Audio helper", "service", "Example Audio Ltd"),
+      s("update", "Browser updater", "task", "Example Browser Company", { when: ["signin", "time"] }),
+      s("nightly", "Nightly sync", "task", "Microsoft Corporation", { exe: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", command: "powershell.exe -WindowStyle Hidden -File C:\\Users\\alex\\sync.ps1", when: ["time"], flags: ["script", "hidden"] }),
+      s("wuauserv", "Windows Update", "service", "Microsoft Corporation"),
+    ];
+  },
+  running_security: () => { (window as any).__aruSecurity = true; return null; },
   startup_apps_list: () => STARTUP.map((x) => ({ ...x })),
   startup_app_set: (a: any) => { const x = STARTUP.find((y) => y.id === a.id); if (!x?.can_change) throw "Windows doesn't let Aru change this one."; x.enabled = a.enabled; return null; },
   audio_set_master: () => null,
@@ -875,9 +914,12 @@ const STRICT = new URLSearchParams(location.search).has("strict");
 const FIXTURE = FRESH ? "fresh" : new URLSearchParams(location.search).get("fixture") ?? "default";
 const unknown = new Set<string>();
 (window as any).__aruUnknown = unknown;
+/** How often each command was asked, for checks that something stops. */
+const calls: Record<string, number> = ((window as any).__aruCalls = {});
 
 mockIPC(
   (cmd, args) => {
+    calls[cmd] = (calls[cmd] ?? 0) + 1;
     if (FRESH && cmd in FRESH_EMPTY) return FRESH_EMPTY[cmd];
     const f = responses[cmd];
     if (f) return f(args);

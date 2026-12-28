@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const NAMES = Object.fromEntries(
   `
-  AlertTriangle warning            AppWindow app-window             Archive archive
+  Activity pulse                   AlertTriangle warning            AppWindow app-window             Archive archive
   ArrowDown arrow-down             ArrowDownLeft arrow-down-left    ArrowLeft arrow-left
   ArrowRight arrow-right           ArrowRightLeft arrows-left-right ArrowUp arrow-up
   ArrowUpRight arrow-up-right      Bell bell                        BellOff bell-slash
@@ -76,7 +76,7 @@ const NAMES = Object.fromEntries(
 
 /** Shapes that are only a line. Filled in, Phosphor turns them into a box with
  *  the line cut out, so the solid style keeps a thick line. */
-const LINES = /^(x|magnifying-glass.*|download.*|translate|scan|check|minus|plus|square|text-t|text-align-left|code|command|crop|function|bluetooth|currency-inr|wind|waves|snowflake|circle-notch|resize|swap|textbox|scan|link.*|paperclip|caret-.*|arrow-.*|arrows-.*|repeat|sliders-horizontal)$/;
+const LINES = /^(x|magnifying-glass.*|download.*|translate|scan|check|minus|plus|square|text-t|text-align-left|code|command|crop|function|bluetooth|currency-inr|wind|waves|snowflake|circle-notch|resize|swap|textbox|scan|pulse|link.*|paperclip|caret-.*|arrow-.*|arrows-.*|repeat|sliders-horizontal)$/;
 /** Icons that are also drawn filled in: a starred message, Play, a pinned window. */
 const SOLID = ["Star", "Play", "Pause", "Pin"];
 

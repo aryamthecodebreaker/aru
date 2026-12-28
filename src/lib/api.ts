@@ -510,6 +510,10 @@ export const api = {
   startupApps: () => call<StartupItem[]>("startup_apps_list"),
   startupAppSet: (id: string, enabled: boolean) => call<void>("startup_app_set", { id, enabled }),
   startupAppsSettings: () => call<void>("startup_apps_settings"),
+  runningLook: () => call<import("./running").Look>("running_look"),
+  /** `fresh`: read the list again, not only who made what's on it. */
+  runningStarters: (fresh: boolean) => call<import("./running").Starter[]>("running_starters", { fresh }),
+  runningSecurity: () => call<void>("running_security"),
   bluetoothDevices: () => call<BluetoothDevice[]>("bluetooth_devices"),
   mixer: () => call<Mixer>("audio_mixer"),
   setMaster: (volume: number) => call<void>("audio_set_master", { volume }),
