@@ -99,12 +99,16 @@ Aru has no account, no server and no telemetry. Remote images in email stay bloc
 
 ### 0.3.45 · Next
 
+- **Dot, a tiny cat in the notch.** It reacts to your day, then holds still. Pick another animal or draw your own.
+- **Day ticket.** Your day drawn as a train ticket, ready to share.
+- **What's running.** On Windows, see every program, who made it and what's worth a look.
+
+### Later · No version yet
+
 - **Faster mail.** In iCloud, Yahoo and other app password accounts, emails with big attachments open quickly.
 - **Faster Money setup.** The first sync takes minutes, not hours.
 
-### Ideas · No version yet
-
-The ones that were here are all in 0.3.42. [Want to build something else?](https://github.com/aryamthecodebreaker/aru/issues?q=is%3Aopen+label%3A%22good+first+issue%22%2C%22help+wanted%22)
+[Want to build something yourself?](https://github.com/aryamthecodebreaker/aru/issues?q=is%3Aopen+label%3A%22good+first+issue%22%2C%22help+wanted%22)
 
 Missing something? [Ask for it](https://github.com/aryamthecodebreaker/aru/issues).
 

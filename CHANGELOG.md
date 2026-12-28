@@ -5,6 +5,7 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [Unreleased]
 
 - **A cleverer calculator in the command bar.** It now reads `2(3+4)`, `2e3+1`, `5!`, `7 mod 2`, `3 squared`, `100 choose 2`, `log(8, 2)`, `max(3, 5)`, `square root of 16`, `sin(30 deg)` and `asin(1) in degrees`. A sum with no answer, such as `1/0` or `sqrt(-1)`, says why.
+- **See what's running on your computer (Windows).** A new panel, What's running, lists every program in plain words with who made it, what starts by itself and what joined that list lately, and what is using your microphone, camera or internet. Odd things are marked "worth a look" with the reason. It isn't an antivirus, it only looks while it's open, and nothing leaves your computer.
 - **Linux:** **Less work while nobody's at the computer.** New readings on the closed notch change in place instead of sliding in. On a computer without a graphics card, Aru's idle processor use fell from about 8% of one core to under 2%.
 
 ## [0.3.44](docs/releases/v0.3.44.md)

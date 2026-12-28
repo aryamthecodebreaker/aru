@@ -54,6 +54,8 @@ pub fn approved_bytes(enabled: bool, unix_secs: u64) -> [u8; 12] {
 }
 
 pub use imp::{list, open_settings, set};
+#[cfg(windows)]
+pub(super) use imp::{expand, list_all, utf16, values};
 #[cfg(target_os = "linux")]
 pub use imp::{enabled, user_dir};
 
@@ -79,7 +81,7 @@ mod imp {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    fn utf16(b: &[u8]) -> String {
+    pub fn utf16(b: &[u8]) -> String {
         let w: Vec<u16> = b
             .as_chunks::<2>()
             .0
@@ -90,7 +92,7 @@ mod imp {
         String::from_utf16_lossy(&w)
     }
 
-    fn expand(s: &str) -> String {
+    pub fn expand(s: &str) -> String {
         let mut out = s.to_string();
         for var in [
             "ProgramFiles",
@@ -113,7 +115,7 @@ mod imp {
     }
 
     /// (name, type, data) for every value under `hive\path`.
-    fn values(hive: HKEY, path: &str) -> Vec<(String, REG_VALUE_TYPE, Vec<u8>)> {
+    pub fn values(hive: HKEY, path: &str) -> Vec<(String, REG_VALUE_TYPE, Vec<u8>)> {
         let mut out = vec![];
         let mut key = HKEY::default();
         let p = wide(path);
@@ -245,6 +247,12 @@ mod imp {
     }
 
     pub fn list() -> Result<Vec<StartupItem>, String> {
+        // Aru's own start-up has its switch in Aru's settings.
+        Ok(list_all().into_iter().filter(|i| i.id != "user-run|Aru").collect())
+    }
+
+    /// With Aru's own: something else could use its name to stay out of sight.
+    pub fn list_all() -> Vec<StartupItem> {
         let mut out = vec![];
         for (scope, hive, path) in [
             ("user-run", HKEY_CURRENT_USER, RUN),
@@ -252,8 +260,7 @@ mod imp {
             ("all-run32", HKEY_LOCAL_MACHINE, RUN32),
         ] {
             for (name, kind, data) in values(hive, path) {
-                // Aru's own start-up has its switch in Aru's settings.
-                if name.is_empty() || name == "Aru" || !(kind == REG_SZ || kind == REG_EXPAND_SZ) {
+                if name.is_empty() || !(kind == REG_SZ || kind == REG_EXPAND_SZ) {
                     continue;
                 }
                 out.push(item(scope, name, utf16(&data)));
@@ -294,7 +301,7 @@ mod imp {
             }
         }
         out.sort_by_key(|i| (!i.enabled, i.name.to_lowercase()));
-        Ok(out)
+        out
     }
 
     pub fn set(id: &str, enabled: bool) -> Result<(), String> {
