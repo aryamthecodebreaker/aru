@@ -25,6 +25,7 @@ import {
   Smile,
   StickyNote,
   TextCursorInput,
+  Ticket,
   Type,
   Timer,
   Volume2,
@@ -41,6 +42,7 @@ import { NotifsPanel } from "./notifs";
 import { MediaPanel, SoundsPanel, VolumePanel } from "./media";
 import { RunningPanel } from "./running";
 import { ControlsPanel, DownloadsPanel, ScreenTimePanel, StatsPanel, WeatherPanel } from "./system";
+import { TicketPanel } from "./ticket";
 import { TimersPanel } from "./timers";
 import { ClipboardPanel, ColorPanel, ConverterPanel, EmojiPanel, FontPanel, LinksPanel, ShelfPanel } from "./tools";
 import { MessagePanel, NotesPanel, ScratchpadPanel, SnippetsPanel } from "./write";
@@ -94,6 +96,7 @@ const ALL_PANELS: PanelDef[] = [
   { id: "running", title: "What's running", icon: Activity, Comp: RunningPanel, windowsOnly: true },
   { id: "tools", title: "Tools", icon: Wrench, Comp: ToolsPanel, guide: () => `${TOOLS.filter(listedHere).length} power tools` },
   { id: "screentime", title: "Screen time", icon: Hourglass, Comp: ScreenTimePanel },
+  { id: "ticket", title: "Day ticket", icon: Ticket, Comp: TicketPanel, guide: short },
   { id: "weather", title: "Weather", icon: CloudSun, Comp: WeatherPanel },
   { id: "links", title: "Links", icon: Link, Comp: LinksPanel },
   { id: "emoji", title: "Emoji", icon: Smile, Comp: EmojiPanel, guide: () => "Click to copy" },

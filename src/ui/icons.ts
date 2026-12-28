@@ -151,6 +151,7 @@ import {
   Sunrise as LSunrise,
   Sunset as LSunset,
   TextCursorInput as LTextCursorInput,
+  Ticket as LTicket,
   Timer as LTimer,
   Trash2 as LTrash2,
   Trees as LTrees,
@@ -326,6 +327,7 @@ export const SunMoon = /* @__PURE__ */ styled("SunMoon", LSunMoon);
 export const Sunrise = /* @__PURE__ */ styled("Sunrise", LSunrise);
 export const Sunset = /* @__PURE__ */ styled("Sunset", LSunset);
 export const TextCursorInput = /* @__PURE__ */ styled("TextCursorInput", LTextCursorInput);
+export const Ticket = /* @__PURE__ */ styled("Ticket", LTicket);
 export const Timer = /* @__PURE__ */ styled("Timer", LTimer);
 export const Trash2 = /* @__PURE__ */ styled("Trash2", LTrash2);
 export const Trees = /* @__PURE__ */ styled("Trees", LTrees);

@@ -529,6 +529,7 @@ export const api = {
   lockPc: () => call<void>("lock_pc"),
 
   downloads: (days: number) => call<Download[]>("downloads_list", { days }),
+  ticketSave: (png: string, day: string) => call<string>("ticket_save", { png, day }),
   showInFolder: (path: string) => call<void>("show_in_folder", { path }),
   fileOpen: (path: string) => call<void>("file_open", { path }),
   imageConvert: (paths: string[], format: string, quality: number, maxSide: number) =>

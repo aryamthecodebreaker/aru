@@ -14,6 +14,7 @@ import { prettyHotkey } from "../notch/command";
 import { ConnectClaude } from "../notch/panels/ai";
 import { CODEX_TRUST, linkNote, useAgentApprove, useCodexApprove, useLinkApprove } from "../notch/panels/agents";
 import { CitySearch } from "../notch/panels/system";
+import { DotSection } from "./DotSection";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
 import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, SCALE_KEY, SCALE_MAX, SCALE_MIN, SCALE_STEP, WAVE_KEY, scaleOf, stepScale } from "../notch/look";
 import { TRACKERS, panelId, toolId, useFeatures } from "../lib/features";
@@ -50,7 +51,7 @@ const ALERTS: { kind: string; label: string; hint: string }[] = [
 ];
 
 /** The groups, in page order: the list down the side jumps to each. */
-const ALL_SECTIONS = ["Email accounts", "Notch", "Look", "Command bar", "Features", "Alerts", "App notifications", "Claude Code", "Codex", "Other agents", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
+const ALL_SECTIONS = ["Email accounts", "Notch", "Dot", "Look", "Command bar", "Features", "Alerts", "App notifications", "Claude Code", "Codex", "Other agents", "Weather", "Timers", "Water", "Privacy", "Clipboard", "Aru"] as const;
 type Section = (typeof ALL_SECTIONS)[number];
 /** Only Windows lets Aru read other apps' notifications. */
 const SECTIONS = ALL_SECTIONS.filter((x) => x !== "App notifications" || !(IS_MAC || IS_LINUX));
@@ -187,6 +188,10 @@ export function SettingsView() {
               {tested ? <Check /> : null} Send test alert
             </Act>
           </Row>
+        </Group>
+
+        <Group title="Dot">
+          <DotSection Row={Row} />
         </Group>
 
         <LookSection />
