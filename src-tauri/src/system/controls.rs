@@ -148,7 +148,6 @@ pub fn recent_files(dir: &Path, days: u64) -> Vec<Download> {
     out
 }
 
-/// Open Explorer (or Finder) with the file selected.
 /// Writes a day ticket to `dir`, beside any saved before: it never replaces a file.
 pub fn save_ticket(dir: &Path, png: &str, day: &str) -> Result<String, String> {
     use base64::Engine;
@@ -179,6 +178,7 @@ pub fn save_ticket(dir: &Path, png: &str, day: &str) -> Result<String, String> {
     Err("There are too many tickets for that day already.".into())
 }
 
+/// Open Explorer (or Finder) with the file selected.
 pub fn show_in_folder(path: &str) -> Result<(), String> {
     if !Path::new(path).exists() {
         return Err("That file is no longer there.".into());

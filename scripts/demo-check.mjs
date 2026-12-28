@@ -321,7 +321,7 @@ await scenario("Y02-day-ticket", "w=notch", async (page) => {
   const said = await page.locator(".tkt canvas").getAttribute("aria-label");
   if (!/At the screen: 6h 24m/.test(said)) return `the ticket says "${said}"`;
   await page.getByRole("button", { name: "Save picture" }).click();
-  await page.getByText("Saved in your Pictures").waitFor({ timeout: 3000 });
+  await page.getByText("Saved in Pictures").waitFor({ timeout: 3000 });
   await page.screenshot({ path: `${OUT}/ticket.png` });
 });
 await scenario("Y02-day-ticket-empty", "w=notch&fresh", async (page) => {

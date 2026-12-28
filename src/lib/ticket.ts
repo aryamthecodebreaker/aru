@@ -119,3 +119,7 @@ export function drawTicket(ctx: CanvasRenderingContext2D, lines: TicketLine[], n
     }
   });
 }
+
+/** The name of the folder a saved ticket is in. Not always Pictures: a computer
+ *  without one gets it in Downloads. */
+export const folderOf = (path: string) => path.split(/[\\/]/).slice(-2)[0];

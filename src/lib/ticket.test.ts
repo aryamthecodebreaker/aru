@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ClaudeStats } from "./api";
-import { ticketLines } from "./ticket";
+import { folderOf, ticketLines } from "./ticket";
 
 const now = new Date(2026, 11, 28, 18).getTime();
 const day = "2026-12-28";
@@ -17,4 +17,9 @@ it("has nothing to print when the day has barely started, or nothing is counted"
   expect(ticketLines({ now, week: [], apps: [], claude: null })).toEqual([]);
   // Yesterday's hours aren't today's.
   expect(ticketLines({ now, week: [{ day: "2026-12-27", seconds: 9000 }], apps: [], claude: null })).toEqual([]);
+});
+
+it("names the folder a ticket was really saved in", () => {
+  expect(folderOf("C:\\Users\\you\\Pictures\\Aru day ticket.png")).toBe("Pictures");
+  expect(folderOf("/home/you/Downloads/Aru day ticket.png")).toBe("Downloads");
 });

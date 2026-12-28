@@ -3,7 +3,7 @@ import { api, errText } from "../../lib/api";
 import { isoDay } from "../../lib/format";
 import { useAsync, useNow, useSettings } from "../../lib/hooks";
 import { FILE_MANAGER } from "../../lib/platform";
-import { drawTicket, TICKET_H, TICKET_W, ticketLines } from "../../lib/ticket";
+import { drawTicket, folderOf, TICKET_H, TICKET_W, ticketLines } from "../../lib/ticket";
 import { Notice } from "../../ui/controls";
 import { FolderOpen, Save } from "../../ui/icons";
 import { bodyOf, DOT_KEY, dotLook } from "../dotlook";
@@ -63,7 +63,7 @@ export function TicketPanel() {
           </button>
         )}
         <span className="faint grow" role="status">
-          {err ?? (saved ? "Saved in your Pictures" : "Only counts, no names. It stays on your computer until you share it.")}
+          {err ?? (saved ? `Saved in ${folderOf(saved)}` : "Only counts, no names. It stays on your computer until you share it.")}
         </span>
       </div>
     </div>
