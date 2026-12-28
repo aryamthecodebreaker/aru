@@ -92,12 +92,12 @@ Aru has no account, no server and no telemetry. Remote images in email stay bloc
 
 **The plan can change.** This is a plan, not a promise. Features can move to another version, change or be dropped, and there are no dates.
 
-### 0.3.43 · Out now
+### 0.3.44 · Out now
 
-- **Answer Claude Code right after connecting it.** No switch to look for in Settings.
-- **Removing Aru is clean.** Claude Code no longer says "hook failed" once Aru is gone.
+- **Connect any coding agent from the start.** The tour offers Codex, Copilot, OpenCode, Kilo and Antigravity too, not only Claude Code.
+- **The command bar knows more cities.** Ask `3pm in são paulo`, Kathmandu, Hanoi or Hawaii.
 
-### 0.3.44 · Next
+### 0.3.45 · Next
 
 - **Faster mail.** In iCloud, Yahoo and other app password accounts, emails with big attachments open quickly.
 - **Faster Money setup.** The first sync takes minutes, not hours.

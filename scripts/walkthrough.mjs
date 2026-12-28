@@ -101,6 +101,9 @@ const settle = (page, sel) =>
 
 // Claude Code has been run here before, as on the computer of anyone who uses it.
 mkdirSync(`${homedir()}/.claude`, { recursive: true });
+// So has Kilo, which stands for the other coding agents.
+const kilo = `${homedir()}/.config/kilo`;
+mkdirSync(kilo, { recursive: true });
 execFileSync("reg", ["add", POLICY, "/v", "aru.exe", "/t", "REG_SZ", "/d", `--remote-debugging-port=${PORT}`, "/f"], { stdio: "ignore" });
 const app = spawn(exe, [], { stdio: "ignore" });
 let browser;
@@ -132,6 +135,12 @@ try {
     const settings = `${homedir()}/.claude/settings.json`;
     await until(10_000, "Claude Code's requests to come to the notch", () => existsSync(settings) && readFileSync(settings, "utf8").includes("PermissionRequest"));
     await until(3000, "the tour to say it's connected", () => main.locator(".tour").getByText("Connected.").count());
+  });
+  // The other agents are offered before a session of theirs is open.
+  await step("01-tour-connect-kilo", main, ".tour", async () => {
+    await main.locator(".tour").getByRole("button", { name: "Connect Kilo" }).click();
+    await until(10_000, "Aru's plugin in Kilo's folder", () => existsSync(`${kilo}/plugins/aru.js`));
+    await until(3000, "the tour to say which sessions ask", () => main.locator(".tour").getByText("Restart the ones already open").count());
   });
   await main.locator(".tour-foot .btn.primary").click();
 
@@ -315,4 +324,4 @@ try {
 writeFileSync(`${OUT}/problems.json`, JSON.stringify(problems, null, 2));
 console.log(`${problems.length} things to look at`);
 // Most of these need a person's eye. The first run with Claude Code doesn't.
-if (problems.some((p) => ["walkthrough", "01-tour-connect", "04-claude-asks"].includes(p.where))) process.exitCode = 1;
+if (problems.some((p) => ["walkthrough", "01-tour-connect", "01-tour-connect-kilo", "04-claude-asks"].includes(p.where))) process.exitCode = 1;
