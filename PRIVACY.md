@@ -31,7 +31,7 @@ Every request goes straight from your computer to the service named here.
 | Song lyrics | You turned lyrics on, and the Now playing panel is open | lrclib.net | The title, artist and length of what's playing, videos in a browser included, and Aru's name and version. Tracks with no artist, under 30 seconds or over 15 minutes aren't looked up. Aru keeps the last few answers in memory, never on disk |
 | City search | You search for a city | geocoding-api.open-meteo.com and photon.komoot.io | What you type in the city box |
 | Currency conversion | You convert a currency in the command bar | api.frankfurter.dev (fallback api.frankfurter.app) | Nothing about you: Aru downloads the day's rates table and converts on your computer |
-| Updates | A minute after Aru starts, then every half hour | github.com and api.github.com (this project's releases) | A normal download request. Updates are signed and checked before they install. The Microsoft Store version is updated by the Store instead |
+| Updates | A minute after Aru starts, then every half hour | github.com and api.github.com (this project's releases) | A normal download request. Updates are signed and checked before they install. The Microsoft Store version never does this: it asks the Store for its own update, while nobody is at the computer |
 | Share mouse and keyboard | You switch the tool on | The other computer you pair, on your own network (TCP port 47811; UDP port 47812 to find it) | Mouse moves, keys and, if you leave that on, copied text, encrypted with your pairing code. To be found, Aru also announces this computer's name to your network |
 | Coding agents: the list | On from the start; switch each agent off in Settings › Features | Nothing leaves your computer | Aru reads the agents' own local files. For Claude Code: which sessions run (`~/.claude/sessions`), the last prompt from the end of their transcripts, and the names the Claude app gave them. It never uses your sign-in, so conversations in the cloud don't show |
 | Coding agents: answering Claude Code | You click **Connect Claude Code** | Nothing leaves your computer | Claude Code's hooks hand events to Aru on 127.0.0.1 only |
@@ -54,6 +54,8 @@ You can turn each one off: remove the account in Settings, switch weather off, s
 ## Uninstalling
 
 Use **Settings > Apps > Installed apps > Aru > Uninstall**. To remove your data too, delete `%APPDATA%\dev.aru.app` and the Aru entries in Credential Manager. On a Mac, quit Aru, drag it from Applications to the Bin, and to remove your data delete `~/Library/Application Support/dev.aru.app`, `~/Library/LaunchAgents/Aru.plist` and the `dev.aru.app/…` items in Keychain Access.
+
+The Microsoft Store version is removed the same way, and Windows deletes its data with it (sign-ins can stay in Credential Manager). Disconnect your coding agents in Settings first: Windows takes a Store app away without letting it tidy up.
 
 Questions: [open an issue](https://github.com/aryamthecodebreaker/aru/issues).
 

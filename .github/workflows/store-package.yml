@@ -55,6 +55,17 @@ jobs:
         timeout-minutes: 12
         run: ./packaging/store/check-store.ps1 -Exe src-tauri/target/release/aru.exe
 
+      # As Partner Center wants it, unsigned.
+      - name: Pack the one to submit
+        shell: pwsh
+        run: ./packaging/make-msix.ps1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: store-package
+          path: src-tauri/target/release/msix/*.msix
+          if-no-files-found: error
+
       # It says what the Store would. Its verdict isn't the Store's, and it
       # can fail to run at all, so it's here to be read.
       - name: Windows App Certification Kit

@@ -81,7 +81,7 @@ Start-Sleep 70
 Add-AppxPackage (New-Package "0.3.2") -ForceTargetApplicationShutdown
 $after = Wait-Aru "after the update"
 "Before: $($before.Path)`nAfter:  $($after.Path)"
-if ($after.Path -notmatch '_0\.3\.2\.0_') { Show-Log; throw "the old version is still running" }
+if ($after.Path -notmatch '_1\.3\.2\.0_') { Show-Log; throw "the old version is still running" }
 $line = (Get-CimInstance Win32_Process -Filter "ProcessId=$($after.Id)").CommandLine
 "Started as: $line"
 if ($line -notmatch '--background') { throw "it came back with its window open" }

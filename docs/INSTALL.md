@@ -51,7 +51,7 @@ What's different on Linux:
 
 ## Removing Aru
 
-If you connected Claude Code, press **Disconnect** in Settings → Claude Code first: that puts your own status line back. (On Windows the uninstaller does it for you, for every coding agent.)
+If you connected Claude Code, press **Disconnect** in Settings → Claude Code first: that puts your own status line back. (On Windows the uninstaller does it for you, for every coding agent. The Microsoft Store version can't: disconnect each agent in Settings before you remove it.)
 
 - **Windows:** Settings → Apps → Installed apps → Aru → Uninstall. Tick the box there to delete Aru's data too.
 - **Mac:** choose **Quit Aru** from the menu bar icon, then drag Aru from Applications to the Bin. Aru's data is in `~/Library/Application Support/dev.aru.app`.
