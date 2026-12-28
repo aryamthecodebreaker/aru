@@ -113,20 +113,33 @@ export function canDraw(emoji: string): boolean {
 }
 
 let boxes: CanvasRenderingContext2D | null | undefined;
-/** What every empty box has in common: the ink at each pixel, 0 where none
- *  has any, -1 where they differ (Linux writes the character's number in it). */
-let box: number[] = [];
+/** The empty box a missing character is drawn as: its size, and the ink every
+ *  one has, -1 where they differ (Linux writes the character's number in it). */
+let box: Ink = { wide: 0, ink: [] };
+
+type Ink = { wide: number; ink: number[] };
+
+/** The ink of a character, cut to its edges: how high it sits can vary. */
+function inkOf(g: CanvasRenderingContext2D, c: string): Ink {
+  const size = SIZE * 2;
+  g.clearRect(0, 0, size, size);
+  g.fillText(c, 2, SIZE + 4);
+  const { data } = g.getImageData(0, 0, size, size);
+  let [left, right, top, bottom] = [size, -1, size, -1];
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      if (!data[(y * size + x) * 4 + 3]) continue;
+      [left, right, top, bottom] = [Math.min(left, x), Math.max(right, x), Math.min(top, y), Math.max(bottom, y)];
+    }
+  const ink: number[] = [];
+  for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) ink.push(data[(y * size + x) * 4 + 3]);
+  return { wide: right - left + 1, ink };
+}
 
 /** False when a character or text face would have an empty box in it. */
 function hasLetters(text: string): boolean {
   const seen = known.get(text);
   if (seen !== undefined) return seen;
-  const draw = (g: CanvasRenderingContext2D, c: string) => {
-    g.clearRect(0, 0, SIZE * 2, SIZE * 2);
-    g.fillText(c, 2, SIZE + 4);
-    const { data } = g.getImageData(0, 0, SIZE * 2, SIZE * 2);
-    return Array.from({ length: data.length / 4 }, (_, i) => data[i * 4 + 3]);
-  };
   if (boxes === undefined) {
     boxes = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d", { willReadFrequently: true });
     if (boxes) {
@@ -134,14 +147,19 @@ function hasLetters(text: string): boolean {
       g.canvas.width = g.canvas.height = SIZE * 2;
       g.font = `${SIZE}px ${getComputedStyle(document.body).fontFamily}`;
       // Characters that don't exist, so no font has them.
-      const [first, ...others] = ["\u0378", "\u1cfb", "\u2e5e", "\uabee"].map((c) => draw(g, c));
-      box = first.map((ink, i) => (others.every((o) => o[i] === ink) ? ink : -1));
-      // Nothing is drawn for them here, so there is nothing to compare with.
-      if (!box.some((ink) => ink > 0)) boxes = null;
+      const [first, ...others] = ["\u0378", "\u1cfb", "\u2e5e", "\uabee"].map((c) => inkOf(g, c));
+      box = { wide: first.wide, ink: first.ink.map((ink, i) => (others.every((o) => o.ink[i] === ink) ? ink : -1)) };
+      // Nothing is drawn for them here, or not one kind of box.
+      if (!first.ink.length || others.some((o) => o.wide !== box.wide || o.ink.length !== box.ink.length)) boxes = null;
     }
   }
   const g = boxes;
-  const missing = (g: CanvasRenderingContext2D, c: string) => draw(g, c).every((ink, i) => box[i] < 0 || box[i] === ink);
+  const missing = (g: CanvasRenderingContext2D, c: string) => {
+    const { wide, ink } = inkOf(g, c);
+    if (wide !== box.wide || ink.length !== box.ink.length) return false;
+    const shared = box.ink.filter((x) => x >= 0).length;
+    return ink.filter((x, i) => x === box.ink[i]).length > shared * 0.85;
+  };
   const ok = !g || [...text].every((c) => c <= "~" || /\p{M}/u.test(c) || !missing(g, c));
   known.set(text, ok);
   return ok;
