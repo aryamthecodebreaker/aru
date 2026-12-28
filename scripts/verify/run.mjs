@@ -46,6 +46,7 @@ const DEMO = [
   [["src/notch/panels/{media,lyrics}*"], "media,lyrics"],
   [["src/notch/panels/news*"], "N01-news"],
   [["src/notch/panels/notifs*"], "W01"],
+  [["src/notch/panels/running*", "src/lib/running*"], "W09"],
   [["src/notch/panels/{system,taskmanager}*"], "W04,levels"],
   [["src/notch/panels/write*"], "write-"],
   [["src/app/Vault*"], "vault-"],

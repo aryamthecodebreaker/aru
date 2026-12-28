@@ -1,5 +1,6 @@
 // Written by scripts/icons.mjs. Change that, not this.
 import {
+  Activity as LActivity,
   AlertTriangle as LAlertTriangle,
   AppWindow as LAppWindow,
   Archive as LArchive,
@@ -174,6 +175,7 @@ import {
 import { styled } from "./styled-icon";
 
 export type { IconType } from "./styled-icon";
+export const Activity = /* @__PURE__ */ styled("Activity", LActivity);
 export const AlertTriangle = /* @__PURE__ */ styled("AlertTriangle", LAlertTriangle);
 export const AppWindow = /* @__PURE__ */ styled("AppWindow", LAppWindow);
 export const Archive = /* @__PURE__ */ styled("Archive", LArchive);

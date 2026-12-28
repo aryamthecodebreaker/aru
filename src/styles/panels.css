@@ -3718,6 +3718,175 @@ label.ctl-row {
   margin: 2px 0 2px 22px;
 }
 
+/* ------------------------------------------------------- what's running */
+
+.run {
+  display: grid;
+  gap: 14px;
+}
+.run .row {
+  gap: 8px;
+}
+.run .btn svg {
+  width: 14px;
+  height: 14px;
+}
+.run-odds,
+.run-why {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-odds + .btn,
+.run .muted + .btn {
+  margin-top: 6px;
+}
+.run-odd {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 8px 10px 12px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-2);
+  background: var(--panel);
+}
+.run-odd b {
+  flex: none;
+  max-width: 45%;
+}
+.run-why {
+  gap: 2px;
+  color: var(--ink);
+}
+.run code {
+  display: block;
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+.run-fine {
+  padding: 0 0 0 8px;
+}
+.run-row > button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 240px);
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+.run-row > button:hover {
+  background: var(--panel-2);
+}
+.run-row.on {
+  border-radius: var(--r-1);
+  background: var(--panel);
+}
+.run-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.run-tags {
+  display: flex;
+  gap: 6px;
+  color: var(--ink-3);
+}
+.run-tags svg,
+.run-use svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.run-new {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--amber);
+  color: var(--amber-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.run-more {
+  display: grid;
+  gap: 6px;
+  padding: 4px 8px 8px;
+}
+.run-more dl {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+.run-more dt {
+  color: var(--ink-3);
+}
+.run-more dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.run-more code {
+  color: var(--ink-2);
+  white-space: pre-wrap;
+}
+.run-more .btn {
+  margin-left: -9px;
+}
+.run-more .btn + .btn {
+  margin-left: 0;
+}
+.run-fold {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.run-fold:hover {
+  color: var(--ink);
+}
+.run-fold svg {
+  width: 14px;
+  height: 14px;
+}
+.run-use {
+  min-height: 28px;
+  padding: 0 8px;
+}
+.run-foot,
+.run-note {
+  font-size: 12px;
+}
+.run .run-note {
+  margin-top: 8px;
+}
+.run-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: inherit;
+  text-decoration: underline;
+}
+.run-link:hover {
+  color: var(--ink);
+}
+
 /* ----------------------------------------------------------------- news */
 
 .news {

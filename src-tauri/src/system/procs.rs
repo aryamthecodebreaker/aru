@@ -136,6 +136,12 @@ pub fn is_critical(name: &str) -> bool {
     SYSTEM.iter().any(|s| s.eq_ignore_ascii_case(&n))
 }
 
+/// Whether ending it would hurt the system. A program that only borrows a
+/// Windows name, from a folder that isn't Windows' own, can be ended.
+fn protected(name: &str, exe: Option<&str>) -> bool {
+    is_critical(name) && !exe.is_some_and(super::running::borrows_name)
+}
+
 /// Processes that work for another program rather than being one.
 pub fn is_helper(name: &str) -> bool {
     const HELPERS: &[&str] = &[
@@ -286,7 +292,7 @@ pub fn snapshot() -> Snapshot {
         g.mem += p.memory();
         g.disk += (d.read_bytes + d.written_bytes) as f64 / secs;
         g.app |= windowed.contains(&pid);
-        g.critical |= kernel || is_critical(&name) || pid <= 4 || pid == me;
+        g.critical |= kernel || protected(&name, info[&pid].1.as_deref()) || pid <= 4 || pid == me;
     }
 
     let mut groups: Vec<Group> = groups.into_values().collect();
@@ -345,7 +351,7 @@ pub fn end(pids: &[u32]) -> Result<usize, String> {
             continue;
         };
         let name = p.name().to_string_lossy().to_string();
-        if pid.as_u32() == me || pid.as_u32() <= 4 || is_critical(&name) {
+        if pid.as_u32() == me || pid.as_u32() <= 4 || protected(&name, p.exe().and_then(|e| e.to_str())) {
             return Err(format!(
                 "{name} is part of the system, so Aru won't end it."
             ));
@@ -376,6 +382,9 @@ pub fn end(pids: &[u32]) -> Result<usize, String> {
     }
     Ok(ended)
 }
+
+#[cfg(windows)]
+pub(super) use imp::{version_text, windowed_pids};
 
 #[cfg(windows)]
 mod imp {
@@ -422,6 +431,11 @@ mod imp {
     /// The executable's "File description", e.g. "Google Chrome" for
     /// chrome.exe: the name Task Manager shows.
     pub fn display_name(exe: &str) -> Option<String> {
+        version_text(exe, "FileDescription")
+    }
+
+    /// One line of what a program's file says about itself.
+    pub fn version_text(exe: &str, field: &str) -> Option<String> {
         let path = wide(exe);
         unsafe {
             let size = GetFileVersionInfoSizeW(PCWSTR(path.as_ptr()), None);
@@ -455,7 +469,7 @@ mod imp {
             } else {
                 "040904b0".to_string()
             };
-            let q = wide(&format!("\\StringFileInfo\\{lang}\\FileDescription"));
+            let q = wide(&format!("\\StringFileInfo\\{lang}\\{field}"));
             if !VerQueryValueW(
                 buf.as_ptr() as *const _,
                 PCWSTR(q.as_ptr()),

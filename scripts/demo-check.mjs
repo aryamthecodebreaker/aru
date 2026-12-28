@@ -1477,6 +1477,48 @@ await check("over-fullscreen-mac", async (page) => {
 
 // W01: Windows notifications are off on a fresh install; an alert opens the
 // list; an app can be switched off; and one never covers a waiting agent.
+await check("W09-whats-running", async (page) => {
+  await openBoard(page, "What's running");
+  const worth = page.getByRole("region", { name: "Worth a look" });
+  await page.screenshot({ path: `${OUT}/whats-running.png` });
+  // The name of a part of Windows, somewhere else: that comes first, with why.
+  const first = worth.locator(".run-odd").first();
+  if (!/svchost/.test(await first.innerText()) || !/isn't in Windows' folder/.test(await first.innerText())) return "the oddest isn't first";
+  if ((await worth.locator(".run-odd").count()) !== 3) return "not three to look at";
+  if (/\b(virus|safe|spyware)\b/i.test(await page.locator(".board-body").innerText())) return "says what Aru can't know";
+  // Knowing one takes it off the list, and it can be put back.
+  await worth.locator(".run-odd", { hasText: "Little tool" }).getByRole("button", { name: "I know this one" }).click();
+  await page.waitForTimeout(150);
+  if ((await worth.locator(".run-odd").count()) !== 2) return "still pointed out after I know this one";
+  await worth.getByRole("button", { name: "1 you know" }).click();
+  await worth.getByRole("button", { name: "Point it out again" }).click();
+  await page.waitForTimeout(150);
+  if ((await worth.locator(".run-odd").count()) !== 3) return "not pointed out again";
+  // Ending asks first.
+  await first.getByRole("button", { name: "End task" }).click();
+  if (await page.evaluate(() => window.__aruEnded)) return "ended without asking";
+  await first.getByRole("button", { name: "Sure? End it" }).click();
+  await page.waitForTimeout(150);
+  if (String(await page.evaluate(() => window.__aruEnded)) !== "6660") return "ended something else";
+  await page.clock.runFor(1000);
+  await page.waitForTimeout(200);
+  if (await page.locator(".run-odd", { hasText: "svchost" }).count()) return "the ended one is still listed";
+  await page.getByRole("button", { name: "Starts by itself" }).click();
+  if (!(await page.getByText("This is Aru's first look").count())) return "the first look calls things new";
+  if (await page.getByText("Windows Update").count()) return "Microsoft's own aren't folded away";
+  await page.getByRole("button", { name: "Mic, camera, internet" }).click();
+  if ((await page.getByRole("region", { name: "Microphone and camera now" }).getByRole("listitem").count()) !== 2) return "microphone and camera use is missing";
+  // Closed, it stops looking.
+  await page.evaluate(() => window.__aruEmit("notch:hover", false));
+  await page.clock.runFor(3000);
+  await page.waitForTimeout(400);
+  const before = await page.evaluate(() => (window.__aruCalls ?? {}).running_look);
+  await page.clock.runFor(20_000);
+  const after = await page.evaluate(() => (window.__aruCalls ?? {}).running_look);
+  if (before == null || before !== after) return `looks while closed (${before} then ${after})`;
+  return "";
+}, "w=notch", undefined, SYSTEMS.windows);
+
 await check("W01-notifications-opt-in", async (page) => {
   await openBoard(page, "Notifications");
   if (!(await page.getByText("See messages from your other apps here").count())) return "Notifications should start off";
