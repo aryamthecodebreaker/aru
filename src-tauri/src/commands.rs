@@ -8,7 +8,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::google::{calendar, gmail, oauth};
 use crate::notch::{self, NotchState, Rect};
-use crate::system::{audio, clipboard, color, controls, convert, devices, font, fx, media, procs, screentime, startup_apps, stats, weather};
+use crate::system::{audio, clipboard, color, controls, convert, devices, font, fx, media, procs, running, screentime, startup_apps, stats, weather};
 use crate::{claude_stats, db, mail, money, mycal, timers::Timer, usage, vault, AppState};
 
 type R<T> = Result<T, String>;
@@ -1536,6 +1536,22 @@ pub async fn startup_app_set(id: String, enabled: bool) -> R<()> {
 #[tauri::command]
 pub fn startup_apps_settings() -> R<()> {
     startup_apps::open_settings()
+}
+
+/// "What's running". Looks only when asked, which the panel does while open.
+#[tauri::command]
+pub async fn running_look() -> R<running::Look> {
+    blocking(running::look).await?
+}
+
+#[tauri::command]
+pub async fn running_starters(fresh: bool) -> R<Vec<running::Starter>> {
+    blocking(move || running::starters(fresh)).await?
+}
+
+#[tauri::command]
+pub async fn running_security() -> R<()> {
+    blocking(running::open_security).await?
 }
 
 #[tauri::command]

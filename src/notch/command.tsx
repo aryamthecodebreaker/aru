@@ -123,6 +123,7 @@ const PANEL_WORDS: Record<string, string[]> = {
   // command (Lock PC, Keep awake, Dark mode), not open this panel.
   controls: ["quick settings", "toggles", "system controls"],
   stats: ["stats", "cpu", "memory", "ram", "battery", "bluetooth battery", "network", "task manager", "running processes", "startup apps"],
+  running: ["background programs", "spyware", "virus", "what is using my camera", "what is using my mic", "startup programs", "scheduled tasks", "services"],
   screentime: ["usage", "apps today", "app activity"],
   converter: ["png", "jpg", "webp", "resize", "convert images"],
   color: ["colour", "eyedropper", "hex", "rgb"],
