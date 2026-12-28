@@ -16,6 +16,7 @@ on:
       - src-tauri/src/notch.rs
       - src-tauri/src/screens.rs
       - src-tauri/src/share.rs
+      - src-tauri/src/tools/screen_kit/**
 
 permissions:
   contents: read

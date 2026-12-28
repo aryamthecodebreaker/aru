@@ -211,6 +211,26 @@ pub fn monitors() -> Vec<Mon> {
     mons
 }
 
+/// More than one screen? As last seen while there's none (a laptop waking up).
+pub fn several_screens() -> bool {
+    static SEVERAL: AtomicBool = AtomicBool::new(false);
+    match monitors().len() {
+        0 => {}
+        n => SEVERAL.store(n > 1, Ordering::SeqCst),
+    }
+    SEVERAL.load(Ordering::SeqCst)
+}
+
+/// A second screen came or went: the pointer jump comes and goes with it.
+fn follow_screens(several: &mut bool) {
+    if std::mem::replace(several, several_screens()) != *several {
+        hotkeys::reload();
+        if let Some(app) = app() {
+            let _ = app.emit("screen-kit:screens", ());
+        }
+    }
+}
+
 pub fn cursor_mon() -> Option<(usize, Mon)> {
     let mons = monitors();
     let (x, y) = input::cursor();
@@ -781,6 +801,7 @@ fn watch() {
     let mut btn = (false, false);
     let mut last_input = input::last_input();
     let mut looked = Instant::now();
+    let mut several = several_screens();
     let mut shift = geom::Tap::default();
     let mut shift_until: Option<Instant> = None;
     let mut esc_ours = false;
@@ -798,6 +819,7 @@ fn watch() {
             drop(g);
             want = wants(app);
             follow_switches(&want);
+            follow_screens(&mut several);
             continue;
         }
         // Following the pointer needs a quick look; spotting a tap doesn't.
@@ -814,10 +836,11 @@ fn watch() {
         }
         // These stay on for days: keep up with screens that are plugged in,
         // unplugged, resized, or not there yet right after a restart.
-        if (fx.rings || fx.cross || fx.follow) && looked.elapsed() > Duration::from_secs(4) {
+        if looked.elapsed() > Duration::from_secs(4) {
             looked = Instant::now();
+            follow_screens(&mut several);
             let mons = monitors();
-            if !mons.is_empty() && with(|s| s.laid != mons) {
+            if (fx.rings || fx.cross || fx.follow) && !mons.is_empty() && with(|s| s.laid != mons) {
                 refresh();
             }
         }

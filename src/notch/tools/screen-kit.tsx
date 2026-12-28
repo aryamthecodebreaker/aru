@@ -14,12 +14,15 @@ export function useStatus<T>(tool: string) {
   const status = useAsync(() => api.tool<T>(tool, "status"), [tool]);
   const refresh = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(refresh.current), []);
-  // Shortcuts re-register a moment after the setting changes.
-  useEvent<[string, string]>("settings:changed", ([k]) => {
-    if (!k.startsWith("tool.")) return;
+  // Shortcuts re-register a moment after a setting changes or a screen comes or goes.
+  const soon = () => {
     window.clearTimeout(refresh.current);
     refresh.current = window.setTimeout(() => void status.reload(), 400);
+  };
+  useEvent<[string, string]>("settings:changed", ([k]) => {
+    if (k.startsWith("tool.")) soon();
   });
+  useEvent("screen-kit:screens", soon);
   return { data: status.data ?? null, err: status.error, reload: status.reload };
 }
 

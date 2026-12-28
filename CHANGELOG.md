@@ -5,6 +5,7 @@ Notable changes are summarized here. See the linked release notes for details.
 ## [Unreleased]
 
 - **Windows:** **No more whitish film over the screen** while Click rings, Crosshairs, Find my pointer or another mouse helper is on. The panel also says more plainly what each one does.
+- **Pointer jump shows only with two or more screens.** It comes and goes as you plug a screen in or out, and with one screen its shortcut is free for other apps. Your shortcut is kept.
 - **Linux:** **Less work while nobody's at the computer.** New readings on the closed notch change in place instead of sliding in. On a computer without a graphics card, Aru's idle processor use fell from about 8% of one core to under 2%.
 
 ## [0.3.44](docs/releases/v0.3.44.md)

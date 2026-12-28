@@ -53,7 +53,13 @@ impl Key {
         if !crate::system::x11::can().screen {
             return false;
         }
-        cfg!(windows) || self != Key::Crop
+        match self {
+            Key::Crop => cfg!(windows),
+            // The map is for getting to another screen; with one, its keys
+            // go to the app in front.
+            Key::Jump => super::several_screens(),
+            _ => true,
+        }
     }
 }
 

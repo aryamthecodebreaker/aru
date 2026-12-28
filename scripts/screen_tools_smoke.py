@@ -496,19 +496,13 @@ try:
     print("CPU, % of one core:", ", ".join(f"{k} {v:.1f}" for k, v in cost.items()))
     wait(lambda: not overlay_visible(), 4, "crosshairs off")
 
-    # ---- pointer jump: click right of centre on the map
-    move(W / 2, H / 2)
+    # ---- pointer jump: not on one screen, and its keys (Win+Alt+J) are free
+    # for other apps (two_screens_smoke.py tries it with two)
+    free = bool(user32.RegisterHotKey(None, 1, 0x0001 | 0x0008, ord("J")))
+    user32.UnregisterHotKey(None, 1)
     chord(VK_LWIN, VK_MENU, ord("J"))
-    ok = wait(overlay_visible, 8, "jump map")
-    time.sleep(1.5)
-    shot("jump")
-    scale = min(560 / W, 320 / H)
-    click(W / 2 + 100, H / 2)
-    time.sleep(0.5)
-    x, _ = cursor()
-    want = W / 2 + 100 / scale
-    check("pointer jump moves the pointer", ok and abs(x - want) < 40, f"x={x} want~{want:.0f}")
-    wait(lambda: not overlay_visible(), 4, "jump to close")
+    time.sleep(3)
+    check("no pointer jump on one screen", free and not overlay_visible(), f"keys free: {free}")
 
     # ---- wrap around the edges
     move(W / 2, H / 2)

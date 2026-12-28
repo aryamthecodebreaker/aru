@@ -55,6 +55,7 @@ fn status(app: &AppHandle) -> Value {
         "hide": kit::on(app, "tool.mouse-helpers.hide", false),
         "clickLock": click_lock,
         "windows": cfg!(windows),
+        "manyScreens": kit::several_screens(),
         "keys": {
             "jump": kit::key_status(app, Key::Jump),
             "rings": kit::key_status(app, Key::Rings),

@@ -9,6 +9,7 @@ import { Switch } from "../../ui/controls";
 type Status = {
   clickLock: boolean;
   windows: boolean;
+  manyScreens: boolean;
   keys: { jump: KeyStatus; rings: KeyStatus; cross: KeyStatus };
 };
 
@@ -77,9 +78,11 @@ function MouseScreen({ fail }: ToolCtx) {
         <Helper icon={Crosshair} name="Crosshairs" {...saved("cross")} status={d?.keys.cross}>
           Orange lines across the whole screen that meet at the pointer.
         </Helper>
-        <Helper icon={Navigation} name="Pointer jump" action={tryIt("jump")} status={d?.keys.jump}>
-          A small map of your screens: click to go there.
-        </Helper>
+        {d?.manyScreens && (
+          <Helper icon={Navigation} name="Pointer jump" action={tryIt("jump")} status={d.keys.jump}>
+            A small map of all your screens: click a spot and the pointer lands there.
+          </Helper>
+        )}
         {d?.windows && (
           <>
             <Helper icon={Lock} name="Click lock" on={d.clickLock} onChange={(v) => void run("click-lock", { on: v })}>

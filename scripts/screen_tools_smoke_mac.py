@@ -1,6 +1,6 @@
 """End-to-end check of the screen and mouse tools on a real Mac desktop (the
 CI runner): ruler, zoom & draw, crosshairs, click rings, find my pointer,
-pointer jump and edge wrap, driven with real key and mouse events.
+no pointer jump on one screen and edge wrap, driven with real key and mouse events.
 Run by .github/workflows/screen-tools-smoke.yml.
 
     python3 scripts/screen_tools_smoke_mac.py <path to aru binary> <screenshot dir>
@@ -269,16 +269,8 @@ try:
 
     move(W / 2, H / 2)
     shortcut("J")
-    ok = wait(overlay_visible, 10, "jump map")
-    time.sleep(2)
-    shot("jump")
-    scale = min(560 / W, 320 / H)
-    click(W / 2 + 100, H / 2)
-    time.sleep(0.6)
-    x, _ = cursor()
-    want = W / 2 + 100 / scale
-    check("pointer jump moves the pointer", ok and abs(x - want) < 40, f"x={x:.0f} want~{want:.0f}")
-    wait(lambda: not overlay_visible(), 5, "jump to close")
+    time.sleep(3)
+    check("no pointer jump on one screen", not overlay_visible())
 
     move(W / 2, H / 2)
     time.sleep(0.2)

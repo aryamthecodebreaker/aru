@@ -7,6 +7,7 @@ Checks: it starts on the main screen, a drag carries it to the second one,
 unplugging that screen brings it back and plugging it in returns it,
 "mouse" makes it follow the pointer, another scale keeps its size right,
 it's hidden from a screen grab only when asked, and the board still opens.
+The pointer jump works with two screens and lets go of its keys with one.
 """
 
 import ctypes
@@ -194,6 +195,37 @@ def affinity(h):
     return a.value
 
 
+def jump_keys_free():
+    """Can another program have Win+Alt+J?"""
+    ok = bool(user32.RegisterHotKey(None, 1, 0x0001 | 0x0008, ord("J")))
+    user32.UnregisterHotKey(None, 1)
+    return ok
+
+
+def jump_map():
+    """The pointer jump's map, if it's open."""
+    found = []
+
+    def cb(h, _):
+        b = ctypes.create_unicode_buffer(64)
+        user32.GetWindowTextW(h, b, 64)
+        if b.value == "Aru overlay" and user32.IsWindowVisible(h):
+            found.append(h)
+        return True
+
+    user32.EnumWindows(EnumProc(cb), 0)
+    return bool(found)
+
+
+def press_jump():
+    for vk in (0x5B, 0x12, ord("J")):
+        user32.keybd_event(vk, 0, 0, 0)
+        time.sleep(0.03)
+    for vk in (ord("J"), 0x12, 0x5B):
+        user32.keybd_event(vk, 0, 2, 0)
+        time.sleep(0.03)
+
+
 def start():
     global proc
     proc = subprocess.Popen([ARU, "--background"])
@@ -228,6 +260,25 @@ user32.SetCursorPos(400, 500)
 h = start()
 main, second = screens()
 check("starts on the main screen", hangs_on(h, main), f"{rect(h)} on {main}")
+
+# The pointer jump: with two screens its keys open the map, and a click on
+# the map sends the pointer to that spot. The map keeps the spot the pointer
+# was at under it, so a little to the side is much further on the screen.
+move(main[0] + main[2] // 2, main[1] + main[3] // 2)
+time.sleep(0.5)
+px = main[0] + main[2] // 2
+press_jump()
+ok = wait(jump_map, 10)
+time.sleep(2)
+move(px + 40, main[1] + main[3] // 2)
+time.sleep(0.2)
+button(True)
+time.sleep(0.05)
+button(False)
+time.sleep(0.8)
+p = wintypes.POINT()
+user32.GetCursorPos(ctypes.byref(p))
+check("pointer jump works with two screens", ok and p.x > px + 80 and not jump_map(), f"from {px} to {p.x}, map opened: {ok}")
 
 # Shown in a screen grab unless asked: nothing is hidden by default.
 dark = grab(h)
@@ -270,9 +321,11 @@ if plug(False):
     ok = wait(lambda: hangs_on(h, screens()[0]), 8)
     check("unplugged: back on the main screen", ok, f"{rect(h)}")
     check("unplugged: the choice is kept", setting("notch.screen") == chosen)
+    check("unplugged: the pointer jump lets go of its keys", wait(jump_keys_free, 15))
     plug(True)
     ok = wait(lambda: len(screens()) == 2 and hangs_on(h, screens()[1]), 8)
     check("plugged in: back on the second screen", ok, f"{rect(h)} on {screens()}")
+    check("plugged in: the pointer jump has its keys again", wait(lambda: not jump_keys_free(), 15))
 else:
     check("the second screen unplugs", False)
 main, second = screens()

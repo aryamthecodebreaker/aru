@@ -237,7 +237,7 @@ export function toolAnswers(settings: Record<string, string>): Answers {
     "zoom-draw:open": () => null,
     "window-crop:status": () => ({ shortcut: key("tool.window-crop.key", "win+alt+c") }),
     "window-crop:open": () => null,
-    "mouse-helpers:status": () => ({ ...mouse, windows: true, keys: { jump: key("tool.mouse-helpers.jump-key", "win+alt+j"), rings: key("tool.mouse-helpers.rings-key", "win+alt+h"), cross: key("tool.mouse-helpers.cross-key", "win+alt+x") } }),
+    "mouse-helpers:status": () => ({ ...mouse, windows: true, manyScreens: new URLSearchParams(location.search).get("screens") !== "1", keys: { jump: key("tool.mouse-helpers.jump-key", "win+alt+j"), rings: key("tool.mouse-helpers.rings-key", "win+alt+h"), cross: key("tool.mouse-helpers.cross-key", "win+alt+x") } }),
     "mouse-helpers:click-lock": ({ on }) => ({ on: (mouse.clickLock = on) }),
     "mouse-helpers:jump": () => null,
     "mouse-helpers:spotlight": () => null,
