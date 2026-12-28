@@ -76,7 +76,7 @@ Test-Hooks "installed"
 "== Update while it runs"
 Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!Aru"
 $before = Wait-Aru "second start"
-# Windows only starts a program again that ran for a minute.
+# Long enough for the watchdog to think it should bring the old one back.
 Start-Sleep 70
 Add-AppxPackage (New-Package "0.3.2") -ForceTargetApplicationShutdown
 $after = Wait-Aru "after the update"
