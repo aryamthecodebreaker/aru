@@ -1163,10 +1163,46 @@ await scenario("EM1-emoji-show-early", "w=notch", async (page) => {
   const tip = await page.evaluate(() => getComputedStyle(document.activeElement, "::before").content);
   if (tip !== '"Symbols"') return `the keyboard gets no name for a group (${tip})`;
   await page.screenshot({ path: `${OUT}/emoji.png` });
-  await page.locator(".emo .field").fill("zzzz");
+  await page.locator(".emo .field").fill("qqqqq");
   await page.getByText("No emoji match").waitFor({ timeout: 3000 });
   await page.locator(".emo .field").fill("fire");
   await page.locator('.emo-grid [aria-label="Copy fire"]').waitFor({ timeout: 3000 });
+});
+
+// EM2: skin tones, characters, text faces, and search by meaning with a typo,
+// in the panel and in the command bar.
+await scenario("EM2-emoji-more", "w=notch", async (page) => {
+  await openBoard(page);
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "Emoji" }).click();
+  const ready = () => page.locator('.emo-grid[aria-busy="false"]').waitFor({ timeout: 10_000 });
+  const cell = (name) => page.locator(`.emo-grid [aria-label="Copy ${name}"]`);
+  const group = async (name) => (await page.locator(`.emo-groups [aria-label="${name}"]`).click(), await ready());
+  await page.locator('.emo-tone [aria-label="Skin tone"]').click();
+  await page.locator('.emo-recent [aria-label="Medium"]').click();
+  await group("People");
+  if ((await cell("waving hand").innerText()) !== "👋🏽") return "the chosen skin tone isn't used";
+  await cell("handshake").click({ button: "right" });
+  if ((await page.locator(".emo-recent button").count()) !== 26) return "a right-click doesn't show every handshake";
+  await page.screenshot({ path: `${OUT}/emoji-tones.png` });
+  await group("Characters");
+  if ((await cell("infinity").innerText()) !== "∞") return "no infinity sign in Characters";
+  await group("Text faces");
+  if (!(await cell("shrug").count())) return "no shrug in Text faces";
+  if (await page.locator(".emo-grid button").evaluateAll((all) => all.some((b) => b.scrollWidth > b.clientWidth + 1))) return "a text face is wider than its cell";
+  await page.screenshot({ path: `${OUT}/emoji-faces.png` });
+  // U+0379 doesn't exist, so every font lacks it. The others are box-shaped.
+  const boxed = await page.evaluate(async () => {
+    const { drawable } = await import("/src/lib/emoji.ts");
+    return ["\u0379", "□", "█", "▢", "☐"].filter((c) => !drawable({ unicode: c, label: "", text: true })).join();
+  });
+  if (boxed !== "\u0379") return `hidden as empty boxes: "${boxed}"`;
+  await page.locator(".emo .field").fill("happy brithday");
+  await ready();
+  if ((await page.locator(".emo-grid button").first().innerText()) !== "🎂") return "'happy brithday' doesn't find the cake first";
+  await cell("birthday cake").click();
+  await page.locator(".emo .field").fill("");
+  if ((await page.locator(".emo-recent button").first().innerText()) !== "🎂") return "a picked emoji isn't in Recent";
 });
 
 // D01: the bottom row. The usual panels sit in it, the others are one click

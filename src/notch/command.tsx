@@ -49,8 +49,9 @@ import { joinableCalls, revalidate, type Call } from "../lib/calls";
 import { parseTranslate } from "../lib/translate";
 import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
-import { canDraw, useEmoji } from "../lib/emoji";
-import { askedFor, dropGuesses, emojiScore, fuzzyAny, fuzzyWords, looksLikeDomain, parseTimer } from "../lib/fuzzy";
+import { drawable, useEmoji } from "../lib/emoji";
+import { searchEmoji } from "../lib/emoji-search";
+import { askedFor, dropGuesses, fuzzyAny, fuzzyWords, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useFeatures } from "../lib/features";
 import { useNotch } from "./data";
@@ -281,15 +282,14 @@ export function CommandBar(props: {
 
     // Emoji: ":fire"
     if (text.startsWith(":")) {
-      const t = text.slice(1).toLowerCase();
-      const found = t ? (emoji ?? []).map((e) => ({ e, s: emojiScore(e, t) })).filter((x) => x.s > 0) : [];
+      const tone = Number(s["emoji.tone"]) || 0;
       // Best match first: ":fire" is 🔥, not "heart on fire".
-      found.sort((a, b) => b.s - a.s || a.e.label.length - b.e.label.length);
-      for (const { e, s } of found) {
+      for (const found of emoji ? searchEmoji(emoji, text.slice(1)) : []) {
         if (out.length >= 30) break;
         // Checked last: it draws the emoji, slow the first time on Windows.
-        if (!canDraw(e.unicode)) continue;
-        push({ id: `emoji:${e.unicode}`, title: `${e.unicode}  ${e.label}`, kind: "Emoji", icon: Smile, score: 600 + s, run: () => copy(e.unicode, e.label) });
+        const e = drawable(found, tone);
+        if (!e) continue;
+        push({ id: `emoji:${e.unicode}`, title: `${e.unicode}  ${e.label}`, kind: "Emoji", icon: Smile, score: 700 - out.length, run: () => copy(e.unicode, e.label) });
       }
       return out.sort((a, b) => b.score - a.score);
     }

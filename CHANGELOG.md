@@ -7,6 +7,8 @@ Notable changes are summarized here. See the linked release notes for details.
 - **See what's running on your computer (Windows).** A new panel, What's running, lists every program in plain words with who made it, what starts by itself and what joined that list lately, and what is using your microphone, camera or internet. Odd things are marked "worth a look" with the reason. It isn't an antivirus, it only looks while it's open, and nothing leaves your computer.
 - **Linux:** **Less work while nobody's at the computer.** New readings on the closed notch change in place instead of sliding in. On a computer without a graphics card, Aru's idle processor use fell from about 8% of one core to under 2%.
 - **Emoji show up right away.** On Windows the panel froze for up to a few seconds the first time while it checked every emoji. The first ones now show at once, and they're a little bigger.
+- **More emoji.** Every skin tone: pick yours once, or right-click an emoji for all of its versions. Two new groups have characters (₹ → ∞ ½ é) and text faces like `¯\_(ツ)_/¯`. Anything your computer can't draw stays hidden.
+- **Find emoji by what you mean.** `lol`, `good luck`, `wfh` and `diwali` work, words can be in any order, and a typo like `brithday` still finds 🎂. The command bar's `:` search does the same.
 - **Names for icons, by keyboard too.** Tab to an icon in the open notch to see its name. The emoji groups show theirs as quickly.
 
 ## [0.3.44](docs/releases/v0.3.44.md)

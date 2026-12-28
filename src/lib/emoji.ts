@@ -1,28 +1,60 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import listUrl from "emojibase-data/en/compact.json?url";
+import namesUrl from "emojibase-data/en/shortcodes/github.json?url";
+import moreUrl from "./emoji-more.json?url";
+import type { Emoji, EmojiList } from "./emoji-search";
 
-export type Emoji = { unicode: string; label: string; tags?: string[]; group?: number };
+export type { Emoji, EmojiList } from "./emoji-search";
+
+/** Groups of our own, after Unicode's 0 to 9. */
+export const CHARACTERS = 10;
+export const FACES = 11;
+
+type Raw = { unicode: string; hexcode: string; label: string; tags?: string[]; group?: number; skins?: { unicode: string }[] };
+type More = { words: Record<string, string>; characters: [string, string][]; faces: [string, string][] };
+
+/** Every emoji in Unicode, then characters and text faces, with the words
+ *  they're known by. */
+export function assemble(raw: Raw[], names: Record<string, string | string[]>, more: More): EmojiList {
+  const all: Emoji[] = [];
+  const last: Emoji[] = [];
+  for (const { unicode, hexcode, label, tags, group, skins } of raw) {
+    // Bare skin tones are only ever part of another emoji.
+    if (group === 2 && label.includes("skin tone")) continue;
+    const e: Emoji = { unicode, label, tags: [...(tags ?? []), ...[names[hexcode] ?? []].flat()], group, skins: skins?.map((s) => s.unicode) };
+    // Hair goes with people, single flag letters with symbols, both at the end.
+    if (group == null) last.push({ ...e, group: 8 });
+    else if (group === 2) last.push({ ...e, group: 1 });
+    else all.push(e);
+  }
+  const text = (list: [string, string][], group: number) =>
+    list.map(([unicode, said]): Emoji => {
+      const [label, ...tags] = said.split(", ");
+      return { unicode, label, tags, group, text: true };
+    });
+  return { all: [...all, ...last, ...text(more.characters, CHARACTERS), ...text(more.faces, FACES)], words: more.words };
+}
 
 // The list is by far the biggest thing the notch can load (3 MB once read), so
 // it's fetched when something shows emoji and dropped a minute after the last
 // use. Not import(): a page never lets go of a module.
 const KEEP_MS = 60_000;
-let list: Promise<Emoji[]> | null = null;
+let list: Promise<EmojiList> | null = null;
 let users = 0;
 let dropping: ReturnType<typeof setTimeout> | undefined;
 
+const get = async (url: string) => (await fetch(url)).json();
 const load = () =>
-  (list ??= fetch(listUrl)
-    .then((r) => r.json() as Promise<Emoji[]>)
-    .then((all) => all.map(({ unicode, label, tags, group }) => ({ unicode, label, tags, group })))
+  (list ??= Promise.all([get(listUrl), get(namesUrl), get(moreUrl)])
+    .then(([raw, names, more]) => assemble(raw as Raw[], names as Record<string, string>, more as More))
     .catch((e: unknown) => {
       list = null; // so the next look tries again
       throw e;
     }));
 
 /** Every emoji, or null until they're here. They load while `wanted`. */
-export function useEmoji(wanted = true): Emoji[] | null {
-  const [all, setAll] = useState<Emoji[] | null>(null);
+export function useEmoji(wanted = true): EmojiList | null {
+  const [all, setAll] = useState<EmojiList | null>(null);
   useEffect(() => {
     if (!wanted) return;
     let here = true;
@@ -80,13 +112,65 @@ export function canDraw(emoji: string): boolean {
   return ok;
 }
 
+let boxes: CanvasRenderingContext2D | null | undefined;
+/** What every empty box has in common: the ink at each pixel, 0 where none
+ *  has any, -1 where they differ (Linux writes the character's number in it). */
+let box: number[] = [];
+
+/** False when a character or text face would have an empty box in it. */
+function hasLetters(text: string): boolean {
+  const seen = known.get(text);
+  if (seen !== undefined) return seen;
+  const draw = (g: CanvasRenderingContext2D, c: string) => {
+    g.clearRect(0, 0, SIZE * 2, SIZE * 2);
+    g.fillText(c, 2, SIZE + 4);
+    const { data } = g.getImageData(0, 0, SIZE * 2, SIZE * 2);
+    return Array.from({ length: data.length / 4 }, (_, i) => data[i * 4 + 3]);
+  };
+  if (boxes === undefined) {
+    boxes = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    if (boxes) {
+      const g = boxes;
+      g.canvas.width = g.canvas.height = SIZE * 2;
+      g.font = `${SIZE}px ${getComputedStyle(document.body).fontFamily}`;
+      // Characters that don't exist, so no font has them.
+      const [first, ...others] = ["\u0378", "\u1cfb", "\u2e5e", "\uabee"].map((c) => draw(g, c));
+      box = first.map((ink, i) => (others.every((o) => o[i] === ink) ? ink : -1));
+      // Nothing is drawn for them here, so there is nothing to compare with.
+      if (!box.some((ink) => ink > 0)) boxes = null;
+    }
+  }
+  const g = boxes;
+  const missing = (g: CanvasRenderingContext2D, c: string) => draw(g, c).every((ink, i) => box[i] < 0 || box[i] === ink);
+  const ok = !g || [...text].every((c) => c <= "~" || /\p{M}/u.test(c) || !missing(g, c));
+  known.set(text, ok);
+  return ok;
+}
+
+/** `e` as it can be shown: in the skin tone asked for (1 to 5), without it if
+ *  the font lacks that one, or null if it lacks both. */
+export function drawable(e: Emoji, tone = 0): Emoji | null {
+  if (e.text) return hasLetters(e.unicode) ? e : null;
+  const toned = tone ? inTone(e, tone) : null;
+  if (toned && canDraw(toned)) return { ...e, unicode: toned };
+  return canDraw(e.unicode) ? e : null;
+}
+
+const TONES = ["🏻", "🏼", "🏽", "🏾", "🏿"];
+
+/** The one of its skins where everyone has this tone. */
+function inTone(e: Emoji, tone: number): string | undefined {
+  return e.skins?.find((s) => (s.match(/[\u{1F3FB}-\u{1F3FF}]/gu) ?? []).every((t) => t === TONES[tone - 1]));
+}
+
 // Checking an emoji draws it, which takes Windows 2 to 10 ms the first time:
 // seconds for a whole group. So check a few per frame and show those already.
 const SLICE_MS = 24;
 
-/** The first `max` of `list` the font can draw, growing until `done`.
+/** The first `max` of `list` the font can draw, in a skin tone, growing until
+ *  `done`.
  *  `list` must keep its identity between renders. */
-export function useDrawable(list: Emoji[], max = Infinity): { shown: Emoji[]; done: boolean } {
+export function useDrawable(list: Emoji[], max = Infinity, tone = 0): { shown: Emoji[]; done: boolean } {
   const [state, setState] = useState<{ shown: Emoji[]; done: boolean }>({ shown: [], done: false });
   useLayoutEffect(() => {
     const found: Emoji[] = [];
@@ -95,8 +179,8 @@ export function useDrawable(list: Emoji[], max = Infinity): { shown: Emoji[]; do
     const more = () => {
       const end = performance.now() + SLICE_MS;
       while (at < list.length && found.length < max && performance.now() < end) {
-        const e = list[at++];
-        if (canDraw(e.unicode)) found.push(e);
+        const e = drawable(list[at++], tone);
+        if (e) found.push(e);
       }
       const done = at >= list.length || found.length >= max;
       setState({ shown: [...found], done });
@@ -104,6 +188,6 @@ export function useDrawable(list: Emoji[], max = Infinity): { shown: Emoji[]; do
     };
     more();
     return () => cancelAnimationFrame(frame);
-  }, [list, max]);
+  }, [list, max, tone]);
   return state;
 }

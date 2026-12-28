@@ -1,17 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askedFor, fuzzyWords, dropGuesses, emojiScore, fuzzy, looksLikeDomain, parseTimer } from "./fuzzy";
-
-describe("emojiScore", () => {
-  const fire = { label: "fire", tags: ["flame", "hot"] };
-  const heart = { label: "heart on fire", tags: ["burn", "love"] };
-  const fighter = { label: "firefighter", tags: ["fire", "firetruck"] };
-  it("puts the exact emoji first", () => {
-    expect(emojiScore(fire, "fire")).toBeGreaterThan(emojiScore(fighter, "fire"));
-    expect(emojiScore(fighter, "fire")).toBeGreaterThan(emojiScore(heart, "fire") - 1);
-    expect(emojiScore(fire, "fla")).toBeGreaterThan(0);
-    expect(emojiScore(fire, "zzz")).toBe(0);
-  });
-});
+import { askedFor, fuzzyWords, dropGuesses, fuzzy, looksLikeDomain, parseTimer } from "./fuzzy";
 
 describe("looksLikeDomain", () => {
   it("opens site names but not file names", () => {
