@@ -77,6 +77,22 @@ const G: Record<string, string> = {
   "♪": "..##.|..#.#|..#..|..#..|.##..|###..|.#...",
   "▲": ".....|..#..|.###.|#####|.....|.....|.....",
   "▼": ".....|#####|.###.|..#..|.....|.....|.....",
+  // Dot and its things (notch/dot.ts), on letters no real text uses. The first
+  // has no width: with the column between letters, it's one dark column.
+  "\uE000": "||||||",
+  "\uE006": "...#...|.#####.|#######|...#...|...#...|...#.#.|...##..",
+  "\uE007": "...#...|.......|...#...|.#####.|.#.#.#.|#######|#######",
+  "\uE008": "...#|..#.|.##.|####|.##.|.#..|#...",
+  "\uE009": "...|.#.|.#.|###|###|.#.|...",
+  "\uE00A": "#########.|#.......#.|#.......##|##......##|##......##|#.......#.|#########.",
+  "\uE00B": "...#...|...#...|#######|.#####.|..###..|.##.##.|.#...#.",
+  "\uE00D": "....|....|....|####|..#.|.#..|####",
+  // The crab's beach ball: on the ground and in the air, each way up.
+  "\uE00E": ".....|.....|.###.|#.#.#|#.#.#|#.#.#|.###.",
+  "\uE00F": ".....|.....|.###.|#...#|#####|#...#|.###.",
+  "\uE010": ".###.|#.#.#|#.#.#|#.#.#|.###.|.....|.....",
+  "\uE011": ".###.|#...#|#####|#...#|.###.|.....|.....",
+  "\uE00C": "#..#..#|.#.#.#.|.......|##...##|.......|.#.#.#.|#..#..#",
 };
 
 export type Glyph = { w: number; rows: boolean[][] };
@@ -127,6 +143,12 @@ export function glyph(ch: string): Glyph {
     cache.set(key, g);
   }
   return g;
+}
+
+/** Adds a drawing to the alphabet, or replaces it: 7 rows of '#' and '.'. */
+export function setGlyph(ch: string, rows: readonly string[]) {
+  G[ch] = rows.join("|");
+  cache.delete(ch);
 }
 
 /** Lay out text as columns of 7 dots, one dark column between glyphs. */

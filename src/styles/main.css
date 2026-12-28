@@ -1453,6 +1453,51 @@
   margin-top: 2px;
   font-size: 12px;
 }
+/* Settings > Dot: the sign as a preview, and the lights to draw on. */
+.dot-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 460px;
+  padding: 10px 8px 10px 14px;
+  border-radius: var(--r-2);
+  background: var(--housing);
+}
+.dot-draw {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.dot-grid {
+  display: grid;
+  grid-template-columns: repeat(9, 22px);
+  padding: 8px;
+  border-radius: var(--r-2);
+  background: var(--housing);
+  touch-action: none;
+}
+.dot-grid button {
+  display: grid;
+  place-items: center;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.dot-grid button::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--led-off);
+}
+.dot-grid button:hover::before {
+  background: var(--ink-3);
+}
+.dot-grid button[aria-pressed="true"]::before {
+  background: var(--amber);
+}
 /* Settings > Look: one card per font or icon style, drawn in itself. */
 .looks {
   display: grid;

@@ -301,6 +301,36 @@ const step = async (page) => {
   await page.waitForTimeout(200);
 };
 
+// ---- Dot on the closed pill, and the day ticket
+await scenario("Y01-dot-visits-and-stops", "w=notch&fresh", async (page) => {
+  const led = page.locator(".pill-led");
+  for (let i = 0; i < 120 && !/^Dot/.test((await led.getAttribute("aria-label")) ?? ""); i++) await page.clock.runFor(1000);
+  if (!/^Dot/.test((await led.getAttribute("aria-label")) ?? "")) return "Dot never came";
+  for (let i = 0; i < 30; i++) await page.clock.runFor(100);
+  const look = () => page.evaluate(() => document.querySelector(".pill-led").toDataURL());
+  const a = await look();
+  await page.screenshot({ path: `${OUT}/dot.png` });
+  for (let i = 0; i < 4; i++) await page.clock.runFor(100);
+  if (!/^Dot/.test((await led.getAttribute("aria-label")) ?? "")) return "Dot left before its turn was over";
+  return (await look()) === a ? "" : "Dot is still moving at the end of its turn";
+});
+await scenario("Y02-day-ticket", "w=notch", async (page) => {
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "Day ticket" }).click();
+  const said = await page.locator(".tkt canvas").getAttribute("aria-label");
+  if (!/At the screen: 6h 24m/.test(said)) return `the ticket says "${said}"`;
+  await page.getByRole("button", { name: "Save picture" }).click();
+  await page.getByText("Saved in Pictures").waitFor({ timeout: 3000 });
+  await page.screenshot({ path: `${OUT}/ticket.png` });
+});
+await scenario("Y02-day-ticket-empty", "w=notch&fresh", async (page) => {
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "Day ticket" }).click();
+  await page.getByText("Nothing to print yet").waitFor({ timeout: 3000 });
+});
+
 await scenario("update-status", "w=notch&fixture=update-status", async (page) => {
   await openBoard(page);
   const version = page.locator("button.ver");
@@ -1163,10 +1193,46 @@ await scenario("EM1-emoji-show-early", "w=notch", async (page) => {
   const tip = await page.evaluate(() => getComputedStyle(document.activeElement, "::before").content);
   if (tip !== '"Symbols"') return `the keyboard gets no name for a group (${tip})`;
   await page.screenshot({ path: `${OUT}/emoji.png` });
-  await page.locator(".emo .field").fill("zzzz");
+  await page.locator(".emo .field").fill("qqqqq");
   await page.getByText("No emoji match").waitFor({ timeout: 3000 });
   await page.locator(".emo .field").fill("fire");
   await page.locator('.emo-grid [aria-label="Copy fire"]').waitFor({ timeout: 3000 });
+});
+
+// EM2: skin tones, characters, text faces, and search by meaning with a typo,
+// in the panel and in the command bar.
+await scenario("EM2-emoji-more", "w=notch", async (page) => {
+  await openBoard(page);
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "Emoji" }).click();
+  const ready = () => page.locator('.emo-grid[aria-busy="false"]').waitFor({ timeout: 10_000 });
+  const cell = (name) => page.locator(`.emo-grid [aria-label="Copy ${name}"]`);
+  const group = async (name) => (await page.locator(`.emo-groups [aria-label="${name}"]`).click(), await ready());
+  await page.locator('.emo-tone [aria-label="Skin tone"]').click();
+  await page.locator('.emo-recent [aria-label="Medium"]').click();
+  await group("People");
+  if ((await cell("waving hand").innerText()) !== "👋🏽") return "the chosen skin tone isn't used";
+  await cell("handshake").click({ button: "right" });
+  if ((await page.locator(".emo-recent button").count()) !== 26) return "a right-click doesn't show every handshake";
+  await page.screenshot({ path: `${OUT}/emoji-tones.png` });
+  await group("Characters");
+  if ((await cell("infinity").innerText()) !== "∞") return "no infinity sign in Characters";
+  await group("Text faces");
+  if (!(await cell("shrug").count())) return "no shrug in Text faces";
+  if (await page.locator(".emo-grid button").evaluateAll((all) => all.some((b) => b.scrollWidth > b.clientWidth + 1))) return "a text face is wider than its cell";
+  await page.screenshot({ path: `${OUT}/emoji-faces.png` });
+  // U+0379 doesn't exist, so every font lacks it. The others are box-shaped.
+  const boxed = await page.evaluate(async () => {
+    const { drawable } = await import("/src/lib/emoji.ts");
+    return ["\u0379", "□", "█", "▢", "☐"].filter((c) => !drawable({ unicode: c, label: "", text: true })).join();
+  });
+  if (boxed !== "\u0379") return `hidden as empty boxes: "${boxed}"`;
+  await page.locator(".emo .field").fill("happy brithday");
+  await ready();
+  if ((await page.locator(".emo-grid button").first().innerText()) !== "🎂") return "'happy brithday' doesn't find the cake first";
+  await cell("birthday cake").click();
+  await page.locator(".emo .field").fill("");
+  if ((await page.locator(".emo-recent button").first().innerText()) !== "🎂") return "a picked emoji isn't in Recent";
 });
 
 // D01: the bottom row. The usual panels sit in it, the others are one click
@@ -1801,6 +1867,43 @@ await scenario("S01-settings-sections", "", async (page) => {
   return (await nav.locator("[aria-current]").innerText()) === "Email accounts" ? "" : "the list doesn't follow the scroll";
 });
 
+await scenario("Y03-dot-made-yours", "", async (page) => {
+  await section(page, "Settings");
+  await page.getByRole("navigation", { name: "Settings sections" }).getByText("Dot", { exact: true }).click();
+  const look = () => page.evaluate(() => document.querySelector(".dot-preview canvas").toDataURL());
+  const settle = async () => {
+    for (let i = 0; i < 45; i++) await page.clock.runFor(100);
+  };
+  await settle();
+  const cat = await look();
+  await page.getByRole("button", { name: "Crab", exact: true }).click();
+  await settle();
+  const crab = await look();
+  if (crab === cat) return "the crab looks like the cat";
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Mochi");
+  await settle();
+  if (!/^Mochi/.test(await page.locator(".dot-preview canvas").getAttribute("aria-label"))) return "the name didn't stick";
+  await page.getByRole("button", { name: "Rainbow" }).click();
+  await settle();
+  await page.locator("#set-dot").screenshot({ path: `${OUT}/dot-settings.png` });
+  await page.getByRole("button", { name: "Draw your own" }).click();
+  const light = page.getByRole("button", { name: "Row 7, light 5" });
+  const before = await light.getAttribute("aria-pressed");
+  await light.scrollIntoViewIfNeeded();
+  const box = await light.boundingBox();
+  await page.mouse.move(box.x + 11, box.y + 11);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 11, box.y - 11, { steps: 3 });
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  if ((await light.getAttribute("aria-pressed")) === before) return "a light didn't change when painted";
+  await settle();
+  await page.locator("#set-dot").screenshot({ path: `${OUT}/dot-drawing.png` });
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await settle();
+  if ((await look()) !== cat) return "Reset doesn't bring the cat back";
+});
+
 // S03: each font and icon style from Settings > Look shows on the notch, cuts
 // off no text the usual look shows, and goes back.
 await scenario("S03-look", "w=notch", async (page) => {
@@ -1941,6 +2044,29 @@ await scenario("B01-command-bar", "w=notch", async (page) => {
   await page.waitForTimeout(200);
   const titles = await page.locator(".cmd-title").allInnerTexts();
   return titles.every((t) => /calendar|event/i.test(t)) ? "" : `loose matches for "calendar": ${titles.join(" / ")}`;
+});
+
+// B02: sums. An answer to copy, or why there is none, and then Enter must
+// still search the web, never copy.
+await scenario("B02-calculator", "w=notch", async (page) => {
+  await page.evaluate(() => window.__aruEmit("notch:command", true));
+  const box = page.getByLabel("Command bar");
+  const first = page.locator(".cmd-row.on .cmd-title");
+  const said = page.locator(".cmd-problem");
+  for (const [q, answer] of [["2(3+4)", "= 14"], ["100 choose 2", "= 4,950"], ["sin(30 deg)", "= 0.5"], ["asin(1) in degrees", "= 90°"]]) {
+    await box.fill(q);
+    await page.waitForTimeout(100);
+    const got = await first.innerText();
+    if (!got.startsWith(answer)) return `${q} shows "${got}"`;
+    if (await said.count()) return `${q} has an answer and a problem`;
+  }
+  for (const q of ["1/0", "sqrt(-1)"]) {
+    await box.fill(q);
+    await page.waitForTimeout(100);
+    if (!(await said.count())) return `${q} doesn't say why it has no answer`;
+    if (!/^Search/.test(await first.innerText())) return `Enter on ${q} no longer searches`;
+  }
+  return "";
 });
 
 // P01: memory. Open the board, visit every panel, close it, many times

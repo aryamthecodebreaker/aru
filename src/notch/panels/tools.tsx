@@ -19,7 +19,8 @@ import {
   X,
 } from "../../ui/icons";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
-import { useDrawable, useEmoji } from "../../lib/emoji";
+import { CHARACTERS, FACES, canDraw, useDrawable, useEmoji, type Emoji } from "../../lib/emoji";
+import { searchEmoji } from "../../lib/emoji-search";
 import { api, errText, type Clip, type Converted, type FontInfo } from "../../lib/api";
 import { fontCss, fontDetail, fontStyle } from "../../lib/font";
 import { isUrl, plural, relative, textMeta } from "../../lib/format";
@@ -525,58 +526,104 @@ const GROUPS = [
   { id: 7, label: "💡", name: "Objects" },
   { id: 8, label: "❤️", name: "Symbols" },
   { id: 9, label: "🏁", name: "Flags" },
+  { id: CHARACTERS, label: "Ω", name: "Characters" },
+  { id: FACES, label: ":)", name: "Text faces" },
 ];
 
+const HANDS = ["✋", "✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"];
+const HAND_NAMES = ["No skin tone", "Light", "Medium-light", "Medium", "Medium-dark", "Dark"];
+
+/** Text faces are wider than a cell: roughly how many they need. */
+const cells = (e: Emoji) => (e.text && e.unicode.length > 2 ? { gridColumn: `span ${Math.min(6, Math.ceil(([...e.unicode].length * 10 + 16) / 38))}` } : undefined);
+
 export function EmojiPanel() {
-  const loaded = useEmoji();
-  // Without the single letters and skin tones, which aren't emoji to pick.
-  const all = useMemo(() => loaded?.filter((e) => e.group != null && e.group !== 2) ?? null, [loaded]);
+  const list = useEmoji();
   const [q, setQ] = useState("");
   const [group, setGroup] = useState(0);
   const [recent, setRecent] = useJsonSetting<string[]>("emoji.recent", []);
+  const [tone, setTone] = useJsonSetting<number>("emoji.tone", 0);
+  // What the row under the search shows instead of the recent ones: every
+  // skin tone to pick from, or every version of one emoji.
+  const [row, setRow] = useState<"tones" | Emoji | null>(null);
   const { copied, copy, error } = useCopyFeedback();
   const searching = q.trim() !== "";
   const wanted = useMemo(() => {
-    if (!all) return [];
-    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (words.length) return all.filter((e) => words.every((w) => e.label.toLowerCase().includes(w) || e.tags?.some((x) => x.startsWith(w))));
-    return all.filter((e) => e.group === group);
-  }, [all, q, group]);
-  const { shown, done } = useDrawable(wanted, searching ? 160 : undefined);
+    if (!list) return [];
+    return searching ? searchEmoji(list, q) : list.all.filter((e) => e.group === group);
+  }, [list, q, searching, group]);
+  const { shown, done } = useDrawable(wanted, searching ? 160 : undefined, tone);
   const pick = async (u: string) => {
     if (await copy(u)) void setRecent([u, ...recent.filter((x) => x !== u)].slice(0, 24));
+  };
+  const versions = (e: Emoji) => {
+    const whole = list?.all.find((x) => x.unicode === e.unicode || x.skins?.includes(e.unicode));
+    if (whole?.skins) setRow(whole);
   };
   return (
     <div className="emo">
       <div className="row">
         <div className="search grow">
           <Search width={15} />
-          <input className="field" placeholder="Search emoji, e.g. heart, fire, cat" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search emoji" onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && q.trim() && shown[0]) void pick(shown[0].unicode); }} />
+          <input className="field" placeholder="Search emoji, e.g. lol, good luck, wfh" value={q} onChange={(e) => (setQ(e.target.value), setRow(null))} aria-label="Search emoji" onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && q.trim() && shown[0]) void pick(shown[0].unicode); }} />
         </div>
         <div className="emo-groups" role="tablist" aria-label="Emoji groups">
           {GROUPS.map((g) => (
-            <button key={g.id} role="tab" aria-selected={!q && g.id === group} aria-label={g.name} data-tip={g.name} onClick={() => (setQ(""), setGroup(g.id))}>
+            <button key={g.id} role="tab" aria-selected={!searching && g.id === group} aria-label={g.name} data-tip={g.name} onClick={() => (setQ(""), setRow(null), setGroup(g.id))}>
               {g.label}
             </button>
           ))}
         </div>
+        <div className="emo-groups emo-tone">
+          <button aria-label="Skin tone" data-tip="Skin tone" aria-expanded={row === "tones"} onClick={() => setRow(row === "tones" ? null : "tones")}>
+            {HANDS[tone] ?? HANDS[0]}
+          </button>
+        </div>
       </div>
-      {recent.length > 0 && !q && (
-        <div className="emo-recent">
-          <span className="faint">Recent</span>
-          {recent.map((u) => (
+      {row === "tones" ? (
+        <div className="emo-recent" role="group" aria-label="Skin tone">
+          <span className="faint">Skin tone</span>
+          {HANDS.map((h, i) => (
+            <button key={h} aria-label={HAND_NAMES[i]} title={HAND_NAMES[i]} aria-pressed={i === tone} onClick={() => (void setTone(i), setRow(null))}>
+              {h}
+            </button>
+          ))}
+        </div>
+      ) : row ? (
+        <div className="emo-recent all" role="group" aria-label={`Every ${row.label}`}>
+          <span className="faint">Every {row.label}</span>
+          {[row.unicode, ...(row.skins ?? [])].filter(canDraw).map((u) => (
             <button key={u} onClick={() => pick(u)} aria-label={`Copy ${u}`} className={copied === u ? "copied" : ""}>
               {u}
             </button>
           ))}
         </div>
+      ) : (
+        recent.length > 0 &&
+        !searching && (
+          <div className="emo-recent">
+            <span className="faint">Recent</span>
+            {recent.map((u) => (
+              <button key={u} onClick={() => pick(u)} aria-label={`Copy ${u}`} className={copied === u ? "copied" : ""}>
+                {u}
+              </button>
+            ))}
+          </div>
+        )
       )}
-      <div className="emo-grid" aria-live="polite" aria-busy={!all || !done}>
+      <div className="emo-grid" aria-live="polite" aria-busy={!list || !done}>
         {error && <Notice>{error}</Notice>}
-        {!all && <Spinner />}
-        {all && done && shown.length === 0 && <p className="muted">No emoji match “{q}”.</p>}
+        {!list && <Spinner />}
+        {list && done && shown.length === 0 && <p className="muted">No emoji match “{q}”.</p>}
         {shown.map((e) => (
-          <button key={e.unicode} onClick={() => pick(e.unicode)} title={e.label} aria-label={`Copy ${e.label}`} className={copied === e.unicode ? "copied" : ""}>
+          <button
+            key={e.unicode}
+            onClick={() => pick(e.unicode)}
+            onContextMenu={(ev) => (ev.preventDefault(), versions(e))}
+            title={e.skins ? `${e.label} · right-click for every skin tone` : e.label}
+            aria-label={`Copy ${e.label}`}
+            className={`${e.text ? "text" : ""} ${copied === e.unicode ? "copied" : ""}`}
+            style={cells(e)}
+          >
             {e.unicode}
           </button>
         ))}

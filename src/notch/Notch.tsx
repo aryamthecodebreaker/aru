@@ -31,7 +31,7 @@ import {
   VolumeX,
   type IconType,
 } from "../ui/icons";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useMemo, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api, errText, type Alert, type CommandStatus, type FontInfo, type Level, type Picked, type Timer, type UpdateStatus } from "../lib/api";
 import { CHIME_FLASH_KEY, CHIME_KEY, CHIME_SECS_KEY, CHIME_VOLUME_KEY, chimeOf, onRinging, ring, ringSecondsOf, stopRing, volumeOf } from "../lib/chime";
 import { useEvent, useJsonSetting, useNow, useSettings } from "../lib/hooks";
@@ -53,7 +53,10 @@ import { onNotch, toolFiles } from "./tools/types";
 import { statsPace } from "./pace";
 import { soundState } from "./sounds";
 import { hold, next, type Waiting } from "./notifQueue";
-import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, waitsItsTurn, type TickerKey } from "./ticker";
+import { dotMood } from "./dot";
+import { DOT_KEY, dotLook } from "./dotlook";
+import { DotShow } from "./dotshow";
+import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, waitsItsTurn, withDot, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
 import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, SCALE_KEY, WAVE_KEY, scaleOf, stepScale } from "./look";
 import { useFeatures } from "../lib/features";
@@ -630,7 +633,7 @@ function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; re
   const waiting = d.agents.some((a) => a.state === "waiting");
   // Someone waiting on you is never hidden by turning the agents reading off.
   const shown = waiting && !enabled.includes("agents") ? [...enabled, "agents" as const] : enabled;
-  const items = rotation(tickerItems(shown, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, mail: d.mail, weather: d.weather, media: d.media, unit, agents: d.agents, timers: d.timers }), waiting);
+  const items = withDot(rotation(tickerItems(shown, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, mail: d.mail, weather: d.weather, media: d.media, unit, agents: d.agents, timers: d.timers }), waiting), enabled.includes("dot"), waiting);
   const [i, setI] = useState(0);
   const current = items.length ? items[i % items.length] : null;
 
@@ -638,9 +641,12 @@ function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; re
   // (not the text), so a reading that changes every second, like a timer
   // counting down, can't keep restarting the wait and stall the rotation.
   const hasItems = items.length > 0;
+  const every = dotLook(s[DOT_KEY]).every;
   useEffect(() => {
     if (!current || message) return;
-    const id = window.setTimeout(() => setI((n) => n + 1), dwell(current.text, 15) * 1000);
+    // Between its visits, Dot's turn is passed over.
+    const after = items[(i + 1) % items.length].key === "dot" && Math.floor((i + 1) / items.length) % every ? 2 : 1;
+    const id = window.setTimeout(() => setI((n) => n + after), dwell(current.text, 15) * 1000);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [i, current?.key, hasItems, !message]);
@@ -672,11 +678,22 @@ function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; re
           frozen={frozen}
           calm={d.stats?.saver}
         />
+      ) : current?.key === "dot" ? (
+        <DotFace key={i} visit={Math.floor(i / items.length / every)} frozen={frozen} resting={resting} />
       ) : (
         <Led key={current?.key} text={current?.text ?? "ARU"} dot={2.4} align="center" className={`grow pill-led ${frozen ? "unseen" : ""}`} frozen={frozen} />
       )}
     </div>
   );
+}
+
+/** Dot's turn on the pill. What it does is settled as it comes in. */
+function DotFace({ visit, frozen, resting }: { visit: number; frozen: boolean; resting: boolean }) {
+  const d = useNotch();
+  const { s } = useSettings();
+  const look = useMemo(() => dotLook(s[DOT_KEY]), [s[DOT_KEY]]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [mood] = useState(() => dotMood({ now: Date.now(), resting, visit, off: look.off, stats: d.stats, agents: d.agents, media: d.media, timers: d.timers, events: d.events, weather: d.weather }));
+  return <DotShow mood={mood} look={look} dot={2.4} still={frozen || !!d.stats?.saver} className={`grow pill-led ${frozen ? "unseen" : ""}`} />;
 }
 
 /** The volume or brightness you just set, for a moment. */

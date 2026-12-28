@@ -464,6 +464,7 @@ const responses: Record<string, (a: any) => unknown> = {
   ],
   clip_clean: () => null,
   media_now: () => ({ title: "Golden Hour Drive", artist: "Lumen Tide", album: "Coastline", app: "Spotify", playing: true, art: mediaArt, position_s: 84, duration_s: 214 }),
+  ticket_save: () => "C:\\Users\\you\\Pictures\\Aru day ticket.png",
   screentime_day: () => [
     { app: "code", name: "Code editor", seconds: 10200 },
     { app: "browser", name: "Browser", seconds: 5400 },

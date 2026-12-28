@@ -176,6 +176,21 @@ try {
     });
   }
 
+  // ---- what this Windows can draw of the emoji panel's own additions
+  await step("04-emoji-panel", notch, ".board", async () => {
+    await notch.locator("button.apps-btn").click();
+    await notch.locator(".apps-grid .app-tile").filter({ has: notch.getByText("Emoji", { exact: true }) }).click();
+  });
+  for (const name of ["People", "Characters", "Text faces"]) {
+    await step(`04-emoji-${slug(name)}`, notch, ".board", async () => {
+      await notch.locator(`.emo-groups [aria-label="${name}"]`).click();
+      await notch.locator('.emo-grid[aria-busy="false"]').waitFor({ timeout: 15_000 });
+      const cut = await notch.locator(".emo-grid button").evaluateAll((all) => [all.length, all.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent)]);
+      console.log(`EMOJI  ${name}: ${cut[0]} shown`);
+      if (cut[1].length) problem(`emoji ${name}`, `wider than their cell: ${cut[1].join("  ")}`);
+    });
+  }
+
   // ---- More in the bottom row: point with the real mouse, then one click
   const onScreen = async (sel) => {
     const box = await sel.boundingBox();

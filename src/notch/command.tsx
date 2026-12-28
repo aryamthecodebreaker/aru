@@ -43,14 +43,15 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { agentLabel, api, errText, type ChromeProfile, type Clip, type LauncherApp, type Note, type ScreensInfo } from "../lib/api";
 import { INCOGNITO, openInChrome } from "./chrome";
-import { calc, formatCalc } from "../lib/calc";
+import { evaluate, formatCalc } from "../lib/calc";
 import { convert, homeCurrency, parseConvert, zoneAnswer, type Rates } from "../lib/convert";
 import { joinableCalls, revalidate, type Call } from "../lib/calls";
 import { parseTranslate } from "../lib/translate";
 import { relative, time } from "../lib/format";
 import { isUrl } from "../lib/format";
-import { canDraw, useEmoji } from "../lib/emoji";
-import { askedFor, dropGuesses, emojiScore, fuzzyAny, fuzzyWords, looksLikeDomain, parseTimer } from "../lib/fuzzy";
+import { drawable, useEmoji } from "../lib/emoji";
+import { searchEmoji } from "../lib/emoji-search";
+import { askedFor, dropGuesses, fuzzyAny, fuzzyWords, looksLikeDomain, parseTimer } from "../lib/fuzzy";
 import { useJsonSetting, useNow, useSettings } from "../lib/hooks";
 import { useFeatures } from "../lib/features";
 import { useNotch } from "./data";
@@ -123,6 +124,7 @@ const PANEL_WORDS: Record<string, string[]> = {
   // command (Lock PC, Keep awake, Dark mode), not open this panel.
   controls: ["quick settings", "toggles", "system controls"],
   stats: ["stats", "cpu", "memory", "ram", "battery", "bluetooth battery", "network", "task manager", "running processes", "startup apps"],
+  ticket: ["day ticket", "my day", "share my day", "recap", "summary"],
   running: ["background programs", "spyware", "virus", "what is using my camera", "what is using my mic", "startup programs", "scheduled tasks", "services"],
   screentime: ["usage", "apps today", "app activity"],
   converter: ["png", "jpg", "webp", "resize", "convert images"],
@@ -166,7 +168,7 @@ function boost(u: Usage | undefined, id: string, now: number): number {
 }
 
 /** Examples the command bar shows one at a time, so people find what it can do. */
-const TRY = ["lock", "gmail", "5 usd in inr", "tea 5m", "15% of 80", ":fire", "note buy milk", "dark mode", "what font", "colour picker", "keep awake", "time in tokyo", "india to usa", "translate hello to hindi", "join", "yt lofi"];
+const TRY = ["lock", "gmail", "5 usd in inr", "tea 5m", "15% of 80", "sin(30 deg)", ":fire", "note buy milk", "dark mode", "what font", "colour picker", "keep awake", "time in tokyo", "india to usa", "translate hello to hindi", "join", "yt lofi"];
 
 /** A stable DOM id for a result, so the active option a screen reader
  * follows stays the same item when the list around it changes. */
@@ -272,6 +274,11 @@ export function CommandBar(props: {
     void setUsage(kept);
   };
 
+  const asked = useMemo(() => evaluate(q), [q]);
+  // A sum with no answer, such as 1/0, says why above the results. It is not
+  // a result itself, so Enter still searches the web for it.
+  const problem = asked && "problem" in asked ? asked.problem : "";
+
   const items = useMemo<CommandItem[]>(() => {
     const now = Date.now();
     const text = q.trim();
@@ -281,23 +288,22 @@ export function CommandBar(props: {
 
     // Emoji: ":fire"
     if (text.startsWith(":")) {
-      const t = text.slice(1).toLowerCase();
-      const found = t ? (emoji ?? []).map((e) => ({ e, s: emojiScore(e, t) })).filter((x) => x.s > 0) : [];
+      const tone = Number(s["emoji.tone"]) || 0;
       // Best match first: ":fire" is 🔥, not "heart on fire".
-      found.sort((a, b) => b.s - a.s || a.e.label.length - b.e.label.length);
-      for (const { e, s } of found) {
+      for (const found of emoji ? searchEmoji(emoji, text.slice(1)) : []) {
         if (out.length >= 30) break;
         // Checked last: it draws the emoji, slow the first time on Windows.
-        if (!canDraw(e.unicode)) continue;
-        push({ id: `emoji:${e.unicode}`, title: `${e.unicode}  ${e.label}`, kind: "Emoji", icon: Smile, score: 600 + s, run: () => copy(e.unicode, e.label) });
+        const e = drawable(found, tone);
+        if (!e) continue;
+        push({ id: `emoji:${e.unicode}`, title: `${e.unicode}  ${e.label}`, kind: "Emoji", icon: Smile, score: 700 - out.length, run: () => copy(e.unicode, e.label) });
       }
       return out.sort((a, b) => b.score - a.score);
     }
 
-    const sum = calc(text);
-    if (sum != null) {
-      const shown = formatCalc(sum);
-      push({ id: "calc", title: `= ${shown}`, sub: text, kind: "Copy answer", icon: Calculator, score: 3000, run: () => copy(String(Number(sum.toPrecision(12))), `${text} = ${shown}`) });
+    if (asked && "value" in asked) {
+      const sum = asked.value;
+      const shown = `${formatCalc(sum)}${asked.degrees ? "°" : ""}`;
+      push({ id: "calc", title: `= ${shown}`, sub: `${text}${asked.radians ? " · in radians" : ""}`, kind: "Copy answer", icon: Calculator, score: 3000, run: () => copy(String(Number(sum.toPrecision(12))), `${text} = ${shown}`) });
     }
     const home = s["convert.currency"] || homeCurrency();
     convert(text, rates, home).forEach((c, i) => {
@@ -312,7 +318,7 @@ export function CommandBar(props: {
         run: () => copy(c.copy, `${c.sub} ${c.title}`),
       });
     });
-    if (ratesErr && parseConvert(text)?.kind === "money") {
+    if (ratesErr && !asked && parseConvert(text)?.kind === "money") {
       push({ id: "convert:offline", title: "Exchange rates need the internet once", sub: "Aru keeps them after that", kind: "Rates", icon: ArrowRightLeft, score: 2940, run: () => setRatesErr(false) });
     }
     const zone = zoneAnswer(text, now);
@@ -480,7 +486,7 @@ export function CommandBar(props: {
     return dropGuesses(out).sort((a, b) => b.score - a.score).slice(0, 40);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, awake, screens, rates, ratesErr, s, tick]);
+  }, [q, asked, apps, chrome, clips, notes, snippets, usage, emoji, engine, agents, events, accounts, awake, screens, rates, ratesErr, s, tick]);
 
   /** Open a tool: its screen in the Tools panel, its panel, or run it after the bar closes. */
   function runTool(id: string) {
@@ -720,8 +726,14 @@ export function CommandBar(props: {
       </header>
       {err && <p className="cmd-err">{err}</p>}
       <p className="sr-only" role="status" aria-live="polite">
-        {notice}
+        {notice || problem}
       </p>
+      {problem && (
+        <p className="cmd-problem" aria-hidden>
+          <Calculator />
+          {problem}
+        </p>
+      )}
       <ul className="cmd-list" id="cmd-list" role="listbox" ref={list} aria-label="Results">
         {items.map((it, i) => {
           const Icon = "img" in it.icon ? null : it.icon;
