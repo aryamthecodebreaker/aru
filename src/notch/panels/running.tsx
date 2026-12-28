@@ -115,6 +115,13 @@ export function RunningPanel({ go }: PanelProps) {
   const [failed, setFailed] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
+  // Said once, then out of the way.
+  useEffect(() => {
+    if (!note) return;
+    const id = window.setTimeout(() => setNote(null), 5000);
+    return () => window.clearTimeout(id);
+  }, [note]);
+
   if (!look)
     return err ? (
       <Notice>

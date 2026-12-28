@@ -116,13 +116,9 @@ try {
 
   // ---- the panel, as someone uses it
   const picture = async (name) => notch.screenshot({ path: `${OUT}/${name}.jpg`, type: "jpeg", quality: 75 }).catch((e) => say(false, `${name}: no picture (${e.message.split("\n")[0]})`));
-  await notch.evaluate(() => {
-    const { invoke } = window.__TAURI_INTERNALS__;
-    window.__looks = 0;
-    try {
-      window.__TAURI_INTERNALS__.invoke = (c, ...a) => ((window.__looks += c === "running_look" ? 1 : 0), invoke(c, ...a));
-    } catch {}
-  });
+  // Each command is a request to http://ipc.localhost/<command>.
+  let looks = 0;
+  notch.on("request", (r) => (looks += r.url().endsWith("/running_look") ? 1 : 0));
   await call("command_open").catch(() => {});
   await until(10_000, "the command bar", () => notch.locator("input").first().isVisible());
   await notch.locator("input").first().fill("what's running");
@@ -151,12 +147,11 @@ try {
   await picture("mic-camera-internet");
 
   // ---- something new turns up while the panel is closed
-  const looks = () => notch.evaluate(() => window.__looks);
   await call("command_close", { refocus: false }).catch(() => {});
   await until(15_000, "the panel closed", async () => !(await notch.locator(".run").count())).catch((e) => say(false, e.message));
-  const before = await looks();
+  const before = looks;
   await sleep(8000);
-  say(before > 0 && before === (await looks()), `closed, it doesn't look (${before} looks)`);
+  say(before > 0 && before === looks, `closed, it doesn't look (${before} looks)`);
   quiet("schtasks", "/create", "/tn", TASK, "/tr", `"${waiter}" /task`, "/sc", "onlogon", "/f");
   await call("command_open").catch(() => {});
   await until(10_000, "the command bar again", () => notch.locator("input").first().isVisible());
