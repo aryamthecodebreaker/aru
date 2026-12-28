@@ -21,7 +21,7 @@ export function ticketLines({ now, week, apps, claude }: TicketInput): TicketLin
   }
   if (claude && claude.today.messages > 0) {
     out.push({ label: "Claude messages", value: count(claude.today.messages) });
-    if (claude.streak > 1) out.push({ label: "Days in a row", value: String(claude.streak) });
+    if (claude.streak > 1) out.push({ label: "Claude streak", value: `${claude.streak} days` });
   }
   return out;
 }

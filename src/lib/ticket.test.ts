@@ -8,7 +8,7 @@ const claude = (messages: number, streak: number) => ({ today: { messages }, str
 
 it("prints counts, never names", () => {
   const lines = ticketLines({ now, week: [{ day, seconds: 23_040 }], apps: [{ app: "x", name: "Private App", seconds: 900 }, { app: "y", name: "Blink", seconds: 5 }], claude: claude(412, 9) });
-  expect(lines.map((l) => l.value)).toEqual(["6h 24m", "1", "412", "9"]);
+  expect(lines.map((l) => l.value)).toEqual(["6h 24m", "1", "412", "9 days"]);
   expect(JSON.stringify(lines)).not.toMatch(/Private|secret/);
 });
 
