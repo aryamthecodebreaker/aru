@@ -187,6 +187,30 @@ def screen():
     return ImageGrab.grab().convert("RGB")
 
 
+def painted(h):
+    """Share (in %) of a see-through window that has a colour of its own.
+
+    On some PCs Windows adds that colour to everything below it. This machine
+    doesn't show that, so the window itself is looked at too."""
+    gdi32 = ctypes.WinDLL("gdi32")
+    for f in (user32.GetDC, gdi32.CreateCompatibleDC, gdi32.CreateCompatibleBitmap, gdi32.SelectObject):
+        f.restype = ctypes.c_void_p
+    p = ctypes.c_void_p
+    left, top, right, bottom = rect(h)
+    w, ht = right - left, bottom - top
+    src = p(user32.GetDC(None))
+    dc = p(gdi32.CreateCompatibleDC(src))
+    bmp = p(gdi32.CreateCompatibleBitmap(src, w, ht))
+    gdi32.SelectObject(dc, bmp)
+    gdi32.PatBlt(dc, 0, 0, w, ht, 0x42)  # BLACKNESS
+    ok = user32.PrintWindow(wintypes.HWND(h), dc, 2)
+    spots = [gdi32.GetPixel(dc, x, y) & 0xFFFFFF for y in range(5, ht, 40) for x in range(5, w, 40)]
+    gdi32.DeleteDC(dc)
+    gdi32.DeleteObject(bmp)
+    user32.ReleaseDC(None, src)
+    return 100 * sum(1 for c in spots if c) / len(spots) if ok else 100
+
+
 def shot(name):
     ImageGrab.grab(all_screens=True).save(os.path.join(SHOTS, f"{name}.png"))
 
@@ -294,6 +318,8 @@ try:
     part = tinted(plain, screen())
     shot("rings-on")
     check("click rings leave the screen's colours alone", ok and part < 5, f"{part:.1f}% of the screen changed")
+    own = painted(overlay_window()) if ok else 100
+    check("click rings' window has no colour of its own", own < 5, f"{own:.1f}% of it is painted")
     cold = warmth(W / 2, H / 2)
     click(W / 2, H / 2)
     lit = 0

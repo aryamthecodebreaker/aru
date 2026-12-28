@@ -138,6 +138,13 @@ html.overlay #root {
     opacity: 0;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  /* The ring still shows, it just doesn't grow and fade (base.css would jump
+     to the end of the animation, where it's invisible). */
+  .ovl-ring {
+    animation: none !important;
+  }
+}
 .ovl-held {
   position: absolute;
   width: 34px;
