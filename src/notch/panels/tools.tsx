@@ -19,7 +19,7 @@ import {
   X,
 } from "../../ui/icons";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
-import { canDraw, useEmoji } from "../../lib/emoji";
+import { useDrawable, useEmoji } from "../../lib/emoji";
 import { api, errText, type Clip, type Converted, type FontInfo } from "../../lib/api";
 import { fontCss, fontDetail, fontStyle } from "../../lib/font";
 import { isUrl, plural, relative, textMeta } from "../../lib/format";
@@ -535,12 +535,14 @@ export function EmojiPanel() {
   const [group, setGroup] = useState(0);
   const [recent, setRecent] = useJsonSetting<string[]>("emoji.recent", []);
   const { copied, copy, error } = useCopyFeedback();
-  const shown = useMemo(() => {
+  const searching = q.trim() !== "";
+  const wanted = useMemo(() => {
     if (!all) return [];
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (words.length) return all.filter((e) => words.every((w) => e.label.toLowerCase().includes(w) || e.tags?.some((x) => x.startsWith(w))) && canDraw(e.unicode)).slice(0, 160);
-    return all.filter((e) => e.group === group && canDraw(e.unicode));
+    if (words.length) return all.filter((e) => words.every((w) => e.label.toLowerCase().includes(w) || e.tags?.some((x) => x.startsWith(w))));
+    return all.filter((e) => e.group === group);
   }, [all, q, group]);
+  const { shown, done } = useDrawable(wanted, searching ? 160 : undefined);
   const pick = async (u: string) => {
     if (await copy(u)) void setRecent([u, ...recent.filter((x) => x !== u)].slice(0, 24));
   };
@@ -553,7 +555,7 @@ export function EmojiPanel() {
         </div>
         <div className="emo-groups" role="tablist" aria-label="Emoji groups">
           {GROUPS.map((g) => (
-            <button key={g.id} role="tab" aria-selected={!q && g.id === group} aria-label={g.name} title={g.name} onClick={() => (setQ(""), setGroup(g.id))}>
+            <button key={g.id} role="tab" aria-selected={!q && g.id === group} aria-label={g.name} data-tip={g.name} onClick={() => (setQ(""), setGroup(g.id))}>
               {g.label}
             </button>
           ))}
@@ -569,10 +571,10 @@ export function EmojiPanel() {
           ))}
         </div>
       )}
-      <div className="emo-grid" aria-live="polite">
+      <div className="emo-grid" aria-live="polite" aria-busy={!all || !done}>
         {error && <Notice>{error}</Notice>}
         {!all && <Spinner />}
-        {all && shown.length === 0 && <p className="muted">No emoji match “{q}”.</p>}
+        {all && done && shown.length === 0 && <p className="muted">No emoji match “{q}”.</p>}
         {shown.map((e) => (
           <button key={e.unicode} onClick={() => pick(e.unicode)} title={e.label} aria-label={`Copy ${e.label}`} className={copied === e.unicode ? "copied" : ""}>
             {e.unicode}

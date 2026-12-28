@@ -281,10 +281,13 @@ export function CommandBar(props: {
     // Emoji: ":fire"
     if (text.startsWith(":")) {
       const t = text.slice(1).toLowerCase();
-      const found = t ? (emoji ?? []).map((e) => ({ e, s: emojiScore(e, t) })).filter((x) => x.s > 0 && canDraw(x.e.unicode)) : [];
+      const found = t ? (emoji ?? []).map((e) => ({ e, s: emojiScore(e, t) })).filter((x) => x.s > 0) : [];
       // Best match first: ":fire" is 🔥, not "heart on fire".
       found.sort((a, b) => b.s - a.s || a.e.label.length - b.e.label.length);
-      for (const { e, s } of found.slice(0, 30)) {
+      for (const { e, s } of found) {
+        if (out.length >= 30) break;
+        // Checked last: it draws the emoji, slow the first time on Windows.
+        if (!canDraw(e.unicode)) continue;
         push({ id: `emoji:${e.unicode}`, title: `${e.unicode}  ${e.label}`, kind: "Emoji", icon: Smile, score: 600 + s, run: () => copy(e.unicode, e.label) });
       }
       return out.sort((a, b) => b.score - a.score);

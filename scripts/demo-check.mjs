@@ -1124,6 +1124,46 @@ await scenario("X01-features-off", "w=notch", async (page) => {
   return "";
 });
 
+// EM1: Windows takes milliseconds to draw each emoji the first time, so the
+// first ones show before the rest are ready, and nothing is missing at the end.
+await scenario("EM1-emoji-show-early", "w=notch", async (page) => {
+  await openBoard(page);
+  await page.evaluate(() => {
+    const read = CanvasRenderingContext2D.prototype.getImageData;
+    window.__reads = 0;
+    CanvasRenderingContext2D.prototype.getImageData = function (...a) {
+      window.__reads++;
+      for (const end = performance.now() + 4; performance.now() < end; );
+      return read.apply(this, a);
+    };
+    new MutationObserver(() => (window.__first ??= document.querySelector(".emo-grid button") && window.__reads)).observe(document.body, { childList: true, subtree: true });
+  });
+  const ready = () => page.locator('.emo-grid[aria-busy="false"]').waitFor({ timeout: 10_000 });
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "Emoji" }).click();
+  await ready();
+  const [first, reads] = await page.evaluate(() => [window.__first, window.__reads]);
+  const cells = page.locator(".emo-grid button");
+  const smileys = await cells.count();
+  if (smileys < 100) return `only ${smileys} smileys`;
+  if (!(first < reads / 4)) return `${first} of ${reads} emoji were checked before any showed`;
+  // Another group half way through: none of the first one's are left.
+  await page.locator('.emo-groups [aria-label="People"]').click();
+  await page.locator('.emo-groups [aria-label="Food"]').click();
+  await ready();
+  if ((await cells.first().getAttribute("aria-label")) !== "Copy grapes") return "Food doesn't start with grapes";
+  if (await page.locator('.emo-grid [aria-label="Copy waving hand"]').count()) return "People are left in Food";
+  await page.locator('.emo-groups [aria-label="Flags"]').focus();
+  await page.keyboard.press("Shift+Tab");
+  const tip = await page.evaluate(() => getComputedStyle(document.activeElement, "::before").content);
+  if (tip !== '"Symbols"') return `the keyboard gets no name for a group (${tip})`;
+  await page.screenshot({ path: `${OUT}/emoji.png` });
+  await page.locator(".emo .field").fill("zzzz");
+  await page.getByText("No emoji match").waitFor({ timeout: 3000 });
+  await page.locator(".emo .field").fill("fire");
+  await page.locator('.emo-grid [aria-label="Copy fire"]').waitFor({ timeout: 3000 });
+});
+
 // D01: the bottom row. The usual panels sit in it, the others are one click
 // away behind More, and a row someone chose is left alone.
 await scenario("D01-bottom-row", "w=notch", async (page) => {
