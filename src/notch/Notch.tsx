@@ -673,7 +673,7 @@ function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; re
           calm={d.stats?.saver}
         />
       ) : (
-        <Led key={current?.key} text={current?.text ?? "ARU"} dot={2.4} align="center" className="grow pill-led" frozen={frozen} />
+        <Led key={current?.key} text={current?.text ?? "ARU"} dot={2.4} align="center" className={`grow pill-led ${frozen ? "unseen" : ""}`} frozen={frozen} />
       )}
     </div>
   );

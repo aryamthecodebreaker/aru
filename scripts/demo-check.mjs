@@ -1082,7 +1082,13 @@ await scenario("N02-pill-redraws", "w=notch", async (page) => {
   await page.evaluate(() => window.__aruEmit("notch:resting", true));
   const still = await over3s();
   if (still.draws || still.lamp) return `nobody there, yet ${still.draws} pictures and ${still.lamp} lamp steps in 3 s`;
+  // The readings still take turns then, but don't roll in: that was 16 drawings of the whole notch each time.
+  const rolls = () => page.locator(".pill-led").evaluate((e) => getComputedStyle(e).animationName !== "none");
+  await set("message.on", "0");
+  const rolling = await rolls();
   await page.evaluate(() => window.__aruEmit("notch:resting", false));
+  if (rolling || !(await rolls())) return rolling ? "nobody there, yet each new reading rolls in" : "readings no longer roll in";
+  await set("message.on", "1");
   // Battery saver: the notch hears of it with the next machine reading.
   await page.evaluate(() => {
     const t = window.__TAURI_INTERNALS__;
