@@ -21,11 +21,11 @@ function Pack($v, $ver) {
   & $bin\signtool.exe sign /fd SHA256 /sha1 $cert.Thumbprint "$s.msix" | Out-Null
   "$s.msix"
 }
-$vs = "self", "self-quit", "self-outside", "outside", "inside", "outside-gone"
+$vs = "cmd-in", "cmd-out", "event-in", "event-out", "self-event-out", "cmd-out-gone"
 foreach ($v in $vs) { Pack $v "1.0.2.0" | Out-Null; Add-AppxPackage (Pack $v "1.0.1.0"); $p = Get-AppxPackage "Lab.$v"; Start-Process "shell:AppsFolder\$($p.PackageFamilyName)!Aru" }
 Start-Sleep 75
-foreach ($v in "outside", "inside") { "$(Get-Date -f HH:mm:ss.fff) updating $v"; try { Add-AppxPackage "$o\$v-1.0.2.0.msix" -ForceTargetApplicationShutdown } catch { "$v : $_" }; "$(Get-Date -f HH:mm:ss.fff) done" }
-"$(Get-Date -f HH:mm:ss.fff) removing"; Get-AppxPackage Lab.outside-gone | Remove-AppxPackage; "$(Get-Date -f HH:mm:ss.fff) removed"
+foreach ($v in "cmd-in", "cmd-out", "event-in", "event-out") { "$(Get-Date -f HH:mm:ss.fff) updating $v"; try { Add-AppxPackage "$o\$v-1.0.2.0.msix" -ForceTargetApplicationShutdown } catch { "$v : $_" }; "$(Get-Date -f HH:mm:ss.fff) done" }
+"$(Get-Date -f HH:mm:ss.fff) removing"; Get-AppxPackage Lab.cmd-out-gone | Remove-AppxPackage; "$(Get-Date -f HH:mm:ss.fff) removed"
 Start-Sleep 40
 foreach ($v in $vs) { "=== $v"; Get-Content "$o\$v.log" }
 Get-AppxPackage Lab.* | ForEach-Object { "$($_.PackageFullName)" }
