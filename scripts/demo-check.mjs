@@ -1124,6 +1124,51 @@ await scenario("X01-features-off", "w=notch", async (page) => {
   return "";
 });
 
+// EM1: Windows takes milliseconds to draw each emoji the first time, so the
+// first ones show before the rest are ready, and nothing is missing at the end.
+await scenario("EM1-emoji-show-early", "w=notch", async (page) => {
+  await openBoard(page);
+  await page.evaluate(() => {
+    const read = CanvasRenderingContext2D.prototype.getImageData;
+    window.__reads = 0;
+    CanvasRenderingContext2D.prototype.getImageData = function (...a) {
+      window.__reads++;
+      for (const end = performance.now() + 4; performance.now() < end; );
+      return read.apply(this, a);
+    };
+    new MutationObserver(() => (window.__first ??= document.querySelector(".emo-grid button") && window.__reads)).observe(document.body, { childList: true, subtree: true });
+  });
+  const ready = () => page.locator('.emo-grid[aria-busy="false"]').waitFor({ timeout: 10_000 });
+  await page.locator("button.apps-btn").click();
+  await page.locator(".apps-grid .app-tile", { hasText: "Emoji" }).click();
+  await ready();
+  const [first, reads] = await page.evaluate(() => [window.__first, window.__reads]);
+  const cells = page.locator(".emo-grid button");
+  const smileys = await cells.count();
+  if (smileys < 100) return `only ${smileys} smileys`;
+  if (!(first < reads / 4)) return `${first} of ${reads} emoji were checked before any showed`;
+  // Windows' emoji are a third wider than their font size: still no sideways
+  // scrolling. A box stands in for that font.
+  const wide = await page.addStyleTag({ content: ".emo-grid button { font-size: 0 } .emo-grid button::before { content: ''; width: 36px; height: 26px }" });
+  if (await page.locator(".emo-grid").evaluate((e) => e.scrollWidth > e.clientWidth)) return "wide emoji make the grid scroll sideways";
+  await wide.evaluate((e) => e.remove());
+  // Another group half way through: none of the first one's are left.
+  await page.locator('.emo-groups [aria-label="People"]').click();
+  await page.locator('.emo-groups [aria-label="Food"]').click();
+  await ready();
+  if ((await cells.first().getAttribute("aria-label")) !== "Copy grapes") return "Food doesn't start with grapes";
+  if (await page.locator('.emo-grid [aria-label="Copy waving hand"]').count()) return "People are left in Food";
+  await page.locator('.emo-groups [aria-label="Flags"]').focus();
+  await page.keyboard.press("Shift+Tab");
+  const tip = await page.evaluate(() => getComputedStyle(document.activeElement, "::before").content);
+  if (tip !== '"Symbols"') return `the keyboard gets no name for a group (${tip})`;
+  await page.screenshot({ path: `${OUT}/emoji.png` });
+  await page.locator(".emo .field").fill("zzzz");
+  await page.getByText("No emoji match").waitFor({ timeout: 3000 });
+  await page.locator(".emo .field").fill("fire");
+  await page.locator('.emo-grid [aria-label="Copy fire"]').waitFor({ timeout: 3000 });
+});
+
 // D01: the bottom row. The usual panels sit in it, the others are one click
 // away behind More, and a row someone chose is left alone.
 await scenario("D01-bottom-row", "w=notch", async (page) => {
@@ -1483,6 +1528,48 @@ await check("over-fullscreen-mac", async (page) => {
 
 // W01: Windows notifications are off on a fresh install; an alert opens the
 // list; an app can be switched off; and one never covers a waiting agent.
+await check("W09-whats-running", async (page) => {
+  await openBoard(page, "What's running");
+  const worth = page.getByRole("region", { name: "Worth a look" });
+  await page.screenshot({ path: `${OUT}/whats-running.png` });
+  // The name of a part of Windows, somewhere else: that comes first, with why.
+  const first = worth.locator(".run-odd").first();
+  if (!/svchost/.test(await first.innerText()) || !/isn't in Windows' folder/.test(await first.innerText())) return "the oddest isn't first";
+  if ((await worth.locator(".run-odd").count()) !== 3) return "not three to look at";
+  if (/\b(virus|safe|spyware)\b/i.test(await page.locator(".board-body").innerText())) return "says what Aru can't know";
+  // Knowing one takes it off the list, and it can be put back.
+  await worth.locator(".run-odd", { hasText: "Little tool" }).getByRole("button", { name: "I know this one" }).click();
+  await page.waitForTimeout(150);
+  if ((await worth.locator(".run-odd").count()) !== 2) return "still pointed out after I know this one";
+  await worth.getByRole("button", { name: "1 you know" }).click();
+  await worth.getByRole("button", { name: "Point it out again" }).click();
+  await page.waitForTimeout(150);
+  if ((await worth.locator(".run-odd").count()) !== 3) return "not pointed out again";
+  // Ending asks first.
+  await first.getByRole("button", { name: "End task" }).click();
+  if (await page.evaluate(() => window.__aruEnded)) return "ended without asking";
+  await first.getByRole("button", { name: "Sure? End it" }).click();
+  await page.waitForTimeout(150);
+  if (String(await page.evaluate(() => window.__aruEnded)) !== "6660") return "ended something else";
+  await page.clock.runFor(1000);
+  await page.waitForTimeout(200);
+  if (await page.locator(".run-odd", { hasText: "svchost" }).count()) return "the ended one is still listed";
+  await page.getByRole("button", { name: "Starts by itself" }).click();
+  if (!(await page.getByText("This is Aru's first look").count())) return "the first look calls things new";
+  if (await page.getByText("Windows Update").count()) return "Microsoft's own aren't folded away";
+  await page.getByRole("button", { name: "Mic, camera, internet" }).click();
+  if ((await page.getByRole("region", { name: "Microphone and camera now" }).getByRole("listitem").count()) !== 2) return "microphone and camera use is missing";
+  // Closed, it stops looking.
+  await page.evaluate(() => window.__aruEmit("notch:hover", false));
+  await page.clock.runFor(3000);
+  await page.waitForTimeout(400);
+  const before = await page.evaluate(() => (window.__aruCalls ?? {}).running_look);
+  await page.clock.runFor(20_000);
+  const after = await page.evaluate(() => (window.__aruCalls ?? {}).running_look);
+  if (before == null || before !== after) return `looks while closed (${before} then ${after})`;
+  return "";
+}, "w=notch", undefined, SYSTEMS.windows);
+
 await check("W01-notifications-opt-in", async (page) => {
   await openBoard(page, "Notifications");
   if (!(await page.getByText("See messages from your other apps here").count())) return "Notifications should start off";
