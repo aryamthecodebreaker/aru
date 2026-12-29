@@ -1,3 +1,4 @@
+import { SettingsNav } from "./SettingsNav";
 import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Bot, CalendarDays, Mail, Music, Timer } from "lucide-react";
@@ -120,13 +121,13 @@ export function SettingsView() {
         </section>
       )}
       <div className="settings-main">
-      <nav className="settings-nav" aria-label="Settings sections">
+      <SettingsNav page={page}>
         {SECTIONS.map((x) => (
           <button key={x} className={`acct ${at === x ? "on" : ""}`} aria-current={at === x ? "true" : undefined} onClick={() => jump(x)}>
             {x}
           </button>
         ))}
-      </nav>
+      </SettingsNav>
       <div
         className="settings-body"
         ref={page}

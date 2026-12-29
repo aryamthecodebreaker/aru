@@ -1377,14 +1377,53 @@ main:focus {
 .settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 16px 10px;
+  min-height: 0;
+  padding-top: 16px;
   border-right: 1px solid var(--rule);
+}
+.settings-nav .search {
+  margin: 0 10px 8px;
+}
+.settings-nav .field {
+  padding-right: 30px;
+}
+.settings-nav .icon-btn {
+  position: absolute;
+  right: 1px;
+  width: 26px;
+  height: 26px;
+}
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 10px 16px;
   overflow-y: auto;
 }
 .settings-nav .acct {
   flex: none;
   height: 30px;
+}
+.settings-nav .setting-result {
+  height: auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px 10px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.setting-result small {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.setting-empty {
+  padding: 8px 14px;
+}
+.settings-body .setting-found {
+  background: var(--panel-3);
+  box-shadow: 0 0 0 4px var(--panel-3);
+  border-radius: var(--r-1);
 }
 .settings-body {
   padding: 0 32px 40px;
