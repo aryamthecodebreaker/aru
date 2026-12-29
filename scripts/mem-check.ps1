@@ -31,13 +31,16 @@ public static class W {
 "@
 
 function Tree([int]$root) {
-  $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine
+  $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine, CreationDate
+  $started = @{}
+  foreach ($p in $all) { $started[[int]$p.ProcessId] = $p.CreationDate }
   $ids = @($root)
   $grew = $true
   while ($grew) {
     $grew = $false
     foreach ($p in $all) {
-      if ($ids -notcontains $p.ProcessId -and $ids -contains $p.ParentProcessId) { $ids += $p.ProcessId; $grew = $true }
+      # Windows reuses process numbers: something older than its "parent" isn't its child.
+      if ($ids -notcontains $p.ProcessId -and $ids -contains $p.ParentProcessId -and $p.CreationDate -ge $started[[int]$p.ParentProcessId]) { $ids += $p.ProcessId; $grew = $true }
     }
   }
   return $all | Where-Object { $ids -contains $_.ProcessId }
