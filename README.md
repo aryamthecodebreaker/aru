@@ -2,9 +2,9 @@
 
 <h1 align="center">Aru</h1>
 
-<p align="center"><b>Your whole day in a notch, like a Dynamic Island for your desktop.</b><br>
-Answer Claude Code, approve Codex, and see your next meeting, mail, money and music<br>
-from the top of your screen. Free, open source, and your data stays on your computer.</p>
+<p align="center"><b>Aru is a free, open source notch app for Windows, macOS and Linux.</b><br>
+It shows your calendar, mail, weather and music at the top of your screen, like a Dynamic Island<br>
+for your desktop, and tells you when Claude Code or Codex needs you. Your data stays on your computer. MIT license.</p>
 
 <p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
 
