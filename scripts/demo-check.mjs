@@ -1981,16 +1981,16 @@ await scenario("Y03-dot-made-yours", "", async (page) => {
 });
 
 // On a busy computer a save, and the news of it, come late. Neither may undo
-// what was typed or picked since.
-await scenario("Y04-dot-on-a-slow-computer", "", async (page) => {
-  await page.evaluate(() => {
+// what was typed or picked since. The news can also come after the save is done.
+for (const late of ["save", "news"]) await scenario(`Y04-dot-slow-${late}`, "", async (page) => {
+  await page.evaluate((late) => {
     const t = window.__TAURI_INTERNALS__;
     const invoke = t.invoke;
     t.invoke = async (c, a, o) => {
-      if (c === "settings_set") await new Promise((r) => setTimeout(r, 150));
-      return invoke(c, a, o);
+      const wait = c === "settings_set" ? new Promise((r) => setTimeout(r, 150)).then(() => invoke(c, a, o)) : null;
+      return late === "news" && wait ? null : (wait ?? invoke(c, a, o));
     };
-  });
+  }, late);
   await section(page, "Settings");
   const dot = page.locator("#set-dot");
   const name = dot.getByRole("textbox", { name: "Name", exact: true });

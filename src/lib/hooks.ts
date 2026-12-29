@@ -116,8 +116,13 @@ export async function saveSetting(key: string, value: string) {
   if (settings[key] !== value) applySetting(key, value);
 }
 
-/** Settings this window is saving right now, and how many saves of each are under way. */
-const saving = new Map<string, number>();
+/** What this window saved and hasn't heard back about yet, oldest first. */
+const sent = new Map<string, string[]>();
+function heard(key: string, value: string) {
+  const mine = sent.get(key) ?? [];
+  const i = mine.indexOf(value);
+  if (i >= 0) mine.splice(i, 1);
+}
 let listening = false;
 let loadFailures = 0;
 let retryTimer: number | undefined;
@@ -139,10 +144,12 @@ function ensureLoaded() {
   loaded = true;
   if (!listening) {
     listening = true;
-    // While this window is still saving a setting, news of it is about an
-    // older value, and would undo what was just typed or picked.
+    // News comes in the order things were saved, but late. Until it has caught
+    // up with this window's last save, it would undo what was just typed or picked.
     on<[string, string]>("settings:changed", ([k, v]) => {
-      if (!saving.has(k)) applySetting(k, v);
+      const mine = sent.get(k) ?? [];
+      mine.splice(0, mine.indexOf(v) + 1);
+      if (!mine.length) applySetting(k, v);
     });
   }
   api
@@ -176,17 +183,16 @@ export function useSettings() {
   const set = useCallback(async (key: string, value: string) => {
     const before = settings[key];
     applySetting(key, value);
-    saving.set(key, (saving.get(key) ?? 0) + 1);
+    sent.set(key, [...(sent.get(key) ?? []), value]);
     try {
       await api.settingsSet(key, value);
+      // The news follows at once. Should it ever get lost, stop waiting for it.
+      window.setTimeout(() => heard(key, value), 5000);
     } catch (e) {
       // Not saved: show what's really stored, unless it was changed again since.
+      heard(key, value);
       if (settings[key] === value) applySetting(key, before);
       throw e;
-    } finally {
-      const left = (saving.get(key) ?? 1) - 1;
-      if (left) saving.set(key, left);
-      else saving.delete(key);
     }
   }, []);
   return { s: snap, set };
