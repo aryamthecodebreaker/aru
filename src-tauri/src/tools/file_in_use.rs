@@ -442,23 +442,27 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn sees_another_process_holding_a_file() {
-        // PowerShell opens the file without sharing and waits.
+        use std::io::BufRead;
+        // PowerShell opens the file without sharing, says so, and waits.
+        // Its start can take long on a busy machine, so wait for its word
+        // rather than a set time. It gives up after 20 s of failed tries.
         let f = std::env::temp_dir().join(format!("aru-locked-{}.txt", std::process::id()));
         std::fs::write(&f, "x").unwrap();
-        let script = format!("$s=[IO.File]::Open('{}','Open','ReadWrite','None'); Start-Sleep 25", f.display());
-        let mut child = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &script]).spawn().unwrap();
-        // PowerShell can take a while to start on a busy machine: look again
-        // until it holds the file (up to 12 s).
-        let mut r = find(&[f.to_string_lossy().into_owned()]).unwrap();
-        for _ in 0..24 {
-            if r.holders.iter().any(|h| h.pid == child.id()) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            r = find(&[f.to_string_lossy().into_owned()]).unwrap();
-        }
+        let script = format!(
+            "foreach ($n in 1..100) {{ try {{ $s=[IO.File]::Open('{}','Open','ReadWrite','None'); break }} catch {{ Start-Sleep -Milliseconds 200 }} }}; if ($s) {{ [Console]::Out.WriteLine('held'); Start-Sleep 60 }}",
+            f.display()
+        );
+        let mut child = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &script])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = String::new();
+        std::io::BufReader::new(child.stdout.as_mut().unwrap()).read_line(&mut said).unwrap();
+        let r = find(&[f.to_string_lossy().into_owned()]).unwrap();
         let _ = child.kill();
         let _ = child.wait();
+        assert_eq!(said.trim(), "held", "PowerShell never opened the file");
         assert!(r.holders.iter().any(|h| h.pid == child.id()), "{:?}", r.holders);
     }
 
