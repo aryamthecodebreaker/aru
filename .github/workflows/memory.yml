@@ -8,9 +8,13 @@
 name: Memory
 
 on:
+  # Only text changed: nothing to measure, and it takes half an hour. A release
+  # always changes the version files, so it is always measured.
   pull_request:
+    paths-ignore: ["**/*.md"]
   push:
     branches: [main]
+    paths-ignore: ["**/*.md"]
   workflow_dispatch:
 
 permissions:
