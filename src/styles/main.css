@@ -1991,19 +1991,6 @@ main:focus {
   }
 }
 
-.img-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  padding: 6px 8px 6px 12px;
-  border: 1px solid var(--rule);
-  border-radius: var(--r-2);
-  background: var(--panel);
-  color: var(--ink-2);
-  font-size: 12px;
-}
-
 /* A button with a message under it, right-aligned in a settings row. */
 .stack-end {
   display: flex;

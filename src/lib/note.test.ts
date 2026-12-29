@@ -92,3 +92,16 @@ it("ticks the task after a quoted code sample", () => {
   expect(renderNote(text).match(/type="checkbox"/g)).toHaveLength(1);
   expect(toggleTask(text, 0)).toBe(text.replace("[ ] real", "[x] real"));
 });
+
+it("shows web pictures on request and keeps data pictures and links", () => {
+  const note = '![one](https://example.com/a)\n\n<picture><source srcset="//example.com/b 2x"><img src="http://example.com/c"></picture>' +
+    '\n\n<img src="data:image/png;base64,AA==" srcset="local 1x, https&#58;//example.com/d 2x">\n\n[site](https://example.com/) [[Plan]]\n\n- [ ] task';
+  const hidden = renderNote(note, true);
+  expect(hidden).not.toMatch(/srcset|example\.com\/[abcd]/);
+  expect(hidden).toContain("data:image/png;base64,AA==");
+  expect(hidden).toContain('href="https://example.com/"');
+  expect(hidden).toContain("#note=Plan");
+  expect(hidden).toContain('type="checkbox"');
+  const shown = renderNote(note, true, true);
+  for (const name of ["a", "b", "c", "d"]) expect(shown).toContain("example.com/" + name);
+});

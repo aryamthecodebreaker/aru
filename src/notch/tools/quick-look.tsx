@@ -162,7 +162,7 @@ export function PreviewView({ p, open }: { p: Preview; open?: (path: string) => 
       body = <FontSample p={p} />;
       break;
     case "markdown":
-      body = source ? <Lines text={p.text ?? ""} /> : <Markdown text={p.text ?? ""} />;
+      body = source ? <Lines text={p.text ?? ""} /> : <Markdown key={p.path} text={p.text ?? ""} />;
       break;
     case "csv":
       body = (

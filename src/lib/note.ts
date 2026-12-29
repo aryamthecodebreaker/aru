@@ -30,13 +30,38 @@ const FRONT_MATTER = /^---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/;
  *  vaults, downloads), so raw HTML in them is sanitized: no scripts, event
  *  handlers, iframes, forms or styles that could reach Aru's IPC.
  *  `tasks`: tick boxes can be clicked (they come out disabled otherwise). */
-export function renderNote(text: string, tasks = false): string {
+export function renderNote(text: string, tasks = false, showImages = false): string {
+  return notePreview(text, tasks, showImages).html;
+}
+
+export function notePreview(text: string, tasks: boolean, showImages: boolean) {
   const raw = md.parse(text.replace(FRONT_MATTER, ""), { async: false }) as string;
-  return DOMPurify.sanitize(raw, {
+  // Template contents belong to an inert document, including during cleanup.
+  const template = document.createElement("template");
+  template.innerHTML = raw;
+  const root = template.content.ownerDocument.createElement("div");
+  root.append(template.content);
+  DOMPurify.sanitize(root, {
+    IN_PLACE: true,
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["style", "form", "button", "textarea", "select", "iframe", "object", "embed"],
     FORBID_ATTR: tasks ? ["style", "disabled"] : ["style"],
   });
+
+  let hidden = false;
+  if (!showImages) {
+    for (const el of root.querySelectorAll("[src], [srcset], [poster], [background]")) {
+      for (const attr of ["src", "srcset", "poster", "background"]) {
+        const value = el.getAttribute(attr)?.replace(/[\t\n\r]/g, "").replace(/^[\x00-\x20]+/, "");
+        if (!value) continue;
+        const web = attr === "srcset" ? /(?:^|,)\s*(?:https?:|[\\/]{2})/i : /^\s*(?:https?:|[\\/]{2})/i;
+        if (!web.test(value)) continue;
+        el.removeAttribute(attr);
+        if (el.matches("img, picture source, input[type=image]") || attr === "background" || attr === "poster") hidden = true;
+      }
+    }
+  }
+  return { html: root.innerHTML, hidden };
 }
 
 /** The note a link in the page points at, or null for any other link:
