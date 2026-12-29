@@ -419,7 +419,21 @@ pub(crate) fn meet_link(location: &str, description: &str) -> String {
     for text in [location, description] {
         for w in text.split(|c: char| c.is_whitespace() || c == '<' || c == '>' || c == '"') {
             let w = w.trim_end_matches([')', '.', ',']);
-            if w.starts_with("https://meet.google.com/") || w.starts_with("https://zoom.us/") || w.contains(".zoom.us/j/") || w.starts_with("https://teams.microsoft.com/") {
+            let Ok(url) = url::Url::parse(w) else { continue };
+            if url.scheme() != "https" {
+                continue;
+            }
+            let host = url.host_str().unwrap_or_default();
+            let zoom_room = url.path().starts_with("/j/")
+                && host.strip_suffix(".zoom.us").is_some_and(|prefix| {
+                    prefix.split('.').all(|label| {
+                        !label.is_empty()
+                            && !label.starts_with('-')
+                            && !label.ends_with('-')
+                            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    })
+                });
+            if matches!(host, "meet.google.com" | "teams.microsoft.com" | "zoom.us") || zoom_room {
                 return w.to_string();
             }
         }
@@ -443,6 +457,19 @@ mod tests {
     fn meet_links() {
         assert_eq!(meet_link("", "Join: https://meet.google.com/abc-defg-hij."), "https://meet.google.com/abc-defg-hij");
         assert_eq!(meet_link("https://us02web.zoom.us/j/123", ""), "https://us02web.zoom.us/j/123");
+        for link in ["https://Teams.Microsoft.com/meet/123", "https://zoom.us/j/123", "https://a.b.zoom.us/j/123?x=Y"] {
+            assert_eq!(meet_link(link, ""), link);
+        }
+        for link in [
+            "http://a.zoom.us/j/123",
+            "https://example.org/a.zoom.us/j/123",
+            "https://a.zoom.us/other",
+            "https://.zoom.us/j/123",
+            "https://meet.google.com.example.org/abc",
+            "https://teams.microsoft.com.example.org/meet",
+        ] {
+            assert_eq!(meet_link("", link), "");
+        }
         assert_eq!(meet_link("Room 4", "no link"), "");
     }
 

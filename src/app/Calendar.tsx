@@ -753,6 +753,15 @@ function EnableCalendar({ accounts, onClose, onDone, goSettings }: { accounts: A
   );
 }
 
+function isGoogleSite(link: string): boolean {
+  try {
+    const host = new URL(link).hostname;
+    return host === "google.com" || host.endsWith(".google.com");
+  } catch {
+    return false;
+  }
+}
+
 function EventCard({ e, onClose, onEdit }: { e: CalEvent; onClose: () => void; onEdit?: () => void }) {
   useEscape(onClose);
   const box = useDialogFocus<HTMLDivElement>();
@@ -797,7 +806,7 @@ function EventCard({ e, onClose, onEdit }: { e: CalEvent; onClose: () => void; o
           )}
           {isWebUrl(e.link) && e.link !== join && (
             <button className="btn" title={e.link} onClick={() => void openUrl(e.link)}>
-              <ExternalLink /> {onEdit ? "Open link" : e.link.includes("google.com") ? "Open in Google Calendar" : "Open event"}
+              <ExternalLink /> {onEdit ? "Open link" : isGoogleSite(e.link) ? "Open in Google Calendar" : "Open event"}
             </button>
           )}
           {onEdit && (
