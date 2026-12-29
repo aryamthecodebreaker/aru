@@ -12,7 +12,7 @@ together, for people and coding agents: `.claude/skills/aryam-verify/SKILL.md`.
 
 | Check | Runs | What it proves |
 | --- | --- | --- |
-| Type check, build, vitest | `ci.yml`, Windows, macOS and Linux | Pure logic (ticker, money, dates, pacing). |
+| Type check, build, Vitest | `ci.yml`, Windows, macOS and Linux | Pure logic (ticker, money, dates, pacing). |
 | Clippy and Rust tests | `ci.yml`, Windows, macOS and Linux | Native code compiles and its tests pass on each OS. |
 | Demo checks | `demo-checks.yml`, Linux browser | Every notch panel and main-window section renders against the mock with no unknown command and no page error, at normal and narrow widths, plus the scenarios below. Screenshots and `results.json` are uploaded. |
 | The real app, read and clicked | `scripts/verify/app.py`, Linux | It starts, opens, says what it should, wakes after its processes were frozen, and doesn't grow. |
