@@ -1980,6 +1980,47 @@ await scenario("Y03-dot-made-yours", "", async (page) => {
   if ((await look()) !== cat) return "Reset doesn't bring the cat back";
 });
 
+// On a busy computer a save, and the news of it, come late. Neither may undo
+// what was typed or picked since.
+await scenario("Y04-dot-on-a-slow-computer", "", async (page) => {
+  await page.evaluate(() => {
+    const t = window.__TAURI_INTERNALS__;
+    const invoke = t.invoke;
+    t.invoke = async (c, a, o) => {
+      if (c === "settings_set") await new Promise((r) => setTimeout(r, 150));
+      return invoke(c, a, o);
+    };
+  });
+  await section(page, "Settings");
+  const dot = page.locator("#set-dot");
+  const name = dot.getByRole("textbox", { name: "Name", exact: true });
+  await name.click();
+  for (const letter of "Mochi") {
+    await page.keyboard.type(letter);
+    await page.clock.runFor(80);
+  }
+  await dot.getByRole("button", { name: "Crab", exact: true }).click();
+  await page.clock.runFor(80);
+  await dot.getByRole("button", { name: "Rainbow" }).click();
+  await page.clock.runFor(1000);
+  if ((await name.inputValue()) !== "Mochi") return `typed Mochi, got ${await name.inputValue()}`;
+  const saved = await page.evaluate(async () => JSON.parse((await window.__TAURI_INTERNALS__.invoke("settings_all")).dot));
+  return saved.name === "Mochi" && saved.pet === "crab" && saved.color === "rainbow" ? "" : `saved ${JSON.stringify(saved)}`;
+});
+
+// Readings picked before Dot existed don't have it: its own section says so and turns it on.
+await scenario("Y05-dot-switch", "", async (page) => {
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_set", { key: "ticker.items", value: '["time","cpu"]' }));
+  await section(page, "Settings");
+  const on = page.locator("#set-dot").getByRole("switch", { name: "Show in the notch" });
+  if ((await on.getAttribute("aria-checked")) !== "false") return "it says Dot is on when it isn't";
+  await on.click();
+  await page.waitForTimeout(100);
+  await page.locator("#set-dot").screenshot({ path: `${OUT}/dot-switch.png` });
+  const items = await page.evaluate(async () => (await window.__TAURI_INTERNALS__.invoke("settings_all"))["ticker.items"]);
+  return items === '["time","cpu","dot"]' ? "" : `the readings became ${items}`;
+});
+
 // S03: each font and icon style from Settings > Look shows on the notch, cuts
 // off no text the usual look shows, and goes back.
 await scenario("S03-look", "w=notch", async (page) => {

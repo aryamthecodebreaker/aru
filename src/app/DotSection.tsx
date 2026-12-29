@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useSettings } from "../lib/hooks";
+import { useJsonSetting, useSettings } from "../lib/hooks";
 import { MOMENTS, type Mood } from "../notch/dot";
 import { DOT_DEFAULT, DOT_KEY, dotLook, PETS, tidyName, type DotLook, type Pet } from "../notch/dotlook";
 import { DotShow } from "../notch/dotshow";
-import { Seg } from "../ui/controls";
+import { TICKER_KEYS, type TickerKey } from "../notch/ticker";
+import { Seg, Switch } from "../ui/controls";
 import { Check, Play } from "../ui/icons";
 
 const COLORS = [
@@ -20,6 +21,7 @@ const COLORS = [
 /** Everything about Dot, with the pill's own sign as the preview. */
 export function DotSection({ Row }: { Row: (p: { label: ReactNode; hint?: ReactNode; wide?: boolean; children?: ReactNode }) => ReactNode }) {
   const { s, set } = useSettings();
+  const [ticker, setTicker] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
   const saved = s[DOT_KEY];
   const look = useMemo(() => dotLook(saved), [saved]);
   const change = (part: Partial<DotLook>) => void set(DOT_KEY, JSON.stringify({ ...look, ...part }));
@@ -31,13 +33,20 @@ export function DotSection({ Row }: { Row: (p: { label: ReactNode; hint?: ReactN
 
   return (
     <>
-      <Row wide label={look.name || "Dot"} hint="A tiny creature that drops by between the ticker's readings, then holds still. Switch it off under Ticker, above">
+      <Row wide label={look.name || "Dot"} hint="A tiny creature that drops by between the ticker's readings, then holds still">
         <div className="dot-preview">
           <DotShow key={`${show.n}|${saved}`} mood={show.mood} look={look} dot={4} className="grow" />
           <button className="btn ghost sm" onClick={() => play(show.mood)}>
             <Play aria-hidden /> Again
           </button>
         </div>
+      </Row>
+      {/* Readings picked before Dot existed leave it out, so its switch is here too, not only under Ticker. */}
+      <Row
+        label="Show in the notch"
+        hint={s["message.on"] === "1" && s["message.text"] ? "Your own message is on the notch now. It comes by again once that's off" : "It takes a turn between the ticker's readings"}
+      >
+        <Switch on={ticker.includes("dot")} onChange={(on) => void setTicker(TICKER_KEYS.filter((k) => (k === "dot" ? on : ticker.includes(k))))} label="Show in the notch" />
       </Row>
       <Row label="Name" hint="It says its name on quiet walks">
         <input

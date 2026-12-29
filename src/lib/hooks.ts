@@ -116,6 +116,8 @@ export async function saveSetting(key: string, value: string) {
   if (settings[key] !== value) applySetting(key, value);
 }
 
+/** Settings this window is saving right now, and how many saves of each are under way. */
+const saving = new Map<string, number>();
 let listening = false;
 let loadFailures = 0;
 let retryTimer: number | undefined;
@@ -137,7 +139,11 @@ function ensureLoaded() {
   loaded = true;
   if (!listening) {
     listening = true;
-    on<[string, string]>("settings:changed", ([k, v]) => applySetting(k, v));
+    // While this window is still saving a setting, news of it is about an
+    // older value, and would undo what was just typed or picked.
+    on<[string, string]>("settings:changed", ([k, v]) => {
+      if (!saving.has(k)) applySetting(k, v);
+    });
   }
   api
     .settingsAll()
@@ -170,12 +176,17 @@ export function useSettings() {
   const set = useCallback(async (key: string, value: string) => {
     const before = settings[key];
     applySetting(key, value);
+    saving.set(key, (saving.get(key) ?? 0) + 1);
     try {
       await api.settingsSet(key, value);
     } catch (e) {
       // Not saved: show what's really stored, unless it was changed again since.
       if (settings[key] === value) applySetting(key, before);
       throw e;
+    } finally {
+      const left = (saving.get(key) ?? 1) - 1;
+      if (left) saving.set(key, left);
+      else saving.delete(key);
     }
   }, []);
   return { s: snap, set };
