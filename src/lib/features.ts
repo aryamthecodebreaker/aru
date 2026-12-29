@@ -27,10 +27,11 @@ export function withSwitch(saved: string | undefined, id: string, on: boolean): 
 export const panelId = (id: string) => `panel.${id}`;
 export const toolId = (id: string) => `tool.${id}`;
 
-/** Background work that reads something, each with its own switch. */
-export const TRACKERS: { id: string; label: string; hint: string }[] = [
-  { id: "track.clipboard", label: "Clipboard history", hint: "Keeps what you copy for the Clipboard panel" },
-  { id: "track.screentime", label: "Screen time", hint: "Counts time in each app" },
+/** Background work that reads something, each with its own switch. `mode`:
+ *  the setting behind its On / Pause / Off, which has to agree. */
+export const TRACKERS: { id: string; label: string; hint: string; mode?: string }[] = [
+  { id: "track.clipboard", label: "Clipboard history", hint: "Keeps what you copy for the Clipboard panel", mode: "clipboard_history" },
+  { id: "track.screentime", label: "Screen time", hint: "Counts time in each app", mode: "screentime" },
   { id: "track.media", label: "Now playing", hint: "Reads what's playing for the pill and the player" },
   { id: "track.money", label: "Money from mail", hint: "Reads bank alerts and receipts in your main inbox" },
   { id: "track.ai_usage", label: "AI usage activity", hint: "Indexes Claude Code's local logs for the AI usage view" },

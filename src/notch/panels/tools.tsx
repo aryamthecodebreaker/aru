@@ -25,6 +25,7 @@ import { api, errText, type Clip, type Converted, type FontInfo } from "../../li
 import { fontCss, fontDetail, fontStyle } from "../../lib/font";
 import { isUrl, plural, relative, textMeta } from "../../lib/format";
 import { useAsync, useEvent, useJsonSetting, useNow, useSettings } from "../../lib/hooks";
+import { useFeatures } from "../../lib/features";
 import { createStore } from "../../lib/store";
 import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
 import { CollectControl } from "../../ui/collect";
@@ -50,6 +51,7 @@ export function ClipboardPanel({ go }: PanelProps) {
   const list = useAsync(() => api.clipHistory(), []);
   useEvent("clipboard:changed", () => void list.reload());
   const { s, set } = useSettings();
+  const features = useFeatures();
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<"all" | "text" | "links">("all");
   const [copiedId, setCopiedId] = useState<number | null>(null);
@@ -83,6 +85,11 @@ export function ClipboardPanel({ go }: PanelProps) {
   };
   const act = useCallback<ClipAct>((what, c) => latest.current(what, c), []);
 
+  const st = collectState(s["clipboard_history"], s["clipboard_pause_until"], now).kind;
+  const kept = features.on("track.clipboard");
+  const reading = kept && st === "on";
+  const paused = kept && st === "paused";
+
   return (
     <div className="clipp">
       <div className="row">
@@ -98,9 +105,9 @@ export function ClipboardPanel({ go }: PanelProps) {
       </div>
       <CollectControl what="Remember what I copy" modeKey="clipboard_history" pauseKey="clipboard_pause_until" />
       {(err || copyError) && <Notice>{err ?? copyError}</Notice>}
-      {collectState(s["clipboard_history"], s["clipboard_pause_until"], now).kind !== "on" && (
+      {!reading && (
         <p className="faint">
-          Aru isn't reading your clipboard{s["clipboard_history"] === "off" ? "" : " until the pause ends"}, and link cleaning is paused too. What's below
+          Aru isn't reading your clipboard{paused ? " until the pause ends" : ""}, and link cleaning is paused too. What's below
           stays until you delete it.
         </p>
       )}

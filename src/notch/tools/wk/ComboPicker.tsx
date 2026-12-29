@@ -2,7 +2,7 @@
 import { Keyboard } from "../../../ui/icons";
 import { useState } from "react";
 import { IS_MAC } from "../../../lib/platform";
-import { comboFromEvent, comboName, DISABLED, KEY_CODES, keyName, type Combo } from "./keys";
+import { comboFromEvent, comboName, DISABLED, keyCodes, keyName, type Combo } from "./keys";
 
 export function ComboPicker({ value, onChange, label, allowOff, keysOnly }: { value: Combo; onChange: (c: Combo) => void; label: string; allowOff?: boolean; keysOnly?: boolean }) {
   const [listening, setListening] = useState(false);
@@ -48,7 +48,7 @@ export function ComboPicker({ value, onChange, label, allowOff, keysOnly }: { va
       <select className="field" value={value.key} onChange={(e) => onChange(e.target.value === DISABLED ? { key: DISABLED } : { ...value, key: e.target.value })} aria-label={`${label} key`}>
         <option value="">Key…</option>
         {allowOff && <option value={DISABLED}>Nothing (turn the key off)</option>}
-        {KEY_CODES.map((c) => (
+        {keyCodes(IS_MAC).map((c) => (
           <option key={c} value={c}>
             {keyName(c, IS_MAC)}
           </option>

@@ -9,6 +9,15 @@ use image::RgbaImage;
 /// Capture a rectangle in global units. On a Retina Mac the image is
 /// larger than the rectangle (pixels, not points).
 pub fn grab(m: &Mon) -> Result<RgbaImage, String> {
+    // Without it, a Mac hands over the bare wallpaper as if all went well.
+    #[cfg(target_os = "macos")]
+    crate::tools::wk::mirror::screen_access()?;
+    peek(m)
+}
+
+/// The same for a small picture that only helps to tell the screens apart:
+/// the wallpaper alone will do, so it asks for nothing.
+pub fn peek(m: &Mon) -> Result<RgbaImage, String> {
     imp::grab(m.x, m.y, m.w, m.h)
 }
 

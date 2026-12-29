@@ -255,7 +255,6 @@ fn reply(stream: &mut std::net::TcpStream, ok: bool) {
     );
 }
 
-/// Blocks (call from a blocking task) until Google redirects back or 5 min pass.
 /// Goes up with every Cancel, which ends the sign-ins still waiting.
 static CANCELS: AtomicU64 = AtomicU64::new(0);
 
@@ -265,6 +264,16 @@ pub fn cancel_sign_ins() {
 }
 
 /// `before`: how many cancels there were when this sign-in began.
+fn not_cancelled(before: u64) -> Result<(), String> {
+    if CANCELS.load(Ordering::Relaxed) == before {
+        Ok(())
+    } else {
+        // The screens know this one by its words: src/lib/signin.ts.
+        Err("Sign-in cancelled.".into())
+    }
+}
+
+/// Blocks (call from a blocking task) until Google redirects back or 5 min pass.
 fn wait_for_code(listener: TcpListener, expected_state: &str, before: u64) -> Result<String, String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let deadline = Instant::now() + Duration::from_secs(300);
@@ -272,10 +281,7 @@ fn wait_for_code(listener: TcpListener, expected_state: &str, before: u64) -> Re
         if Instant::now() > deadline {
             return Err("Sign-in timed out after 5 minutes.".into());
         }
-        if CANCELS.load(Ordering::Relaxed) != before {
-            // The screens know this one by its words: src/lib/signin.ts.
-            return Err("Sign-in cancelled.".into());
-        }
+        not_cancelled(before)?;
         match listener.accept() {
             Ok((mut stream, _)) => {
                 let _ = stream.set_nonblocking(false);
@@ -382,6 +388,8 @@ pub async fn add_account(
         .await
         .map_err(|e| e.to_string())?;
     let email = info.email.to_lowercase();
+    // Cancel also counts while Google was answering: nothing is saved yet.
+    not_cancelled(cancels)?;
     // The sign-in only renews with the key it was made with, so the key goes first.
     match from {
         From::New => {
@@ -416,6 +424,8 @@ pub async fn add_account(
             let _ = crate::db::set_setting(&db, "calendar.default", &email);
         }
     }
+    // An app password and calendar link from before have no use now.
+    crate::mail::forget(&email);
     state
         .tokens
         .lock()

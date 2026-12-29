@@ -772,6 +772,10 @@
   background: rgba(0, 0, 0, 0.5);
   animation: fade 140ms ease-out;
 }
+.ev-card:focus,
+main:focus {
+  outline: none;
+}
 .ev-card {
   display: grid;
   gap: 10px;

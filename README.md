@@ -92,17 +92,12 @@ Aru has no account, no server and no telemetry. Remote images in email stay bloc
 
 **The plan can change.** This is a plan, not a promise. Features can move to another version, change or be dropped, and there are no dates.
 
-### 0.3.45 · Out now
-
-- **Dot, a tiny cat in the notch.** It reacts to your day, then holds still. Pick another animal or draw your own.
-- **Day ticket.** Your day drawn as a train ticket, ready to share.
-- **What's running.** On Windows, see every program, who made it and what's worth a look.
-- **A cleverer calculator and more emoji.** Ask `100 choose 2` or `sin(30 deg)`, and find emoji by what you mean.
-
-### 0.3.46 · Next
+### 0.3.46 · Out now
 
 - **Clearer Mouse helpers.** On Windows the screen no longer turns whitish while click rings are on.
-- **Take your events with you.** Save My events as a file that other calendar apps can open.
+- **Take your events with you.** Save My events as a file for another calendar app.
+- **Safer answers to your agents.** A double click can't allow a second request by mistake.
+- **19 fixes** from two reviews, for mail, Money, Vault, snippets, the calendar and your keyboard.
 
 ### Later · No version yet
 

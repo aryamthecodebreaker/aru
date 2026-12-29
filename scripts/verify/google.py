@@ -26,6 +26,7 @@ import app  # noqa: E402
 tokens = []  # what each request for a token carried
 apis_on = False
 who = ""  # who signs in next
+slow = 0  # seconds Google takes over a new sign-in
 
 
 class Google(BaseHTTPRequestHandler):
@@ -46,6 +47,7 @@ class Google(BaseHTTPRequestHandler):
             return self.say(400, {"error": "unauthorized_client"})
         answer = {"access_token": me, "expires_in": 3600}
         if form["grant_type"] == "authorization_code":
+            time.sleep(slow)
             KEYS[me] = form["client_id"]
             answer |= {"refresh_token": f"renew {me}", "scope": "openid https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly"}
         self.say(200, answer)
@@ -105,7 +107,7 @@ A, B = "111-a.apps.googleusercontent.com", "222-b.apps.googleusercontent.com"
 
 
 def main():
-    global apis_on
+    global apis_on, slow
     app.LAB.mkdir(parents=True, exist_ok=True)
     app.atspi()  # may start this script over with another Python
     server = ThreadingHTTPServer(("127.0.0.1", 0), Google)
@@ -169,8 +171,17 @@ def main():
         except OSError:
             pass
         app.shot("google-cancelled")
+        # Cancel also counts after pressing Allow, while Google is still answering.
         app.click("Sign in with Google", "main")
-        allow(page("the sign-in after Cancel", SIGN_IN, 7), B, "alex@example.com")
+        slow = 5
+        allow(page("the sign-in after Cancel", SIGN_IN, 7), B, "late@example.com")
+        app.click("Cancel", "main")
+        time.sleep(slow + 2)
+        slow = 0
+        if app.find("main", lambda t: "late@example.com" in t[1]):
+            app.fail("the account was added after Cancel")
+        app.click("Sign in with Google", "main")
+        allow(page("the sign-in after a late Cancel", SIGN_IN, 8), B, "alex@example.com")
         on_screen("main", "alex@example.com")
         app.until(10, "the form closing", lambda: not app.find("main", lambda t: "Waiting for the download" in t[1]))
         time.sleep(1)

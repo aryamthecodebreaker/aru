@@ -6,11 +6,27 @@ Notable changes are summarized here. See the linked release notes for details.
 
 - **Dot has its own switch**, under **Dot** in Settings. If you had picked your ticker readings before 0.3.45, Dot never came by, and nothing said why.
 - **Quick changes in Settings stay.** When saving was slow, a letter typed or a choice made right after another could be undone.
+
+## [0.3.46](docs/releases/v0.3.46.md)
+
 - **Take your events with you.** The new button beside **New event** saves My events as an .ics file in Downloads, ready for another calendar app. Thanks to @Nitjsefnie.
 - `20 pounds to usd` in the command bar now means money. `5 pounds to kg` is still weight. Thanks to @jay23606.
 - **Windows:** **No more whitish film over the screen** while Click rings, Crosshairs, Find my pointer or another mouse helper is on. The panel also says more plainly what each one does.
 - **Click rings show with animations switched off.** With reduced motion on, a click drew no ring; now it shows one that doesn't move.
 - **Pointer jump shows only with two or more screens.** It comes and goes as you plug a screen in or out, and with one screen its shortcut is free for other apps. Your shortcut is kept.
+- **One press answers one request.** With two agents waiting, a double click on **Allow once** could also allow the second agent's request. Every request now holds still for a moment after an answer.
+- **App passwords:** adding an account no longer takes a password that was copied earlier for another one, and passwords copied with unusual spaces stay out of clipboard history.
+- **All-day events keep their date** when you travel to another time zone, in Aru and in the saved file.
+- **Vault** keeps a note's file permissions on Mac and Linux, and never saves over a note it can't read.
+- **Money:** entries you corrected by hand survive when Aru goes back to its daily copy.
+- **Windows:** clicking somewhere else halfway through a snippet's shortcut no longer erases text there.
+- **A shortcut that can't do its job says why.** The ruler, zoom, pointer jump and window layouts did nothing when something was in the way. The notch now tells you.
+- **Clipboard history and Screen time have one answer.** Switched off under Features, they still said On under Privacy and in their panels. On now really turns them on.
+- **Calendar by keyboard.** Event windows take the keyboard, keep it while they're open and give it back when they close.
+- **Weather:** a new town shows on the notch at once, not at the next refresh.
+- **Mac:** App sets and window layouts ask for Accessibility access instead of waiting 20 seconds per app, the ruler and zoom ask for Screen Recording access instead of showing a bare desktop, and Key remapper no longer offers eight media keys it can't change.
+- **Linux:** closing the notch and opening it again quickly on Wayland no longer takes the keyboard away.
+- **Google sign-in:** Cancel also works at the last moment, and removing an account forgets its older app password and calendar link too.
 
 ## [0.3.45](docs/releases/v0.3.45.md)
 

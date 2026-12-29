@@ -3,7 +3,8 @@
 # always-on-top app that keeps raising itself (like Numa). 0.3.6 failed the
 # last case. See scripts/notch_drag_smoke.py. Then checks that the pill tucks
 # away behind a full-screen app, or stays when asked to
-# (scripts/over_fullscreen_smoke.py).
+# (scripts/over_fullscreen_smoke.py), and that snippets type where they should
+# (scripts/snippets_smoke.py).
 name: Notch drag smoke test
 
 on:
@@ -15,6 +16,8 @@ on:
       - scripts/topmost_cover.py
       - scripts/over_fullscreen_smoke.py
       - scripts/fullscreen_window.py
+      - scripts/snippets_smoke.py
+      - src-tauri/src/snippets.rs
       - src/notch/hang.ts
       - src/notch/Notch.tsx
       - src-tauri/src/notch.rs
@@ -46,6 +49,9 @@ jobs:
           python-version: "3.12"
       - name: Drag the notch
         run: python scripts/notch_drag_smoke.py src-tauri/target/debug/aru.exe
+      - name: Snippets, with a click halfway
+        if: ${{ !cancelled() }}
+        run: python scripts/snippets_smoke.py src-tauri/target/debug/aru.exe
       - name: Full screen, with and without "Stay on top of full screen"
         if: ${{ !cancelled() }}
         run: |

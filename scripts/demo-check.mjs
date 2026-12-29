@@ -922,6 +922,30 @@ await scenario("P05-copilot-and-opencode", "w=notch&fixture=more-agents", async 
   return "";
 });
 
+// P05: when one request goes away, the next moves up under the pointer. The
+// second half of a double click must not answer that one (issue #727).
+await scenario("P05-double-click-answers-one", "w=notch&fixture=more-agents", async (page) => {
+  await openBoard(page, "Agents");
+  await page.getByRole("region", { name: /blog asks for permission/ }).waitFor();
+  const second = await page.evaluate(async () => {
+    const allow = (who) => [...document.querySelectorAll("section.ask")].find((s) => s.getAttribute("aria-label").startsWith(who))?.querySelector(".ask-btns .primary");
+    allow("shop").click();
+    const end = performance.now() + 5000;
+    while (allow("shop") && performance.now() < end) await new Promise((r) => setTimeout(r, 5));
+    if (allow("shop")) return "the first request is still there";
+    if (allow("blog").getBoundingClientRect().height < 1) return "the second request isn't on screen";
+    allow("blog").click();
+    return "";
+  });
+  if (second) return second;
+  await page.waitForTimeout(300);
+  const kilo = page.getByRole("region", { name: /blog asks for permission/ });
+  if (!(await kilo.count())) return "one double click answered two requests";
+  await kilo.getByRole("button", { name: "Allow once" }).click(); // waits until it can be pressed
+  await kilo.waitFor({ state: "detached" });
+  return "";
+});
+
 // P07: someone new who uses Codex and Copilot is offered those before any
 // session is open, on the board and in the tour. (Only Claude Code was.)
 await scenario("P07-connect-before-a-session", "w=notch&fresh&here=codex,copilot", async (page) => {
@@ -2150,6 +2174,25 @@ await scenario("E02-yearly-event", "", async (page) => {
   return saved?.repeat === "yearly" ? "" : `saved to repeat "${saved?.repeat}"`;
 });
 
+// E04 (issue #728): an app password copied before this account's turn stays
+// where it is; one copied now is filled in and connects by itself.
+await scenario("E04-old-app-password", "", async (page) => {
+  await page.evaluate(() => (window.__aruClipboard = "oldp assw ordo fice"));
+  await section(page, "Settings");
+  await page.getByRole("button", { name: "Other email" }).click();
+  const email = page.getByRole("textbox", { name: /email/i }).first();
+  await email.fill("sam@fastmail.example");
+  const pw = page.getByLabel("App password");
+  await pw.waitFor();
+  await page.waitForTimeout(2600);
+  if (await page.evaluate(() => window.__aruAdded)) return "signed in with a password copied for another account";
+  if (await pw.inputValue()) return "filled in a password copied for another account";
+  await page.evaluate(() => (window.__aruClipboard = "fres hpas swor dnow"));
+  await page.waitForFunction(() => window.__aruAdded);
+  const got = await page.evaluate(() => `${window.__aruAdded.email} ${window.__aruAdded.password}`);
+  return got === "sam@fastmail.example fres hpas swor dnow" ? "" : `connected with ${got}`;
+});
+
 // E03 (issue #101): My events saved as a file, and nothing to save said plainly.
 await scenario("E03-export-events", "", async (page) => {
   await section(page, "Calendar");
@@ -2162,6 +2205,58 @@ await scenario("E03-export-events", "", async (page) => {
   await page.screenshot({ path: `${OUT}/event-export.png` });
   await page.getByRole("status").getByRole("button", { name: "Close" }).click();
   return (await page.getByText("My events are saved").count()) ? "Close left the notice there" : "";
+});
+
+// E05 (issue #741): the calendar's windows take the keyboard, keep it and give it back.
+await scenario("E05-calendar-keyboard", "", async (page) => {
+  await section(page, "Calendar");
+  const inside = () => page.evaluate(() => !!document.activeElement?.closest("[role=dialog]"));
+  const name = () => page.evaluate(() => document.activeElement?.textContent?.trim() || document.activeElement?.tagName);
+  const chip = page.locator(".week button").filter({ hasText: /\w/ }).first();
+  await chip.focus();
+  const from = await name();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").waitFor();
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press(key);
+      if (!(await inside())) return `${key} ${i + 1} left the event's window for "${await name()}"`;
+    }
+  }
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  if ((await name()) !== from) return `closing went to "${await name()}", not back to "${from}"`;
+  await page.getByRole("button", { name: "New event" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").waitFor();
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    if (!(await inside())) return `Tab ${i + 1} left New event for "${await name()}"`;
+  }
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).or(page.getByRole("dialog").getByRole("button", { name: "Cancel" })).first().click();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  return /New event/.test(await name()) ? "" : `closing New event went to "${await name()}"`;
+});
+
+// S20 (issues #738, #739): one truth for clipboard history, whichever switch
+// turned it off, and a new town shows without opening Settings again.
+await scenario("S20-switches-agree", "", async (page) => {
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_set", { key: "features.off", value: JSON.stringify(["track.clipboard"]) }));
+  await section(page, "Settings");
+  const history = page.getByRole("group", { name: "Clipboard history" });
+  const picked = () => history.locator("[aria-pressed=true]").innerText();
+  await history.waitFor();
+  if ((await picked()) !== "Off") return `switched off under Features, but Privacy says ${await picked()}`;
+  await page.getByText("Waits until Clipboard history is on").waitFor();
+  await history.getByText("On", { exact: true }).click();
+  await page.waitForTimeout(200);
+  if ((await picked()) !== "On") return "On in Privacy didn't turn it on";
+  const saved = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_all"));
+  if (/track\.clipboard/.test(saved["features.off"] ?? "")) return "On left the Features switch off";
+  if (await page.getByText("Waits until Clipboard history is on").count()) return "Clean copied links still says it waits";
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("weather_set_place", { place: { name: "Reykjavik", lat: 64.1, lon: -21.9 } }));
+  await page.locator("#set-weather").getByText("Reykjavik").first().waitFor({ timeout: 3000 });
+  return "";
 });
 
 // B01: the command bar. Something to pick before typing, and no wild guesses

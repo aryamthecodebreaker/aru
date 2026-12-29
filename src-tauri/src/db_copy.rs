@@ -55,14 +55,15 @@ fn forget_damaged(dir: &Path) {
 
 /// Copy everything but the clipboard's history (its pinned texts stay), which
 /// is nobody's business a day later, and what comes back by itself from mail
-/// and the news. Money's "read up to here" marks go with its entries, or only
+/// and the news. Money's entries you changed stay: only they know the change,
+/// and reading their mail again doesn't add them twice. Money's "read up to here" marks go with its entries, or only
 /// the last days would come back.
 fn save(dir: &Path) -> rusqlite::Result<()> {
     let new = dir.join("aru-copy.new");
     let _ = std::fs::remove_file(&new);
     Connection::open(dir.join(LIVE))?.execute("VACUUM INTO ?1", [new.to_string_lossy()])?;
     let copy = Connection::open(&new)?;
-    copy.execute_batch("DELETE FROM clipboard WHERE pinned = 0; DELETE FROM transactions; DELETE FROM money_seen; DELETE FROM settings WHERE key LIKE 'money.synced%'; DELETE FROM news_stories; VACUUM;")?;
+    copy.execute_batch("DELETE FROM clipboard WHERE pinned = 0; DELETE FROM transactions WHERE overridden = 0; DELETE FROM money_seen; DELETE FROM settings WHERE key LIKE 'money.synced%'; DELETE FROM news_stories; VACUUM;")?;
     drop(copy);
     if let Err(e) = std::fs::rename(&new, dir.join(COPY)) {
         crate::life::log(&format!("daily copy: {e}"));
@@ -109,6 +110,13 @@ mod tests {
         set_setting(&conn, "theme", "neon").unwrap();
         conn.execute("INSERT INTO clipboard(text, at) VALUES ('private-word', 1)", []).unwrap();
         set_setting(&conn, "money.synced2.you@example.com", "1766000000").unwrap();
+        for (mail, by_hand) in [("as-read", 0), ("changed", 1)] {
+            conn.execute(
+                "INSERT INTO transactions(account, msg_id, date, amount_minor, currency, direction, counterparty, category, source, overridden) VALUES ('you@example.com', ?1, 1, 100, 'INR', 'out', 'Shop', 'Food', 'test', ?2)",
+                rusqlite::params![mail, by_hand],
+            )
+            .unwrap();
+        }
         save(&dir).unwrap();
         save(&dir).unwrap(); // takes the place of the last one
         drop(conn);
@@ -120,6 +128,8 @@ mod tests {
         let conn = open(&dir).unwrap();
         assert_eq!(get_setting(&conn, "theme").as_deref(), Some("neon"));
         assert_eq!(get_setting(&conn, "money.synced2.you@example.com"), None);
+        let kept: Vec<String> = conn.prepare("SELECT msg_id FROM transactions").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(kept, ["changed"]);
         drop(conn);
         assert!(dir.join(DAMAGED).exists());
 

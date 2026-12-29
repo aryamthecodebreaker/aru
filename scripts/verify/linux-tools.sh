@@ -96,6 +96,10 @@ if has "Window layouts"; then
   app click "Window layouts" notch; app click "Halves" notch; app click "2" notch; sleep .8; shot layouts
   eval "$(xdotool getwindowgeometry --shell "$two")"
   [ "$X" -ge 700 ] && [ "$WIDTH" -ge 600 ] && [ "$HEIGHT" -ge 750 ] && ok "a window fills the right half ($WIDTH × $HEIGHT at $X, $Y)" || fail "the window is $WIDTH × $HEIGHT at $X, $Y"
+  # A shortcut that can't do it says why (#740).
+  app click "Zone shortcuts" notch; xdotool mousemove 900 620; sleep 1.5
+  xdotool key ctrl+alt+super+5; sleep .8; shot layouts-no
+  app read notch | grep -q "isn't in the layout" && ok "a shortcut for a missing zone says so" || fail "a shortcut for a missing zone says nothing"
   tool Windows "App sets"; app click "Save what's open" notch; sleep 1; app click "Save set" notch
   kill $second; sleep .8
   app click "Open Set 1" notch; sleep 4; shot sets
@@ -118,7 +122,8 @@ if command -v tesseract >/dev/null; then
 else echo "skip  text grab: Tesseract isn't installed"; fi
 
 home=$ARU_LAB/home
-tool Developer "Command helper"; app click "Command helper" notch; sleep .5
+tool Developer "Command helper"; app click "Command helper" notch
+for _ in 1 2 3 4 5 6 7 8 9 10; do grep -qs "Aru command helper" "$home/.bashrc" && break; sleep .5; done
 if grep -q "Aru command helper" "$home/.bashrc" 2>/dev/null; then
   HOME=$home bash -c '. ~/.bashrc; wrangler' 2>&1 | grep -q "npm install -g wrangler" && ok "a terminal says how to get a command" || fail "command helper: the terminal says nothing"
   app click "Command helper" notch; sleep .5

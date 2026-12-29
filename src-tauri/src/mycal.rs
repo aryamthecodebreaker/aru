@@ -2,7 +2,7 @@
 //! Events are added and edited in Aru and show up next to the linked
 //! calendars everywhere (week view, notch, meeting alerts).
 
-use chrono::{Datelike, Duration, Local, NaiveDateTime, Offset, TimeZone, Utc, Weekday};
+use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime, Offset, TimeZone, Utc, Weekday};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -92,8 +92,41 @@ pub fn clean(mut e: MyEvent) -> Result<MyEvent, String> {
     Ok(e)
 }
 
+/// The first day and the day after the last of an all-day event ("" for any
+/// other). A day is a date, not a moment: it stays the same day wherever the
+/// computer goes.
+fn dates<Z: TimeZone>(zone: &Z, e: &MyEvent) -> (String, String) {
+    if !e.all_day {
+        return Default::default();
+    }
+    let first = wall(zone, e.start).date();
+    (first.to_string(), (first + Duration::days(whole_days(zone, e))).to_string())
+}
+
+/// An all-day event from its saved dates, in the zone the computer is in now.
+fn on_dates<Z: TimeZone>(zone: &Z, mut e: MyEvent, first: &str, after: &str) -> MyEvent {
+    if let (true, Ok(a), Ok(b)) = (e.all_day, first.parse::<NaiveDate>(), after.parse::<NaiveDate>()) {
+        (e.start, e.end) = (moment(zone, a.into()), moment(zone, b.into()));
+    }
+    e
+}
+
+/// All-day events saved before 0.3.46 have no dates: they get the ones they show now.
+pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
+    let old: Vec<MyEvent> = db.prepare(&format!("SELECT {COLS} FROM my_events WHERE all_day = 1 AND first_day = ''"))?.query_map([], row)?.collect::<Result<_, _>>()?;
+    for e in old {
+        let (first, after) = dates(&Local, &e);
+        db.execute("UPDATE my_events SET first_day = ?2, after_day = ?3 WHERE id = ?1", params![e.id, first, after])?;
+    }
+    Ok(())
+}
+
 fn row(r: &rusqlite::Row) -> rusqlite::Result<MyEvent> {
-    Ok(MyEvent {
+    row_in(&Local, r)
+}
+
+fn row_in<Z: TimeZone>(zone: &Z, r: &rusqlite::Row) -> rusqlite::Result<MyEvent> {
+    let e = MyEvent {
         id: r.get(0)?,
         title: r.get(1)?,
         start: r.get(2)?,
@@ -104,20 +137,22 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<MyEvent> {
         notes: r.get(7)?,
         color: r.get(8)?,
         repeat: r.get(9)?,
-    })
+    };
+    Ok(on_dates(zone, e, &r.get::<_, String>(10)?, &r.get::<_, String>(11)?))
 }
 
-const COLS: &str = "id, title, start, end, all_day, link, location, notes, color, repeat";
+const COLS: &str = "id, title, start, end, all_day, link, location, notes, color, repeat, first_day, after_day";
 
 /// Insert (id 0) or update; returns the id.
 pub fn save(db: &Connection, e: MyEvent) -> Result<i64, String> {
     let e = clean(e)?;
+    let (first, after) = dates(&Local, &e);
     let now = chrono::Utc::now().timestamp();
     if e.id > 0 {
         let n = db
             .execute(
-                "UPDATE my_events SET title=?2, start=?3, end=?4, all_day=?5, link=?6, location=?7, notes=?8, color=?9, repeat=?10, updated=?11 WHERE id=?1",
-                params![e.id, e.title, e.start, e.end, e.all_day as i64, e.link, e.location, e.notes, e.color, e.repeat, now],
+                "UPDATE my_events SET title=?2, start=?3, end=?4, all_day=?5, link=?6, location=?7, notes=?8, color=?9, repeat=?10, updated=?11, first_day=?12, after_day=?13 WHERE id=?1",
+                params![e.id, e.title, e.start, e.end, e.all_day as i64, e.link, e.location, e.notes, e.color, e.repeat, now, first, after],
             )
             .map_err(|x| x.to_string())?;
         if n == 0 {
@@ -126,8 +161,8 @@ pub fn save(db: &Connection, e: MyEvent) -> Result<i64, String> {
         Ok(e.id)
     } else {
         db.execute(
-            "INSERT INTO my_events (title, start, end, all_day, link, location, notes, color, repeat, updated) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-            params![e.title, e.start, e.end, e.all_day as i64, e.link, e.location, e.notes, e.color, e.repeat, now],
+            "INSERT INTO my_events (title, start, end, all_day, link, location, notes, color, repeat, updated, first_day, after_day) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![e.title, e.start, e.end, e.all_day as i64, e.link, e.location, e.notes, e.color, e.repeat, now, first, after],
         )
         .map_err(|x| x.to_string())?;
         Ok(db.last_insert_rowid())
@@ -248,7 +283,10 @@ fn to_event(e: &MyEvent, start: i64, end: i64) -> Event {
 /// Every occurrence of the saved events within [from, to).
 pub fn events(db: &Connection, from: i64, to: i64) -> rusqlite::Result<Vec<Event>> {
     let mut s = db.prepare(&format!("SELECT {COLS} FROM my_events WHERE start < ?1 AND (repeat != '' OR end > ?2)"))?;
-    let all: Vec<MyEvent> = s.query_map(params![to, from], row)?.collect::<Result<_, _>>()?;
+    // The saved moments of an all-day event are from where it was added, up to
+    // 26 hours off: look a little wider, `occurrences` is exact.
+    const OFF: i64 = 26 * 3600;
+    let all: Vec<MyEvent> = s.query_map(params![to.saturating_add(OFF), from.saturating_sub(OFF)], row)?.collect::<Result<_, _>>()?;
     let mut out = vec![];
     for e in &all {
         for (start, end) in occurrences(&Local, e, from, to) {
@@ -455,6 +493,43 @@ mod tests {
         e.all_day = true;
         let got = occurrences(&Z, &e, at(2026, 3, 8, 0, 0), at(2026, 3, 10, 0, 0));
         assert_eq!(got, vec![(at(2026, 3, 8, 0, 0), at(2026, 3, 9, 0, 0)), (at(2026, 3, 9, 0, 0), at(2026, 3, 10, 0, 0))]);
+    }
+
+    #[test]
+    fn an_all_day_event_keeps_its_date_in_another_zone() {
+        use chrono_tz::{America::Los_Angeles, Pacific::Auckland, UTC};
+        let day = |d| NaiveDate::from_ymd_opt(2027, 1, d).unwrap();
+        for home in [UTC, Los_Angeles, Auckland] {
+            let at = |d| moment(&home, day(d).into());
+            let e = MyEvent { all_day: true, ..ev("Trip", at(15), at(18)) };
+            let (first, after) = dates(&home, &e);
+            assert_eq!((first.as_str(), after.as_str()), ("2027-01-15", "2027-01-18"));
+            for away in [UTC, Los_Angeles, Auckland] {
+                let there = on_dates(&away, e.clone(), &first, &after);
+                assert_eq!((there.start, there.end), (moment(&away, day(15).into()), moment(&away, day(18).into())));
+                assert!(to_ics(&away, &[there], 0).contains("DTSTART;VALUE=DATE:20270115\r\nDTEND;VALUE=DATE:20270118\r\n"));
+            }
+        }
+        // Any other event is a moment, and stays one.
+        let e = ev("Call", 1_800_000_000, 1_800_003_600);
+        assert_eq!(dates(&UTC, &e), (String::new(), String::new()));
+        assert_eq!(on_dates(&Auckland, e.clone(), "", ""), e);
+    }
+
+    #[test]
+    fn all_day_events_from_before_get_the_dates_they_show() {
+        let c = db();
+        let at = |d| moment(&Local, NaiveDate::from_ymd_opt(2027, 1, d).unwrap().into());
+        save(&c, MyEvent { all_day: true, ..ev("Old", at(15), at(16)) }).unwrap();
+        save(&c, ev("Call", at(15), at(16))).unwrap();
+        c.execute("UPDATE my_events SET first_day = '', after_day = ''", []).unwrap();
+        crate::db::migrate(&c).unwrap();
+        let got: Vec<(String, String)> = c.prepare("SELECT first_day, after_day FROM my_events ORDER BY id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(got, [("2027-01-15".into(), "2027-01-16".into()), (String::new(), String::new())]);
+        // Added a whole zone away: the saved moments are off, the day isn't.
+        c.execute("UPDATE my_events SET start = start - 86400, end = end - 86400 WHERE id = 1", []).unwrap();
+        assert_eq!(events(&c, at(15), at(16)).unwrap().len(), 2);
+        assert!(events(&c, at(14), at(15)).unwrap().is_empty());
     }
 
     #[test]

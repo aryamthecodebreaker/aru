@@ -335,9 +335,8 @@ pub fn clipboard_calendar_link() -> Option<String> {
 
 #[tauri::command(async)]
 pub fn account_remove(app: AppHandle, state: State<AppState>, email: String) -> R<()> {
-    if mail::kind_of(&state, &email) == "imap" {
-        mail::forget(&email);
-    }
+    // Whatever kind it is now: it may have had an app password before.
+    mail::forget(&email);
     oauth::remove_account(&state, &email)?;
     if let Ok(mut c) = state.cache.lock() {
         c.mail.forget(&email);
@@ -1165,12 +1164,17 @@ pub async fn weather_search(state: State<'_, AppState>, q: String) -> R<Vec<weat
 }
 
 #[tauri::command]
-pub fn weather_set_place(state: State<AppState>, place: weather::Place) -> R<()> {
-    let db = state.db.lock().map_err(|_| "database busy")?;
-    sql(db::set_setting(&db, "weather.place", &serde_json::to_string(&place).map_err(|e| e.to_string())?))?;
+pub fn weather_set_place(app: AppHandle, state: State<AppState>, place: weather::Place) -> R<()> {
+    let place = serde_json::to_string(&place).map_err(|e| e.to_string())?;
+    {
+        let db = state.db.lock().map_err(|_| "database busy")?;
+        sql(db::set_setting(&db, "weather.place", &place))?;
+    }
     if let Ok(mut c) = state.cache.lock() {
         c.weather = None;
     }
+    // The notch and Settings both show it, whichever of them changed it.
+    let _ = app.emit("settings:changed", ("weather.place", place));
     Ok(())
 }
 

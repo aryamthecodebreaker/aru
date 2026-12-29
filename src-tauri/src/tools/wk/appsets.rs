@@ -304,6 +304,18 @@ mod imp {
                 None => apps.push(vec![a]),
             }
         }
+        // Without access no window can be seen or moved: open the apps, and
+        // say so once instead of waiting 20 seconds for each.
+        if let Some(why) = mac::move_problem() {
+            for first in apps.iter().map(|wins| wins[0]).filter(|a| mac::pid_for_bundle_path(&a.path).is_none()) {
+                match mac::open_app(&first.path) {
+                    Ok(_) => report.started += 1,
+                    Err(e) => report.failed.push(format!("{}: {e}", first.name)),
+                }
+            }
+            report.failed.push(why);
+            return report;
+        }
         for wins in apps {
             let first = wins[0];
             let running = mac::pid_for_bundle_path(&first.path);

@@ -15,6 +15,7 @@ import { folderOf } from "../lib/ticket";
 import { CopyLink, Linked } from "../ui/links";
 import { Notice, Spinner, Switch } from "../ui/controls";
 import { SyncNotice } from "./SyncNotice";
+import { useDialogFocus } from "../lib/dialog";
 import { useSignInAgain } from "../lib/signin";
 import { friendlySyncError, needsSignIn } from "../lib/syncerror";
 import { AddAccount, CalendarStep } from "./AddAccount";
@@ -497,6 +498,7 @@ function EventEditor({ initial, onClose, onSaved }: { initial: MyEvent; onClose:
   const typed =
     title !== initial.title || link !== initial.link || location !== initial.location || notes !== initial.notes || date !== s.date || endDate !== lastDay || from !== s.time || to !== e.time || allDay !== initial.all_day || repeat !== initial.repeat || color !== (initial.color || MY_COLOR);
   useEscape(onClose, !typed);
+  const box = useDialogFocus<HTMLFormElement>();
   const length = eventLength(date, from, to);
 
   const save = async () => {
@@ -545,6 +547,8 @@ function EventEditor({ initial, onClose, onSaved }: { initial: MyEvent; onClose:
   return (
     <div className="scrim" onClick={() => !typed && onClose()}>
       <form
+        ref={box}
+        tabIndex={-1}
         className="ev-card ev-edit"
         role="dialog"
         aria-modal
@@ -674,6 +678,7 @@ function EventEditor({ initial, onClose, onSaved }: { initial: MyEvent; onClose:
  *  calendar step) if there's none, else the calendar link for one. */
 function EnableCalendar({ accounts, onClose, onDone, goSettings }: { accounts: Account[]; onClose: () => void; onDone: () => void; goSettings: () => void }) {
   useEscape(onClose);
+  const box = useDialogFocus<HTMLDivElement>();
   const without = accounts.filter((a) => a.kind === "imap" && !a.has_calendar);
   const [pick, setPick] = useState<string | null>(without.length === 1 ? without[0].email : null);
   const [guess, setGuess] = useState<{ gmail: boolean; provider: string | null } | null>(null);
@@ -729,7 +734,7 @@ function EnableCalendar({ accounts, onClose, onDone, goSettings }: { accounts: A
 
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="ev-card enable-card" role="dialog" aria-modal aria-label="Enable calendar" onClick={(x) => x.stopPropagation()}>
+      <div ref={box} tabIndex={-1} className="ev-card enable-card" role="dialog" aria-modal aria-label="Enable calendar" onClick={(x) => x.stopPropagation()}>
         <div className="row">
           <CalendarPlus className="faint" aria-hidden />
           <h2 className="grow">Enable calendar</h2>
@@ -745,13 +750,14 @@ function EnableCalendar({ accounts, onClose, onDone, goSettings }: { accounts: A
 
 function EventCard({ e, onClose, onEdit }: { e: CalEvent; onClose: () => void; onEdit?: () => void }) {
   useEscape(onClose);
+  const box = useDialogFocus<HTMLDivElement>();
   const now = useNow(30_000);
   const live = !e.all_day && e.start * 1000 <= now && now < e.end * 1000;
   const soon = !e.all_day && !live && e.start * 1000 > now && e.start * 1000 - now < 86_400_000;
   const join = meetingUrl(e);
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="ev-card" role="dialog" aria-modal aria-label={e.title} onClick={(x) => x.stopPropagation()}>
+      <div ref={box} tabIndex={-1} className="ev-card" role="dialog" aria-modal aria-label={e.title || "(no title)"} onClick={(x) => x.stopPropagation()}>
         <div className="row">
           <i className="ev-swatch" style={{ background: e.color }} />
           <h2 className="grow">{e.title ? <Linked text={e.title} /> : "(no title)"}</h2>

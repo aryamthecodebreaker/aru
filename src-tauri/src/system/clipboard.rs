@@ -80,7 +80,7 @@ pub fn remember(conn: &Connection, text: &str) -> rusqlite::Result<()> {
     // setting up an account stay out of history.
     if text.trim().is_empty()
         || text.len() > 100_000
-        || (crate::mail::imap::looks_like_app_password(text) && text.trim().contains([' ', '-']))
+        || (crate::mail::imap::looks_like_app_password(text) && text.trim().contains(|c: char| c.is_whitespace() || c == '-'))
         || looks_like_setup_secret(text)
     {
         return Ok(());
@@ -412,6 +412,19 @@ mod tests {
         assert!(looks_like_setup_secret("webcal://p01-caldav.icloud.com/published/2/abc"));
         assert!(!looks_like_setup_secret("https://example.com/holidays.ics"));
         assert!(!looks_like_setup_secret("hello world"));
+    }
+
+    #[test]
+    fn app_passwords_stay_out_however_the_page_spaced_them() {
+        let c = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&c).unwrap();
+        for gap in [" ", "\u{a0}", "\t", "\u{202f}", "-"] {
+            remember(&c, &["abcd", "efgh", "ijkl", "mnop"].join(gap)).unwrap();
+        }
+        assert!(history(&c).unwrap().is_empty());
+        // One long word is still kept: it can be any word.
+        remember(&c, "characterization\n").unwrap();
+        assert_eq!(history(&c).unwrap().len(), 1);
     }
 
     #[test]

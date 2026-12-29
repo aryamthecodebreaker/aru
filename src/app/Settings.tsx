@@ -27,6 +27,7 @@ import { FONT_KEY, FONTS, ICON_STYLES, ICONS_KEY } from "../ui/look";
 import { ShapeIcon, type Shapes } from "../ui/styled-icon";
 import { Notice, Range, Seg, Spinner, Switch } from "../ui/controls";
 import { CollectControl } from "../ui/collect";
+import { collectState } from "../lib/collect";
 import { useSignInAgain } from "../lib/signin";
 import { apisOff } from "../lib/syncerror";
 import { SHARE_HIDE_KEY } from "../lib/share";
@@ -76,6 +77,7 @@ export function SettingsView() {
     setAt(to);
   };
   const { s, set } = useSettings();
+  const readsClipboard = useFeatures().on("track.clipboard") && collectState(s["clipboard_history"], undefined, 0).kind === "on";
   const flag = (k: string, dflt = false) => (s[k] == null ? dflt : s[k] === "1");
   const toggle = (k: string) => (v: boolean) => void set(k, v ? "1" : "0");
   const [ticker, setTicker] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
@@ -329,7 +331,7 @@ export function SettingsView() {
         </Group>
 
         <Group title="Clipboard">
-          <Row label="Clean copied links" hint="Strips tracking like utm_source and fbclid as you copy">
+          <Row label="Clean copied links" hint={`Strips tracking like utm_source and fbclid as you copy${readsClipboard ? "" : ". Waits until Clipboard history is on"}`}>
             <Switch on={flag("clean_links")} onChange={toggle("clean_links")} label="Clean copied links" />
           </Row>
         </Group>
@@ -822,6 +824,7 @@ function RemoveButton({ email, onRemoved }: { email: string; onRemoved: () => vo
  *  list (features.off), so restarts and updates keep these choices. */
 function FeaturesSection() {
   const f = useFeatures();
+  const { s, set } = useSettings();
   const panels = PANELS.filter((p) => p.id !== "home");
   const tools = TOOLS.filter(listedHere);
   const chips = (items: { id: string; title: string }[], idOf: (id: string) => string, on: (id: string) => boolean, what: string) => (
@@ -844,7 +847,14 @@ function FeaturesSection() {
     >
       {TRACKERS.map((t) => (
         <Row key={t.id} label={t.label} hint={t.hint}>
-          <Switch on={f.on(t.id)} onChange={(v) => f.setOn(t.id, v)} label={t.label} />
+          <Switch
+            on={f.on(t.id) && !(t.mode && collectState(s[t.mode], undefined, 0).kind === "off")}
+            onChange={(v) => {
+              if (v && t.mode) void set(t.mode, "on");
+              f.setOn(t.id, v);
+            }}
+            label={t.label}
+          />
         </Row>
       ))}
       <Row wide label="Panels" hint="Untick one to hide it from the dock, Apps and the command bar">

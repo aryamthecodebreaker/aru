@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 use super::geom::{self, Rect, Zone};
 
@@ -145,7 +145,7 @@ fn hotkey_action(app: &AppHandle, id: u32) {
         _ => Ok(()),
     };
     if let Err(e) = res {
-        let _ = app.emit("zones:error", e);
+        crate::notch::alert(app, "tool", "Window layouts", e, None);
     }
 }
 

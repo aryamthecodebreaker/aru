@@ -348,8 +348,13 @@ pub fn stay_on_top() {
     }
 }
 
+/// How often the notch has taken the keyboard, so that a hand-back still on
+/// its way knows it's out of date.
+static TAKEN: AtomicU32 = AtomicU32::new(0);
+
 /// Give the notch the keyboard.
 pub fn take_keyboard(w: &WebviewWindow) {
+    TAKEN.fetch_add(1, Ordering::SeqCst);
     if !on_its_own() {
         let _ = w.set_focus();
     }
@@ -396,12 +401,17 @@ pub fn let_go_of_keyboard(w: &WebviewWindow) {
         return;
     }
     let w = w.clone();
+    let taken = TAKEN.load(Ordering::SeqCst);
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(350));
         // Appearing again would show the tooltip of whatever it was last over.
         let _ = w.with_webview(|v| v.inner().set_tooltip_text(None));
         let w2 = w.clone();
         let _ = w.run_on_main_thread(move || {
+            // Opened again meanwhile: the keyboard is the notch's.
+            if TAKEN.load(Ordering::SeqCst) != taken {
+                return;
+            }
             let Ok(gw) = w2.gtk_window() else { return };
             if sway_like() {
                 if TYPES.swap(false, Ordering::Relaxed) {

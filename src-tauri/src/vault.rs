@@ -169,16 +169,34 @@ pub fn write(root: &Path, rel: &str, body: &str, was: Option<&str>) -> Result<()
     // over the link would swap it for a copy and leave the real note behind.
     let path = if path.is_symlink() { path.canonicalize().map_err(|e| format!("Could not save note: {e}"))? } else { path };
     // Read as bytes: something that is no longer text has changed too. A note
-    // that is gone holds nothing to lose.
-    if let (Some(was), Ok(now)) = (was, fs::read(&path)) {
-        if now != was.as_bytes() && now != body.as_bytes() {
-            return Err(CHANGED.into());
+    // that is gone holds nothing to lose; one that can't be read might.
+    if let Some(was) = was {
+        match fs::read(&path) {
+            Ok(now) if now != was.as_bytes() && now != body.as_bytes() => return Err(CHANGED.into()),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("Could not save note: {e}")),
+            _ => {}
         }
     }
     // Under a name of its own, so nothing that is already there is written over.
     let tmp = path.with_file_name(format!(".aru-{:016x}.tmp", rand::random::<u64>()));
-    let saved = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| e.to_string()).and_then(|mut f| {
-        let done = f.write_all(body.as_bytes()).and_then(|_| fs::rename(&tmp, &path));
+    let mut new = fs::OpenOptions::new();
+    new.write(true).create_new(true);
+    // The new file takes the note's place, so it takes its permissions too,
+    // and nobody else can read it before it has them.
+    #[cfg(unix)]
+    let old = fs::metadata(&path).ok().map(|m| m.permissions());
+    #[cfg(unix)]
+    if old.is_some() {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+    }
+    let saved = new.open(&tmp).map_err(|e| e.to_string()).and_then(|mut f| {
+        let done = f.write_all(body.as_bytes());
+        // Some drives have no permissions to set; the note is saved all the same.
+        #[cfg(unix)]
+        if let Some(old) = old {
+            let _ = f.set_permissions(old);
+        }
+        let done = done.and_then(|_| fs::rename(&tmp, &path));
         if done.is_err() {
             let _ = fs::remove_file(&tmp);
         }
@@ -404,6 +422,32 @@ mod tests {
         assert_eq!(fs::read_to_string(base.join("real.md")).unwrap(), "new");
         assert!(vault.join("linked.md").is_symlink());
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// A note only you may read stays that way, and one that can't be read is left alone.
+    #[cfg(unix)]
+    #[test]
+    fn saving_keeps_permissions_and_never_replaces_what_it_cannot_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("aru-vault-mode-{:016x}", rand::random::<u64>()));
+        fs::create_dir_all(&dir).unwrap();
+        let note = dir.join("n.md");
+        let mode = || fs::metadata(&note).unwrap().permissions().mode() & 0o777;
+        fs::write(&note, "a").unwrap();
+        for m in [0o600, 0o644, 0o664] {
+            fs::set_permissions(&note, fs::Permissions::from_mode(m)).unwrap();
+            write(&dir, "n.md", &format!("{m}"), None).unwrap();
+            assert_eq!((mode(), read(&dir, "n.md").unwrap()), (m, format!("{m}")));
+        }
+        // A folder in the note's place can't be read either, also not by root.
+        fs::remove_file(&note).unwrap();
+        fs::create_dir(&note).unwrap();
+        assert!(write(&dir, "n.md", "mine", Some("a")).unwrap_err().starts_with("Could not save note"));
+        fs::remove_dir(&note).unwrap();
+        // Gone: nothing to lose.
+        write(&dir, "n.md", "mine", Some("a")).unwrap();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

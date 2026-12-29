@@ -46,6 +46,12 @@ pub fn find<'a>(typed: &str, list: &'a [Snippet]) -> Option<&'a Snippet> {
     list.iter().find(|s| typed.ends_with(&s.trigger))
 }
 
+/// Whether the typed text ends partway through a shortcut.
+#[cfg(any(windows, test))]
+pub fn partway(typed: &str, list: &[Snippet]) -> bool {
+    list.iter().any(|s| s.trigger.char_indices().skip(1).any(|(i, _)| typed.ends_with(&s.trigger[..i])))
+}
+
 /// Add a typed character, keeping only the last `KEEP`.
 pub fn push(buf: &mut String, c: char) {
     buf.push(c);
@@ -67,6 +73,7 @@ pub use imp::{access, configure};
 mod imp {
     use super::*;
     use crate::tools::wk::pump::Pump;
+    use std::cell::Cell;
     use std::sync::mpsc::{channel, Sender};
     use std::sync::{Mutex, OnceLock};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -77,8 +84,8 @@ mod imp {
         VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetForegroundWindow, GetWindowThreadProcessId, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT,
-        WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
+        CallNextHookEx, GetForegroundWindow, GetWindowThreadProcessId, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT,
+        WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
     };
 
     /// Tag on Aru's own key presses so the hook ignores them.
@@ -126,11 +133,46 @@ mod imp {
     unsafe extern "system" fn key_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         if code >= 0 && (w.0 as u32 == WM_KEYDOWN || w.0 as u32 == WM_SYSKEYDOWN) {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
-            if k.dwExtraInfo != MARK && on_key(k.vkCode, k.scanCode) {
-                return LRESULT(1);
+            if k.dwExtraInfo != MARK {
+                let done = on_key(k.vkCode, k.scanCode);
+                let t = TYPED.lock().unwrap_or_else(|e| e.into_inner());
+                let halfway = partway(&t.buf, &t.list);
+                drop(t);
+                watch_clicks(halfway);
+                if done {
+                    return LRESULT(1);
+                }
             }
         }
         CallNextHookEx(None, code, w, l)
+    }
+
+    thread_local! {
+        /// The mouse hook, on the thread that owns the keyboard's.
+        static CLICKS: Cell<Option<HHOOK>> = const { Cell::new(None) };
+    }
+
+    /// Listen for clicks only while a shortcut is half typed: a mouse hook
+    /// hears every move, so it isn't left on.
+    fn watch_clicks(on: bool) {
+        let now = CLICKS.get();
+        if on && now.is_none() {
+            // SAFETY: called on the pump's thread, with a static callback.
+            CLICKS.set(unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0) }.ok());
+        } else if let (false, Some(hook)) = (on, now) {
+            CLICKS.set(None);
+            let _ = unsafe { UnhookWindowsHookEx(hook) };
+        }
+    }
+
+    unsafe extern "system" fn mouse_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+        let next = CallNextHookEx(None, code, w, l);
+        if code >= 0 && [WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_XBUTTONDOWN].contains(&(w.0 as u32)) {
+            // A click moves the text cursor.
+            TYPED.lock().unwrap_or_else(|e| e.into_inner()).buf.clear();
+            watch_clicks(false);
+        }
+        next
     }
 
     /// Returns true when the key completed a shortcut and should be swallowed.
@@ -247,7 +289,10 @@ mod imp {
             // SAFETY: the hook is set and removed on the pump's thread, with a static callback.
             || unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0) }.ok(),
             |_| false,
-            |hook| drop(unsafe { UnhookWindowsHookEx(hook) }),
+            |hook| {
+                watch_clicks(false);
+                drop(unsafe { UnhookWindowsHookEx(hook) })
+            },
         );
         if !up {
             crate::life::log("snippets: keyboard hook refused");
@@ -645,6 +690,17 @@ mod tests {
         assert_eq!(find("hi;sig", &list).map(|s| s.text.as_str()), Some("C"));
         assert!(find(";ad", &list).is_none());
         assert!(find(";SIG", &list).is_none());
+    }
+
+    #[test]
+    fn knows_when_a_shortcut_is_half_typed() {
+        let list = parse(Some(r#"[{"trigger":";addr","text":"A"},{"trigger":"éé!","text":"B"}]"#));
+        for on in [";", "KEEP ;add", "é", "caféé"] {
+            assert!(partway(on, &list), "{on}");
+        }
+        for off in ["", "KEEP", ";addr", ";a ", "add"] {
+            assert!(!partway(off, &list), "{off}");
+        }
     }
 
     #[test]

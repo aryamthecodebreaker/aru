@@ -26,6 +26,12 @@ export const KEY_CODES: string[] = [
   ..."0123456789".split("").map((d) => `Numpad${d}`),
 ];
 
+/** Media and browser keys: a Mac's keyboard driver has no number for them. */
+const NOT_ON_MAC = ["AudioVolumeMute", "AudioVolumeDown", "AudioVolumeUp", "MediaPlayPause", "MediaTrackNext", "MediaTrackPrevious", "BrowserBack", "BrowserForward"];
+
+/** The keys to pick from on this computer. */
+export const keyCodes = (mac: boolean) => (mac ? KEY_CODES.filter((c) => !NOT_ON_MAC.includes(c)) : KEY_CODES);
+
 export function keyName(code: string, mac = false): string {
   if (code.startsWith("Key")) return code.slice(3);
   if (code.startsWith("Digit")) return code.slice(5);
@@ -61,6 +67,8 @@ export function ruleProblem(r: Rule, all: Rule[], editing: number | null, mac: b
   if (!isPlain(r.from) && isModifier(r.from.key)) return "Shortcuts need a normal key, not only modifiers.";
   if (JSON.stringify(r.from) === JSON.stringify(r.to)) return "That maps a key to itself.";
   if (mac && !(isPlain(r.from) && isPlain(r.to))) return "On a Mac, Aru remaps single keys only (not shortcuts).";
+  const missing = mac && [r.from.key, r.to.key].find((k) => NOT_ON_MAC.includes(k));
+  if (missing) return `Aru can't remap ${keyName(missing, mac)} on a Mac.`;
   if (mac && r.app) return "On a Mac, remaps apply to every app.";
   const same = all.findIndex((x, i) => i !== editing && JSON.stringify(x.from) === JSON.stringify(r.from) && x.app === r.app.trim().toLowerCase());
   if (same >= 0) return "That key already has a remap.";

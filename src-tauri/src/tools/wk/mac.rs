@@ -7,7 +7,7 @@
 //! screen, the way the Accessibility API counts them.
 
 use std::ffi::{c_void, CString};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use objc2::rc::autoreleasepool;
@@ -152,6 +152,16 @@ pub fn ask_access() -> bool {
 /// A page of System Settings > Privacy & Security.
 pub fn open_privacy(page: &str) {
     let _ = std::process::Command::new("/usr/bin/open").arg(format!("x-apple.systempreferences:com.apple.preference.security?{page}")).status();
+}
+
+/// Err: what to say. The first time, macOS's own question comes up with it.
+/// Only for something the person just asked for.
+fn access() -> Result<(), String> {
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    if trusted() || (!ASKED.swap(true, Ordering::SeqCst) && ask_access()) {
+        return Ok(());
+    }
+    Err(need_access())
 }
 
 fn need_access() -> String {
@@ -366,7 +376,7 @@ pub fn move_window(h: isize, r: &Rect) -> bool {
 
 /// Explains a failed move: usually the missing Accessibility permission.
 pub fn move_problem() -> Option<String> {
-    (!trusted()).then(need_access)
+    access().err()
 }
 
 /// An on-screen app window, from CGWindowList.
@@ -547,9 +557,7 @@ fn is_minimized(win: CFTypeRef) -> bool {
 
 /// Every window of every running app with windows (needs Accessibility).
 pub fn all_windows() -> Result<Vec<HopWin>, String> {
-    if !trusted() {
-        return Err(need_access());
-    }
+    access()?;
     let mut out = Vec::new();
     // Then the apps with every window in the Dock.
     let mut pids = regular_apps_front_to_back();
@@ -573,9 +581,7 @@ pub fn all_windows() -> Result<Vec<HopWin>, String> {
 
 /// Bring one window of `all_windows` to the front.
 pub fn raise(id: &str) -> Result<(), String> {
-    if !trusted() {
-        return Err(need_access());
-    }
+    access()?;
     let pid = super::hop_id::pid(id).ok_or("bad window")?;
     let wins = windows_of(pid);
     let open: Vec<(u32, String)> = wins.iter().map(|w| (number_of(w.0), title_of(w.0))).collect();
@@ -614,9 +620,7 @@ fn kCFBooleanFalseRef() -> CFTypeRef {
 /// Cycle the front app's windows (the next one comes to the front).
 pub fn next_window_of_front_app() -> Result<(), String> {
     let (pid, _) = target_app().ok_or("No app in front")?;
-    if !trusted() {
-        return Err(need_access());
-    }
+    access()?;
     let wins = windows_of(pid);
     match wins.last() {
         Some(w) if wins.len() > 1 => bring(pid, w),

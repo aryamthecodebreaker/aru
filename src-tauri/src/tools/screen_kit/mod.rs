@@ -584,7 +584,7 @@ pub fn jump() -> Result<Value, String> {
     clear_notch();
     let mut maps = Vec::new();
     for m in monitors() {
-        let img = capture::grab(&m).ok();
+        let img = capture::peek(&m).ok();
         let thumb = img.map(|img| {
             let w = 480u32.min(img.width());
             let h = (img.height() as u64 * w as u64 / img.width().max(1) as u64) as u32;

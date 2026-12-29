@@ -108,16 +108,33 @@ export function AddAccount({
   // Pick the app password up from the clipboard as soon as it's copied.
   // Keep watching after a picked-up password was refused, so copying the
   // right one next replaces it and connects.
+  // One already there when this step opens or the address changes was copied
+  // for another account: only a fresh copy counts. Pasting it still works.
+  const stale = useRef<{ email: string; pw: string | null } | null>(null);
+  useEffect(() => {
+    stale.current = null;
+    if (!ask) return;
+    let live = true;
+    const seen = (pw: string | null) => live && (stale.current = { email: typed, pw });
+    void api.clipboardAppPassword().then(seen, () => seen(null));
+    return () => {
+      live = false;
+    };
+  }, [ask, typed]);
+  /** The address a password was picked up for: it connects by itself only there. */
+  const pickedFor = useRef("");
   const watching = ask && !busy && (!password || (picked && !!err));
   useEffect(() => {
     if (!watching) return;
     // An answer that arrives after you typed or moved on is dropped.
     let live = true;
     const t = window.setInterval(() => {
+      if (stale.current?.email !== typed) return;
       void api
         .clipboardAppPassword()
         .then((pw) => {
-          if (live && pw && pw !== password) {
+          if (live && pw && pw !== password && stale.current?.email === typed && pw !== stale.current.pw) {
+            pickedFor.current = typed;
             setPassword(pw);
             setPicked(true);
           }
@@ -128,7 +145,7 @@ export function AddAccount({
       live = false;
       window.clearInterval(t);
     };
-  }, [watching, password]);
+  }, [watching, password, typed]);
 
   const [opened, setOpened] = useState<string | null>(null);
   useEffect(() => setOpened(null), [typed]);
@@ -162,7 +179,7 @@ export function AddAccount({
   useEffect(() => {
     if (!picked || !password || !emailOk || unsupported || busy || google || autoTried.current === password) return;
     // Not before the lookup: the provider may not take app passwords at all.
-    if (email.trim() !== typed || lookedUp !== typed) return;
+    if (email.trim() !== typed || lookedUp !== typed || pickedFor.current !== typed) return;
     autoTried.current = password;
     void submit();
     // eslint-disable-next-line react-hooks/exhaustive-deps

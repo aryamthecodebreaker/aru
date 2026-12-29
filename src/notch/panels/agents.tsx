@@ -182,46 +182,71 @@ function ShowButton({ a, className = "btn sm ghost", onError }: { a: Agent; clas
 
 const ASKS: Record<AgentAsk["kind"], string> = { tool: "asks for permission", question: "has a question", plan: "has a plan ready" };
 
-/** When the last answer was sent. The session's next request takes the same
- *  place at once, and a double click must not answer that one too. */
+/** When the last answer was sent or arrived. Another request, new or already
+ *  on screen, can take the same place at once, and a double click must not
+ *  answer that one too: every card waits this out. */
 let answeredAt = 0;
 const SETTLE_MS = 700;
+const settling = () => Date.now() - answeredAt < SETTLE_MS;
+const cards = new Set<() => void>();
+function answered() {
+  answeredAt = Date.now();
+  cards.forEach((look) => look());
+}
+function useSettling(): boolean {
+  const [on, setOn] = useState(settling);
+  useEffect(() => {
+    let t = 0;
+    const look = () => {
+      window.clearTimeout(t);
+      setOn(settling());
+      if (settling()) t = window.setTimeout(look, answeredAt + SETTLE_MS - Date.now());
+    };
+    look();
+    cards.add(look);
+    return () => {
+      cards.delete(look);
+      window.clearTimeout(t);
+    };
+  }, []);
+  return on;
+}
 
 function AskCard({ a }: { a: Agent }) {
   const ask = a.ask!;
   const now = useNow(1000);
-  const [busy, setBusy] = useState(() => Date.now() - answeredAt < SETTLE_MS);
-  useEffect(() => {
-    if (!busy) return;
-    const t = window.setTimeout(() => setBusy(false), SETTLE_MS);
-    return () => window.clearTimeout(t);
-    // Only for how the card starts out.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const [sending, setBusy] = useState(false);
+  const busy = useSettling() || sending;
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   // Rust decides when the wait ends; this only counts down to it.
   const left = Math.ceil(ask.until - now / 1000);
   const live = ask.can_answer && !err && left > 0;
-  const send = (answer: Promise<boolean>) => {
+  const send = (answer: () => Promise<boolean>) => {
+    if (settling()) return;
     setBusy(true);
-    answeredAt = Date.now();
-    answer
+    answered();
+    answer()
       .then((ok) => !ok && setErr(missed(a)))
       .catch((e) => setErr(errText(e)))
       .finally(() => {
-        answeredAt = Date.now();
+        answered();
         setBusy(false);
       });
   };
   // Leave without choosing: the agent asks where it runs, so go there too.
   const handOff = () => {
+    if (settling()) return;
     setBusy(true);
+    answered();
     api
       .agentsHandOff(ask.id)
       .then(() => (a.place ? api.agentsShow(a.id) : undefined))
       .catch((e) => setNote(errText(e)))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        answered();
+        setBusy(false);
+      });
   };
   const leave = (
     <button className="btn sm ghost" disabled={busy} onClick={handOff}>
@@ -252,7 +277,7 @@ function AskCard({ a }: { a: Agent }) {
   );
 }
 
-type AskBody = { ask: AgentAsk; live: boolean; busy: boolean; send: (answer: Promise<boolean>) => void; leave: React.ReactNode };
+type AskBody = { ask: AgentAsk; live: boolean; busy: boolean; send: (answer: () => Promise<boolean>) => void; leave: React.ReactNode };
 
 /** Where an "Always allow" rule counts, and how to take it back. */
 const SCOPE: Record<AgentAlways["scope"], string> = {
@@ -297,10 +322,10 @@ function ToolAsk({ ask, live, busy, send, leave }: AskBody) {
           <strong className={ask.judge.verdict}>Judge · {ask.judge.verdict}</strong> {ask.judge.reason}
         </div>
       )}
-      {live && asking && ask.always && <AlwaysAsk always={ask.always} busy={busy} onAllow={() => send(api.agentsAlways(ask.id))} onBack={() => setAsking(false)} />}
+      {live && asking && ask.always && <AlwaysAsk always={ask.always} busy={busy} onAllow={() => send(() => api.agentsAlways(ask.id))} onBack={() => setAsking(false)} />}
       {live && !(asking && ask.always) && (
         <div className="ask-btns">
-          <button className="btn primary sm" disabled={busy} onClick={() => send(api.agentsDecide(ask.id, true))}>
+          <button className="btn primary sm" disabled={busy} onClick={() => send(() => api.agentsDecide(ask.id, true))}>
             Allow once
           </button>
           {ask.always && (
@@ -308,7 +333,7 @@ function ToolAsk({ ask, live, busy, send, leave }: AskBody) {
               Always allow…
             </button>
           )}
-          <button className="btn sm" disabled={busy} onClick={() => send(api.agentsDecide(ask.id, false))}>
+          <button className="btn sm" disabled={busy} onClick={() => send(() => api.agentsDecide(ask.id, false))}>
             Deny
           </button>
           {leave}
@@ -350,7 +375,7 @@ function QuestionAsk({ ask, live, busy, send, leave }: AskBody) {
   const [draft, change] = useDraft(ask.id, ask.questions.length);
   const ready = draft.every((d) => answerOf(d).length > 0);
   const submit = () => {
-    if (ready && !busy) send(api.agentsAnswer(ask.id, Object.fromEntries(ask.questions.map((q, i) => [q.question, answerOf(draft[i])]))));
+    if (ready && !busy) send(() => api.agentsAnswer(ask.id, Object.fromEntries(ask.questions.map((q, i) => [q.question, answerOf(draft[i])]))));
   };
   return (
     <>
@@ -399,7 +424,7 @@ function QuestionAsk({ ask, live, busy, send, leave }: AskBody) {
 
 function PlanAsk({ ask, live, busy, send, leave }: AskBody) {
   const [[d], change] = useDraft(ask.id, 1);
-  const answer = (choice: PlanChoice) => send(api.agentsAnswerPlan(ask.id, choice, d.own));
+  const answer = (choice: PlanChoice) => send(() => api.agentsAnswerPlan(ask.id, choice, d.own));
   // With a note typed, starting would drop it: only sending it back is left.
   const noted = !!d.own.trim();
   return (

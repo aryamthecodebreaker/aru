@@ -48,6 +48,18 @@ impl Key {
         }
     }
 
+    /// The tool's name, for a message about it.
+    fn name(self) -> &'static str {
+        match self {
+            Key::Ruler => "Screen ruler",
+            Key::Zoom => "Zoom & draw",
+            Key::Jump => "Pointer jump",
+            Key::Rings => "Click rings",
+            Key::Cross => "Crosshairs",
+            Key::Crop => "Window crop",
+        }
+    }
+
     fn available(self) -> bool {
         #[cfg(target_os = "linux")]
         if !crate::system::x11::can().screen {
@@ -100,8 +112,7 @@ pub fn fire(k: Key) {
             if let Err(e) = r {
                 crate::life::log(&format!("screen tools: {k:?}: {e}"));
                 if let Some(app) = super::app() {
-                    use tauri::Emitter;
-                    let _ = app.emit("tool:flash", serde_json::json!({ "title": "Aru", "body": e }));
+                    crate::notch::alert(app, "tool", k.name(), e, None);
                 }
             }
         })

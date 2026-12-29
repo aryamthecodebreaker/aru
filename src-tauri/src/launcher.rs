@@ -542,7 +542,9 @@ mod imp {
             if ev.state == HotKeyState::Pressed && other_hotkey(ev.id) {
                 continue;
             }
-            if ev.state == HotKeyState::Pressed {
+            // A press can arrive just after its shortcut was changed or let go.
+            let ours = KEY.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|k| k.id() == ev.id);
+            if ours && ev.state == HotKeyState::Pressed {
                 let app = app.clone();
                 crate::life::guarded(move || crate::notch::command_toggle(&app));
             }

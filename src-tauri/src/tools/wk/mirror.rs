@@ -546,6 +546,15 @@ pub fn pinned() -> Vec<(isize, String, String)> {
     pins().iter().map(|p| (p.handle, p.app.clone(), p.title.clone())).collect()
 }
 
+/// Err: what to say when macOS doesn't let Aru see other apps' windows.
+pub fn screen_access() -> Result<(), String> {
+    if !unsafe { CGPreflightScreenCaptureAccess() } && !unsafe { CGRequestScreenCaptureAccess() } {
+        mac::open_privacy("Privacy_ScreenCapture");
+        return Err("Allow Aru under System Settings > Privacy & Security > Screen Recording, then quit Aru and open it again.".into());
+    }
+    Ok(())
+}
+
 /// Pin a window, or let it go. True when it's pinned now.
 pub fn toggle(handle: isize, app: &str, title: &str, rect: Rect) -> Result<bool, String> {
     let (_, number) = mac::parts(handle);
@@ -556,10 +565,7 @@ pub fn toggle(handle: isize, app: &str, title: &str, rect: Rect) -> Result<bool,
     if !kit() {
         return Err("Pinning needs macOS 12.3 or later.".into());
     }
-    if !unsafe { CGPreflightScreenCaptureAccess() } && !unsafe { CGRequestScreenCaptureAccess() } {
-        mac::open_privacy("Privacy_ScreenCapture");
-        return Err("Allow Aru under System Settings > Privacy & Security > Screen Recording, then quit Aru and open it again.".into());
-    }
+    screen_access()?;
     pins().push(Pin {
         handle,
         number,

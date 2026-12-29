@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { comboFromEvent, comboName, keyName, ruleProblem, type Rule } from "./keys";
+import { readFileSync } from "node:fs";
+import { comboFromEvent, comboName, KEY_CODES, keyCodes, keyName, ruleProblem, type Rule } from "./keys";
 
 const ev = (code: string, m: Partial<{ ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }> = {}) => ({
   code,
@@ -23,6 +24,17 @@ describe("key remapper names", () => {
     expect(comboFromEvent(ev("ControlLeft", { ctrlKey: true }))).toEqual({ key: "ControlLeft" });
     expect(comboFromEvent(ev("KeyV", { ctrlKey: true, shiftKey: true }))).toEqual({ key: "KeyV", ctrl: true, shift: true });
     expect(comboFromEvent(ev("Unidentified"))).toBeNull();
+  });
+  it("offers a Mac only the keys it can remap", () => {
+    // The Rust table has the last word: 0 is "no such key on a Mac".
+    const table = readFileSync("src-tauri/src/tools/wk/keys.rs", "utf8");
+    const none = [...table.matchAll(/\("(\w+)", "[^"]+", 0x\w+, 0\)/g)].map((m) => m[1]);
+    expect(none).toHaveLength(8);
+    expect(KEY_CODES.filter((c) => !keyCodes(true).includes(c)).sort()).toEqual([...none].sort());
+    expect(keyCodes(false)).toEqual(KEY_CODES);
+    const to = (key: string): Rule => ({ from: { key: "F13" }, to: { key }, app: "", on: true });
+    for (const k of none) expect(ruleProblem(to(k), [], null, true)).toMatch(/on a Mac/);
+    expect(ruleProblem(to("AudioVolumeMute"), [], null, false)).toBeNull();
   });
   it("checks rules", () => {
     const r = (from: string, to: string, extra: Partial<Rule> = {}): Rule => ({ from: { key: from }, to: { key: to }, app: "", on: true, ...extra });

@@ -111,6 +111,11 @@ for i in 1 2; do
   for p in no_blur noblur; do hyprctl getprop "title:^(Aru.notch)$" $p; done | grep -qx true || fail "Hyprland blurs around the notch after a reload"
   n=$(changed "5-after-$i" "6-reloaded-$i" $below); [ "$n" -lt 200 ] || fail "the desktop changed under the pill after a reload ($n pixels)"
 done
+# Closed and opened again at once: it keeps the keyboard (#746).
+"$aru" --command-bar; sleep 2; say "k !" .1; "$aru" --command-bar; sleep 2
+[ "$(front)" = Aru ] || fail "the command bar lost the keyboard when opened again at once"
+say "k !" 2
+[ "$(front)" = foot ] || fail "the app didn't get the keyboard back after a quick reopening"
 # Hyprland sometimes misses that the notch is shown again after the bar (seen
 # in one of a hundred runs). Taken off the screen in that moment, it must
 # come back by itself.
