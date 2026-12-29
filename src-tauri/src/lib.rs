@@ -340,9 +340,21 @@ fn cannot_start(app: &tauri::AppHandle, why: &str) {
     app.dialog().message(text).title("Aru can't start").kind(MessageDialogKind::Error).show(move |_| done.exit(1));
 }
 
+#[cfg(unix)]
+fn private_data_folder(path: &std::path::Path) {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let folder = std::fs::File::options().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(path);
+    if let Err(e) = folder.and_then(|dir| dir.set_permissions(std::fs::Permissions::from_mode(0o700))) {
+        eprintln!("Aru folder permissions: {e}");
+    }
+}
+
 fn init_state(app: &tauri::App) -> Result<AppState, String> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    private_data_folder(&data_dir);
     let conn = db_copy::open(&data_dir).map_err(|e| e.to_string())?;
     if db::get_setting(&conn, "weather.place").is_none() {
         if let Some(p) = system::weather::place_from_numa() {

@@ -61,7 +61,22 @@ pub fn should_expand(value: &str, was: Option<bool>) -> bool {
 fn log_change(dir: &Path, c: &Change) {
     use std::io::Write;
     let _ = std::fs::create_dir_all(dir);
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("env-changes.jsonl")) {
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        crate::private_data_folder(dir);
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    if let Ok(mut f) = options.open(dir.join("env-changes.jsonl")) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Err(e) = f.set_permissions(std::fs::Permissions::from_mode(0o600)) {
+                eprintln!("Environment log permissions: {e}");
+            }
+        }
         let _ = writeln!(f, "{}", serde_json::to_string(c).unwrap_or_default());
     }
 }
@@ -581,6 +596,36 @@ pub fn start(_app: &tauri::AppHandle) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn private_data_and_backups() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+
+        let parent = std::env::temp_dir().join(format!("aru-modes-{:016x}", rand::random::<u64>()));
+        let data = parent.join("aru");
+        let backups = data.join("backups");
+        let log = backups.join("env-changes.jsonl");
+        let change = Change { at: 0, scope: "user".into(), name: "ARU_TEST".into(), old: None, new: None };
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        fs::create_dir(&parent).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir(&data).unwrap();
+        for existing in [false, true] {
+            if existing {
+                for dir in [&data, &backups] {
+                    fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+                }
+                fs::set_permissions(&log, fs::Permissions::from_mode(0o644)).unwrap();
+            }
+            crate::private_data_folder(&data);
+            log_change(&backups, &change);
+            assert_eq!((mode(&parent), mode(&data), mode(&backups), mode(&log)), (0o755, 0o700, 0o700, 0o600));
+        }
+        assert_eq!(fs::read_to_string(log).unwrap().lines().count(), 2);
+        fs::remove_dir_all(parent).unwrap();
+    }
 
     #[test]
     fn names_and_lists() {
