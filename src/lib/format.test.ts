@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytes, clock, count, dayLong, dayMonthShort, dayShort, duration, hourLabel, initials, isoDay, isUrl, mailDate, money, moneyShort, monthYear, pct, plural, relative, tempC, textMeta, time, weekdayLong, weekdayNarrow, weekdayShort, windSpeed } from "./format";
+import { bytes, clock, count, dayLong, dayMonthShort, dayShort, duration, hourLabel, initials, isoDay, isUrl, mailDate, money, moneyShort, monthYear, pct, plural, relative, stopwatch, tempC, textMeta, time, weekdayLong, weekdayNarrow, weekdayShort, windSpeed } from "./format";
 
 describe("hourLabel", () => {
   it("follows the 12- or 24-hour style of the locale, reading the wall-clock hour", () => {
@@ -68,6 +68,10 @@ describe("numbers and time", () => {
     expect(clock(25 * 60_000)).toBe("25:00");
     expect(clock(3_723_000)).toBe("1:02:03");
     expect(clock(-5)).toBe("0:00");
+  });
+  it("shows completed seconds and tenths on the stopwatch", () => {
+    expect([250, 999, 1000].map(stopwatch)).toEqual(["0:00.2", "0:00.9", "0:01.0"]);
+    expect(clock(250)).toBe("0:01");
   });
   it("relative times", () => {
     const now = new Date(2026, 11, 3, 12, 0).getTime();

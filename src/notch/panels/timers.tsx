@@ -2,7 +2,7 @@ import { Bell, BellOff, Droplet, Pause, Play, Plus, X } from "../../ui/icons";
 import { useState } from "react";
 import { api, errText, type Timer } from "../../lib/api";
 import { CHIME_KEY, CHIME_VOLUME_KEY, CHIMES, chimeOf, playChime, volumeOf, type ChimeSetting } from "../../lib/chime";
-import { clock } from "../../lib/format";
+import { clock, stopwatch } from "../../lib/format";
 import { useAsync, useNow, useSettings } from "../../lib/hooks";
 import { createStore } from "../../lib/store";
 import { minutesOf, POMODORO } from "../../lib/pomodoro";
@@ -192,11 +192,10 @@ function TimerButtons({ t, run }: { t: Timer; run: (p: Promise<unknown>) => void
 function Stopwatch({ now }: { now: number }) {
   const w = watch.use();
   const elapsed = w.base + (w.startedAt ? Math.max(0, now - w.startedAt) : 0);
-  const fmt = (ms: number) => `${clock(ms)}.${Math.floor((ms % 1000) / 100)}`;
   return (
     <section className="tp-cell">
       <h2 className="bay-h">Stopwatch</h2>
-      <Led text={fmt(elapsed)} dot={4} color={w.startedAt || elapsed ? undefined : "var(--ink-3)"} fit />
+      <Led text={stopwatch(elapsed)} dot={4} color={w.startedAt || elapsed ? undefined : "var(--ink-3)"} fit />
       <div className="row tp-watch">
         <button
           className={`btn sm ${w.startedAt ? "" : "primary"}`}
@@ -217,7 +216,7 @@ function Stopwatch({ now }: { now: number }) {
         <ol className="tp-laps">
           {w.laps.map((l, i) => (
             <li key={i} className="num">
-              <span className="faint">Lap {w.laps.length - i}</span> {fmt(l - (w.laps[i + 1] ?? 0))}
+              <span className="faint">Lap {w.laps.length - i}</span> {stopwatch(l - (w.laps[i + 1] ?? 0))}
             </li>
           ))}
         </ol>
