@@ -334,8 +334,9 @@ export function parseConvert(src: string, rates: Rates | null = null): Ask | nul
   if (amount == null) return null;
   const unit = post[3];
   const cur = currencyOf(unit, rates);
-  // "5 m" is metres, "5 t" tonnes; 3-letter currency codes never clash with units we know except none.
-  if (cur && !unitOf(unit) && !TEMPS[unit.toLowerCase()]) {
+  // "5 m" is metres, "5 t" tonnes. "pound(s)" is both: a currency on the right means money, otherwise mass.
+  const moneyWord = !!cur && !TEMPS[unit.toLowerCase()] && (!unitOf(unit) || (!!right && !unitOf(right) && !!currencyOf(right, rates)));
+  if (moneyWord) {
     const to = right ? currencyOf(right, rates) : null;
     if (right && !to) return null;
     return { kind: "money", amount, from: cur, to };

@@ -17,7 +17,7 @@
 **The main window**
 
 - **Inbox:** every mail account in one list, or one account at a time. It has search, folders (Primary, Everything, Unread, Starred) and a safe reader. Keyboard: J and K to move, E to archive, S to star, U to mark unread.
-- **Calendar:** a week view with all your calendars side by side. You can toggle each account, and one of them is your default. Add your own events (with a meeting link and repeats, yearly for birthdays) and they stay on your computer.
+- **Calendar:** a week view with all your calendars side by side. You can toggle each account, and one of them is your default. Add your own events (with a meeting link and repeats, yearly for birthdays) and they stay on your computer. The button beside **New event** saves them as an .ics file for another calendar app.
 - **Money:** income and spending read from bank alerts and receipts in your main inbox. It has categories you can correct, and spots subscriptions.
 - **AI usage:** Claude and Codex limits, Claude Code activity (tokens, sessions, a 16-week heatmap, projects) and AI subscriptions found in your receipts. Activity counts what is saved on your computer, not conversations in the cloud.
 - **Vaults:** add as many Obsidian vaults as you like, then browse, search, read and edit their notes in place.

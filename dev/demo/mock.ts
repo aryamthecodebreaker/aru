@@ -24,6 +24,7 @@ import { dialogOpen, toolAnswers } from "./tools";
 // ?fresh: a brand-new install (no settings, accounts or history, tour not done).
 const FRESH = new URLSearchParams(location.search).has("fresh");
 const NOW = Date.now();
+let startersBusy = false;
 const S = Math.floor(NOW / 1000);
 const H = 3600;
 const today0 = new Date(NOW).setHours(0, 0, 0, 0) / 1000;
@@ -403,6 +404,10 @@ const responses: Record<string, (a: any) => unknown> = {
     void emit("calendar:changed", null);
     return e.id;
   },
+  my_events_export: () => {
+    if (!MINE.length) throw "You haven't added any events of your own yet.";
+    return "C:\\Users\\you\\Downloads\\Aru events 2026-12-28.ics";
+  },
   my_event_delete: (a) => {
     MINE.splice(MINE.findIndex((x) => x.id === a.id), 1);
     void emit("calendar:changed", null);
@@ -473,7 +478,7 @@ const responses: Record<string, (a: any) => unknown> = {
     { app: "music", name: "Music", seconds: 1500 },
     { app: "terminal", name: "Terminal", seconds: 840 },
   ],
-  screentime_week: () => Array.from({ length: 7 }, (_, i) => ({ day: new Date(NOW - (6 - i) * 86400000).toISOString().slice(0, 10), seconds: [5.2, 6.8, 4.1, 7.3, 6.0, 2.4, 6.4][i] * H })),
+  screentime_week: () => Array.from({ length: 7 }, (_, i) => ({ day: new Date(NOW - (6 - i) * 86400000).toISOString().slice(0, 10), seconds: i === 6 && (window as any).__aruScreen != null ? (window as any).__aruScreen : [5.2, 6.8, 4.1, 7.3, 6.0, 2.4, 6.4][i] * H })),
   fx_rates: () => ({ base: "EUR", date: "2026-12-09", fetched_at: S, rates: { EUR: 1, USD: 1.16, INR: 98.4, GBP: 0.86, JPY: 178.2, AUD: 1.77, CAD: 1.6, SGD: 1.52 } }),
   weather_get: () => ({
     place: "Lisbon", temp_c: 18, feels_c: 17, code: 1, label: "Mostly sunny", is_day: true, humidity: 62, wind_kmh: 12, rain_pct: 5,
@@ -598,7 +603,7 @@ Object.assign(responses, {
     const now = Math.floor(Date.now() / 1000);
     const p = (name: string, file: string, dir: string, by: string | null, more: object = {}) => ({
       key: `${dir}\\${file}`.toLowerCase(), name, file, exe: `${dir}\\${file}`, pids: [4000 + name.length], app: false, in_windows: dir.startsWith("C:\\Windows"), me: false,
-      maker: { trust: "signed", name: by }, flags: [], commands: [`${dir}\\${file}`], since: now - 8000, added: now - 40 * 86400, mic: false, camera: false, servers: [], ...more,
+      maker: { trust: "signed", name: by }, flags: [], commands: [`${dir}\\${file}`], since: Math.floor(NOW / 1000) - 8000, added: now - 40 * 86400, mic: false, camera: false, servers: [], ...more,
     });
     const programs = [
       p("Aru", "aru.exe", "C:\\Users\\alex\\AppData\\Local\\Aru", null, { me: true, maker: { trust: "unsigned", name: "Aru contributors" } }),
@@ -607,7 +612,7 @@ Object.assign(responses, {
       p("Audio helper", "helper.exe", "C:\\Program Files\\Audio", "Example Audio Ltd"),
       p("Desktop Window Manager", "dwm.exe", "C:\\Windows\\System32", "Microsoft Corporation"),
       p("Host Process for Windows Services", "svchost.exe", "C:\\Windows\\System32", "Microsoft Corporation", { pids: Array.from({ length: 74 }, (_, i) => 900 + i), commands: ["C:\\Windows\\System32\\svchost.exe -k netsvcs -p"] }),
-      ...((window as any).__aruEnded ? [] : [p("svchost", "svchost.exe", "C:\\Users\\alex\\AppData\\Local\\Temp\\a1", null, { pids: [6660], maker: { trust: "unsigned", name: null }, flags: ["pretends", "unsigned", "temp"], servers: ["192.0.2.66:8080"] })]),
+      ...((window as any).__aruEnded ? [] : [p("svchost", "svchost.exe", "C:\\Users\\alex\\AppData\\Local\\Temp\\a1", null, { ...((window as any).__aruReopened ? { pids: [7770], since: Math.floor(NOW / 1000) + 5 } : { pids: [6660] }), maker: { trust: "unsigned", name: null }, flags: ["pretends", "unsigned", "temp"], servers: ["192.0.2.66:8080"] })]),
       p("Little tool", "tool.exe", "C:\\Tools", null, { maker: { trust: "unsigned", name: "Sam Example" }, flags: ["unsigned"] }),
     ];
     return {
@@ -619,18 +624,24 @@ Object.assign(responses, {
       ],
     };
   },
-  running_starters: () => {
+  running_starters: (a: any) => {
+    // Reading them all takes a moment, and must not start twice meanwhile.
+    if (startersBusy) (window as any).__aruTwice = true;
     const now = Math.floor(Date.now() / 1000);
     const s = (id: string, name: string, how: string, by: string | null, more: object = {}) => ({
       id: `${how}|${id}`, name, how, when: how === "task" ? ["signin"] : [], command: `"C:\\Program Files\\${name}\\${id}.exe" /background`, exe: `C:\\Program Files\\${name}\\${id}.exe`, me: false, maker: { trust: "signed", name: by }, flags: [], added: now - 60 * 86400, ...more,
     });
-    return [
+    const all = [
       s("music", "Music", "signin", "Example Music AB"),
       s("audiosvc", "Audio helper", "service", "Example Audio Ltd"),
       s("update", "Browser updater", "task", "Example Browser Company", { when: ["signin", "time"] }),
       s("nightly", "Nightly sync", "task", "Microsoft Corporation", { exe: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", command: "powershell.exe -WindowStyle Hidden -File C:\\Users\\alex\\sync.ps1", when: ["time"], flags: ["script", "hidden"] }),
       s("wuauserv", "Windows Update", "service", "Microsoft Corporation"),
     ];
+    if ((window as any).__aruNoStarters) throw "Task Scheduler didn't answer.";
+    if (!a.fresh) return all;
+    startersBusy = true;
+    return new Promise((done) => setTimeout(() => ((startersBusy = false), done(all)), 300));
   },
   running_security: () => { (window as any).__aruSecurity = true; return null; },
   startup_apps_list: () => STARTUP.map((x) => ({ ...x })),
@@ -936,6 +947,13 @@ const w = window as any;
 const which = new URLSearchParams(location.search).get("w");
 const label = which === "notch" ? "notch" : which === "overlay" ? "tool-ovl-0" : "main";
 w.__TAURI_INTERNALS__.metadata = { currentWindow: { label }, currentWebview: { windowLabel: label, label } };
+// What the page listens to by now, for scripts/demo-check.mjs: an event sent before that is lost.
+const hears: Set<string> = (w.__aruHears = new Set());
+const invoke = w.__TAURI_INTERNALS__.invoke;
+w.__TAURI_INTERNALS__.invoke = (cmd: string, args: any, options: unknown) => {
+  if (cmd === "plugin:event|listen") hears.add(args.event);
+  return invoke(cmd, args, options);
+};
 w.__aruEmit = (event: string, payload: unknown) => emit(event, payload);
 w.__aruAgents = AGENTS;
 w.__aruAgentsChanged = agentsChanged;

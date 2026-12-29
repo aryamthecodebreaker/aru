@@ -2,11 +2,11 @@
 //! Events are added and edited in Aru and show up next to the linked
 //! calendars everywhere (week view, notch, meeting alerts).
 
-use chrono::{Datelike, Duration, Local, NaiveDateTime, Offset, TimeZone, Weekday};
+use chrono::{Datelike, Duration, Local, NaiveDateTime, Offset, TimeZone, Utc, Weekday};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::google::calendar::Event;
+use crate::google::calendar::{notes_and_link, rrule, Event};
 
 /// The pseudo-account name for these events (never a valid email).
 pub const ACCOUNT: &str = "local";
@@ -138,6 +138,11 @@ pub fn get(db: &Connection, id: i64) -> rusqlite::Result<Option<MyEvent>> {
     db.query_row(&format!("SELECT {COLS} FROM my_events WHERE id = ?1"), [id], row).optional()
 }
 
+/// Every saved event, the earliest first.
+pub fn all(db: &Connection) -> rusqlite::Result<Vec<MyEvent>> {
+    db.prepare(&format!("SELECT {COLS} FROM my_events ORDER BY start, id"))?.query_map([], row)?.collect()
+}
+
 pub fn delete(db: &Connection, id: i64) -> rusqlite::Result<()> {
     db.execute("DELETE FROM my_events WHERE id = ?1", [id])?;
     Ok(())
@@ -160,6 +165,11 @@ pub fn moment<Z: TimeZone>(zone: &Z, n: NaiveDateTime) -> i64 {
     n.and_utc().timestamp() - before.map_or(0, |d| d.offset().fix().local_minus_utc() as i64)
 }
 
+/// How many days an all-day event lasts, also when a day has 23 or 25 hours.
+fn whole_days<Z: TimeZone>(zone: &Z, e: &MyEvent) -> i64 {
+    ((wall(zone, e.end) - wall(zone, e.start)).num_hours() + 12).div_euclid(24).max(1)
+}
+
 /// Start and end (unix secs) of an event's occurrences overlapping [from, to).
 fn occurrences<Z: TimeZone>(zone: &Z, e: &MyEvent, from: i64, to: i64) -> Vec<(i64, i64)> {
     if e.repeat.is_empty() {
@@ -167,8 +177,7 @@ fn occurrences<Z: TimeZone>(zone: &Z, e: &MyEvent, from: i64, to: i64) -> Vec<(i
     }
     let first = wall(zone, e.start);
     let len = e.end - e.start;
-    // An all-day event lasts whole days, also when a day has 23 or 25 hours.
-    let days = ((wall(zone, e.end) - first).num_hours() + 12).div_euclid(24).max(1);
+    let days = whole_days(zone, e);
     // Begin just before the asked range, however long ago the event started.
     let reach = wall(zone, from.saturating_sub(len).max(e.start));
     let gone = (reach.date() - first.date()).num_days();
@@ -248,6 +257,79 @@ pub fn events(db: &Connection, from: i64, to: i64) -> rusqlite::Result<Vec<Event
     }
     out.sort_by_key(|e| e.start);
     Ok(out)
+}
+
+/// Text as an iCalendar value (RFC 5545, 3.3.11).
+fn ics_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' | ';' | ',' => out.extend(['\\', c]),
+            '\n' => out.push_str("\\n"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Adds a line, folded so that none is over 75 bytes (RFC 5545, 3.1).
+fn ics_line(out: &mut String, line: &str) {
+    let mut room = 75;
+    // A stray control character isn't allowed, and a line break would start a new property.
+    for c in line.chars().filter(|c| *c == '\t' || !c.is_control()) {
+        if c.len_utf8() > room {
+            out.push_str("\r\n ");
+            room = 74;
+        }
+        out.push(c);
+        room -= c.len_utf8();
+    }
+    out.push_str("\r\n");
+}
+
+/// The saved events as an iCalendar file, written at `now`. An event that
+/// repeats has clock times without a zone, as here: it stays at 9:00 when the
+/// clocks change.
+pub fn to_ics<Z: TimeZone>(zone: &Z, events: &[MyEvent], now: i64) -> String {
+    let clock = |n: NaiveDateTime| n.format("%Y%m%dT%H%M%S").to_string();
+    let utc = |ts: i64| format!("{}Z", clock(wall(&Utc, ts)));
+    let mut lines: Vec<String> = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Aru//My events//EN"].map(String::from).into();
+    for e in events {
+        let mut first = wall(zone, e.start);
+        // The first time has to be one the rule gives (RFC 5545, 3.8.5.3).
+        while e.repeat == "weekdays" && matches!(first.weekday(), Weekday::Sat | Weekday::Sun) {
+            first += Duration::days(1);
+        }
+        let rule = rrule(&e.repeat, first.date());
+        // The number alone is also another event's on another computer.
+        lines.extend(["BEGIN:VEVENT".into(), format!("UID:{}-{}@aru", e.id, e.start), format!("DTSTAMP:{}", utc(now))]);
+        if e.all_day {
+            let day = |n: NaiveDateTime| n.format("%Y%m%d").to_string();
+            lines.push(format!("DTSTART;VALUE=DATE:{}", day(first)));
+            lines.push(format!("DTEND;VALUE=DATE:{}", day(first + Duration::days(whole_days(zone, e)))));
+        } else if rule.is_some() {
+            lines.push(format!("DTSTART:{}", clock(first)));
+            lines.push(format!("DURATION:PT{}S", e.end - e.start));
+        } else {
+            lines.push(format!("DTSTART:{}", utc(e.start)));
+            lines.push(format!("DTEND:{}", utc(e.end)));
+        }
+        lines.extend(rule.map(String::from));
+        lines.push(format!("SUMMARY:{}", ics_text(&e.title)));
+        // The link twice: many calendars don't show URL.
+        for (name, text) in [("LOCATION", ics_text(&e.location)), ("DESCRIPTION", ics_text(&notes_and_link(&e.notes, &e.link))), ("URL", e.link.clone())] {
+            if !text.is_empty() {
+                lines.push(format!("{name}:{text}"));
+            }
+        }
+        lines.push("END:VEVENT".into());
+    }
+    lines.push("END:VCALENDAR".into());
+    let mut out = String::new();
+    for l in &lines {
+        ics_line(&mut out, l);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -373,6 +455,61 @@ mod tests {
         e.all_day = true;
         let got = occurrences(&Z, &e, at(2026, 3, 8, 0, 0), at(2026, 3, 10, 0, 0));
         assert_eq!(got, vec![(at(2026, 3, 8, 0, 0), at(2026, 3, 9, 0, 0)), (at(2026, 3, 9, 0, 0), at(2026, 3, 10, 0, 0))]);
+    }
+
+    #[test]
+    fn exported_events_read_back_the_same() {
+        let c = db();
+        let at = |y, m, d, h, mi| moment(&Local, chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap().and_hms_opt(h, mi, 0).unwrap());
+        let timed = |title: &str, repeat: &str, start: i64| MyEvent { repeat: repeat.into(), ..ev(title, start, start + 5400) };
+        let days = |title: &str, repeat: &str, from: i64, to: i64| MyEvent { all_day: true, repeat: repeat.into(), ..ev(title, from, to) };
+        for e in [
+            timed("Dentist", "", at(2026, 12, 3, 16, 0)),
+            timed("Water the plants", "daily", at(2026, 2, 1, 7, 30)),
+            timed("Standup, from a Saturday", "weekdays", at(2026, 12, 5, 9, 0)),
+            timed("Gym", "weekly", at(2026, 3, 2, 18, 0)),
+            timed("Rent", "monthly", at(2026, 1, 31, 9, 0)),
+            days("Trip", "", at(2026, 10, 24, 0, 0), at(2026, 10, 27, 0, 0)),
+            days("Birthday", "yearly", at(1962, 12, 27, 0, 0), at(1962, 12, 28, 0, 0)),
+            days("Leap day", "yearly", at(2024, 2, 29, 0, 0), at(2024, 3, 1, 0, 0)),
+        ] {
+            save(&c, e).unwrap();
+        }
+        let (from, to) = (at(2026, 1, 1, 0, 0), at(2029, 1, 1, 0, 0));
+        let mut want: Vec<_> = events(&c, from, to).unwrap().into_iter().map(|e| (e.start, e.end, e.all_day, e.title)).collect();
+        let ics = to_ics(&Local, &all(&c).unwrap(), 0);
+        let mut got: Vec<_> = crate::mail::ical::occurrences(&ics, from, to).into_iter().map(|o| (o.start, o.end, o.all_day, o.title)).collect();
+        want.sort();
+        got.sort();
+        assert!(want.len() > 1000);
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn exported_text_is_kept_whole() {
+        let mut e = ev("Tea; cake, \\ and \u{1f382}", 0, 60);
+        e.id = 7;
+        e.location = "12, Example Street".into();
+        e.notes = format!("First line\r\nEND:VEVENT\n{}\u{7}", "\u{e9}".repeat(200));
+        e.link = "https://example.com/a,b;c".into();
+        let ics = to_ics(&Utc, &[e], 1_796_272_200);
+        assert!(ics.starts_with("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Aru//My events//EN\r\nBEGIN:VEVENT\r\nUID:7-0@aru\r\nDTSTAMP:20261203T043000Z\r\nDTSTART:19700101T000000Z\r\nDTEND:19700101T000100Z\r\n"));
+        assert!(ics.split("\r\n").all(|l| l.len() <= 75 && !l.contains(char::is_control)));
+        let got = crate::mail::ical::occurrences(&ics, 0, 60);
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].title.as_str(), got[0].location.as_str(), got[0].link.as_str()), ("Tea; cake, \\ and \u{1f382}", "12, Example Street", "https://example.com/a,b;c"));
+        assert_eq!(got[0].description, format!("First line\nEND:VEVENT\n{}\n\nhttps://example.com/a,b;c", "\u{e9}".repeat(200)));
+    }
+
+    #[test]
+    fn exported_repeats_keep_their_clock_time() {
+        use chrono_tz::America::New_York as Z;
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 3, 7).unwrap();
+        let s = moment(&Z, day.and_hms_opt(9, 0, 0).unwrap());
+        let e = MyEvent { repeat: "weekdays".into(), ..ev("Standup", s, s + 900) };
+        // From a Saturday: Monday is the first. The clocks change on the Sunday between.
+        let ics = to_ics(&Z, &[e], s);
+        assert!(ics.contains("\r\nDTSTART:20260309T090000\r\nDURATION:PT900S\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR\r\n"), "{ics}");
     }
 
     #[test]

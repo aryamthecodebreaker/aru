@@ -37,6 +37,9 @@ describe("emoji search", () => {
   it("finds a pasted emoji", () => {
     expect(find("🔥", 1)).toEqual(["🔥"]);
     expect(find("❤", 1)).toEqual(["❤️"]);
+    // In the skin tone it was pasted in, two people too, and not in the one set.
+    for (const e of ["👋🏽", "👍🏿", "🧑🏻‍🤝‍🧑🏿"]) expect(find(e, 1)).toEqual([e]);
+    expect(searchEmoji(list, "👋🏽")[0].skins).toBeUndefined();
   });
   it("is quick enough to run on every key", () => {
     find("warm up");

@@ -1,6 +1,6 @@
 import { Retry } from "../ui/Retry";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { CalendarPlus, ChevronLeft, ChevronRight, ExternalLink, MapPin, Pencil, Plus, Repeat, Trash2, Video, X } from "../ui/icons";
+import { CalendarPlus, ChevronLeft, ChevronRight, Download, ExternalLink, FolderOpen, MapPin, Pencil, Plus, Repeat, Trash2, Video, X } from "../ui/icons";
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { api, errText, MY_EVENTS, type Account, type CalEvent, type EventsPage, type MyEvent } from "../lib/api";
 import { addDays, dayMonthShort, mondayOf, relative, startOfDay, time, wallHours, weekDays, weekdayShort } from "../lib/format";
@@ -10,6 +10,8 @@ import { calendarShortcut } from "../lib/calendar-shortcuts";
 import { eventDescriptionText, isWebUrl, meetingUrl } from "../lib/links";
 import { dayPlus, daysAfter, editorTimes, fromInputs, lastDayOf, myEventId, skippedTime, toInputs } from "../lib/myevents";
 import { eventLength, eventWhen, lengthText } from "../lib/event-times";
+import { FILE_MANAGER } from "../lib/platform";
+import { folderOf } from "../lib/ticket";
 import { CopyLink, Linked } from "../ui/links";
 import { Notice, Spinner, Switch } from "../ui/controls";
 import { SyncNotice } from "./SyncNotice";
@@ -78,6 +80,7 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
   const [sel, setSel] = useState<CalEvent | null>(null);
   const [editing, setEditing] = useState<MyEvent | null>(null);
   const [enabling, setEnabling] = useState(false);
+  const [exported, setExported] = useState<{ path: string } | { error: string } | null>(null);
   const grid = useRef<HTMLDivElement>(null);
 
   // Open scrolled to an hour before now (or 8 am).
@@ -167,6 +170,12 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
     if (ev) setEditing(ev);
   };
 
+  const exportMine = () =>
+    api
+      .myEventsExport()
+      .then((path) => setExported({ path }))
+      .catch((e) => setExported({ error: errText(e) }));
+
   return (
     <div className="cal">
       <header className="view-head">
@@ -228,10 +237,26 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
             </button>
           )}
         </div>
+        <button className="icon-btn" aria-label="Export .ics" title="Export My events as an .ics file, for another calendar app" onClick={() => void exportMine()}>
+          <Download />
+        </button>
         <button className="btn primary sm" onClick={() => newEvent()}>
           <Plus /> New event
         </button>
       </header>
+      {exported && (
+        <Notice info={"path" in exported}>
+          <span className="grow">{"path" in exported ? `My events are saved in ${folderOf(exported.path)}, as ${exported.path.split(/[\\/]/).pop()}` : exported.error}</span>
+          {"path" in exported && (
+            <button className="btn ghost sm" onClick={() => void api.showInFolder(exported.path).catch((e) => setExported({ error: errText(e) }))}>
+              <FolderOpen /> Show in {FILE_MANAGER}
+            </button>
+          )}
+          <button className="icon-btn" aria-label="Close" onClick={() => setExported(null)}>
+            <X />
+          </button>
+        </Notice>
+      )}
       {loaded && !linked && !linkUnavailable && !enableLater && (
         <div className="cal-enable" role="region" aria-label="Enable calendar">
           <CalendarPlus aria-hidden />

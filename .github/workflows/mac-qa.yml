@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.published && '["macos-14", "macos-15", "macos-26", "macos-15-intel"]' || '["macos-latest", "macos-15-intel"]') }}
+        os: ${{ fromJSON(inputs.published && '["macos-15", "macos-26", "macos-15-intel"]' || '["macos-latest", "macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:

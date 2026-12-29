@@ -248,6 +248,26 @@ pub fn packaged() -> bool {
     imp::packaged()
 }
 
+/// Where Windows always finds the Store build (the manifest's execution
+/// alias). Its real path has the version in it, so it changes with every
+/// update; whatever is written into other programs' settings needs this one.
+const ALIAS: &str = r"\Microsoft\WindowsApps\aru.exe";
+
+pub fn is_alias(exe: &str) -> bool {
+    exe.ends_with(ALIAS)
+}
+
+/// The alias, when this is the Store build and the user hasn't switched it
+/// off (Settings > Apps > App execution aliases).
+pub fn alias() -> Option<String> {
+    if !packaged() {
+        return None;
+    }
+    let path = std::env::var("LOCALAPPDATA").ok()? + ALIAS;
+    // It's a kind of link that only Windows can follow: ask about the link.
+    std::fs::symlink_metadata(&path).is_ok().then_some(path)
+}
+
 /// Whether Windows started the Store build at sign-in (the startup task
 /// can't pass `--background`, so ask how this process was activated).
 pub fn launched_at_startup() -> bool {

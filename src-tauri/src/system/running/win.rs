@@ -596,13 +596,16 @@ fn subkeys(hive: HKEY, path: &str) -> Vec<String> {
 
 /// The last week's uses, newest first, with the ones going on marked on their
 /// programs too. A program that crashed can leave its use open for ever, so
-/// "now" also needs it to be running.
+/// "now" also needs it to have been running since before that.
 fn uses(records: Vec<Record>, programs: &mut [Program]) -> Vec<Use> {
     let week = now().saturating_sub(7 * 86_400);
     let mut out: Vec<Use> = vec![];
     for r in records {
-        let of = programs.iter_mut().find(|p| p.exe.as_deref().is_some_and(|e| if r.packaged { in_package(&r.who, e) } else { same_program(&r.who, e) }));
-        let live = r.to < r.from && of.as_ref().is_some_and(|p| !p.pids.is_empty());
+        let its = |p: &Program| p.exe.as_deref().is_some_and(|e| if r.packaged { in_package(&r.who, e) } else { same_program(&r.who, e) });
+        // A package can have several programs: the one that was there first.
+        let user = programs.iter().position(|p| its(p) && !p.pids.is_empty() && was_running(p.since, r.from));
+        let live = r.to < r.from && user.is_some();
+        let of = user.or_else(|| programs.iter().position(its)).map(|i| &mut programs[i]);
         if !live && r.to.max(r.from) < week {
             continue;
         }

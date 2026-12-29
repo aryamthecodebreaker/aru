@@ -1,60 +1,128 @@
 # Microsoft Store listing for Aru
 
-Paste these into Partner Center > Aru > Store listings > English (United States).
+Everything to paste into Partner Center > Aru. The page each part belongs to is in its heading. Checked against [Store Policies 7.20](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies).
 
-## Description
+## Store listing: Description
 
 Aru puts your whole day in a notch at the top of your screen.
 
-Hover the small pill and it opens into a board that shows your next meeting, unread mail across all your accounts, money in and out, how much of your Claude and Codex limits you have left, and what's playing. Click through for a calm main window with a real inbox, a week calendar, a money view and your notes.
+It sits there as a small black pill. Point at it and it opens into a board with your next meeting, unread mail, what's playing and how your PC is doing. Move away and it folds back up. When you need more than a glance, there's a calm main window with a real inbox and a week calendar.
 
-If you use Claude Code or Codex, the notch shows which session is working and which one needs you. Allow or deny a command there, answer Claude's questions and start its plans, without looking for the right terminal.
+FOR PEOPLE WHO USE CODING AGENTS
+See every session of Claude Code, Codex, GitHub Copilot CLI, Antigravity, OpenCode and Kilo Code on your computer: which one is working, which one needs you, which one is done. Allow or deny a command from the notch, without looking for the right terminal. You need those apps yourself; Aru works fine without them, and isn't made by or connected to the companies behind them.
 
-There's no Aru account, no server and no API keys. Aru talks straight to your mail provider, reads your calendar from its private iCal link, and keeps everything on your PC. No telemetry, no ads, and it's free and open source under the MIT license.
+EVERY INBOX AND CALENDAR
+Mail from Gmail, iCloud, Yahoo, Zoho, Fastmail and most other IMAP accounts in one list, with keyboard shortcuts. All your calendars in one week, and a Join button when a call is about to start. Outlook.com mail doesn't work yet.
 
-Works with Gmail, iCloud, Yahoo, Zoho, Fastmail, AOL and most other IMAP mail. Outlook.com isn't supported yet, because Microsoft no longer accepts app passwords from other apps.
+34 SMALL TOOLS
+Copy text out of anything on screen, lay out windows, pin one on top, measure pixels, pick colours, rename files in bulk, tidy up links, and more. There's also a command bar for apps, sums, conversions and time zones, a clipboard history, text snippets, timers, notes, weather, lyrics and a volume mixer.
 
-## Short description
+PRIVATE BY DESIGN
+There's no Aru account, no Aru server and no telemetry. Aru talks straight to your own mail provider and calendar, and keeps everything on your PC. Every panel is optional.
 
-Your whole day in a notch: mail, calendar, money, AI limits and music, all on your PC.
+If you like, Aru can also add up spending from the receipts and bank alerts in your mail. It never asks for a bank account or card number.
 
-## Product features (one per line)
+Aru is free and open source (MIT).
 
-Hover notch with your next meeting, unread mail, money and AI limits
-Claude Code and Codex: see who needs you, and allow or deny commands
-Every inbox in one list: read, star, archive, keyboard shortcuts
-Every calendar in one week view, from private iCal links
-Money in and out, read from bank alerts and receipts in your mail
-Claude and Codex five-hour and weekly limits at a glance
-Now playing, per-app volume mixer and quick controls
-Clipboard history, text snippets, timers and a scratchpad
-Obsidian vaults: browse, search, read and edit your notes
-Every panel in one notch, each one optional
-No account, no server, no telemetry: everything stays on your PC
-Free and open source (MIT)
+## Store listing: Short description
 
-## Search terms (max 7)
+Your whole day in a notch: your next meeting, mail, music, coding agents and 34 small tools. Free, open source, and everything stays on your PC.
 
-notch, claude code, codex, inbox, calendar, productivity, open source
+## Store listing: What's new in this version
 
-## Other fields
+Leave empty the first time. After that, the release notes without the Mac and Linux lines (1,500 characters at most).
+
+## Store listing: Product features (one per line)
+
+A notch that opens when you point at it, and folds away when you don't
+See which coding agent is working and which one needs you
+Allow or deny an agent's command without finding its terminal
+Every inbox in one list, with search and keyboard shortcuts
+Every calendar in one week, with one-click Join for calls
+34 small tools: text grab, window layouts, pin on top, colour picker and more
+A command bar for apps, sums, conversions and time zones
+Clipboard history, text snippets, timers and notes
+Now playing with lyrics, and a volume slider for each app
+Browse, search and edit Obsidian vaults
+No account, no server, no telemetry
+
+## Store listing: Search terms
+
+Seven at most, no names of other products and nothing about the price (policy 10.1.3).
+
+notch, dynamic notch, productivity, inbox, calendar, coding agents, desktop widgets
+
+## Store listing: Pictures and their captions
+
+`node packaging/store/shots.mjs` takes them again from demo mode. All data in them is made up.
+
+| Screenshot (desktop, 1920 x 1080) | Caption |
+| --- | --- |
+| screenshot-1-home.png | Point at the notch and your day opens. |
+| screenshot-2-agents.png | See which coding agent needs you, and answer it here. |
+| screenshot-3-tools.png | 34 small tools for your desktop. |
+| screenshot-4-calendar.png | What's next, with one-click Join. |
+| screenshot-5-inbox.png | Every inbox in one calm list. |
+| screenshot-6-week.png | All your calendars in one week. |
+| screenshot-7-ai-usage.png | Your AI limits, before you hit them. |
+
+App tile icon (300 x 300): tile-300.png. Box art and poster art are for games: leave them out.
+
+## Store listing: Additional information
+
+- Copyright: Copyright (c) 2026 Aru contributors
+- Additional license terms: MIT License: https://github.com/aryamthecodebreaker/aru/blob/main/LICENSE
+- Developed by: leave empty
+
+## Properties
 
 - Category: Productivity
+- Does this product access, collect or transmit personal information? **Yes**
 - Privacy policy URL: https://github.com/aryamthecodebreaker/aru/blob/main/PRIVACY.md
 - Website: https://tryaru.app
 - Support contact: https://github.com/aryamthecodebreaker/aru/issues
-- Copyright and trademark info: Copyright (c) 2026 Aru contributors. MIT license.
-- Applicable license terms: MIT License, see https://github.com/aryamthecodebreaker/aru/blob/main/LICENSE
-- "Does this product access, collect or transmit personal information?": Yes (it reads your mail and calendar on your PC). Use the privacy policy URL above.
-- Pricing: Free. Markets: all.
-- Age rating questionnaire: no violence, no user-to-user communication, no purchases, no location sharing. It should come out as 3+ / Everyone.
+- Product declarations: leave "depends on non-Microsoft drivers or NT services" off. Aru needs none.
 
-## Images (in this folder)
+## Pricing and availability
 
-- Screenshots (1920x1080 PNG, all made-up demo data): screenshot-1 to screenshot-7.
-- 1:1 box art: box-art-2160.png
-- 2:3 poster art: poster-art-1440x2160.png
+- Markets: all. Price: free. Visibility: public.
+- Publish: **"Don't publish this submission until I select Publish now"**, so passing certification doesn't put it live by itself.
 
-## Package
+## Age ratings
 
-Download the `aru-msix` artifact from the latest Release workflow run and upload the `.msix` under Packages. Microsoft signs it, so the Store version shows no SmartScreen warning.
+Answer for what the app itself holds: an app that is not a game, with no violence, sex, gambling, drugs or bad language. It doesn't let its users talk to each other, doesn't share their location with others, and sells nothing. Mail comes from the user's own provider. If the form asks about unrestricted internet access, say no: Aru opens links in the user's own browser.
+
+## Packages
+
+The `.msix` from the `store-package` artifact of the newest Release run. Aru 0.3.45 is 1.3.45.0 there, because the Store takes no version that begins with 0. The Store signs it.
+
+## Submission options: Restricted capabilities
+
+**runFullTrust.** Aru is a desktop (Win32) program written in Rust, packed as MSIX. It needs full trust to draw its notch above other windows, to read media and system status, for its global keyboard shortcut, and for its window and screen tools. It runs as the signed-in user. Only saving in its hosts file editor asks Windows for administrator rights, each time.
+
+## Submission options: Notes for certification
+
+Aru needs no account or sign-in. After it opens, a short tour starts; every step can be skipped.
+
+1. Look for the small black pill at the top centre of the screen. Point at it: it opens into a board. Move the pointer away: it closes.
+2. The icons along the bottom are its panels. "More" has the rest.
+3. Alt+Space opens the command bar. Try: 5 km to mi
+4. Open the main window from the tray icon. Quit is there too.
+
+Mail and calendar are optional. To try them, use any IMAP mailbox with an app password, or paste any public iCal link in Settings. Everything else works without them.
+
+Money is optional and off to the side: it adds up amounts found in the user's own receipts and bank alert mails, on the PC. Aru never asks for bank or card details and makes no payments.
+
+Coding agents: with Claude Code, Codex or a similar app installed, Aru can answer its permission requests. It only adds its hook to that app's settings after the user presses Connect, and Disconnect takes it out.
+
+userNotificationListener: off until the user turns on "App notifications". Windows then asks for permission.
+
+Updates come only from the Store. This package never downloads or runs code from anywhere else.
+
+Uninstall: Settings > Apps > Installed apps > Aru. Users who connected a coding agent are told to press Disconnect first.
+
+Source code: https://github.com/aryamthecodebreaker/aru
+
+## Each update
+
+The Store doesn't take new versions from GitHub by itself. Every release has to be submitted again (new package, What's new), and certification can take up to three business days. Microsoft's `msstore` tool can do this from a workflow after the first version is live, but it needs a Microsoft Entra directory linked to the developer account.

@@ -335,14 +335,18 @@ pub fn snapshot() -> Snapshot {
 
 /// Ends every process in `pids` (one program's group). Refuses system
 /// processes and Aru itself. Returns how many ended.
-pub fn end(pids: &[u32]) -> Result<usize, String> {
+/// With `file`, leaves alone any number that now belongs to another program.
+pub fn end(pids: &[u32], file: Option<&str>) -> Result<usize, String> {
     let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
-    let list: Vec<Pid> = pids.iter().map(|p| Pid::from_u32(*p)).collect();
+    let mut list: Vec<Pid> = pids.iter().map(|p| Pid::from_u32(*p)).collect();
     st.sys.refresh_processes_specifics(
         ProcessesToUpdate::Some(&list),
         true,
         ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
     );
+    if let Some(file) = file {
+        list.retain(|p| st.sys.process(*p).is_some_and(|p| p.name().to_string_lossy().eq_ignore_ascii_case(file)));
+    }
     let me = std::process::id();
     let (mut ended, mut failed, mut explorer) = (0usize, 0usize, false);
     // Check them all first, so a refusal never comes after some have ended.
@@ -617,8 +621,21 @@ mod tests {
         assert!(s.groups.iter().all(|g| (0.0..=100.0).contains(&g.cpu)));
     }
 
+    /// Between the look and the click, a number can go to another program.
+    #[cfg(unix)]
+    #[test]
+    fn ends_only_the_program_that_was_meant() {
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        // Until it runs, it still has this test's name.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert_eq!(end(&[child.id()], Some("other")), Ok(0));
+        assert!(child.try_wait().unwrap().is_none());
+        assert_eq!(end(&[child.id()], Some("sleep")), Ok(1));
+        assert!(!child.wait().unwrap().success());
+    }
+
     #[test]
     fn refuses_to_end_itself() {
-        assert!(end(&[std::process::id()]).is_err());
+        assert!(end(&[std::process::id()], None).is_err());
     }
 }

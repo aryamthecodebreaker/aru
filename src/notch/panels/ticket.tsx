@@ -18,7 +18,8 @@ export function TicketPanel() {
   const read = useAsync(async () => {
     const [week, apps, claude] = await Promise.all([api.screentimeWeek(today).catch(() => []), api.screentimeDay(today).catch(() => []), api.claudeStats().catch(() => null)]);
     return { week, apps, claude };
-  }, [today]);
+    // Again every minute, so a ticket left open, and the picture it saves, keep up.
+  }, [now]);
   const lines = useMemo(() => (read.data ? ticketLines({ now, ...read.data }) : []), [read.data, now]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [saved, setSaved] = useState<string | null>(null);

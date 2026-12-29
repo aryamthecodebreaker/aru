@@ -224,6 +224,13 @@ fn is_host(file: &str) -> bool {
     )
 }
 
+/// Whether a program running since `since` can be the one that started using
+/// the microphone at `from`. If it only opened later, the one that did crashed.
+/// 0: nobody knows since when. The two clocks may differ by a second.
+pub fn was_running(since: u64, from: u64) -> bool {
+    since <= from.saturating_add(2)
+}
+
 /// A command line in pieces, the way Windows splits it, near enough.
 fn words(cmd: &str) -> Vec<String> {
     let (mut out, mut cur, mut quoted, mut any) = (vec![], String::new(), false, false);
@@ -295,7 +302,7 @@ fn file_in(args: &str, ends: &[&str]) -> Option<String> {
             }
             let from = low[..i].rfind(['"', '\'']).map_or(0, |q| q + 1);
             let start = low[from..i].find(":\\").and_then(|c| c.checked_sub(1)).map(|c| from + c);
-            let start = start.unwrap_or_else(|| low[from..i].rfind(char::is_whitespace).map_or(from, |s| from + s + 1));
+            let start = start.unwrap_or_else(|| low[from..i].char_indices().rfind(|(_, c)| c.is_whitespace()).map_or(from, |(s, c)| from + s + c.len_utf8()));
             if best.is_none_or(|(b, _)| start < b) {
                 best = Some((start, stop));
             }
@@ -530,8 +537,19 @@ mod tests {
         assert_eq!(really_runs("powershell.exe", "-File run.ps1"), Runs::Script("run.ps1".into()));
         assert_eq!(really_runs("node.exe", "C:\\a\\settings.json"), Runs::Itself);
         assert_eq!(really_runs("C:\\Startup\\hello.bat", ""), Runs::Script("C:\\Startup\\hello.bat".into()));
+        // Some spaces take more than one byte.
+        assert_eq!(really_runs("node.exe", "\"daily\u{00a0}report.js\""), Runs::Script("report.js".into()));
+        assert_eq!(really_runs("node.exe", "\u{3000}report.js"), Runs::Script("report.js".into()));
         // Letters that take more room must not split a path in half.
         assert_eq!(really_runs("cmd.exe", "/c C:\\İé\\x.bat"), Runs::Script("C:\\İé\\x.bat".into()));
+    }
+
+    #[test]
+    fn a_reopened_program_is_not_still_listening() {
+        assert!(was_running(1000, 4600));
+        assert!(was_running(1001, 1000));
+        assert!(was_running(0, 1000));
+        assert!(!was_running(4590, 1000));
     }
 
     #[test]

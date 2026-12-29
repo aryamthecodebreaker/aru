@@ -151,7 +151,6 @@ pub fn recent_files(dir: &Path, days: u64) -> Vec<Download> {
 /// Writes a day ticket to `dir`, beside any saved before: it never replaces a file.
 pub fn save_ticket(dir: &Path, png: &str, day: &str) -> Result<String, String> {
     use base64::Engine;
-    use std::io::Write;
     if day.len() != 10 || !day.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
         return Err("That isn't a day.".into());
     }
@@ -159,13 +158,19 @@ pub fn save_ticket(dir: &Path, png: &str, day: &str) -> Result<String, String> {
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err("The picture didn't come through.".into());
     }
+    save_new(dir, &format!("Aru day ticket {day}"), "png", &bytes)
+}
+
+/// Writes a new file to `dir`, with a number in its name when there is one already; returns where.
+pub fn save_new(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> Result<String, String> {
+    use std::io::Write;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     for n in 1..1000 {
-        let name = if n == 1 { format!("Aru day ticket {day}.png") } else { format!("Aru day ticket {day} ({n}).png") };
+        let name = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") };
         let path = dir.join(name);
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut f) => {
-                if let Err(e) = f.write_all(&bytes) {
+                if let Err(e) = f.write_all(bytes) {
                     let _ = std::fs::remove_file(&path);
                     return Err(e.to_string());
                 }
@@ -175,7 +180,7 @@ pub fn save_ticket(dir: &Path, png: &str, day: &str) -> Result<String, String> {
             Err(e) => return Err(e.to_string()),
         }
     }
-    Err("There are too many tickets for that day already.".into())
+    Err("There are too many files with that name already.".into())
 }
 
 /// Open Explorer (or Finder) with the file selected.

@@ -57,6 +57,7 @@ function build({ all, words: slang }: EmojiList): Index {
   const at: Index["at"] = new Map();
   all.forEach((e, i) => {
     at.set(plain(e.unicode), i);
+    for (const s of e.skins ?? []) at.set(plain(s), i);
     const label = norm(e.label);
     put(phrases, label, i, 200);
     const parts = label.split(" ");
@@ -136,7 +137,8 @@ export function searchEmoji(list: EmojiList, query: string): Emoji[] {
   let ix = indexes.get(list);
   if (!ix) indexes.set(list, (ix = build(list)));
   // A pasted emoji, character or text face finds itself.
-  const self = ix.at.get(plain(query.trim()));
+  const pasted = plain(query.trim());
+  const self = ix.at.get(pasted);
   const q = norm(query);
   const total: Hits = new Map();
   if (q) {
@@ -163,5 +165,10 @@ export function searchEmoji(list: EmojiList, query: string): Emoji[] {
   if (self != null) total.set(self, Infinity);
   return [...total]
     .sort(([a, x], [b, y]) => (x === y ? a - b : y - x))
-    .map(([i]) => list.all[i]);
+    .map(([i]) => {
+      const e = list.all[i];
+      // Pasted in one skin tone, it stays in that one, whichever is set.
+      const toned = i === self && e.skins?.find((s) => plain(s) === pasted);
+      return toned ? { ...e, unicode: toned, skins: undefined } : e;
+    });
 }

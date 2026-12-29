@@ -52,6 +52,11 @@ describe("money", () => {
     expect(convert("5m usd to inr", RATES)[0].title).toBe("₹416,666,666.67");
     expect(convert("5m $ to eur", RATES)[0].title).toBe("€4,166,666.67");
   });
+  it("reads pound and pounds as money when a currency is on the right", () => {
+    expect(convert("20 pounds to usd", RATES)[0]).toMatchObject({ title: "$30.00", sub: "£20.00 =" });
+    expect(convert("20 pound in inr", RATES)[0].title).toBe("₹2,500.00");
+    expect(convert("5 pounds to kg", null)[0].title).toBe("2.27 kg");
+  });
   it("keeps m as a unit when it is not a currency multiplier", () => {
     expect(convert("5 m/s to km/h", null)[0].title).toBe("18 km/h");
     expect(convert("5 m² to ft²", null)[0].title).toBe("53.82 ft²");

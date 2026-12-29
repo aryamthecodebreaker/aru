@@ -3,10 +3,12 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use chrono::{Datelike, Local};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 
 use super::{get_json, post_json, rate_limited};
+use crate::mycal::wall;
 use crate::AppState;
 
 const BASE: &str = "https://www.googleapis.com/calendar/v3";
@@ -256,7 +258,8 @@ struct CalendarInfo {
     time_zone: Option<String>,
 }
 
-fn rrule(repeat: &str, start: i64) -> Option<&'static str> {
+/// The rule for one of the editor's repeats, for a first time on `first`.
+pub fn rrule(repeat: &str, first: chrono::NaiveDate) -> Option<&'static str> {
     Some(match repeat {
         "daily" => "RRULE:FREQ=DAILY",
         "weekdays" => "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
@@ -264,7 +267,7 @@ fn rrule(repeat: &str, start: i64) -> Option<&'static str> {
         "monthly" => "RRULE:FREQ=MONTHLY",
         // Plain yearly would skip three years in four; as in My events, a
         // birthday on 29 Feb is on the last day of February.
-        "yearly" if local_date(start).ends_with("-02-29") => "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1",
+        "yearly" if (first.month(), first.day()) == (2, 29) => "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1",
         "yearly" => "RRULE:FREQ=YEARLY",
         _ => return None,
     })
@@ -273,6 +276,11 @@ fn rrule(repeat: &str, start: i64) -> Option<&'static str> {
 fn local_date(ts: i64) -> String {
     use chrono::TimeZone;
     chrono::Local.timestamp_opt(ts, 0).earliest().map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default()
+}
+
+/// An event's description: its notes, then its link.
+pub fn notes_and_link(notes: &str, link: &str) -> String {
+    [notes.trim(), link.trim()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 
 /// The Google Calendar API body for a new event. `tz` is the calendar's
@@ -288,13 +296,7 @@ pub fn event_body(ev: &NewEvent, tz: Option<&str>) -> serde_json::Value {
             }
         }
     };
-    let mut description = ev.notes.trim().to_string();
-    if !ev.link.trim().is_empty() {
-        if !description.is_empty() {
-            description.push_str("\n\n");
-        }
-        description.push_str(ev.link.trim());
-    }
+    let description = notes_and_link(&ev.notes, &ev.link);
     let mut body = serde_json::json!({
         "summary": ev.title.trim(),
         "start": when(ev.start),
@@ -306,7 +308,7 @@ pub fn event_body(ev: &NewEvent, tz: Option<&str>) -> serde_json::Value {
     if !description.is_empty() {
         body["description"] = description.into();
     }
-    if let Some(r) = rrule(&ev.repeat, ev.start) {
+    if let Some(r) = rrule(&ev.repeat, wall(&Local, ev.start).date()) {
         body["recurrence"] = serde_json::json!([r]);
     }
     body
@@ -320,7 +322,7 @@ pub async fn create(state: &AppState, email: &str, ev: &NewEvent) -> Result<(), 
     if ev.end <= ev.start {
         return Err("The event has to end after it starts.".into());
     }
-    let tz = if rrule(&ev.repeat, ev.start).is_some() && !ev.all_day {
+    let tz = if !ev.repeat.is_empty() && !ev.all_day {
         get_json::<CalendarInfo>(state, email, &format!("{BASE}/calendars/primary")).await.ok().and_then(|c| c.time_zone)
     } else {
         None
@@ -399,7 +401,7 @@ mod tests {
         assert_eq!(b["recurrence"][0], "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR");
         assert_eq!(b["description"], "Bring notes\n\nhttps://meet.google.com/abc-defg-hij");
         assert!(b.get("location").is_none());
-        let on = |y, m, d| chrono::TimeZone::with_ymd_and_hms(&chrono::Local, y, m, d, 0, 0, 0).unwrap().timestamp();
+        let on = |y, m, d| chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap();
         assert_eq!(rrule("yearly", on(2026, 12, 27)), Some("RRULE:FREQ=YEARLY"));
         assert_eq!(rrule("yearly", on(2028, 2, 28)), Some("RRULE:FREQ=YEARLY"));
         assert_eq!(rrule("yearly", on(2028, 2, 29)), Some("RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1"));

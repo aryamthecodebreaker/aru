@@ -354,7 +354,7 @@ pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> R
     match action {
         "find" => json(find(&arg::<Vec<String>>(&args, "paths")?)?),
         // Same rules as the task manager: critical processes and Aru itself are refused.
-        "end" => json(crate::system::procs::end(&arg::<Vec<u32>>(&args, "pids")?)?),
+        "end" => json(crate::system::procs::end(&arg::<Vec<u32>>(&args, "pids")?, None)?),
         _ => Err(super::unknown("file-in-use", action)),
     }
 }

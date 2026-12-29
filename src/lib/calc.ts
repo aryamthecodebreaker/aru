@@ -7,7 +7,7 @@
 //             a pick with nothing before it is a hidden "*": 2(3+4), 2pi
 //   unary   = "-" unary | "+" unary | pick
 //   pick    = power (("choose" | "permute") power)?
-//   power   = postfix postfix-percent? ("^" unary)?
+//   power   = postfix postfix-percent? ("^" ("-" | "+")* power)?
 //   postfix = atom ("!" | "squared" | "cubed" | "deg" | "rad")?
 //   atom    = number | constant | name "(" expr ("," expr)* ")" | name postfix | "(" expr ")"
 //
@@ -43,12 +43,15 @@ const toOne = (x: number) => (Math.abs(x) > 1 && Math.abs(x) - 1 <= 4 * Number.E
 const above0 = (f: (x: number) => number): Func => ({ f, takes: (x) => x > 0, say: SAY.log });
 const arc = (f: (x: number) => number): Func => ({ f: (x) => f(toOne(x)), takes: (x) => Math.abs(toOne(x)) <= 1, say: SAY.arc });
 
+/** Halves go away from zero, below it too: -1.5 is -2, as 1.5 is 2. */
+const round = (x: number) => Math.sign(x) * Math.round(Math.abs(x));
+
 const ASIN = arc(Math.asin);
 const ACOS = arc(Math.acos);
 const FUNCS: Record<string, Func> = {
   sqrt: { f: Math.sqrt, takes: (x) => x >= 0, say: SAY.root },
   abs: plain(Math.abs),
-  round: plain(Math.round),
+  round: plain(round),
   floor: plain(Math.floor),
   ceil: plain(Math.ceil),
   ln: above0(Math.log),
@@ -76,6 +79,8 @@ const FUNCS: Record<string, Func> = {
 const CONSTS: Record<string, number> = { pi: Math.PI, e: Math.E, tau: 2 * Math.PI };
 
 const TRIG = new Set(["sin", "cos", "tan"]);
+/** Jump from one whole number to the next. */
+const STEPS = new Set(["round", "floor", "ceil"]);
 const ARC = new Set(["asin", "acos", "atan", "arcsin", "arccos", "arctan"]);
 /** Read without brackets too: "sqrt 16". Not "round 2" or "floor 3", which are things to look up. */
 const BARE = new Set(["sqrt", "cbrt", "ln", "log", "sin", "cos", "tan"]);
@@ -224,8 +229,11 @@ const TO_ANGLE = /\s+(?:in|to|as)\s+(deg(?:ree)?s?|rad(?:ian)?s?)$/i;
  *  "2+", isn't one yet. A bare number ("42") is not a calculation: the
  *  command bar would show it for every number typed. */
 export function evaluate(src: string): Asked | null {
-  let text = src
-    .trim()
+  let text = src.trim();
+  // Looked at before anything else: a long paste isn't a sum, and the searches
+  // below are slow in one.
+  if (text.length > 300) return null;
+  text = text
     .replace(/^=/, "")
     .replace(/\s*[=?]$/, "")
     .replace(/^(?:what(?:'s| is)|calc(?:ulate)?)\s+/i, "")
@@ -386,11 +394,19 @@ export function evaluate(src: string): Asked | null {
     }
     if (isOp("^")) {
       p++;
-      const to = unary();
+      const to = exponent();
       if (to.deg) give("degrees");
       return raised(base, to.v);
     }
     return { ...base, percent };
+  };
+  /** Leaves a "choose" after it alone: 2^3 choose 2 is 8 choose 2. */
+  const exponent = (): Operand => {
+    if (!isOp("-") && !isOp("+")) return power();
+    const minus = isOp("-");
+    p++;
+    const r = exponent();
+    return minus ? { ...r, v: -r.v } : r;
   };
   const factorial = (x: Val): Val => {
     const n = whole(x);
@@ -421,6 +437,10 @@ export function evaluate(src: string): Asked | null {
     if (Number.isNaN(x.v)) return x;
     if (fn.takes && !fn.takes(x.v)) return no(fn.say!);
     if (name === "tan" && Math.abs(Math.cos(x.v)) <= trigNoise(x)) return no(SAY.tan);
+    // tan(45 deg) is a hair under 1: floor must not make that 0, nor round
+    // take 2.5 for less. Only sums with sin, cos or tan carry such an error.
+    const half = STEPS.has(name) && x.err ? whole({ v: 2 * x.v, err: 2 * x.err }) : null;
+    if (half !== null) return { v: fn.f(half / 2), err: 0 };
     return applied(name, fn.f, { v: x.v, err: x.err });
   };
   /** Were the angles from token `from` to here given as plain numbers? */
@@ -453,6 +473,7 @@ export function evaluate(src: string): Asked | null {
       case "round": {
         const places = whole(b);
         if (places === null || places < 0 || places > 15) return give("places");
+        if (places === 0) return called("round", a);
         // Through the written number, so 1.005 rounds the way it reads.
         const v = Number(`${Math.round(Number(`${Math.abs(a.v)}e${places}`))}e-${places}`);
         // Very big and very small numbers are written with an e already.

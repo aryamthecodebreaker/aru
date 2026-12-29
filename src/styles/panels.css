@@ -1710,6 +1710,11 @@ button.dropzone:hover {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+/* The picked one, with the keyboard on it: both can be seen. */
+.msgp-colors button[aria-pressed="true"]:focus-visible {
+  outline-color: var(--focus);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
 
 /* ------------------------------------------------------------ scratchpad */
 

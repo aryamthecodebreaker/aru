@@ -148,6 +148,13 @@ describe("asked in words", () => {
   it("still ignores plain words", () => expect(calc("what is love")).toBeNull());
 });
 
+it("turns a long paste away at once", () => {
+  const start = performance.now();
+  expect(calc(`a${" ".repeat(100_000)}b`)).toBeNull();
+  // Seconds before, a millisecond or so now.
+  expect(performance.now() - start).toBeLessThan(200);
+});
+
 describe("calculator noise and percentages", () => {
   it("drops only what is noise", () => {
     expect(calc("sin(1000000000000000)")).toBeCloseTo(Math.sin(1e15), 10);
@@ -187,6 +194,13 @@ describe("advanced sums", () => {
     ["cos(60°)", 0.5], ["tan(45 degrees)", 1], ["sin(180 deg)", 0], ["sin((30+60) deg)", 1], ["sin(90 deg - 60 deg)", 0.5], ["cos(2*30 deg)", 0.5], ["sin(1 rad)", Math.sin(1)],
     ["asin(1) in degrees", 90], ["pi/2 to deg", 90], ["180 deg to rad", Math.PI], ["arctan(1) in degrees", 45], ["sinh(0) + cosh(0)", 1],
     ["acos(sqrt(2)*sqrt(2)/2)", 0],
+    // A power is read before "choose", however it is written.
+    ["2^3 choose 2", 28], ["2 cubed choose 2", 28], ["2^3 permute 2", 56], ["2^-3", 0.125], ["-2^2", -4], ["2^3^2", 512], ["2^--3", 8],
+    // Halves below zero, with and without the places said.
+    ["round(-1.5)", -2], ["round(-1.5,0)", -2], ["round(-2.5)", -3], ["round(-2.5,0)", -3], ["round(2.5)", 3], ["round(-1.25,1)", -1.3], ["round(-0.4)", 0],
+    // sin, cos and tan end a hair off a whole number.
+    ["floor(tan(45 deg))", 1], ["floor(2*sin(30 deg))", 1], ["ceil(2*cos(60 deg))", 1], ["round(5*sin(30 deg))", 3], ["round(5*sin(30 deg), 0)", 3],
+    ["floor(tan(45 deg) - 0.000001)", 0], ["ceil(2*cos(60 deg) + 0.000001)", 2], ["floor(sin(1))", 0], ["ceil(sin(1))", 1],
   ])("%s", (q, v) => {
     expect(calc(q), q).not.toBeNull();
     expect(calc(q)! / (v || 1)).toBeCloseTo(v ? 1 : 0, 9);

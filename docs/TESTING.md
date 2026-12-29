@@ -99,7 +99,7 @@ checked, per channel:
 | Channel | Evidence needed | How |
 | --- | --- | --- |
 | Windows installer (.exe) | Hash, clean install, upgrade from the last release, starts at login, uninstall | `install-smoke.yml`, then a real PC |
-| Microsoft Store (MSIX) | Store-managed updates; Aru's own updater stays off | `updater.rs` refuses in a package; check on a real install |
+| Microsoft Store (MSIX) | Aru's own updater stays off; an update while it runs brings it back; coding agents still reach it, and stay quiet once it's removed | `store-package.yml` on a clean machine. The Store's side needs a copy from the Store |
 | macOS Apple silicon | Launches, pill beside the camera notch, permission prompts, update | `mac-qa.yml` for launch; notch placement needs a real Mac |
 | macOS Intel | The universal .dmg has an x86_64 slice and launches | `lipo -archs` on the built app (not automated yet); launch is untested without an Intel Mac |
 

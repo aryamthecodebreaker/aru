@@ -161,17 +161,15 @@ function DrawGrid({ rows, onChange }: { rows: string[]; onChange: (rows: string[
               aria-label={`Row ${y + 1}, light ${x + 1}`}
               aria-pressed={c === "#"}
               onPointerDown={(e) => {
+                if (e.button !== 0) return;
                 e.preventDefault();
                 const to = c === "#" ? "." : "#";
                 setPaint(to);
                 setNow(put(now, y, x, to));
               }}
               onPointerEnter={() => paint != null && setNow(put(now, y, x, paint))}
-              onKeyDown={(e) => {
-                if (e.key !== " " && e.key !== "Enter") return;
-                e.preventDefault();
-                onChange(put(now, y, x, c === "#" ? "." : "#"));
-              }}
+              // Without a pointer: the keyboard, a screen reader, voice control.
+              onClick={(e) => e.detail === 0 && onChange(put(now, y, x, c === "#" ? "." : "#"))}
             />
           )),
         )}

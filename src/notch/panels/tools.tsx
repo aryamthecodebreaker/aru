@@ -18,7 +18,7 @@ import {
   Wand2,
   X,
 } from "../../ui/icons";
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CHARACTERS, FACES, canDraw, useDrawable, useEmoji, type Emoji } from "../../lib/emoji";
 import { searchEmoji } from "../../lib/emoji-search";
 import { api, errText, type Clip, type Converted, type FontInfo } from "../../lib/api";
@@ -545,6 +545,31 @@ export function EmojiPanel() {
   // What the row under the search shows instead of the recent ones: every
   // skin tone to pick from, or every version of one emoji.
   const [row, setRow] = useState<"tones" | Emoji | null>(null);
+  const rowEl = useRef<HTMLDivElement>(null);
+  const toneBtn = useRef<HTMLButtonElement>(null);
+  const opener = useRef<Element | null>(null);
+  const open = (to: "tones" | Emoji) => {
+    opener.current = document.activeElement;
+    setRow(to);
+  };
+  // The row takes the button that has the keyboard along with it, so hand that back.
+  const close = () => {
+    const inside = rowEl.current?.contains(document.activeElement);
+    setRow(null);
+    if (inside) (opener.current instanceof HTMLElement && opener.current !== document.body && opener.current.isConnected ? opener.current : toneBtn.current)?.focus();
+  };
+  useEffect(() => {
+    if (!row) return;
+    // Esc closes the row, and only the row.
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [row]);
   const { copied, copy, error } = useCopyFeedback();
   const searching = q.trim() !== "";
   const wanted = useMemo(() => {
@@ -557,7 +582,8 @@ export function EmojiPanel() {
   };
   const versions = (e: Emoji) => {
     const whole = list?.all.find((x) => x.unicode === e.unicode || x.skins?.includes(e.unicode));
-    if (whole?.skins) setRow(whole);
+    if (whole?.skins) open(whole);
+    return !!whole?.skins;
   };
   return (
     <div className="emo">
@@ -574,22 +600,22 @@ export function EmojiPanel() {
           ))}
         </div>
         <div className="emo-groups emo-tone">
-          <button aria-label="Skin tone" data-tip="Skin tone" aria-expanded={row === "tones"} onClick={() => setRow(row === "tones" ? null : "tones")}>
+          <button ref={toneBtn} aria-label="Skin tone" data-tip="Skin tone" aria-expanded={row === "tones"} onClick={() => (row === "tones" ? close() : open("tones"))}>
             {HANDS[tone] ?? HANDS[0]}
           </button>
         </div>
       </div>
       {row === "tones" ? (
-        <div className="emo-recent" role="group" aria-label="Skin tone">
+        <div ref={rowEl} className="emo-recent" role="group" aria-label="Skin tone">
           <span className="faint">Skin tone</span>
           {HANDS.map((h, i) => (
-            <button key={h} aria-label={HAND_NAMES[i]} title={HAND_NAMES[i]} aria-pressed={i === tone} onClick={() => (void setTone(i), setRow(null))}>
+            <button key={h} aria-label={HAND_NAMES[i]} title={HAND_NAMES[i]} aria-pressed={i === tone} onClick={() => (void setTone(i), close())}>
               {h}
             </button>
           ))}
         </div>
       ) : row ? (
-        <div className="emo-recent all" role="group" aria-label={`Every ${row.label}`}>
+        <div ref={rowEl} className="emo-recent all" role="group" aria-label={`Every ${row.label}`}>
           <span className="faint">Every {row.label}</span>
           {[row.unicode, ...(row.skins ?? [])].filter(canDraw).map((u) => (
             <button key={u} onClick={() => pick(u)} aria-label={`Copy ${u}`} className={copied === u ? "copied" : ""}>
@@ -619,7 +645,12 @@ export function EmojiPanel() {
             key={e.unicode}
             onClick={() => pick(e.unicode)}
             onContextMenu={(ev) => (ev.preventDefault(), versions(e))}
-            title={e.skins ? `${e.label} · right-click for every skin tone` : e.label}
+            onKeyDown={(ev) => {
+              if (ev.key !== "Enter" || !ev.shiftKey) return;
+              ev.preventDefault();
+              if (versions(e)) requestAnimationFrame(() => rowEl.current?.querySelector("button")?.focus());
+            }}
+            title={e.skins ? `${e.label} · right-click or Shift+Enter for every skin tone` : e.label}
             aria-label={`Copy ${e.label}`}
             className={`${e.text ? "text" : ""} ${copied === e.unicode ? "copied" : ""}`}
             style={cells(e)}

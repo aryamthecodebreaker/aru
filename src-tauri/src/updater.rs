@@ -14,7 +14,8 @@
 //! key changed), the notch shows "vX available" and an alert, and a click
 //! opens the release page to download it by hand.
 //!
-//! The Microsoft Store build (MSIX) skips all of this: the Store updates it.
+//! The Microsoft Store build (MSIX) skips all of this: the Store updates it
+//! (store_update.rs).
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -141,6 +142,10 @@ fn enabled() -> bool {
 }
 
 pub fn start(app: &AppHandle) {
+    #[cfg(windows)]
+    if crate::startup::packaged() {
+        return crate::store_update::start(app);
+    }
     if !enabled() {
         return;
     }
@@ -176,12 +181,7 @@ pub fn start(app: &AppHandle) {
         .spawn(move || loop {
             std::thread::sleep(IDLE_TICK);
             let ready = a.state::<Pending>().ready.lock().is_ok_and(|p| p.is_some());
-            // No input for a while isn't "away" if a film or a call is
-            // playing: don't pop an installer over it.
-            // A running timer waits too: it would survive the restart, but a
-            // focus block finishing during an install is easy to miss.
-            let timing = a.state::<crate::AppState>().timers.lock().is_ok_and(|t| t.running());
-            if ready && !timing && installs_quietly() && crate::system::screentime::idle_secs() >= APPLY_WHEN_IDLE_SECS && !crate::system::media::now_playing(false).is_some_and(|m| m.playing) {
+            if ready && installs_quietly() && nobody_there(&a) {
                 log("PC idle; installing the downloaded update");
                 if let Err(e) = install(&a) {
                     log(&format!("update could not be installed: {e}"));
@@ -189,6 +189,16 @@ pub fn start(app: &AppHandle) {
             }
         })
         .expect("spawn update thread");
+}
+
+/// Whether Aru can restart without anyone noticing.
+pub fn nobody_there(app: &AppHandle) -> bool {
+    // A running timer waits: it would survive the restart, but a focus block
+    // finishing during an install is easy to miss.
+    let timing = app.state::<crate::AppState>().timers.lock().is_ok_and(|t| t.running());
+    // No input for a while isn't "away" if a film or a call is playing: don't
+    // pop an installer over it.
+    !timing && crate::system::screentime::idle_secs() >= APPLY_WHEN_IDLE_SECS && !crate::system::media::now_playing(false).is_some_and(|m| m.playing)
 }
 
 /// Whether a downloaded update may install by itself while the computer is
@@ -291,6 +301,11 @@ fn release_page(version: String) -> Manual {
     Manual { url: format!("https://github.com/{REPO}/releases/tag/v{version}"), version }
 }
 
+/// Forgets a downloaded update. True if there was one.
+fn withdraw<T>(ready: &Mutex<Option<T>>) -> bool {
+    ready.lock().is_ok_and(|mut r| r.take().is_some())
+}
+
 /// The signed path.
 async fn signed(app: &AppHandle) -> Signed {
     let updater = match app.updater() {
@@ -302,8 +317,14 @@ async fn signed(app: &AppHandle) -> Signed {
     };
     let update = match updater.check().await {
         Ok(Some(u)) => u,
-        Ok(None) if app.state::<Pending>().ready.lock().is_ok_and(|p| p.is_some()) => return Signed::Ready,
-        Ok(None) => return Signed::Current,
+        Ok(None) => {
+            // Taken back since it was downloaded: it must not install itself.
+            if withdraw(&app.state::<Pending>().ready) {
+                log("the downloaded update was withdrawn; dropping it");
+                let _ = app.emit("update:status", status(app));
+            }
+            return Signed::Current;
+        }
         Err(e) => {
             log(&format!("update check failed: {e}"));
             return Signed::None;
@@ -416,6 +437,14 @@ mod tests {
         assert!(state.begin().is_err());
         drop(first);
         assert!(state.begin().is_ok());
+    }
+
+    #[test]
+    fn a_withdrawn_update_is_forgotten() {
+        let ready = Mutex::new(Some("0.3.12"));
+        assert!(withdraw(&ready));
+        assert!(ready.lock().unwrap().is_none());
+        assert!(!withdraw(&ready));
     }
 
     fn release(version: &str) -> Manual {
