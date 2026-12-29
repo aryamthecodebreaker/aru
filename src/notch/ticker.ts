@@ -39,11 +39,15 @@ export type TickerInput = {
   timers?: Timer[];
 };
 
-function until(ms: number): string {
-  const m = Math.max(1, Math.round(ms / 60_000));
+function until(ms: number, round = Math.round): string {
+  const m = Math.max(1, round(ms / 60_000));
   if (m < 60) return `${m}M`;
   const h = Math.floor(m / 60);
   return m % 60 ? `${h}H ${m % 60}M` : `${h}H`;
+}
+
+export function meetingLeft(end: number, now: number): string {
+  return until(end * 1000 - now, Math.ceil);
 }
 
 /** Each enabled reading that has data, in a fixed order. */
@@ -75,7 +79,7 @@ export function tickerItems(enabled: TickerKey[], d: TickerInput): { key: Ticker
     .sort((a, b) => a.start - b.start)[0];
   if (next) {
     const ms = next.start * 1000 - d.now;
-    add("meeting", ms <= 0 ? `NOW ${next.title}` : `${next.title} IN ${until(ms)}`);
+    add("meeting", ms <= 0 ? `${meetingLeft(next.end, d.now)} LEFT ${next.title}` : `${next.title} IN ${until(ms)}`);
   }
   add("mail", mailTicker(d.mail ?? summarizeUnread(null, d.unread)));
   if (d.weather) add("weather", `${tempC(d.weather.temp_c, d.unit)} ${d.weather.label}`);

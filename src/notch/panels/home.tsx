@@ -11,6 +11,7 @@ import { homeCurrency } from "../../lib/convert";
 import { useAsync, useEvent, useNow, useSettings } from "../../lib/hooks";
 import { GoogleG } from "../../ui/GoogleG";
 import { Led } from "../../ui/Led";
+import { meetingLeft } from "../ticker";
 import { useNotch } from "../data";
 import { mailCopy } from "../../lib/mailsummary";
 import { needsAttention } from "./google";
@@ -84,7 +85,7 @@ export function HomePanel({ go }: PanelProps) {
             <>
               <p className="home-big truncate">{next.title}</p>
               <p className="muted">
-                {next.all_day ? "All day" : ongoing ? `Until ${time(next.end * 1000)}` : `${time(next.start * 1000)} · ${relative(next.start * 1000, now)}`}
+                {next.all_day ? "All day" : ongoing ? `Until ${time(next.end * 1000)} · ${meetingLeft(next.end, now).toLowerCase()} left` : `${time(next.start * 1000)} · ${relative(next.start * 1000, now)}`}
               </p>
             </>
           ) : (

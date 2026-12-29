@@ -103,6 +103,11 @@ Aru has no account, no server and no telemetry. Remote images in email stay bloc
 
 - **Faster mail.** In iCloud, Yahoo and other app password accounts, emails with big attachments open quickly.
 - **Faster Money setup.** The first sync takes minutes, not hours.
+- **Meeting time left.** See how many minutes are left in your meeting on the pill and Home.
+- **Search in Settings.** Type a few words to jump to a setting.
+- **Drag files out of the Shelf.** Drop them back into a folder or another app.
+- **Skip through a song.** Click the song bar to jump to a spot or skip 10 seconds forward or back.
+- **Hide the notch.** Use a shortcut to hide it, or let it hide in full screen on Mac.
 
 [Want to build something yourself?](https://github.com/aryamthecodebreaker/aru/issues?q=is%3Aopen+label%3A%22good+first+issue%22%2C%22help+wanted%22)
 

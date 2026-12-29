@@ -117,7 +117,20 @@ describe("ticker", () => {
   it("never says 0 minutes before a meeting", () => {
     const at = (secs: number) => tickerItems(["meeting"], { ...base, events: [{ ...ev("Standup", 0), start: now / 1000 + secs, end: now / 1000 + 900 }] })[0].text;
     expect(at(20)).toBe("Standup IN 1M");
-    expect(at(0)).toBe("NOW Standup");
+    expect(at(0)).toBe("15M LEFT Standup");
+  });
+
+  it("counts down in whole minutes until the meeting ends", () => {
+    const meeting = { ...ev("Review", 0), end: now / 1000 + 3601 };
+    const after = (seconds: number) => tickerItems(["meeting"], { ...base, now: now + seconds * 1000, events: [meeting] });
+    expect(after(0)[0].text).toBe("1H 1M LEFT Review");
+    expect(after(1)[0].text).toBe("1H LEFT Review");
+    expect(after(3600)[0].text).toBe("1M LEFT Review");
+    expect(after(3601)).toEqual([]);
+  });
+
+  it("keeps all-day events out of the meeting countdown", () => {
+    expect(tickerItems(["meeting"], { ...base, events: [ev("Holiday", 0, true)] })).toEqual([]);
   });
 
   it("says when a full limit frees up", () => {
