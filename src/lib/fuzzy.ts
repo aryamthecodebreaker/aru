@@ -122,6 +122,11 @@ export function askedFor(text: string): string {
 /** "25m", "1h 30m", "90s", "10 min", "1.5h" -> seconds. Null for anything
  *  else, and for zero or more than a day. */
 export function parseDuration(src: string): number | null {
+  const secs = durationSeconds(src);
+  return secs != null && secs > 0 && secs <= 86_400 ? secs : null;
+}
+
+function durationSeconds(src: string): number | null {
   const text = src
     .trim()
     .toLowerCase()
@@ -141,8 +146,7 @@ export function parseDuration(src: string): number | null {
   }
   // Everything but spaces must have been part of a duration.
   if (!found || text.replace(re, "").trim() !== "") return null;
-  const secs = Math.round(total);
-  return secs > 0 && secs <= 86_400 ? secs : null;
+  return Math.round(total);
 }
 
 /** "timer 10m tea", "10m tea", "25m", "set a timer for 5 minutes", "remind me
@@ -173,7 +177,9 @@ export function parseTimer(src: string): { secs: number; label: string } | null 
   // The longest leading run of words that is a duration; the rest is the label.
   const words = text.split(/\s+/);
   for (let n = words.length; n > 0; n--) {
-    const secs = parseDuration(words.slice(0, n).join(" "));
+    const secs = durationSeconds(words.slice(0, n).join(" "));
+    // An out-of-range duration is not a shorter timer with a numeric label.
+    if (secs != null && (secs <= 0 || secs > 86_400)) return null;
     if (secs != null) {
       const rest = words.slice(n).join(" ");
       // "1.5 hours in minutes" asks for a conversion.

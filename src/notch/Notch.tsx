@@ -581,7 +581,10 @@ function Notch() {
         {mode === "open" && command && !cmdPanel && (
           <CommandBar
             onClose={closeCommand}
-            onPanel={setCmdPanel}
+            onPanel={(id) => {
+              setApps(false);
+              setCmdPanel(id);
+            }}
             onPickColor={() => {
               closeCommand(false);
               pickColor();

@@ -515,10 +515,15 @@ function EventEditor({ initial, onClose, onSaved }: { initial: MyEvent; onClose:
     try {
       if (target !== MY_EVENTS) {
         await api.gcalEventCreate(target, { title, start, end, all_day: allDay, link, location, notes, repeat });
-        localStorage.setItem(SAVE_TO_KEY, target);
       } else {
         await api.myEventSave({ ...initial, title, start, end, all_day: allDay, link, location, notes, color: color === MY_COLOR ? "" : color, repeat });
-        if (!editing) localStorage.setItem(SAVE_TO_KEY, MY_EVENTS);
+      }
+      if (!editing) {
+        try {
+          localStorage.setItem(SAVE_TO_KEY, target);
+        } catch {
+          // The event was saved even if we can't remember the calendar.
+        }
       }
       onSaved(target);
       onClose();

@@ -344,8 +344,11 @@ export function placeLabel(p: Place): string {
 /** One line per clock, for pasting into a chat: "4:35 PM India = 6:05 AM New York, ...". */
 export function shareText(from: Place, places: Place[], at: number): string {
   const lines = [`${timeIn(from.zone, at)} ${placeLabel(from)} (${dateIn(from.zone, at)})`];
+  const seen = new Set([`${from.zone}/${from.city}`]);
   for (const p of places) {
-    if (p.zone === from.zone && p.city === from.city) continue;
+    const key = `${p.zone}/${p.city}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     const dw = dayWord(at, from.zone, p.zone);
     lines.push(`${timeIn(p.zone, at)} ${placeLabel(p)}${dw === "Today" ? "" : ` (${dw.toLowerCase()})`}`);
   }

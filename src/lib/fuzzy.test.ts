@@ -101,3 +101,8 @@ describe("fuzzyWords", () => {
     expect(fuzzyWords("mic volume", mic)).toBeNull();
   });
 });
+
+it("does not shorten a timer past the one-day limit", () => {
+  expect(parseTimer("timer 23h 90m")).toBeNull();
+  expect(parseTimer("timer 23h 60m")).toEqual({ secs: 86400, label: "" });
+});

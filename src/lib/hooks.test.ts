@@ -59,3 +59,26 @@ it("goes back to the stored value when a change can't be saved", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("returns to the saved setting after two quick changes both fail", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(api.settingsSet).mockRejectedValueOnce("busy").mockRejectedValueOnce("busy");
+  let change: ReturnType<typeof useSettings>["set"];
+  const Volume = () => {
+    const { s, set } = useSettings();
+    change = set;
+    return s.volume ?? "default";
+  };
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(Volume)));
+    await act(async () => {
+      await Promise.allSettled([change("volume", "0.4"), change("volume", "0.5")]);
+    });
+    expect(host.textContent).toBe("default");
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

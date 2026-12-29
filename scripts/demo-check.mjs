@@ -342,6 +342,42 @@ await scenario("Y02-day-ticket", "w=notch", async (page) => {
   const later = await page.locator(".tkt canvas").getAttribute("aria-label");
   if (!/At the screen: 7h/.test(later)) return `left open, the ticket still says "${later}"`;
 });
+await scenario("ticket-next-day", "w=notch", async (page) => {
+  await openBoard(page, "Day ticket");
+  await page.getByRole("button", { name: "Save picture" }).click();
+  await page.getByText("Saved in Pictures").waitFor();
+  await page.clock.fastForward(24 * 60 * 60_000);
+  await page.waitForTimeout(200);
+  return (await page.getByText("Saved in Pictures").count()) ? "yesterday's save is shown on today's ticket" : "";
+});
+
+await scenario("note-keep-pin", "w=notch", async (page) => {
+  await openBoard(page, "Notes");
+  const note = page.locator(".note", { hasText: "Launch Friday" });
+  await note.locator(".note-body").click();
+  await note.getByLabel("Unpin note").click();
+  await note.getByLabel("Pin note", { exact: true }).waitFor();
+  await page.getByLabel("Edit note").fill("Launch Friday edited");
+  await page.locator(".notesp-new .primary").click();
+  await page.getByText("Launch Friday edited", { exact: true }).waitFor();
+  return (await note.getByLabel("Unpin note").count()) ? "saving the edit pinned the note again" : "";
+});
+
+await scenario("command-return", "w=notch", async (page) => {
+  await page.evaluate(() => window.__aruEmit("notch:command", true));
+  const box = page.getByLabel("Command bar", { exact: true });
+  for (const panel of ["Timers", "Notes"]) {
+    await box.fill(panel);
+    await page.locator(".cmd-row").filter({ hasText: panel }).first().click();
+    await page.locator(".board-title h1").waitFor();
+    if (panel === "Timers") {
+      await page.locator("button.apps-btn").click();
+      await page.getByLabel("Back to search").click();
+    }
+  }
+  return (await page.locator(".board-title h1").innerText()) === "Notes" ? "" : "search opened the panel list instead of Notes";
+});
+
 await scenario("Y02-day-ticket-empty", "w=notch&fresh", async (page) => {
   await page.evaluate(() => window.__aruEmit("notch:hover", true));
   await page.locator("button.apps-btn").click();
@@ -2208,6 +2244,22 @@ await scenario("E03-export-events", "", async (page) => {
 });
 
 // E05 (issue #741): the calendar's windows take the keyboard, keep it and give it back.
+await scenario("calendar-full-storage", "", async (page) => {
+  await section(page, "Calendar");
+  await page.getByRole("button", { name: "New event" }).click();
+  await page.getByLabel("Title", { exact: true }).fill("Practice");
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "aru.eventSaveTo") throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+  });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("dialog").waitFor({ state: "detached", timeout: 3000 });
+  return "";
+});
+
 await scenario("E05-calendar-keyboard", "", async (page) => {
   await section(page, "Calendar");
   const inside = () => page.evaluate(() => !!document.activeElement?.closest("[role=dialog]"));

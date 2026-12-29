@@ -86,3 +86,9 @@ describe("links between notes", () => {
     expect(findNote(files, "../../Plan", "Today.md")).toBe("Work/Old/Plan.md");
   });
 });
+
+it("ticks the task after a quoted code sample", () => {
+  const text = "> ~~~\n> - [ ] example\n> ~~~\n\n- [ ] real";
+  expect(renderNote(text).match(/type="checkbox"/g)).toHaveLength(1);
+  expect(toggleTask(text, 0)).toBe(text.replace("[ ] real", "[x] real"));
+});

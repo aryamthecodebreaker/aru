@@ -123,6 +123,8 @@ function heard(key: string, value: string) {
   const i = mine.indexOf(value);
   if (i >= 0) mine.splice(i, 1);
 }
+// A quick series of changes shares one rollback value: the last successful save.
+const writes = new Map<string, { saved: string | undefined; tail: Promise<void> }>();
 let listening = false;
 let loadFailures = 0;
 let retryTimer: number | undefined;
@@ -181,18 +183,25 @@ export function useSettings() {
     () => settings,
   );
   const set = useCallback(async (key: string, value: string) => {
-    const before = settings[key];
+    const batch = writes.get(key) ?? { saved: settings[key], tail: Promise.resolve() };
     applySetting(key, value);
     sent.set(key, [...(sent.get(key) ?? []), value]);
+    const write = batch.tail.then(() => api.settingsSet(key, value));
+    batch.tail = write.catch(() => {});
+    writes.set(key, batch);
+    const tail = batch.tail;
     try {
-      await api.settingsSet(key, value);
+      await write;
+      batch.saved = value;
       // The news follows at once. Should it ever get lost, stop waiting for it.
       window.setTimeout(() => heard(key, value), 5000);
     } catch (e) {
       // Not saved: show what's really stored, unless it was changed again since.
       heard(key, value);
-      if (settings[key] === value) applySetting(key, before);
+      if (batch.tail === tail && settings[key] === value) applySetting(key, batch.saved);
       throw e;
+    } finally {
+      if (batch.tail === tail) writes.delete(key);
     }
   }, []);
   return { s: snap, set };

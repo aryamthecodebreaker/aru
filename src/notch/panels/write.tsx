@@ -152,6 +152,18 @@ export function NotesPanel() {
   const run = (p: Promise<unknown>) => p.then(notes.reload).catch((e) => setErr(errText(e)));
   const { copied, copy, error: copyError } = useCopyFeedback();
   const { undo, offerUndo, clearUndo } = useUndo();
+  const pin = async (n: Note) => {
+    setSaving(true);
+    try {
+      await api.noteSave(n.id, n.body, !n.pinned);
+      if (editing?.id === n.id) setEditing({ ...n, pinned: !n.pinned });
+      await notes.reload();
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
   const remove = async (n: Note) => {
     try {
       await api.noteDelete(n.id);
@@ -226,7 +238,7 @@ export function NotesPanel() {
               <span className="faint">{relative(n.updated * 1000, now)}</span>
             </button>
             <div className="note-actions">
-              <button className="icon-btn" disabled={saving} aria-label={n.pinned ? "Unpin note" : "Pin note"} onClick={() => void run(api.noteSave(n.id, n.body, !n.pinned))}>
+              <button className="icon-btn" disabled={saving} aria-label={n.pinned ? "Unpin note" : "Pin note"} onClick={() => void pin(n)}>
                 {n.pinned ? <PinOff /> : <Pin />}
               </button>
               <button className="icon-btn" aria-label="Copy note" onClick={() => void copy(n.body)}>

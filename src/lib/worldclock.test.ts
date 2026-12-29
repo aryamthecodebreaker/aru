@@ -94,3 +94,8 @@ describe("the far sides of the date line", () => {
     expect(shareText(us("America/Los_Angeles", "Los Angeles"), [us("America/New_York", "New York")], at).split("\n")[0]).toContain("United States · Los Angeles");
   });
 });
+
+it("copies the home clock once when it is also saved", () => {
+  const [from, home] = TOP_PLACES;
+  expect(shareText(from, [home, home, from], T).split("\n")).toHaveLength(2);
+});

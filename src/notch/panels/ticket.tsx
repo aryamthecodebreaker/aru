@@ -11,6 +11,10 @@ import { bodyOf, DOT_KEY, dotLook } from "../dotlook";
 /** Today as a train ticket: a picture to save and share. */
 export function TicketPanel() {
   const now = useNow(60_000);
+  return <Ticket key={isoDay(now)} now={now} />;
+}
+
+function Ticket({ now }: { now: number }) {
   const { s } = useSettings();
   const pet = s[DOT_KEY];
   const today = isoDay(now);

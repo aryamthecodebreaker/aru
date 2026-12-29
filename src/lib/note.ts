@@ -93,7 +93,7 @@ export function toggleTask(text: string, n: number): string {
   let seen = -1;
   const lines = text.slice(front.length).split("\n");
   for (const [i, line] of lines.entries()) {
-    const f = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    const f = /^\s*(?:>\s*)*(`{3,}|~{3,})/.exec(line)?.[1];
     if (f && (!fence || (f[0] === fence[0] && f.length >= fence.length))) fence = fence ? "" : f;
     if (f || fence) continue;
     const box = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s)/.exec(line);
