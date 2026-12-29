@@ -105,3 +105,14 @@ it("shows web pictures on request and keeps data pictures and links", () => {
   const shown = renderNote(note, true, true);
   for (const name of ["a", "b", "c", "d"]) expect(shown).toContain("example.com/" + name);
 });
+
+it("hides a web picture behind a control character in a list of sizes", () => {
+  expect(renderNote('<img srcset="local 1x, \u0001https://example.com/e 2x">')).not.toContain("example.com");
+});
+
+it("ticks the right task around code samples in and out of quotes", () => {
+  for (const text of ["> ```\n> [ ] code\n\n- [ ] real", "```\n> ```\n- [ ] code\n```\n\n- [ ] real"]) {
+    expect(renderNote(text).match(/type="checkbox"/g)).toHaveLength(1);
+    expect(toggleTask(text, 0)).toBe(text.replace("[ ] real", "[x] real"));
+  }
+});

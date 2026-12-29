@@ -54,7 +54,7 @@ export function notePreview(text: string, tasks: boolean, showImages: boolean) {
       for (const attr of ["src", "srcset", "poster", "background"]) {
         const value = el.getAttribute(attr)?.replace(/[\t\n\r]/g, "").replace(/^[\x00-\x20]+/, "");
         if (!value) continue;
-        const web = attr === "srcset" ? /(?:^|,)\s*(?:https?:|[\\/]{2})/i : /^\s*(?:https?:|[\\/]{2})/i;
+        const web = attr === "srcset" ? /(?:^|,)[\s\x00-\x20]*(?:https?:|[\\/]{2})/i : /^\s*(?:https?:|[\\/]{2})/i;
         if (!web.test(value)) continue;
         el.removeAttribute(attr);
         if (el.matches("img, picture source, input[type=image]") || attr === "background" || attr === "poster") hidden = true;
@@ -115,11 +115,17 @@ export const isPathLink = (href: string) => !href.startsWith(NOTE_HREF);
 export function toggleTask(text: string, n: number): string {
   const front = FRONT_MATTER.exec(text)?.[0] ?? "";
   let fence = "";
+  let quoted = 0;
   let seen = -1;
   const lines = text.slice(front.length).split("\n");
   for (const [i, line] of lines.entries()) {
+    const depth = /^\s*(?:>\s*)*/.exec(line)![0].split(">").length - 1;
+    // A code sample ends with its quote, and a deeper "> ```" is part of the sample.
+    if (depth < quoted) fence = "";
+    if (!fence) quoted = 0;
     const f = /^\s*(?:>\s*)*(`{3,}|~{3,})/.exec(line)?.[1];
-    if (f && (!fence || (f[0] === fence[0] && f.length >= fence.length))) fence = fence ? "" : f;
+    if (f && !fence) [fence, quoted] = [f, depth];
+    else if (f && depth === quoted && f[0] === fence[0] && f.length >= fence.length) fence = "";
     if (f || fence) continue;
     const box = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s)/.exec(line);
     if (!box || ++seen !== n) continue;
