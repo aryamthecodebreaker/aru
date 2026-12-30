@@ -2007,7 +2007,9 @@ await scenario("S02-settings-search-enter", "", async (page) => {
 
 await scenario("vault-images-stay", "fixture=vault-elsewhere", async (page) => {
   await page.locator("nav.rail .rail-btn", { hasText: "Vault" }).first().click();
-  await page.evaluate(() => void (window.__aruDisk = "![x](http://localhost:1420/aru.svg)"));
+  // Written with http:, asked for over https: nothing answers any other address.
+  await page.route("https://pictures.example/a.svg", (route) => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>' }));
+  await page.evaluate(() => void (window.__aruDisk = "![x](http://pictures.example/a.svg)"));
   await page.locator(".tree-row", { hasText: "Projects" }).click();
   await page.locator(".tree-row", { hasText: "Launch plan" }).click();
   const show = page.getByRole("button", { name: "Show images" });
