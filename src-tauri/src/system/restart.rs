@@ -877,6 +877,22 @@ mod tests {
     #[test]
     #[ignore = "opens an app on the desktop"]
     fn restarts_a_real_mac_app() {
+        if let Ok(key) = std::env::var("ARU_TEST_RESTART") {
+            let stages = std::cell::RefCell::new(vec![]);
+            let say: Say = &|f| {
+                let mut r = Restart { id: 1, key: String::new(), name: String::new(), stage: Stage::Closing, why: String::new() };
+                f(&mut r);
+                stages.borrow_mut().push(r.stage);
+            };
+            let answer = match std::env::var("ARU_TEST_ANSWER").as_deref() {
+                Ok("yes") => Some(Answer::Yes),
+                Ok("stop") => Some(Answer::Stop),
+                _ => None,
+            };
+            let end = restart(&key, say, &|| answer.filter(|_| stages.borrow().contains(&Stage::Asking)));
+            println!("\nRESTART {end:?} {:?}", stages.borrow());
+            return;
+        }
         const APP: &str = r#"import AppKit
 let dirty = Bundle.main.bundlePath + "/../dirty"
 class D: NSObject, NSApplicationDelegate {
@@ -892,48 +908,32 @@ w.title = "Pad"; w.makeKeyAndOrderFront(nil); app.run()"#;
         std::fs::write(inside.join("../Info.plist"), r#"<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Pad</string><key>CFBundleIdentifier</key><string>dev.aru.test.restart</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>"#).unwrap();
         assert!(std::process::Command::new("swiftc").arg(dir.join("main.swift")).arg("-o").arg(inside.join("Pad")).status().unwrap().success());
         let key = dir.join("Pad.app").to_string_lossy().into_owned();
-        // macOS only updates its list of apps on a main thread that takes
-        // messages, as Aru's does: so this runs on it, and takes them here.
-        #[link(name = "CoreFoundation", kind = "framework")]
-        extern "C" {
-            static kCFRunLoopDefaultMode: *const std::ffi::c_void;
-            fn CFRunLoopRunInMode(mode: *const std::ffi::c_void, secs: f64, once: u8) -> i32;
-        }
-        let news = || {
-            unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, 0) };
+        // Aru's main thread hears which apps come and go; a test has none that
+        // does. So each restart here is a process of its own, which has just looked.
+        let restarts = |answer: &str| {
+            let me = std::env::current_exe().unwrap();
+            let out = std::process::Command::new(me).args(["restarts_a_real_mac_app", "--ignored", "--nocapture"]).env("ARU_TEST_RESTART", &key).env("ARU_TEST_ANSWER", answer).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).lines().find_map(|l| l.split_once("RESTART ").map(|(_, l)| l.to_string())).unwrap_or_else(|| panic!("{out:?}"))
         };
         let pid = || {
-            news();
-            crate::system::macos::regular_app_pids().into_iter().find(|p| proc_of(&look(), *p).is_some_and(|p| p.exe.is_some_and(|e| e.starts_with(&key))))
+            let out = std::process::Command::new("pgrep").arg("-f").arg(format!("{key}/Contents/MacOS/Pad")).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
         };
-        let new = |old: Option<u32>| (0..100).any(|_| {
-            std::thread::sleep(Duration::from_millis(200));
-            pid().is_some() && pid() != old
-        });
-        assert!(std::process::Command::new("open").arg(&key).status().unwrap().success() && new(None));
-        std::thread::sleep(Duration::from_secs(2));
-        let stages = std::cell::RefCell::new(vec![]);
-        let say: Say = &|f| {
-            let mut r = Restart { id: 1, key: String::new(), name: String::new(), stage: Stage::Closing, why: String::new() };
-            f(&mut r);
-            stages.borrow_mut().push(r.stage);
-        };
-        let old = pid();
-        assert_eq!(restart(&key, say, &|| None), Ok(Some("Restarted Pad.".into())));
-        assert!(new(old) && !stages.borrow().contains(&Stage::Asking), "nothing to ask: {stages:?}");
-        std::thread::sleep(Duration::from_secs(2));
+        let pause = || std::thread::sleep(Duration::from_secs(3));
+        assert!(std::process::Command::new("open").arg(&key).status().unwrap().success());
+        pause();
+        let first = pid();
+        assert_eq!(restarts("none"), r#"Ok(Some("Restarted Pad.")) [Closing, Starting]"#);
+        pause();
+        let second = pid();
+        assert!(!first.is_empty() && !second.is_empty() && first != second, "{first} -> {second}");
         // Work to lose: it asks, and no is no.
         std::fs::write(dir.join("dirty"), "").unwrap();
-        let old = pid();
-        let asked = || {
-            news();
-            stages.borrow().contains(&Stage::Asking)
-        };
-        assert_eq!(restart(&key, say, &|| asked().then_some(Answer::Stop)), Ok(None));
-        assert_eq!(pid(), old);
-        stages.borrow_mut().clear();
-        assert_eq!(restart(&key, say, &|| asked().then_some(Answer::Yes)), Ok(Some("Restarted Pad.".into())));
-        assert!(new(old));
+        assert_eq!(restarts("stop"), "Ok(None) [Closing, Asking]");
+        assert_eq!(pid(), second);
+        assert_eq!(restarts("yes"), r#"Ok(Some("Restarted Pad.")) [Closing, Asking, Starting]"#);
+        pause();
+        assert!(!pid().is_empty() && pid() != second);
         let _ = std::process::Command::new("pkill").arg("-f").arg(&key).status();
         std::fs::remove_dir_all(&dir).unwrap();
     }
