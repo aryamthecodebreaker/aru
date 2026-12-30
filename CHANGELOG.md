@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Tick boxes work in every note.** An indented code sample or a hidden comment with a task in it stopped all the tick boxes in that note. Thanks to @lowlevelbtw.
+- `5pm london time` and `ist to pst time` in the command bar get an answer, like they do without "time". Thanks to @AnirudhC745.
+
 ## [0.3.48](docs/releases/v0.3.48.md)
 
 - **Search your mail in any language.** With an app password, search dropped every letter outside plain English, so a word in Hindi or Chinese listed all your mail. Now it finds the word. A mail server that can't do this says so.
