@@ -48,7 +48,6 @@ jobs:
           PRODUCT: ${{ inputs.product }}
           NAME: ${{ inputs.name }}
         run: |
-          ./scripts/verify/store.ps1 -Product 9NBLGGH5R558 -Name Microsoft.Todos -InstallOnly  # TRY
           if ($env:PRODUCT) { ./scripts/verify/store.ps1 -Product $env:PRODUCT -InstallOnly -Name $env:NAME } else { ./scripts/verify/store.ps1 }
       - name: Print the pictures
         if: always()
