@@ -2043,6 +2043,32 @@ await scenario("hide-shortcut", "", async (page) => {
   return (await page.getByRole("button", { name: /^Alerts \(/ }).count()) ? "the alerts stay after clearing" : "";
 });
 
+// Something wrong? Tell us: opens the browser with the words in, sends nothing
+// itself, and closing the box by accident keeps what was typed.
+await scenario("S03-tell-us", "", async (page) => {
+  await section(page, "Settings");
+  await page.evaluate(() => {
+    const t = window.__TAURI_INTERNALS__;
+    const real = t.invoke;
+    window.__opened = [];
+    t.invoke = (cmd, args) => (cmd.startsWith("plugin:opener|") ? (window.__opened.push(args.url), Promise.resolve()) : real(cmd, args));
+  });
+  const words = "The notch froze & 50% was gone";
+  const box = page.getByRole("dialog", { name: "Something wrong? Tell us" });
+  await page.getByRole("button", { name: "Tell us", exact: true }).click();
+  if (!(await box.getByRole("button", { name: /GitHub/ }).isDisabled())) return "an empty message can be sent";
+  await page.keyboard.type(words);
+  await page.keyboard.press("Escape");
+  if (await box.count()) return "Escape doesn't close it";
+  await page.getByRole("button", { name: "Tell us", exact: true }).click();
+  if ((await box.getByRole("textbox").inputValue()) !== words) return "closing it lost what was typed";
+  if ((await page.evaluate(() => window.__opened.length)) !== 0) return "something opened before it was asked to";
+  await box.getByRole("button", { name: /GitHub/ }).click();
+  await box.getByRole("status").getByText("filled in").waitFor({ timeout: 2000 });
+  const url = new URL(await page.evaluate(() => window.__opened[0]));
+  return url.searchParams.get("what") === words && url.searchParams.get("version") ? "" : `opened ${url}`;
+});
+
 // Enter in the search only jumps: it must not press what it lands on.
 await scenario("S02-settings-search-enter", "", async (page) => {
   await section(page, "Settings");

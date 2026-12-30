@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errText, type Account, type Unread } from "../lib/api";
 import { AddAccount, CalendarLink } from "./AddAccount";
 import { GoogleKeyGuide } from "./GoogleSignIn";
+import { Feedback } from "./Feedback";
 import { tourOpen } from "./tourstate";
 import { GoogleG } from "../ui/GoogleG";
 import { setupOpen } from "./EmailSetup";
@@ -93,6 +94,7 @@ export function SettingsView() {
   const kilo = useLinkApprove("kilo");
   const [city, setCity] = useState(false);
   const [resizing, setResizing] = useState(false);
+  const [telling, setTelling] = useState(false);
   const [tested, setTested] = useState(false);
   const [startErr, setStartErr] = useState<string | null>(null);
   let place = "";
@@ -120,6 +122,7 @@ export function SettingsView() {
           <SizeControl />
         </section>
       )}
+      {telling && <Feedback onClose={() => setTelling(false)} />}
       <div className="settings-main">
       <SettingsNav page={page}>
         {SECTIONS.map((x) => (
@@ -348,10 +351,12 @@ export function SettingsView() {
             {startErr && <span className="err">{startErr}</span>}
             {autostart.data == null ? <Spinner /> : <Switch on={autostart.data} onChange={(v) => void api.autostartSet(v).then(() => (setStartErr(null), autostart.set(v)), (e) => setStartErr(errText(e)))} label={IS_MAC || IS_LINUX ? "Open at login" : "Start with Windows"} />}
           </Row>
-          <Row label="Aru on GitHub" hint="Free and open source. A star helps other people find it.">
-            <button className="btn ghost" onClick={() => void openUrl(`${REPO_URL}/issues`)}>
-              Report a problem
+          <Row label="Something wrong? Tell us" hint="A bug, or something you wish Aru did. You see it all before it’s sent.">
+            <button className="btn" onClick={() => setTelling(true)}>
+              Tell us
             </button>
+          </Row>
+          <Row label="Aru on GitHub" hint="Free and open source. A star helps other people find it.">
             <button className="btn" onClick={() => void openUrl(REPO_URL)}>
               Star Aru
             </button>
