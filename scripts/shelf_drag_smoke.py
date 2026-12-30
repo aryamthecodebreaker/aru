@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -205,7 +206,8 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.wfile.write(PAGE.encode())
 
     def do_POST(self):
-        got.append(unquote(self.rfile.read(int(self.headers["Content-Length"])).decode()))
+        said = unquote(self.rfile.read(int(self.headers["Content-Length"])).decode())
+        got.append(unicodedata.normalize("NFC", said))  # a Mac spells é in two parts
         self.send_response(204)
         self.end_headers()
 
