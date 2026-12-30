@@ -133,6 +133,19 @@ describe("time zones", () => {
     expect(zoneAnswer("9am ist in pst", NOW)?.title).toMatch(/7:30\sPM PST \(day before\)/);
     expect(zoneAnswer("11pm nyc to ist", NOW)?.title).toMatch(/9:30\sAM IST \(next day\)/);
   });
+  it("answers time-zone questions ending in time", () => {
+    expect(zoneAnswer("5pm london time", NOW)).not.toBeNull();
+    expect(zoneAnswer("5pm london time", NOW)).toEqual(zoneAnswer("5pm london", NOW));
+    expect(zoneAnswer("17:30 new york time", NOW)).not.toBeNull();
+    expect(zoneAnswer("17:30 new york time", NOW)).toEqual(zoneAnswer("17:30 new york", NOW));
+    expect(zoneAnswer("ist to pst time", NOW)).not.toBeNull();
+    expect(zoneAnswer("ist to pst time", NOW)).toEqual(zoneAnswer("ist to pst", NOW));
+    expect(zoneAnswer("india to usa time", NOW)).not.toBeNull();
+    expect(zoneAnswer("india to usa time", NOW)).toEqual(zoneAnswer("india to usa", NOW));
+    expect(zoneAnswer("5pm london to ist time", NOW)).toEqual(zoneAnswer("5pm london to ist", NOW));
+    expect(zoneAnswer("5pm london time to ist", NOW)).toEqual(zoneAnswer("5pm london to ist", NOW));
+    expect(zoneAnswer("5pm london time to ist time", NOW)).toEqual(zoneAnswer("5pm london to ist", NOW));
+  });
   it("title-cases a place after punctuation but not after a diacritic", () => {
     expect(zoneAnswer("time in türkiye", NOW)?.sub).toMatch(/In Türkiye,/);
   });
