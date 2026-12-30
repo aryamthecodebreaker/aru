@@ -48,6 +48,8 @@ jobs:
       - run: npm install -g @anthropic-ai/claude-code
       - name: Walk through
         run: node scripts/song-win.mjs src-tauri/target/debug/aru.exe
+      - if: always()
+        run: node scripts/hide-win.mjs src-tauri/target/debug/aru.exe
       - uses: actions/upload-artifact@v7
         if: always()
         with:
