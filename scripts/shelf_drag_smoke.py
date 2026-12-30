@@ -252,7 +252,8 @@ stop(start())
 settings(notch__panel="shelf", notch__x="0.5", tour__done="1", shelf__items=json.dumps([{"kind": "file", "value": str(p), "at": 1} for p in (FILE, GONE)]))
 aru = start()
 cx, z = notch()
-ROW, GONE_ROW = (cx - 200 * z, 150 * z), (cx - 200 * z, 192 * z)  # Notch.tsx: the Shelf's first two rows
+# Notch.tsx: the first two rows. In the middle of the screen the board has no strip above its header.
+ROW, GONE_ROW = (cx - 200 * z, 118 * z), (cx - 200 * z, 160 * z)
 LOW = int(500 * z)
 print(f"screen {W}x{H}, notch at {cx}, size {z:.2f}, lab {LAB}", flush=True)
 
@@ -264,6 +265,7 @@ def drag(row, to, name, hold=0.6):
     glide(cx, 12)
     time.sleep(1.8)
     glide(*row)
+    shot(f"{name}-open")
     time.sleep(0.3)
     button(True)
     glide(row[0] + 40, row[1] + 12, True)
