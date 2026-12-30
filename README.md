@@ -92,13 +92,12 @@ Aru has no account, no server and no telemetry. Remote images in email stay bloc
 
 **The plan can change.** This is a plan, not a promise. Features can move to another version, change or be dropped, and there are no dates.
 
-### 0.3.47 · Out now
+### 0.3.48 · Out now
 
-- **Search in Settings.** Type a few words to jump to a setting.
-- **Drag files out of the Shelf.** Drop them back into a folder or another app.
-- **Skip through a song.** Click the song bar to jump to a spot or skip 10 seconds forward or back.
-- **Hide the notch.** Use a shortcut of your choice to hide it and bring it back.
-- **Meeting time left.** See how many minutes are left in your meeting on the pill and Home.
+- **Mail search in every language.** Words in Hindi, Chinese or with accents are found with an app password too.
+- **Steadier calendars.** One broken event can't stop the rest, and events that last several days stay under Today.
+- **Safer files.** A full disk can't empty your terminal's settings file.
+- **Coding agents get through.** Other programs can't block their requests.
 
 ### Later · No version yet
 
