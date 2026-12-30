@@ -12,6 +12,28 @@ $out = "store-check"
 New-Item -ItemType Directory -Force $out | Out-Null
 function Shot($n) { python scripts/desktop_win.py shot "$out/$n.jpg" }
 
+# On some computers the installer opens the Store app on Aru's page instead,
+# and the visitor presses Get there.
+function Press-Get {
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  python scripts/desktop_win.py key esc
+  $A = [System.Windows.Automation.AutomationElement]
+  $any = [System.Windows.Automation.Condition]::TrueCondition
+  $store = $A::RootElement.FindAll("Children", $any) | Where-Object { $_.Current.Name -eq "Microsoft Store" } | Select-Object -First 1
+  if (-not $store) { "The Store app didn't open"; Shot "no-store"; return }
+  foreach ($n in 1..20) {
+    $get = $store.FindAll("Descendants", $any) | Where-Object { $_.Current.Name -match "^(Get|Install)\b" -and $_.Current.ControlType.ProgrammaticName -eq "ControlType.Button" } | Select-Object -First 1
+    if ($get) { break }
+    Start-Sleep 1
+  }
+  Shot "store-page"
+  if (-not $get) { "No Get button on the Store's page"; return }
+  "The Store app opened on Aru's page. Pressing '$($get.Current.Name)'"
+  $get.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Start-Sleep 4
+  Shot "after-get"
+}
+
 # A new machine's own welcome screen covers everything else.
 Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker -ErrorAction SilentlyContinue | Stop-Process -Force
 
@@ -36,23 +58,17 @@ $pkg = $null
 foreach ($i in 1..60) {
   Start-Sleep 2
   if ($i -in 1, 3, 6, 12, 25, 55) { Shot "install-$i" }
-  if ($p.HasExited -and -not $gone) { $gone = $i; "The installer closed after $($i * 2) s, exit code $($p.ExitCode)"; Shot "closed" }
+  if ($p.HasExited -and -not $gone) {
+    $gone = $true
+    "The installer closed after $($i * 2) s, exit code $($p.ExitCode)"
+    Start-Sleep 8
+    if (-not (Get-AppxPackage $Name)) { Press-Get }
+  }
   $pkg = Get-AppxPackage $Name
   if ($pkg) { break }
 }
 Shot "installed"
-if (-not $pkg) { 
-  "installer still running: $(-not $p.HasExited)"
-  "== Why not: what the Store says to winget"
-  $m = Invoke-WebRequest "https://storeedgefd.dsx.mp.microsoft.com/v9.0/packageManifests/$Product" -SkipHttpErrorCheck
-  "$($m.StatusCode) $($m.Content)"
-  winget install --id $Product --source msstore --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Host
-  "winget: $LASTEXITCODE"
-  Shot "winget"
-  Get-AppxPackage $Name | Out-Host
-  Get-WinEvent -LogName Microsoft-Windows-AppXDeploymentServer/Operational -MaxEvents 40 -ErrorAction SilentlyContinue | Where-Object Message -match "Aru" | Select-Object -First 8 | Format-List TimeCreated, Message | Out-Host
-  throw "nothing was installed in 2 minutes"
-}
+if (-not $pkg) { throw "nothing was installed in 2 minutes" }
 "Installed $($pkg.PackageFullName) in $([int]((Get-Date) - $began).TotalSeconds) s, signed as $($pkg.SignatureKind)"
 if ($InstallOnly) { exit 0 }
 

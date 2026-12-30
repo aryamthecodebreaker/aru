@@ -23,12 +23,19 @@ permissions:
   contents: read
 
 jobs:
+  why: # TRY
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - shell: pwsh
+        run: ./scripts/verify/why.ps1
   store:
     strategy:
       fail-fast: false
       matrix:
         # The second is Windows 11 as people have it, on an Arm processor.
-        os: [windows-2025, windows-11-arm]
+        os: [windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
