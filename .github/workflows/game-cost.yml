@@ -1,0 +1,28 @@
+name: Game cost (temporary)
+on:
+  push:
+    branches: [claude/project-thread-7zvrbp]
+permissions:
+  contents: read
+jobs:
+  cost:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - name: Latest release
+        shell: powershell
+        run: |
+          powershell -c "irm https://tryaru.app/install.ps1|iex"
+          Start-Sleep 8
+          $exe = (Get-Process -Name Aru | Select-Object -First 1).Path
+          python -u scripts/game_cost.py "$exe" "release"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: game-cost
+          path: game-cost
