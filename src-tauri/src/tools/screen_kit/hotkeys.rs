@@ -183,6 +183,16 @@ pub fn active(k: Key) -> bool {
     ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).contains(&k)
 }
 
+/// Nothing shows until the next click, and the switch stays on over restarts.
+/// Pressed by accident, it looked like rings coming from nowhere.
+fn rings_said(on: bool) -> (&'static str, &'static str) {
+    if on {
+        ("Click rings are on", "The same shortcut turns them off")
+    } else {
+        ("Click rings are off", "The same shortcut turns them on")
+    }
+}
+
 /// Run a tool from its shortcut, off the shortcut thread.
 pub fn fire(k: Key) {
     std::thread::spawn(move || {
@@ -191,7 +201,12 @@ pub fn fire(k: Key) {
                 Key::Ruler => super::ruler().map(|_| ()),
                 Key::Zoom => super::zoom().map(|_| ()),
                 Key::Jump => super::jump().map(|_| ()),
-                Key::Rings => super::toggle_rings().map(|_| ()),
+                Key::Rings => super::toggle_rings().map(|on| {
+                    if let Some(app) = super::app() {
+                        let (title, body) = rings_said(on);
+                        crate::notch::alert_about(app, "tool", title, body, "click-rings".into());
+                    }
+                }),
                 Key::Cross => super::toggle_cross().map(|_| ()),
                 Key::Crop => super::crop().map(|_| ()),
                 Key::Hide => {

@@ -4,6 +4,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Click rings say when they're on.** Pressing their shortcut now shows a short message on the notch. Pressed by accident, it left a ring at every click with nothing to say why.
+
 ## [0.3.47](docs/releases/v0.3.47.md)
 
 - **Search in Settings.** Type a few words at the top of Settings and pick a result to jump to it.
