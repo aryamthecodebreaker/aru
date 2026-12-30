@@ -6,7 +6,7 @@
 //
 // Needs an administrator (as open_main_smoke.mjs does). Restarts Explorer at the end.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -212,6 +212,7 @@ try {
       try {
         const data = file(`${name} ${windows}`);
         mkdirSync(data);
+        if (name === "firefox") writeFileSync(join(data, "user.js"), ["loglevel", "log.appender.file.level"].map((k) => `user_pref("browser.sessionstore.${k}", "Debug");`).join("\n") + '\nuser_pref("browser.sessionstore.log.appender.file.logOnSuccess", true);\nuser_pref("browser.sessionstore.logFlushIntervalSeconds", 5);');
         const open = name === "firefox" ? (u) => spawn(path, ["-profile", data, "-new-window", u], { stdio: "ignore" }) : (u) => spawn(path, [`--user-data-dir=${data}`, "--no-first-run", "--no-default-browser-check", "--new-window", u], { stdio: "ignore" });
         const pages = ["a", "b"].slice(0, windows).map((p) => `/${name}${windows}${p}`);
         for (const p of pages) {
@@ -223,12 +224,20 @@ try {
         const before = pids(name);
         const from = hits.length;
         t = Date.now();
+        const seen = [];
+        const look = setInterval(() => {
+          try {
+            const now = readdirSync(data).filter((f) => /^session/.test(f)).join(" ") + " | " + readFileSync(join(data, "prefs.js"), "utf8").split("\n").filter((l) => /resum/.test(l)).join(" ");
+            if (now !== seen.at(-1)) seen.push(now);
+          } catch {}
+        }, 20);
         await click(path);
         end = await done(60_000);
         console.log(`      ${what}: ${end} (${Date.now() - t} ms)`);
         const left = before.filter((p) => pids(name).includes(p));
         // A browser new to a slow machine takes its time to open its pages.
         await until(30_000, "its pages", () => pages.every((p) => hits.slice(from).some((h) => h.path === p))).catch(() => {});
+        clearInterval(look);
         const again = hits.slice(from);
         say(/^Restarted/.test(end) && !left.length, `${what}: everything it ran ended (${before.length} processes)`);
         const back = pages.filter((p) => again.some((h) => h.path === p));
@@ -236,6 +245,9 @@ try {
         if (back.length !== windows) {
           console.log(ps(`Get-CimInstance Win32_Process -Filter "Name='${name}.exe'" | Where-Object { $_.CommandLine -notmatch 'contentproc|--type=' } | ForEach-Object { "      $($_.ProcessId) $($_.CommandLine)" }; Get-Process ${name} | Where-Object MainWindowTitle | ForEach-Object { "      window: $($_.MainWindowTitle)" }`));
           if (name === "firefox") {
+            console.log(seen.map((l) => `      saw: ${l}`).join("\n"));
+            const logs = join(data, "sessionstore-logs");
+            for (const f of existsSync(logs) ? readdirSync(logs) : []) console.log(`      ${f}\n${readFileSync(join(logs, f), "utf8").slice(0, 9000)}`);
             console.log(ps(`Get-ChildItem '${data}\\session*' -Recurse | ForEach-Object { "      $($_.LastWriteTime.ToString('HH:mm:ss')) $($_.Length) $($_.Name)" }; "      now $(Get-Date -Format HH:mm:ss)"`));
             for (const f of ["prefs.js", "sessionCheckpoints.json"]) if (existsSync(join(data, f))) console.log(readFileSync(join(data, f), "utf8").split("\n").filter((l) => /sessionstore|startup\.|page/.test(l)).join("\n"));
           }
