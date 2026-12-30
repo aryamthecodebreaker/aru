@@ -61,7 +61,10 @@ export function SettingsNav({ page, children }: { page: RefObject<HTMLDivElement
             if (list.current) list.current.scrollTop = 0;
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing && results[0]) jump(results[0].target);
+            if (e.key !== "Enter" || e.nativeEvent.isComposing || !results[0]) return;
+            // The jump moves the keyboard: this same Enter would then press what it found.
+            e.preventDefault();
+            jump(results[0].target);
           }}
         />
         {query && <button className="icon-btn" aria-label="Clear search" onClick={clear}><X /></button>}

@@ -1420,8 +1420,10 @@ main:focus {
 .setting-empty {
   padding: 8px 14px;
 }
-.settings-body .setting-found {
+.settings-body .setting-found:not(.btn) {
   background: var(--panel-3);
+}
+.settings-body .setting-found {
   box-shadow: 0 0 0 4px var(--panel-3);
   border-radius: var(--r-1);
 }

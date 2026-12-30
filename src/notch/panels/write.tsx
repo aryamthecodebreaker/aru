@@ -1,5 +1,6 @@
 import { Pencil, Pin, PinOff, Plus, Trash2 } from "../../ui/icons";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { api, errText, type Note } from "../../lib/api";
 import { plural, relative, textMeta } from "../../lib/format";
 import { saveSetting, useAsync, useJsonSetting, useNow, useSettings } from "../../lib/hooks";
@@ -164,6 +165,14 @@ export function NotesPanel() {
       setSaving(false);
     }
   };
+  const box = useRef<HTMLTextAreaElement>(null);
+  const edit = (n: Note) => {
+    flushSync(() => (setEditing(n), setDraft(n.body), setErr(null)));
+    // Ready to type, after the last word.
+    void api.notchTyping().catch(() => undefined);
+    box.current?.focus();
+    box.current?.setSelectionRange(n.body.length, n.body.length);
+  };
   const remove = async (n: Note) => {
     try {
       await api.noteDelete(n.id);
@@ -203,6 +212,7 @@ export function NotesPanel() {
         }}
       >
         <textarea
+          ref={box}
           className="field"
           rows={7}
           readOnly={saving}
@@ -233,7 +243,7 @@ export function NotesPanel() {
         {notes.data && list.length === 0 && <li className="muted">No notes yet.</li>}
         {list.map((n) => (
           <li key={n.id} className={`note ${n.pinned ? "pinned" : ""} ${editing?.id === n.id ? "editing" : ""}`}>
-            <button className="note-body" disabled={saving} onClick={() => (setEditing(n), setDraft(n.body), setErr(null))} title="Edit">
+            <button className="note-body" disabled={saving} onClick={() => edit(n)} title="Edit">
               <span className="note-text">{n.body}</span>
               <span className="faint">{relative(n.updated * 1000, now)}</span>
             </button>

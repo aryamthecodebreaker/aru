@@ -387,6 +387,8 @@ function Editor({
   }, []);
 
   const words = useMemo(() => textMeta(text).words, [text]);
+  // Kept here, so editing the note and going back doesn't hide them again.
+  const images = useState(false);
 
   return (
     <section className="editor" aria-label={rel}>
@@ -448,7 +450,7 @@ function Editor({
           aria-label="Note text"
         />
       ) : (
-        <NoteRead className="md-read" text={text} tasks onDoubleClick={(e) => !(e.target as HTMLElement).closest("a, input") && setMode("edit")}
+        <NoteRead className="md-read" text={text} tasks images={images} onDoubleClick={(e) => !(e.target as HTMLElement).closest("a, input") && setMode("edit")}
           onClick={(e) => {
             const el = e.target as HTMLElement;
             if (el instanceof HTMLInputElement && el.type === "checkbox") {
