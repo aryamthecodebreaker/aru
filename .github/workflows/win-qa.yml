@@ -47,7 +47,7 @@ jobs:
       - run: pip install pillow
       - run: npm install -g @anthropic-ai/claude-code
       - name: Walk through
-        run: node scripts/try-win.mjs src-tauri/target/debug/aru.exe
+        run: node scripts/walkthrough.mjs src-tauri/target/debug/aru.exe
       - uses: actions/upload-artifact@v7
         if: always()
         with:
