@@ -455,11 +455,15 @@ fn restart(key: &str, say: Say, answered: &dyn Fn() -> Option<Answer>) -> Result
     let parents = all.iter().map(|(pid, i)| (*pid, i.2)).collect();
     let starts = starts(key, &list, &own, &parents, seen)?;
 
+    // Closed all at once, a browser remembers its pages but doesn't let them ask.
+    let at_once = seen && browser(&file).is_some_and(|b| imp::all_at_once(&set, b));
     // Where it couldn't ask about losing something, ask first.
     let why = if holds_others(&file) {
         Some(format!("Everything running inside {name} stops, and it can't come back on its own."))
     } else if starts.len() > 1 && runs_scripts(&file) {
         Some(format!("{} programs run in {name}, and they all restart. Anything they haven't saved is lost.", starts.len()))
+    } else if at_once {
+        Some(format!("{name}'s pages open again, but they can't ask you to save. Anything typed on one and not sent or saved may be lost."))
     } else {
         (!seen).then(|| format!("{name} is working in the background and can't ask you to save. Anything it hasn't saved is lost."))
     };
@@ -477,7 +481,7 @@ fn restart(key: &str, say: Say, answered: &dyn Fn() -> Option<Answer>) -> Result
     }
 
     let data = data_folders(list.iter().flat_map(|p| p.cmd.iter()));
-    if !close(&name, &file, &set, &list, say, answered)? {
+    if !close(&name, at_once, &set, &list, say, answered)? {
         return Ok(None);
     }
     say(&|r| (r.stage, r.why) = (Stage::Starting, String::new()));
@@ -535,8 +539,8 @@ fn allowed(sys: &System, pid: u32) -> bool {
 
 /// Ask it to close and wait until it has, or until the person says to end it
 /// anyway. False: the person called it off, or it stayed open.
-fn close(name: &str, file: &str, set: &HashSet<u32>, list: &[Proc], say: Say, answered: &dyn Fn() -> Option<Answer>) -> Result<bool, String> {
-    imp::ask_to_close(set, browser(file));
+fn close(name: &str, at_once: bool, set: &HashSet<u32>, list: &[Proc], say: Say, answered: &dyn Fn() -> Option<Answer>) -> Result<bool, String> {
+    imp::ask_to_close(set, at_once);
     let mut sys = System::new();
     let pids: Vec<Pid> = list.iter().map(|p| Pid::from_u32(p.pid)).collect();
     let began = Instant::now();
@@ -646,8 +650,13 @@ mod imp {
         autoreleasepool(|_| set.intersection(&apps).filter_map(|p| NSRunningApplication::runningApplicationWithProcessIdentifier(*p as i32)).for_each(|a| f(&a)));
     }
 
+    /// Quitting a browser keeps every window, and its pages can still ask.
+    pub fn all_at_once(_: &HashSet<u32>, _: Browser) -> bool {
+        false
+    }
+
     /// Quit, as from its menu: it asks about unsaved work itself.
-    pub fn ask_to_close(set: &HashSet<u32>, _: Option<Browser>) {
+    pub fn ask_to_close(set: &HashSet<u32>, _: bool) {
         each(set, |a| {
             a.terminate();
         });
@@ -697,10 +706,14 @@ mod imp {
         linux::windows().into_iter().filter(|(_, pid, _)| set.contains(pid)).map(|(w, _, _)| w).collect()
     }
 
-    pub fn ask_to_close(set: &HashSet<u32>, kind: Option<Browser>) {
-        // A browser closed window by window only remembers the last one; told
-        // to end, it keeps them all.
-        if kind == Some(Browser::Chromium) {
+    /// A browser closed window by window only remembers the last one; told to
+    /// end, it keeps them all.
+    pub fn all_at_once(_: &HashSet<u32>, kind: Browser) -> bool {
+        kind == Browser::Chromium
+    }
+
+    pub fn ask_to_close(set: &HashSet<u32>, at_once: bool) {
+        if at_once {
             let sys = System::new_with_specifics(RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()));
             for p in set.iter().filter_map(|p| sys.process(Pid::from_u32(*p))).filter(|p| !p.parent().is_some_and(|x| set.contains(&x.as_u32()))) {
                 p.kill_with(Signal::Term);

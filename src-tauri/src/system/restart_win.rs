@@ -82,13 +82,21 @@ fn windows(set: &HashSet<u32>) -> Vec<Win> {
     }).collect()
 }
 
-/// As with the X of each window. One that is waiting for an answer in a
-/// window of its own is left to it.
-pub fn ask_to_close(set: &HashSet<u32>, kind: Option<Browser>) {
-    let wins: Vec<HWND> = windows(set).into_iter().filter(|w| !w.owned && w.enabled).map(|w| w.h).collect();
-    // A browser closed window by window only remembers the last one; closed as
-    // for a Windows update, it keeps them all.
-    if (kind == Some(Browser::Firefox) || (kind.is_some() && wins.len() > 1)) && end_session(&wins) {
+/// Not waiting for an answer in a window of its own.
+fn closable(set: &HashSet<u32>) -> Vec<HWND> {
+    windows(set).into_iter().filter(|w| !w.owned && w.enabled).map(|w| w.h).collect()
+}
+
+/// A browser closed window by window only remembers the last one, and Firefox
+/// none; closed as for a Windows update, they keep them all.
+pub fn all_at_once(set: &HashSet<u32>, kind: Browser) -> bool {
+    kind == Browser::Firefox || closable(set).len() > 1
+}
+
+/// As with the X of each window.
+pub fn ask_to_close(set: &HashSet<u32>, at_once: bool) {
+    let wins = closable(set);
+    if at_once && end_session(&wins) {
         return;
     }
     for h in wins {
