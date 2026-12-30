@@ -249,7 +249,8 @@ fn browser(file: &str) -> Option<Browser> {
 pub fn offered(g: &procs::Group) -> bool {
     let Some(exe) = g.exe.as_deref().filter(|_| !g.critical) else { return false };
     let file = file_name(exe).to_lowercase();
-    if file == "explorer.exe" {
+    // Settings lives in Windows' folder, but it's an app like any other.
+    if file == "explorer.exe" || file == "systemsettings.exe" {
         return true;
     }
     // It draws the frames of every Store app; the apps themselves are listed too.
@@ -306,12 +307,21 @@ fn again(args: &[String], seen: bool, kind: Option<Browser>) -> Vec<String> {
         if is_link(a) {
             // "--open-url https://…" goes as a whole.
             out.pop_if(|last| last.starts_with('-') && !last.contains('='));
-        } else if !(seen && hides(a)) && !(kind.is_some() && !a.starts_with('-')) && a != "--single-argument" {
+            continue;
+        }
+        // A browser's other words are pages it was given; Firefox's profile isn't one.
+        let profile = kind == Some(Browser::Firefox) && out.last().is_some_and(|l| matches!(l.trim_start_matches('-').to_lowercase().as_str(), "p" | "profile"));
+        let page = kind.is_some() && !a.starts_with('-') && !profile;
+        if !(seen && hides(a)) && !page && a != "--single-argument" {
             out.push(a.clone());
         }
     }
     if kind == Some(Browser::Chromium) && !out.iter().any(|a| a == "--restore-last-session") {
         out.push("--restore-last-session".into());
+    }
+    // How Windows starts it after an update: then it opens the pages it had.
+    if cfg!(windows) && kind == Some(Browser::Firefox) && !out.iter().any(|a| a == "-os-restarted") {
+        out.push("-os-restarted".into());
     }
     out
 }
@@ -758,6 +768,10 @@ mod tests {
         // One with a window comes back with a window; a tray one stays in the tray.
         assert_eq!(again(&v(&["--start-minimized", "/background"]), true, None), v(&[]));
         assert_eq!(again(&v(&["--start-minimized"]), false, None), v(&["--start-minimized"]));
+        // Firefox opens its pages again when started as Windows does after an update.
+        let mut fox = v(&["-profile", "/my profile", "-P", "Work"]);
+        fox.extend(cfg!(windows).then(|| "-os-restarted".to_string()));
+        assert_eq!(again(&v(&["-profile", "/my profile", "-P", "Work", "/page.html", "-new-window", "https://example.com/"]), true, Some(Browser::Firefox)), fox);
         // Browsers bring their tabs back themselves.
         assert_eq!(again(&v(&["--profile-directory=Work", "--single-argument", "https://example.com/"]), true, Some(Browser::Chromium)), v(&["--profile-directory=Work", "--restore-last-session"]));
         assert!(!is_link(r"C:\a") && !is_link("--x=http://a") && !is_link("file:///a") && is_link("mailto:sam@example.com"));
