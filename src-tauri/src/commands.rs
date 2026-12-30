@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::google::{calendar, gmail, oauth};
 use crate::notch::{self, NotchState, Rect};
 use crate::system::{audio, clipboard, color, controls, convert, devices, font, fx, media, procs, running, screentime, startup_apps, stats, weather};
+use crate::tools::mouse_helpers::kit::hotkeys;
 use crate::{claude_stats, db, mail, money, mycal, timers::Timer, usage, vault, AppState};
 
 type R<T> = Result<T, String>;
@@ -71,6 +72,29 @@ pub fn settings_set(app: AppHandle, state: State<AppState>, key: String, value: 
     Ok(())
 }
 
+#[tauri::command]
+pub fn waiting_alerts(state: State<NotchState>, clear: bool) -> Vec<notch::Alert> {
+    let mut waiting = state.waiting.lock().unwrap_or_else(|e| e.into_inner());
+    if clear {
+        waiting.clear();
+    }
+    waiting.clone()
+}
+
+#[tauri::command(async)]
+pub fn notch_shortcut(app: AppHandle, state: State<AppState>, value: String) -> R<()> {
+    let key = hotkeys::Key::Hide.setting();
+    hotkeys::change_hide_key(&value, || {
+        let db = state.db.lock().map_err(|_| "database busy")?;
+        sql(db::set_setting(&db, key, &value))
+    })?;
+    if value == "off" {
+        notch::restore(&app);
+    }
+    let _ = app.emit("settings:changed", (key, &value));
+    Ok(())
+}
+
 /// What Settings offers for the notch's screen and for screen sharing.
 #[derive(Serialize)]
 pub struct ScreensInfo {
@@ -81,8 +105,8 @@ pub struct ScreensInfo {
     follow_mouse: bool,
     /// Aru can keep itself out of a shared screen on this system.
     can_hide: bool,
-    /// Asked to, the notch can stay in sight over full-screen apps here, and
-    /// wouldn't by itself.
+    can_hide_key: bool,
+    hide_key_active: bool,
     can_stay_over: bool,
 }
 
@@ -95,6 +119,8 @@ pub fn screens_info(app: AppHandle) -> R<ScreensInfo> {
         follow_mouse: crate::screens::can_follow_mouse(),
         can_hide: crate::share::supported(),
         can_stay_over: notch::can_stay_over(),
+        can_hide_key: hotkeys::Key::Hide.available(),
+        hide_key_active: hotkeys::active(hotkeys::Key::Hide),
     })
 }
 

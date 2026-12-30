@@ -1693,7 +1693,7 @@ await scenario("N01-news-opt-in", "w=notch&fresh", async (page) => {
 });
 
 // "Stay on top of full screen": the pill tucks away until it's switched on on
-// Home. A Mac shows it over full screen anyway, so doesn't offer it.
+// Home. On a Mac it has always stayed, so there it stays until switched off.
 for (const os of ["windows", "linux"]) await check(`over-fullscreen-${os}`, async (page) => {
   const away = () => page.locator(".hang.away").count();
   const full = async (on) => {
@@ -1714,8 +1714,20 @@ for (const os of ["windows", "linux"]) await check(`over-fullscreen-${os}`, asyn
   return (await away()) ? "the pill should stay once switched on" : "";
 }, "w=notch", undefined, SYSTEMS[os]);
 await check("over-fullscreen-mac", async (page) => {
+  const away = () => page.locator(".hang.away").count();
+  const full = async (on) => {
+    await page.evaluate((x) => window.__aruEmit("notch:fullscreen", x), on);
+    await page.waitForTimeout(400);
+  };
+  await full(true);
+  if (await away()) return "tucked away although nobody asked";
+  await full(false);
   await openBoard(page);
-  return (await page.getByRole("switch", { name: "Stay on top of full screen" }).count()) ? "a Mac shouldn't offer it" : "";
+  await page.getByRole("switch", { name: "Stay on top of full screen", checked: true }).click({ timeout: 2000 });
+  await page.evaluate(() => window.__aruEmit("notch:hover", false));
+  await page.waitForTimeout(600);
+  await full(true);
+  return (await away()) ? "" : "the pill should tuck away once switched off";
 }, "w=notch", undefined, SYSTEMS.mac);
 
 // W01: Windows notifications are off on a fresh install; an alert opens the
@@ -2018,6 +2030,29 @@ await scenario("S01-settings-sections", "", async (page) => {
   await page.locator(".settings-body").evaluate((e) => e.scrollTo({ top: 1, behavior: "instant" }));
   await page.waitForTimeout(200);
   return (await nav.locator("[aria-current]").innerText()) === "Email accounts" ? "" : "the list doesn't follow the scroll";
+});
+
+// The shortcut that hides the notch: off at first, a taken one is refused and
+// changes nothing, and what arrived meanwhile waits in the main window.
+await scenario("hide-shortcut", "", async (page) => {
+  await section(page, "Settings");
+  const keys = page.getByRole("group", { name: "Show or hide the notch" });
+  const picked = () => page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_all").then((s) => s["notch.hide_key"] ?? "off"));
+  if ((await picked()) !== "off") return "it should start off";
+  await page.evaluate(() => { window.__aruTakenKey = "ctrl+alt+n"; });
+  await keys.locator("button").nth(1).click();
+  await page.getByRole("alert").getByText("already taken").waitFor({ timeout: 2000 });
+  if ((await picked()) !== "off") return "a taken shortcut was saved";
+  await keys.locator("button").nth(2).click();
+  await page.waitForTimeout(200);
+  if ((await picked()) !== "ctrl+shift+h") return "a free shortcut wasn't saved";
+  if (await page.getByText("already taken").count()) return "still says taken";
+  await page.evaluate(() => { window.__aruWaiting = [{ kind: "agent-ask", title: "Claude asks", body: "Bash: ls" }]; window.__aruEmit("alerts:waiting", null); });
+  await page.getByRole("button", { name: "Alerts (1)" }).click();
+  await page.getByText("Bash: ls").waitFor({ timeout: 2000 });
+  await page.getByRole("button", { name: "Clear alerts" }).click();
+  await page.waitForTimeout(200);
+  return (await page.getByRole("button", { name: /^Alerts \(/ }).count()) ? "the alerts stay after clearing" : "";
 });
 
 // Enter in the search only jumps: it must not press what it lands on.

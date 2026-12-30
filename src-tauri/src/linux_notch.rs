@@ -114,7 +114,9 @@ fn appear_as(gw: &gtk::ApplicationWindow, kind: WindowTypeHint) {
     if let Some(gdk) = gw.window() {
         gdk.set_type_hint(kind);
     }
-    gw.show();
+    if !crate::notch::hidden() {
+        gw.show();
+    }
     hyprland::forget_pointer();
     if hyprland::here() {
         come_back(gw, &[400, 800, 1500]);
@@ -135,7 +137,9 @@ fn come_back(gw: &gtk::ApplicationWindow, look_after: &'static [u64]) {
         crate::life::log("notch: Hyprland lost it, showing it again");
         gw.hide();
         after(100, Box::new(move || {
-            gw.show();
+            if !crate::notch::hidden() {
+                gw.show();
+            }
             hyprland::forget_pointer();
             come_back(&gw, later);
         }));
@@ -206,7 +210,9 @@ pub fn stand_over(w: &WebviewWindow, on: bool) {
         }
         // The app keeps the keyboard.
         gw.set_focus_on_map(false);
-        gw.show();
+        if !crate::notch::hidden() {
+            gw.show();
+        }
         gw.set_focus_on_map(true);
     });
 }
@@ -424,7 +430,9 @@ pub fn let_go_of_keyboard(w: &WebviewWindow) {
                 gw.hide();
                 // Without asking for the keyboard, or it would get it straight back.
                 gw.set_focus_on_map(false);
-                gw.show();
+                if !crate::notch::hidden() {
+                    gw.show();
+                }
                 gw.set_focus_on_map(true);
             }
         });

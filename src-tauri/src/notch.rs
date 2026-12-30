@@ -61,6 +61,8 @@ const WIN_H: f64 = 500.0;
 
 pub struct NotchState {
     pub hit: Mutex<Rect>,
+    /// Text only, for the main window even when its page has been closed.
+    pub waiting: Mutex<Vec<Alert>>,
     /// The notch's size (setting `notch.scale`), applied as page zoom.
     pub zoom: Mutex<f64>,
     /// The board is open because of hover or a click (not pinning).
@@ -108,6 +110,7 @@ impl Default for NotchState {
     fn default() -> Self {
         // Matches the collapsed pill in the UI until it reports its real size.
         NotchState {
+            waiting: Mutex::default(),
             hit: Mutex::new(Rect { x: 620.0, y: 0.0, w: 240.0, h: 36.0 }),
             zoom: Mutex::new(1.0),
             open: AtomicBool::new(false),
@@ -397,7 +400,9 @@ pub(crate) fn raise(w: &WebviewWindow) {
         }
         // SAFETY: as in keep_out_of_alt_tab.
         let ns: &objc2_app_kit::NSWindow = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
-        ns.orderFrontRegardless();
+        if w2.label() != LABEL || !hidden() {
+            ns.orderFrontRegardless();
+        }
     });
 }
 
@@ -442,6 +447,9 @@ fn take_clicks(w: &WebviewWindow) {
 
 /// Give the notch the keyboard.
 fn take_keyboard(w: &WebviewWindow) {
+    if w.label() == LABEL && hidden() {
+        return;
+    }
     #[cfg(not(target_os = "linux"))]
     let _ = w.set_focus();
     #[cfg(target_os = "linux")]
@@ -506,11 +514,21 @@ fn fullscreen_app(s: Area) -> bool {
     covers((r.left, r.top, r.right, r.bottom), s)
 }
 
-// On a Mac the notch already floats over full-screen apps on purpose (it
-// lives in the menu bar), and the menu bar hides with them.
+#[cfg(any(target_os = "macos", test))]
+fn fills_display(window: Area, screen: Area, safe_top: i32) -> bool {
+    let (x, y, w, h) = screen;
+    window == screen || (safe_top > 0 && window == (x, y + safe_top, w, h - safe_top))
+}
+
 #[cfg(target_os = "macos")]
-fn fullscreen_app(_s: Area) -> bool {
-    false
+fn fullscreen_app(screen: &Screen) -> bool {
+    // Core Graphics and screen.area both use points from the main display's
+    // top left. A full-screen Space on the other display doesn't count.
+    crate::tools::wk::mac::stack().iter().any(|w| {
+        let r = &w.rect;
+        w.visible && w.layer == 0 && w.pid != std::process::id() as i32
+            && fills_display((r.x, r.y, r.w, r.h), screen.area, screen.safe_top)
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -722,8 +740,53 @@ fn window_size(s: &Screen, zoom: f64) -> (i32, i32) {
     ((WIN_W * k).round() as i32, (WIN_H * k).round() as i32)
 }
 
+// A deliberate hide lasts only for this run. A desktop can temporarily
+// unmap the window too, so its native visibility is not the user's choice.
+static HIDDEN: AtomicBool = AtomicBool::new(false);
+
+pub fn hidden() -> bool {
+    HIDDEN.load(Ordering::SeqCst)
+}
+
+fn change_hidden(state: &AtomicBool, toggle: bool) -> bool {
+    if toggle {
+        !state.fetch_xor(true, Ordering::SeqCst)
+    } else {
+        state.store(false, Ordering::SeqCst);
+        false
+    }
+}
+
+pub fn restore(app: &AppHandle) {
+    if hidden() {
+        change_hidden(&HIDDEN, false);
+        let _ = place(app);
+    }
+}
+
+pub fn toggle_hidden(app: &AppHandle) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if change_hidden(&HIDDEN, true) {
+            let state = a.state::<NotchState>();
+            *state.drag.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            state.reset.store(true, Ordering::SeqCst);
+            command_close(&a, true);
+            fold(&a);
+            if let Some(w) = a.get_webview_window(LABEL) {
+                let _ = w.hide();
+            }
+        } else {
+            let _ = place(&a);
+        }
+    });
+}
+
 /// Put the notch at the top of its screen and show it.
 pub fn place(app: &AppHandle) -> Result<(), String> {
+    if hidden() {
+        return Ok(());
+    }
     let (x_setting, position) = settings_of(app);
     let w = app.get_webview_window(LABEL).ok_or("notch window missing")?;
     let scr = home_screen(app, &screens::list(&w)).ok_or("no screen")?;
@@ -764,7 +827,13 @@ pub fn place(app: &AppHandle) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     raise(&w);
     #[cfg(not(target_os = "macos"))]
-    w.show().map_err(|e| e.to_string())?;
+    {
+        w.show().map_err(|e| e.to_string())?;
+        // A shortcut may have arrived while a background placement ran.
+        if hidden() {
+            return w.hide().map_err(|e| e.to_string());
+        }
+    }
     keep_out_of_alt_tab(&w);
     // Linux shapes the clickable area once the window is on screen.
     #[cfg(target_os = "linux")]
@@ -1008,16 +1077,19 @@ fn click_to_open(app: &AppHandle) -> bool {
 fn stays_over_fullscreen(app: &AppHandle) -> bool {
     let st = app.state::<crate::AppState>();
     let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
-    crate::db::get_setting(&db, "notch.over_fullscreen").as_deref() == Some("1")
+    match crate::db::get_setting(&db, "notch.over_fullscreen").as_deref() {
+        Some("0") => false,
+        Some("1") => true,
+        _ => cfg!(target_os = "macos"),
+    }
 }
 
-/// Whether that setting does anything here. A Mac shows the notch over
-/// full-screen apps anyway.
+/// Whether that setting does anything here.
 pub fn can_stay_over() -> bool {
     #[cfg(target_os = "linux")]
     return crate::linux_notch::can_stay_over();
     #[cfg(not(target_os = "linux"))]
-    cfg!(windows)
+    cfg!(any(windows, target_os = "macos"))
 }
 
 /// Whether the pointer resting on the notch opens the board by itself.
@@ -1050,6 +1122,9 @@ fn nudge(app: &AppHandle, on: bool) {
 
 /// Open the board now (a click on the pill), without waiting for the dwell.
 pub fn open_now(app: &AppHandle) {
+    if hidden() {
+        return;
+    }
     log_open("asked (click, file dragged on, or shortcut sheet)");
     app.state::<NotchState>().open.store(true, Ordering::SeqCst);
     emit_hover(app, true);
@@ -1141,6 +1216,9 @@ pub fn command_toggle(app: &AppHandle) {
 
 /// Open the board as a search box and give it the keyboard.
 pub fn command_open(app: &AppHandle) {
+    if hidden() {
+        return;
+    }
     let Some(w) = app.get_webview_window(LABEL) else { return };
     let st = app.state::<NotchState>();
     if st.drag.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
@@ -1307,6 +1385,9 @@ fn notch_handle() -> Option<windows::Win32::Foundation::HWND> {
 /// up to 33 times a second, all day, so on Windows both ask Windows itself:
 /// Tauri's own versions make the main thread wake up and answer each time.
 fn on_show(w: &WebviewWindow) -> bool {
+    if hidden() {
+        return false;
+    }
     #[cfg(windows)]
     if let Some(h) = notch_handle() {
         // SAFETY: a query; a dead handle only answers no.
@@ -1738,8 +1819,12 @@ fn check_screen(app: &AppHandle, w: &WebviewWindow, inside: bool, fullscreen: &m
             }
         }
     }
-    let on = placed(app).map_or(scr.area, |p| p.screen.area);
-    let now = !st.command.load(Ordering::SeqCst) && fullscreen_app(on);
+    let on = placed(app).map_or(scr, |p| p.screen);
+    #[cfg(not(target_os = "macos"))]
+    let now = !st.command.load(Ordering::SeqCst) && fullscreen_app(on.area);
+    // Keep the Mac's original hover behaviour until explicitly switched off.
+    #[cfg(target_os = "macos")]
+    let now = !st.command.load(Ordering::SeqCst) && !stays_over_fullscreen(app) && fullscreen_app(&on);
     if now != *fullscreen {
         *fullscreen = now;
         *lifts = 0;
@@ -1807,8 +1892,24 @@ pub fn alert_about(app: &AppHandle, kind: &str, title: impl Into<String>, body: 
     show_alert(app, Alert { kind: kind.into(), title: title.into(), body: body.into(), art: None, from: None, about: Some(about) });
 }
 
+fn remember_alert(waiting: &mut Vec<Alert>, mut alert: Alert) {
+    alert.art = None;
+    if alert.about.is_some() {
+        waiting.retain(|old| old.about != alert.about);
+    }
+    waiting.insert(0, alert);
+    waiting.truncate(50);
+}
+
 fn show_alert(app: &AppHandle, a: Alert) {
-    if alert_on(app, &a.kind) {
+    if !alert_on(app, &a.kind) {
+        return;
+    }
+    if hidden() {
+        let state = app.state::<NotchState>();
+        remember_alert(&mut state.waiting.lock().unwrap_or_else(|e| e.into_inner()), a);
+        let _ = app.emit_to(crate::MAIN, "alerts:waiting", ());
+    } else {
         if let Some(w) = app.get_webview_window(LABEL) {
             raise(&w);
         }
@@ -1819,6 +1920,41 @@ fn show_alert(app: &AppHandle, a: Alert) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_alerts_wait_in_the_main_window_without_album_art() {
+        let mut waiting = Vec::new();
+        for kind in ["agent-ask", "media"] {
+            remember_alert(&mut waiting, Alert {
+                kind: kind.into(), title: kind.into(), body: String::new(),
+                art: Some("cover".into()), from: None, about: None,
+            });
+        }
+        assert!(waiting[0].art.is_none());
+        assert_eq!(waiting[1].kind, "agent-ask");
+    }
+
+    #[test]
+    fn shortcut_toggles_and_reopening_restores_the_notch() {
+        let hidden = AtomicBool::new(false);
+        assert!(change_hidden(&hidden, true));
+        assert!(!change_hidden(&hidden, true));
+        assert!(change_hidden(&hidden, true));
+        change_hidden(&hidden, false);
+        assert!(!hidden.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn full_screen_is_local_to_the_display_and_allows_for_the_camera() {
+        let built_in = (0, 0, 1512, 982);
+        let other = (-1920, 0, 1920, 1080);
+        assert!(fills_display(other, other, 0));
+        assert!(!fills_display(other, built_in, 32));
+        assert!(fills_display(built_in, built_in, 32));
+        assert!(fills_display((0, 32, 1512, 950), built_in, 32));
+        assert!(!fills_display((0, 32, 1512, 950), built_in, 0));
+        assert!(!fills_display((0, 32, 1512, 900), built_in, 32));
+    }
 
     #[test]
     fn hover_intent_needs_a_rest() {
@@ -1946,7 +2082,7 @@ mod tests {
         assert_eq!(zoom_from(Some("5")), 1.3);
         assert_eq!(zoom_from(Some("0.1")), 0.8);
         assert_eq!(zoom_from(Some("big")), 1.0);
-        let screen = |w, h, scale| Screen { id: "x".into(), name: "x".into(), main: true, area: (0, 0, w, h), scale, camera: None };
+        let screen = |w, h, scale| Screen { id: "x".into(), name: "x".into(), main: true, area: (0, 0, w, h), scale, camera: None, safe_top: 0 };
         assert_eq!(fit_zoom(1.3, &screen(1920, 1080, 1.0), 0.5), 1.3);
         if !cfg!(target_os = "macos") {
             // The board has to fit a small screen with large text.

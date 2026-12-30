@@ -32,6 +32,8 @@ pub struct Screen {
     pub scale: f64,
     /// The MacBook camera notch: (left, right) as fractions of the width.
     pub camera: Option<(f64, f64)>,
+    /// Full-screen windows may start just below the camera housing.
+    pub safe_top: i32,
 }
 
 impl Screen {
@@ -148,7 +150,7 @@ pub fn list(w: &WebviewWindow) -> Vec<Screen> {
         .filter(|m| m.size().width > 0 && m.size().height > 0)
         .map(|m| {
             let name = m.name().cloned().unwrap_or_default();
-            Screen { id: if name.is_empty() { "screen".into() } else { name.clone() }, name, main: main == Some(area(m)), area: area(m), scale: m.scale_factor() * crate::linux_notch::text_scale(), camera: None }
+            Screen { id: if name.is_empty() { "screen".into() } else { name.clone() }, name, main: main == Some(area(m)), area: area(m), scale: m.scale_factor() * crate::linux_notch::text_scale(), camera: None, safe_top: 0 }
         })
         .collect();
     number_twins(&mut out);
@@ -218,6 +220,7 @@ mod win {
             area: (r.left, r.top, r.right - r.left, r.bottom - r.top),
             scale: dx as f64 / 96.0,
             camera: None,
+            safe_top: 0,
         })
     }
 
@@ -334,7 +337,7 @@ mod tests {
     use super::*;
 
     fn screen(id: &str, main: bool, area: Area) -> Screen {
-        Screen { id: id.into(), name: id.into(), main, area, scale: 1.0, camera: None }
+        Screen { id: id.into(), name: id.into(), main, area, scale: 1.0, camera: None, safe_top: 0 }
     }
 
     fn two() -> Vec<Screen> {

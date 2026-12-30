@@ -58,7 +58,7 @@ import { DOT_KEY, dotLook } from "./dotlook";
 import { DotShow } from "./dotshow";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, waitsItsTurn, withDot, type TickerKey } from "./ticker";
 import { IS_MAC } from "../lib/platform";
-import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, SCALE_KEY, WAVE_KEY, scaleOf, stepScale } from "./look";
+import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, staysOverFullscreen, SCALE_KEY, WAVE_KEY, scaleOf, stepScale } from "./look";
 import { useFeatures } from "../lib/features";
 
 type Mode = "pill" | "peek" | "open";
@@ -175,7 +175,7 @@ function Notch() {
   const [fullscreen, setFullscreen] = useState(false);
   useEvent<boolean>("notch:fullscreen", setFullscreen);
   const behind = fullscreen && mode === "pill";
-  const away = behind && s[OVER_FULLSCREEN_KEY] !== "1";
+  const away = behind && !staysOverFullscreen(s[OVER_FULLSCREEN_KEY], IS_MAC);
   // Nobody has touched the computer for a minute: hold the pill still.
   const [resting, setResting] = useState(false);
   useEvent<boolean>("notch:resting", setResting);

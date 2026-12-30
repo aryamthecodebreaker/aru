@@ -18,7 +18,7 @@ import { needsAttention } from "./google";
 import type { PanelProps } from "./index";
 import { IS_LINUX, IS_MAC } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
-import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, WAVE_KEY } from "../look";
+import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, staysOverFullscreen, WAVE_KEY } from "../look";
 import { useFeatures } from "../../lib/features";
 import { SHARE_HIDE_KEY } from "../../lib/share";
 
@@ -197,7 +197,7 @@ export function HomePanel({ go }: PanelProps) {
         </label>
         {can?.can_stay_over && (
           <label title="Keeps the small notch in sight over videos, games and presentations">
-            <Switch on={settings[OVER_FULLSCREEN_KEY] === "1"} onChange={(v) => void setSetting(OVER_FULLSCREEN_KEY, v ? "1" : "0")} label="Stay on top of full screen" />
+            <Switch on={staysOverFullscreen(settings[OVER_FULLSCREEN_KEY], IS_MAC)} onChange={(v) => void setSetting(OVER_FULLSCREEN_KEY, v ? "1" : "0")} label="Stay on top of full screen" />
             <span>Stay on top of full screen</span>
           </label>
         )}

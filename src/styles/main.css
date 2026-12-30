@@ -22,6 +22,17 @@
 .titlebar.mac {
   padding-left: 84px;
 }
+.spread-pop.waiting-alerts {
+  width: min(320px, 40vw);
+  max-height: 60vh;
+  overflow: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.waiting-alerts > span {
+  padding: 8px;
+  border-top: 1px solid var(--rule);
+}
 .tb-spread {
   display: flex;
   gap: 2px;

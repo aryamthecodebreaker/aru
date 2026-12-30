@@ -85,6 +85,7 @@ pub struct AppState {
 }
 
 pub fn show_main(app: &tauri::AppHandle) {
+    notch::restore(app);
     show_main_at(app, None);
 }
 
@@ -301,15 +302,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         })
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main(app),
-            "notch" => {
-                if let Some(w) = app.get_webview_window(notch::LABEL) {
-                    if w.is_visible().unwrap_or(false) {
-                        let _ = w.hide();
-                    } else {
-                        let _ = notch::place(app);
-                    }
-                }
-            }
+            "notch" => notch::toggle_hidden(app),
             "quit" => app.exit(0),
             _ => {}
         });
@@ -595,6 +588,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::settings_all,
             commands::settings_set,
+            commands::notch_shortcut,
+            commands::waiting_alerts,
             commands::screens_info,
             commands::snippets_access,
             commands::autostart_set,

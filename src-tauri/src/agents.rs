@@ -1322,7 +1322,8 @@ fn permission(app: &AppHandle, who: Who, ev: &Value, entry: &str, from: Option<H
                 if gone(stream) {
                     break End::Gone;
                 }
-                if Instant::now() >= deadline {
+                // Nobody can answer on a notch that was hidden on purpose.
+                if Instant::now() >= deadline || crate::notch::hidden() {
                     break End::TimedOut;
                 }
             }

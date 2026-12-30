@@ -17,7 +17,7 @@ import { CODEX_TRUST, linkNote, useAgentApprove, useCodexApprove, useLinkApprove
 import { CitySearch } from "../notch/panels/system";
 import { DotSection } from "./DotSection";
 import { TICKER_KEYS, TICKER_LABELS, type TickerKey } from "../notch/ticker";
-import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, SCALE_KEY, SCALE_MAX, SCALE_MIN, SCALE_STEP, WAVE_KEY, scaleOf, stepScale } from "../notch/look";
+import { CLICK_OPEN_KEY, OVER_FULLSCREEN_KEY, staysOverFullscreen, SCALE_KEY, SCALE_MAX, SCALE_MIN, SCALE_STEP, WAVE_KEY, scaleOf, stepScale } from "../notch/look";
 import { TRACKERS, panelId, toolId, useFeatures } from "../lib/features";
 import { PANELS } from "../notch/panels";
 import { TOOLS } from "../notch/tools";
@@ -83,7 +83,7 @@ export function SettingsView() {
   const toggle = (k: string) => (v: boolean) => void set(k, v ? "1" : "0");
   const [ticker, setTicker] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
   const autostart = useAsync(() => api.autostartGet(), []);
-  const canStayOver = useAsync(() => api.screensInfo(), []).data?.can_stay_over;
+  const displays = useAsync(() => api.screensInfo(), []);
   const usage = useAsync(() => api.usage(), []);
   const approve = useAgentApprove();
   const codex = useCodexApprove();
@@ -168,9 +168,10 @@ export function SettingsView() {
           <Row label="Colour wave" hint="Rivers of colour flow round the inside of the notch's rim while you use it">
             <Switch on={s[WAVE_KEY] === "1"} onChange={(v) => void set(WAVE_KEY, v ? "1" : "0")} label="Colour wave" />
           </Row>
-          {canStayOver && (
+          {displays.data?.can_hide_key && <HideShortcut active={displays.data.hide_key_active} reload={displays.reload} />}
+          {displays.data?.can_stay_over && (
             <Row label="Stay on top of full screen" hint="Keeps the small notch in sight over videos, games and presentations; click it to open the board. Off, it tucks away until you leave full screen">
-              <Switch on={s[OVER_FULLSCREEN_KEY] === "1"} onChange={(v) => void set(OVER_FULLSCREEN_KEY, v ? "1" : "0")} label="Stay on top of full screen" />
+              <Switch on={staysOverFullscreen(s[OVER_FULLSCREEN_KEY], IS_MAC)} onChange={(v) => void set(OVER_FULLSCREEN_KEY, v ? "1" : "0")} label="Stay on top of full screen" />
             </Row>
           )}
           <Row wide label="Ticker" hint="What the pill cycles through when nothing else is happening">
@@ -388,6 +389,32 @@ function SizeControl() {
         Reset
       </button>
     </div>
+  );
+}
+
+function HideShortcut({ active, reload }: { active: boolean; reload: () => void }) {
+  const { s } = useSettings();
+  const key = s["notch.hide_key"] || "off";
+  const [error, setError] = useState("");
+  const choose = async (value: string) => {
+    setError("");
+    try {
+      await api.notchShortcut(value);
+      reload();
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+  const warning = error || (key !== "off" && !active && "That shortcut is already taken. Pick another.");
+  return (
+    <Row wide label="Show or hide the notch" hint={warning ? <span role="alert">{warning}</span> : "Press again or reopen Aru to bring it back. Alerts still arrive in Aru."}>
+      <Seg
+        label="Show or hide the notch"
+        value={key}
+        onChange={(value) => void choose(value)}
+        options={["off", "ctrl+alt+n", "ctrl+shift+h", "alt+shift+n"].map((value) => ({ value, label: value === "off" ? "Off" : prettyHotkey(value) }))}
+      />
+    </Row>
   );
 }
 

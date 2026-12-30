@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { CalendarDays, Copy, Gauge, IndianRupee, Inbox as InboxIcon, Minus, NotebookPen, Settings as SettingsIcon, Square, Star, X, type IconType } from "../ui/icons";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, type Unread } from "../lib/api";
-import { useEvent, usePoll, useSettings } from "../lib/hooks";
+import { useAsync, useEvent, usePoll, useSettings } from "../lib/hooks";
 import { unreadTotal } from "../lib/unread";
 import { Led } from "../ui/Led";
 import { Spread } from "../ui/Spread";
@@ -200,11 +200,39 @@ function TitleBar({ busy, onStar }: { busy: boolean; onStar: () => void }) {
       </span>
       <span className="grow" data-tauri-drag-region />
       <span className="tb-spread" inert={busy} onDoubleClick={(e) => e.stopPropagation()}>
+        <WaitingAlerts />
         <Spread words onStar={onStar} />
       </span>
       {/* On a Mac the window has its own traffic lights (tauri.macos.conf.json). */}
       {!IS_MAC && <WinButtons max={max} />}
     </header>
+  );
+}
+
+function WaitingAlerts() {
+  const alerts = useAsync(() => api.waitingAlerts(), []);
+  const [open, setOpen] = useState(false);
+  useEvent("alerts:waiting", alerts.reload);
+  if (!alerts.data?.length) return null;
+  return (
+    <span className="spread" onBlur={(e) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+    }} onKeyDown={(e) => {
+      if (e.key === "Escape") {
+        e.currentTarget.querySelector("button")?.focus();
+        setOpen(false);
+      }
+    }}>
+      <button className="btn ghost sm" aria-expanded={open} onClick={() => setOpen(!open)}>Alerts ({alerts.data.length})</button>
+      {open && (
+        <span className="spread-pop waiting-alerts" role="group" aria-label="While the notch was hidden" tabIndex={0}>
+          <button onClick={() => void api.waitingAlerts(true).then(() => { setOpen(false); void alerts.reload(); })}>Clear alerts</button>
+          {alerts.data.map((alert, i) => (
+            <span key={i}><b>{alert.title}</b><br />{alert.body}</span>
+          ))}
+        </span>
+      )}
+    </span>
   );
 }
 

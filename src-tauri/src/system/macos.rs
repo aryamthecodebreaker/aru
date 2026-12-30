@@ -321,6 +321,7 @@ pub fn screens() -> Vec<crate::screens::Screen> {
                     area: (f.origin.x.round() as i32, (top - f.origin.y - f.size.height).round() as i32, f.size.width.round() as i32, f.size.height.round() as i32),
                     scale: s.backingScaleFactor(),
                     camera: camera(&s),
+                    safe_top: s.safeAreaInsets().top.round() as i32,
                 }
             })
             .collect()

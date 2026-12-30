@@ -3,7 +3,7 @@
 
 use super::geom::{parse_shortcut, Shortcut};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex};
 use tauri::AppHandle;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,9 +14,10 @@ pub enum Key {
     Rings,
     Cross,
     Crop,
+    Hide,
 }
 
-pub const ALL: [Key; 6] = [Key::Ruler, Key::Zoom, Key::Jump, Key::Rings, Key::Cross, Key::Crop];
+pub const ALL: [Key; 7] = [Key::Ruler, Key::Zoom, Key::Jump, Key::Rings, Key::Cross, Key::Crop, Key::Hide];
 
 impl Key {
     pub fn setting(self) -> &'static str {
@@ -27,6 +28,7 @@ impl Key {
             Key::Rings => "tool.mouse-helpers.rings-key",
             Key::Cross => "tool.mouse-helpers.cross-key",
             Key::Crop => "tool.window-crop.key",
+            Key::Hide => "notch.hide_key",
         }
     }
 
@@ -45,6 +47,7 @@ impl Key {
             (Key::Cross, false) => "win+alt+x",
             (Key::Cross, true) => "ctrl+alt+x",
             (Key::Crop, _) => "win+alt+c",
+            (Key::Hide, _) => "off",
         }
     }
 
@@ -57,15 +60,18 @@ impl Key {
             Key::Rings => "Click rings",
             Key::Cross => "Crosshairs",
             Key::Crop => "Window crop",
+            Key::Hide => "Show or hide the notch",
         }
     }
 
-    fn available(self) -> bool {
+    pub fn available(self) -> bool {
         #[cfg(target_os = "linux")]
         if !crate::system::x11::can().screen {
             return false;
         }
         match self {
+            #[cfg(target_os = "linux")]
+            Key::Hide => !crate::system::linux::wayland_session(),
             Key::Crop => cfg!(windows),
             // The map is for getting to another screen; with one, its keys
             // go to the app in front.
@@ -85,9 +91,77 @@ fn unset(k: Key) -> &'static str {
     if cfg!(target_os = "linux") { "off" } else { k.default() }
 }
 
-/// Shortcuts that are on and parse, per tool.
-fn wanted(app: &AppHandle) -> Vec<(Key, Shortcut)> {
-    ALL.iter().filter(|k| k.available()).filter_map(|&k| parse_shortcut(&shortcut_text(app, k)).map(|s| (k, s))).collect()
+// Registration belongs to the Windows message loop or the desktop main
+// thread. Ask that loop to try the new choice before writing it to disk.
+static TRIAL: Mutex<Option<(Shortcut, mpsc::Sender<bool>)>> = Mutex::new(None);
+
+pub fn change_hide_key(value: &str, save: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    static CHANGE: Mutex<()> = Mutex::new(());
+    let _guard = CHANGE.try_lock().map_err(|_| "A shortcut change is already in progress")?;
+    if value == "off" {
+        save()?;
+        reload();
+        return Ok(());
+    }
+    if !Key::Hide.available() {
+        return Err("Shortcuts are unavailable on this desktop".into());
+    }
+    let key = parse_shortcut(value).ok_or("Choose a letter or digit with a modifier")?;
+    let (tx, rx) = mpsc::channel();
+    *TRIAL.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, tx));
+    reload();
+    let result = match rx.recv_timeout(std::time::Duration::from_secs(3)) {
+        Ok(true) => save(),
+        Ok(false) => Err("That shortcut is already taken. Pick another.".into()),
+        Err(_) => Err("Could not register a shortcut on this desktop".into()),
+    };
+    *TRIAL.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    if result.is_err() {
+        reload(); // Restore the saved shortcut.
+    }
+    result
+}
+
+fn add_hide(keys: &mut Vec<(Key, Shortcut)>, key: Shortcut) {
+    if !keys.iter().any(|(_, other)| *other == key) {
+        keys.push((Key::Hide, key));
+    }
+}
+
+fn wanted(app: &AppHandle) -> (Vec<(Key, Shortcut)>, Option<mpsc::Sender<bool>>) {
+    let trial = TRIAL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut keys = Vec::new();
+    for k in ALL {
+        if !k.available() {
+            continue;
+        }
+        if k == Key::Hide {
+            if let Some(key) = trial.as_ref().map(|t| t.0).or_else(|| parse_shortcut(&shortcut_text(app, k))) {
+                add_hide(&mut keys, key);
+            }
+        } else if let Some(key) = parse_shortcut(&shortcut_text(app, k)) {
+            keys.push((k, key));
+        }
+    }
+    (keys, trial.map(|t| t.1))
+}
+
+fn registered(got: Vec<Key>, reply: Option<mpsc::Sender<bool>>) {
+    let accepted = got.contains(&Key::Hide);
+    *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = got;
+    if let Some(tx) = reply {
+        let _ = tx.send(accepted);
+    }
+}
+
+#[test]
+fn hide_is_off_by_default_and_cannot_take_a_tools_shortcut() {
+    assert_eq!(unset(Key::Hide), "off");
+    let mut keys = vec![(Key::Ruler, parse_shortcut("ctrl+alt+l").unwrap())];
+    add_hide(&mut keys, parse_shortcut("Control+Option+L").unwrap());
+    assert_eq!(keys.len(), 1);
+    add_hide(&mut keys, parse_shortcut("ctrl+alt+n").unwrap());
+    assert_eq!(keys[1].0, Key::Hide);
 }
 
 /// Which shortcuts registered (others are taken by another app or off).
@@ -108,6 +182,12 @@ pub fn fire(k: Key) {
                 Key::Rings => super::toggle_rings().map(|_| ()),
                 Key::Cross => super::toggle_cross().map(|_| ()),
                 Key::Crop => super::crop().map(|_| ()),
+                Key::Hide => {
+                    if let Some(app) = super::app() {
+                        crate::notch::toggle_hidden(app);
+                    }
+                    Ok(())
+                }
             };
             if let Err(e) = r {
                 crate::life::log(&format!("screen tools: {k:?}: {e}"));
@@ -188,7 +268,8 @@ mod imp {
                 let _ = UnregisterHotKey(None, BASE + n);
             }
         }
-        for (k, s) in wanted(app) {
+        let (keys_wanted, reply) = wanted(app);
+        for (k, s) in keys_wanted {
             let n = ALL.iter().position(|x| *x == k).unwrap_or(0) as i32;
             let mut m = MOD_NOREPEAT;
             if s.ctrl {
@@ -211,7 +292,7 @@ mod imp {
                 crate::life::log(&format!("screen tools: shortcut for {k:?} is taken by another app"));
             }
         }
-        *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = got;
+        registered(got, reply);
     }
 
     fn run() {
@@ -306,7 +387,8 @@ mod imp {
                 let _ = manager.unregister(h);
             }
             let mut got = Vec::new();
-            for (k, s) in wanted(&a) {
+            let (keys_wanted, reply) = wanted(&a);
+            for (k, s) in keys_wanted {
                 let mut m = Modifiers::empty();
                 if s.ctrl {
                     m |= Modifiers::CONTROL;
@@ -329,7 +411,7 @@ mod imp {
                     crate::life::log(&format!("screen tools: shortcut for {k:?} is taken by another app"));
                 }
             }
-            *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = got;
+            registered(got, reply);
         });
     }
 }

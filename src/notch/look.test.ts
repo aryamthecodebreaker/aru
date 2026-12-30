@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scaleOf, stepScale } from "./look";
+import { scaleOf, staysOverFullscreen, stepScale } from "./look";
 
 describe("notch size", () => {
   it("reads the saved size, within the limits", () => {
@@ -22,4 +22,13 @@ describe("notch size", () => {
     expect(stepScale(93, 1)).toBe(95);
     expect(stepScale(93, -1)).toBe(90);
   });
+});
+
+it("keeps the notch over full screen by default only on Mac and honours the switch", () => {
+  expect(staysOverFullscreen(undefined, true)).toBe(true);
+  expect(staysOverFullscreen(undefined, false)).toBe(false);
+  for (const mac of [true, false]) {
+    expect(staysOverFullscreen("0", mac)).toBe(false);
+    expect(staysOverFullscreen("1", mac)).toBe(true);
+  }
 });
