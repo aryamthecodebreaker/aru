@@ -879,7 +879,20 @@ w.title = "Pad"; w.makeKeyAndOrderFront(nil); app.run()"#;
         std::fs::write(inside.join("../Info.plist"), r#"<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Pad</string><key>CFBundleIdentifier</key><string>dev.aru.test.restart</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>"#).unwrap();
         assert!(std::process::Command::new("swiftc").arg(dir.join("main.swift")).arg("-o").arg(inside.join("Pad")).status().unwrap().success());
         let key = dir.join("Pad.app").to_string_lossy().into_owned();
-        let pid = || crate::system::macos::regular_app_pids().into_iter().find(|p| proc_of(&look(), *p).is_some_and(|p| p.exe.is_some_and(|e| e.starts_with(&key))));
+        // macOS only updates its list of apps on a main thread that takes
+        // messages, as Aru's does: so this runs on it, and takes them here.
+        #[link(name = "CoreFoundation", kind = "framework")]
+        extern "C" {
+            static kCFRunLoopDefaultMode: *const std::ffi::c_void;
+            fn CFRunLoopRunInMode(mode: *const std::ffi::c_void, secs: f64, once: u8) -> i32;
+        }
+        let news = || {
+            unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, 0) };
+        };
+        let pid = || {
+            news();
+            crate::system::macos::regular_app_pids().into_iter().find(|p| proc_of(&look(), *p).is_some_and(|p| p.exe.is_some_and(|e| e.starts_with(&key))))
+        };
         let new = |old: Option<u32>| (0..100).any(|_| {
             std::thread::sleep(Duration::from_millis(200));
             pid().is_some() && pid() != old
@@ -899,7 +912,10 @@ w.title = "Pad"; w.makeKeyAndOrderFront(nil); app.run()"#;
         // Work to lose: it asks, and no is no.
         std::fs::write(dir.join("dirty"), "").unwrap();
         let old = pid();
-        let asked = || stages.borrow().contains(&Stage::Asking);
+        let asked = || {
+            news();
+            stages.borrow().contains(&Stage::Asking)
+        };
         assert_eq!(restart(&key, say, &|| asked().then_some(Answer::Stop)), Ok(None));
         assert_eq!(pid(), old);
         stages.borrow_mut().clear();
