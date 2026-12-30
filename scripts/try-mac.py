@@ -6,6 +6,7 @@ exec(compile(src, "mac-tools", "exec"))
 bad = 0
 def check(n, ok, more=""):
     global bad; bad += not ok; print("PASS" if ok else "FAIL", n, more, flush=True)
+cg.CGDisplayPixelsHigh.restype = ctypes.c_size_t
 cg.CGEventKeyboardSetUnicodeString.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_wchar_p]
 def typ(s):
     for ch in s:
@@ -21,6 +22,8 @@ def tap(words, tries=5):
         if at: click(*at); time.sleep(.7); return True
         time.sleep(.7)
     check(f'"{words}" on screen', False, why[:700]); shot("no-" + re.sub(r"\W+", "-", words)); return False
+H_ = cg.CGDisplayPixelsHigh(cg.CGMainDisplayID())
+def at(fx, fy): click(fx * W, fy * H_); time.sleep(1.2); return True
 def seen(words): return look(words)[0] is not None
 def hover(x, y):
     for i in range(8): mouse(5, x + i, y); time.sleep(.05)
@@ -43,13 +46,13 @@ for k, v in {"vault.roots": json.dumps([V]), "tour.done": "1", "ticker.items": '
 db.execute("insert into my_events(title,start,end,notes,updated) values('Quick sync',?,?,'Join: https://us02web.zoom.us/j/123456?pwd=Ab (bring notes)',?)", (now - 600, now + 2400, now)); db.commit(); db.close()
 p = launch(); check("data folder private, old install", mode(DATA) == "0o700", mode(DATA)); shot("1-start")
 subprocess.run(["open", "-a", "Aru"]) ; time.sleep(3); key(ESC); time.sleep(1); shot("2-main")
-if tap("Settings"):
+if at(.057, .855):
     if tap("Search"):
         typ("colour wave"); time.sleep(.8); shot("3-search"); key(RETURN); time.sleep(1); shot("4-found")
         v = sqlite3.connect(DATA + "/aru.db").execute("select value from settings where key='notch.wave'").fetchall(); check("Enter only jumps", v in ([], [("0",)]), v)
         key(ESC); time.sleep(.5); tap("Search"); typ("gmail"); time.sleep(.8); shot("5-gmail"); check("gmail finds sign-in", seen("Sign in with Google"))
         key(0, COMMAND); typ("quit"); time.sleep(.6); key(RETURN); time.sleep(2); check("Enter on Quit doesn't quit", p.poll() is None); key(ESC)
-if tap("Vault"):
+if at(.057, .34):
     if tap("Trip"):
         time.sleep(1); shot("6-vault"); check("no picture asked for", hits == [], hits)
         if tap("Show images"): time.sleep(1); shot("7-shown"); check("picture shown", "/a.png" in hits, hits)
@@ -61,6 +64,6 @@ if tap("Apps") and tap("Notes"):
     if tap("New note"): typ("buy milk"); tap("Add note"); time.sleep(.5); tap("buy milk"); typ(" and tea"); time.sleep(.5); shot("10-note"); tap("Save"); time.sleep(.5); shot("11-note")
     n = sqlite3.connect(DATA + "/aru.db").execute("select body from notes").fetchall(); check("typing after clicking a note", n == [("buy milk and tea",)], n)
 if tap("Apps") and tap("Timers"):
-    if tap("Start"): time.sleep(3.2); shot("12-watch"); tap("Pause"); shot("13-paused")
+    if at(.523, .192): time.sleep(3.2); shot("12-watch"); at(.523, .192); shot("13-paused")
 away(); check("still running", p.poll() is None); end(p); shot("14-end")
 print(open(DATA + "/aru.log").read()[-2500:]); print(bad, "failed"); sys.exit(bool(bad))
