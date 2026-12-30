@@ -126,9 +126,27 @@ pub fn start(app: &AppHandle) {
     crate::life::guarded(|| chrome_tabs::start(app));
 }
 
+/// Tools live in the notch and on their own overlays. The main window, which
+/// shows mail and calendars from other people, has none.
+fn has_tools(window: &str) -> bool {
+    window != crate::MAIN
+}
+
 #[tauri::command]
-pub async fn tool_call(app: AppHandle, tool: String, action: String, args: Option<Value>) -> Result<Value, String> {
+pub async fn tool_call(app: AppHandle, window: tauri::WebviewWindow, tool: String, action: String, args: Option<Value>) -> Result<Value, String> {
+    if !has_tools(window.label()) {
+        return Err("Tools open from the notch".into());
+    }
     tokio::task::spawn_blocking(move || call(&app, &tool, &action, args.unwrap_or(Value::Null)))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_main_window_has_no_tools() {
+        assert!(!super::has_tools("main"));
+        assert!(super::has_tools("notch") && super::has_tools("tool-ovl-0"));
+    }
 }
