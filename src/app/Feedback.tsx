@@ -2,7 +2,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useDialogFocus } from "../lib/dialog";
-import { FORM, aboutLine, formLink, githubLink, withAbout } from "../lib/feedback";
+import { aboutLine, formLink, githubLink, withAbout } from "../lib/feedback";
 import { useAsync } from "../lib/hooks";
 import { OS_NAME } from "../lib/platform";
 import { createSession } from "../lib/store";
@@ -63,14 +63,12 @@ export function Feedback({ onClose }: { onClose: () => void }) {
         {note && <p className={note.ok ? "muted" : "err"} role={note.ok ? "status" : "alert"}>{note.text}</p>}
         <div className="row">
           <span className="grow" />
-          <button className={FORM.url ? "btn ghost" : "btn primary"} disabled={!words} onClick={() => void go("github")}>
-            {FORM.url ? "Use GitHub instead" : "Continue on GitHub"}
+          <button className="btn ghost" disabled={!words} onClick={() => void go("github")}>
+            Use GitHub instead
           </button>
-          {FORM.url && (
-            <button className="btn primary" disabled={!words} onClick={() => void go("form")}>
-              Continue in browser
-            </button>
-          )}
+          <button className="btn primary" disabled={!words} onClick={() => void go("form")}>
+            Continue in browser
+          </button>
         </div>
       </div>
     </div>

@@ -2056,17 +2056,21 @@ await scenario("S03-tell-us", "", async (page) => {
   const words = "The notch froze & 50% was gone";
   const box = page.getByRole("dialog", { name: "Something wrong? Tell us" });
   await page.getByRole("button", { name: "Tell us", exact: true }).click();
-  if (!(await box.getByRole("button", { name: /GitHub/ }).isDisabled())) return "an empty message can be sent";
+  const send = box.getByRole("button", { name: "Continue in browser" });
+  if (!(await send.isDisabled())) return "an empty message can be sent";
   await page.keyboard.type(words);
   await page.keyboard.press("Escape");
   if (await box.count()) return "Escape doesn't close it";
   await page.getByRole("button", { name: "Tell us", exact: true }).click();
   if ((await box.getByRole("textbox").inputValue()) !== words) return "closing it lost what was typed";
   if ((await page.evaluate(() => window.__opened.length)) !== 0) return "something opened before it was asked to";
-  await box.getByRole("button", { name: /GitHub/ }).click();
-  await box.getByRole("status").getByText("filled in").waitFor({ timeout: 2000 });
-  const url = new URL(await page.evaluate(() => window.__opened[0]));
-  return url.searchParams.get("what") === words && url.searchParams.get("version") ? "" : `opened ${url}`;
+  await send.click();
+  await box.getByRole("status").getByText("Press Submit").waitFor({ timeout: 2000 });
+  await box.getByRole("button", { name: "Use GitHub instead" }).click();
+  await box.getByRole("status").getByText("Press Create").waitFor({ timeout: 2000 });
+  const [form, github] = (await page.evaluate(() => window.__opened)).map((u) => new URL(u));
+  if (![...form.searchParams.values()].some((v) => v.startsWith(`${words}\n\n(Aru `))) return `the form opened as ${form}`;
+  return github.searchParams.get("what") === words && github.searchParams.get("version") ? "" : `GitHub opened as ${github}`;
 });
 
 // Enter in the search only jumps: it must not press what it lands on.

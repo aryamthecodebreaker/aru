@@ -3,8 +3,11 @@
 import { REPO_URL } from "./star";
 
 /** The Google Form the words go into: its link up to /viewform, and the
- *  id of its question. It needs no account. Empty: only GitHub is offered. */
-export const FORM = { url: "", words: "" };
+ *  id of its question. It needs no account. */
+export const FORM = {
+  url: "https://docs.google.com/forms/d/e/1FAIpQLSfH5TS6xwER8_-HI25OJ2DteHnmN9MFGG4BYM93WolO5UjQUQ/viewform",
+  words: "entry.967452307",
+};
 
 /** Longer links than this don't open everywhere on Windows. */
 const LINK_MAX = 2000;
