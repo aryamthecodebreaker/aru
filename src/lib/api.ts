@@ -219,7 +219,11 @@ export type ProcGroup = {
   disk: number;
   app: boolean;
   critical: boolean;
+  /** Can be closed and started again. */
+  restart: boolean;
 };
+/** `sure` and `asking` wait for an answer (notch/restart.tsx). */
+export type Restart = { id: number; key: string; name: string; stage: "sure" | "closing" | "asking" | "waiting" | "starting" | "done" | "failed"; why: string };
 export type ProcSnapshot = { groups: ProcGroup[]; processes: number; cpu_name: string; cores: { usage: number; mhz: number }[]; physical_cores: number };
 export type StartupItem = { id: string; name: string; command: string; exe: string | null; scope: string; enabled: boolean; can_change: boolean };
 export type AppVolume = { pid: number; name: string; volume: number; muted: boolean; active: boolean };
@@ -516,6 +520,10 @@ export const api = {
   procs: () => call<ProcSnapshot>("procs_snapshot"),
   /** `file`: end only those still running it. Windows gives numbers out again. */
   procsEnd: (pids: number[], file?: string) => call<number>("procs_end", { pids, file }),
+  /** Goes on by itself; each step is told by event `procs:restart`. */
+  procsRestart: (key: string) => call<void>("procs_restart", { key }),
+  procsRestartAnswer: (id: number, answer: "yes" | "wait" | "stop") => call<void>("procs_restart_answer", { id, answer }),
+  procsRestartNow: () => call<Restart | null>("procs_restart_now"),
   startupApps: () => call<StartupItem[]>("startup_apps_list"),
   startupAppSet: (id: string, enabled: boolean) => call<void>("startup_app_set", { id, enabled }),
   startupAppsSettings: () => call<void>("startup_apps_settings"),

@@ -8,7 +8,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::google::{calendar, gmail, oauth};
 use crate::notch::{self, NotchState, Rect};
-use crate::system::{audio, clipboard, color, controls, convert, devices, font, fx, media, procs, running, screentime, startup_apps, stats, weather};
+use crate::system::{audio, clipboard, color, controls, convert, devices, font, fx, media, procs, restart, running, screentime, startup_apps, stats, weather};
 use crate::tools::mouse_helpers::kit::hotkeys;
 use crate::{claude_stats, db, mail, money, mycal, timers::Timer, usage, vault, AppState};
 
@@ -1575,6 +1575,28 @@ pub async fn procs_snapshot() -> R<procs::Snapshot> {
 #[tauri::command]
 pub async fn procs_end(pids: Vec<u32>, file: Option<String>) -> R<usize> {
     blocking(move || procs::end(&pids, file.as_deref())).await?
+}
+
+/// `key`: a program from `procs_snapshot`. Only the notch may ask.
+#[tauri::command]
+pub fn procs_restart(window: tauri::WebviewWindow, key: String) -> R<()> {
+    if window.label() != "notch" {
+        return Err("Restart it from the notch.".into());
+    }
+    restart::begin(window.app_handle(), key)
+}
+
+#[tauri::command]
+pub fn procs_restart_answer(window: tauri::WebviewWindow, id: u64, answer: String) -> R<()> {
+    if window.label() != "notch" {
+        return Err("Answer it on the notch.".into());
+    }
+    restart::answer(id, &answer)
+}
+
+#[tauri::command]
+pub fn procs_restart_now() -> Option<restart::Restart> {
+    restart::now()
 }
 
 #[tauri::command]
