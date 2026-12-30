@@ -391,6 +391,13 @@ await scenario("note-keep-pin", "w=notch", async (page) => {
   return (await note.getByLabel("Unpin note").count()) ? "saving the edit pinned the note again" : "";
 });
 
+await scenario("note-type-at-once", "w=notch", async (page) => {
+  await openBoard(page, "Notes");
+  await page.locator(".note-body", { hasText: "Launch Friday" }).click();
+  await page.keyboard.type(" soon");
+  return (await page.getByLabel("Edit note").inputValue()).endsWith(" soon") ? "" : "typing after clicking a note goes nowhere";
+});
+
 await scenario("command-return", "w=notch", async (page) => {
   await page.evaluate(() => window.__aruEmit("notch:command", true));
   const box = page.getByLabel("Command bar", { exact: true });
@@ -2011,6 +2018,32 @@ await scenario("S01-settings-sections", "", async (page) => {
   await page.locator(".settings-body").evaluate((e) => e.scrollTo({ top: 1, behavior: "instant" }));
   await page.waitForTimeout(200);
   return (await nav.locator("[aria-current]").innerText()) === "Email accounts" ? "" : "the list doesn't follow the scroll";
+});
+
+// Enter in the search only jumps: it must not press what it lands on.
+await scenario("S02-settings-search-enter", "", async (page) => {
+  await section(page, "Settings");
+  const box = page.getByLabel("Search settings");
+  await box.fill("colour wave");
+  const wave = page.getByRole("switch", { name: "Colour wave" });
+  const was = await wave.getAttribute("aria-checked");
+  await box.press("Enter");
+  await page.waitForTimeout(200);
+  if (!(await wave.evaluate((e) => e === document.activeElement))) return "Enter doesn't go to the setting";
+  return (await wave.getAttribute("aria-checked")) === was ? "" : "Enter in the search flipped the switch it found";
+});
+
+await scenario("vault-images-stay", "fixture=vault-elsewhere", async (page) => {
+  await page.locator("nav.rail .rail-btn", { hasText: "Vault" }).first().click();
+  await page.evaluate(() => void (window.__aruDisk = "![x](http://localhost:1420/aru.svg)"));
+  await page.locator(".tree-row", { hasText: "Projects" }).click();
+  await page.locator(".tree-row", { hasText: "Launch plan" }).click();
+  const show = page.getByRole("button", { name: "Show images" });
+  await show.click();
+  await page.locator(".editor .seg button", { hasText: "Edit" }).click();
+  await page.locator(".editor .seg button", { hasText: "Read" }).click();
+  await page.locator(".md-read img").waitFor();
+  return (await show.count()) ? "the pictures are hidden again after editing" : "";
 });
 
 await scenario("Y03-dot-made-yours", "", async (page) => {
