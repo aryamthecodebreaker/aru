@@ -727,6 +727,19 @@ mod tests {
         logical
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_takes_in_an_import() {
+        let key = format!("Software\\AruTest{:x}", rand::random::<u64>());
+        let reg = |args: &[&str]| std::process::Command::new("reg.exe").args(args).output().unwrap();
+        let full = format!("HKCU\\{key}");
+        let done = import(&format!("Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\{key}]\r\n\"name\"=\"made up\"\r\n"), false);
+        let seen = reg(&["query", &full, "/v", "name"]);
+        reg(&["delete", &full, "/f"]);
+        done.unwrap();
+        assert!(String::from_utf8_lossy(&seen.stdout).contains("made up"));
+    }
+
     #[test]
     fn joins_lines_as_before_whatever_the_file_holds() {
         const BITS: [&str; 40] = [
