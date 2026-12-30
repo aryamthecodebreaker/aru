@@ -102,7 +102,6 @@ fn end_session(wins: &[HWND]) -> bool {
     let send = |h: HWND, msg, yes: usize| {
         let mut said = 0usize;
         let sent = unsafe { SendMessageTimeoutW(h, msg, WPARAM(yes), CLOSE_APP, SMTO_ABORTIFHUNG, 4000, Some(&mut said)) };
-        crate::life::log(&format!("restart: {} {msg:#x} sent {} said {said}", class(h), sent.0));
         sent.0 != 0 && said != 0
     };
     let fine = wins.iter().all(|h| send(*h, WM_QUERYENDSESSION, 0));
