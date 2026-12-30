@@ -9,8 +9,8 @@
 # it is signed too. Each signing waits for a person to approve it in SignPath.
 # Without those settings the release is built unsigned, as before.
 #
-# Microsoft Store: every run also makes "store-package", the package to upload in
-# Partner Center (packaging/store/listing.md).
+# Microsoft Store: every run also makes "store-package", which
+# store-submit.yml sends to Microsoft (packaging/store/listing.md).
 name: Release
 
 on:

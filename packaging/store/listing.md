@@ -125,4 +125,13 @@ Source code: https://github.com/aryamthecodebreaker/aru
 
 ## Each update
 
-The Store doesn't take new versions from GitHub by itself. Every release has to be submitted again (new package, What's new), and certification can take up to three business days. Microsoft's `msstore` tool can do this from a workflow after the first version is live, but it needs a Microsoft Entra directory linked to the developer account.
+`.github/workflows/store-submit.yml` sends each release by itself: the package from its Release run, and What's new from `docs/releases/`. Everything else stays as it is in the Store; change that in Partner Center. `BY_ITSELF` in that file says how far it goes alone. Microsoft may take up to three business days, and meanwhile newer releases wait: the newest one goes next.
+
+- Once a version is sent this way, don't edit that submission in Partner Center. Microsoft then no longer lets the workflow touch it.
+- By hand: Actions > Send to the Microsoft Store > Run workflow. `draft` rehearses everything but sending.
+
+It signs in with three repository secrets, set up once:
+
+1. A Microsoft Entra directory linked to the developer account (Partner Center > Account settings > Tenants).
+2. In Partner Center > Account settings > User management > Microsoft Entra applications, an application with the **Manager** role for Windows.
+3. Its Tenant ID, Client ID and a key, as `STORE_TENANT_ID`, `STORE_CLIENT_ID` and `STORE_CLIENT_SECRET`. The key runs out (two years at most); the daily look fails when it does, and a new key in `STORE_CLIENT_SECRET` fixes it.
