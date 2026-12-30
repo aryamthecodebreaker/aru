@@ -537,10 +537,11 @@ export function zoneAnswer(src: string, now = Date.now()): Converted | null {
   if (nowIn) {
     const typed = nowIn[1] ?? nowIn[2] ?? nowIn[3];
     const z = zoneOf(typed);
-    if (!z || z === "local") return null;
-    const diff = offsetMin(z, now) - offsetMin("local", now);
-    const ahead = diff === 0 ? "same as here" : `${fmtDiff(Math.abs(diff))} ${diff > 0 ? "ahead" : "behind"}`;
-    return { title: `${clock(now, z)}${dayNote(now, "local", z)}`, sub: `In ${placeName(z, typed)}, ${ahead}`, copy: clock(now, z) };
+    if (z && z !== "local") {
+      const diff = offsetMin(z, now) - offsetMin("local", now);
+      const ahead = diff === 0 ? "same as here" : `${fmtDiff(Math.abs(diff))} ${diff > 0 ? "ahead" : "behind"}`;
+      return { title: `${clock(now, z)}${dayNote(now, "local", z)}`, sub: `In ${placeName(z, typed)}, ${ahead}`, copy: clock(now, z) };
+    }
   }
   // The time now, from one place to another: "india to usa", "now ist to pst".
   const pair = /^(?:now\s+|time\s+)?(\p{L}[\p{L}\p{M} .]*?)\s+(?:time\s+)?(?:to|in|into|vs|->|→)\s+(\p{L}[\p{L}\p{M} .]*?)(?:\s+time)?$/iu.exec(text);
@@ -560,7 +561,7 @@ export function zoneAnswer(src: string, now = Date.now()): Converted | null {
     }
   }
   // A time somewhere, turned into another zone (default: here).
-  const m = /^(\d{1,2}(?:[:.]\d{2})?(?:\s*[ap]\.?m\.?)?|noon|midnight)\s+(?:in\s+)?(\p{L}[\p{L}\p{M}/_ .]*?)?(?:\s+(?:to|in|into|=|->|→)\s+(\p{L}[\p{L}\p{M}/_ .]*))?$/iu.exec(text);
+  const m = /^(\d{1,2}(?:[:.]\d{2})?(?:\s*[ap]\.?m\.?)?|noon|midnight)\s+(?:in\s+)?(\p{L}[\p{L}\p{M}/_ .]*?)?(?:\s+time)?(?:\s+(?:to|in|into|=|->|→)\s+(\p{L}[\p{L}\p{M}/_ .]*?))?(?:\s+time)?$/iu.exec(text);
   if (!m) return null;
   const hm = parseClock(m[1]);
   if (!hm) return null;
