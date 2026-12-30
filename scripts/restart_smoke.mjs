@@ -212,6 +212,9 @@ try {
       try {
         const data = file(`${name} ${windows}`);
         mkdirSync(data);
+        // A new Firefox puts its welcome page in front, and it only loads the
+        // pages behind that one when they're looked at.
+        if (name === "firefox") writeFileSync(join(data, "user.js"), 'user_pref("browser.aboutwelcome.enabled", false);\nuser_pref("browser.preonboarding.enabled", false);\nuser_pref("startup.homepage_welcome_url", "");\nuser_pref("browser.startup.homepage_override.mstone", "ignore");\n');
         const open = name === "firefox" ? (u) => spawn(path, ["-profile", data, "-new-window", u], { stdio: "ignore" }) : (u) => spawn(path, [`--user-data-dir=${data}`, "--no-first-run", "--no-default-browser-check", "--new-window", u], { stdio: "ignore" });
         const pages = ["a", "b"].slice(0, windows).map((p) => `/${name}${windows}${p}`);
         for (const p of pages) {
