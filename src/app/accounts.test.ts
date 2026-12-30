@@ -1,4 +1,3 @@
-
 import { describe, expect, it } from "vitest";
 import {
   googleFor,
@@ -7,13 +6,11 @@ import {
 } from "./AddAccount";
 import { consoleFor } from "./GoogleSignIn";
 
-
 describe("looksLikeGoogleAppPassword", () => {
-  // TypeScript detects Google app passwords in the account setup UI.
-  // Rust detects clipboard app passwords and also supports Apple's dashed format.
-  // Google password recognition intentionally differs: TypeScript accepts any
-  // letter casing and grouping, while Rust accepts lowercase letters only,
-  // either together or in four groups of four.
+  // The same examples as app_passwords() in src-tauri/src/mail/imap.rs. That one
+  // fills the box from the clipboard by itself, so it's stricter (lowercase, in
+  // one piece or four groups) and also knows Apple's dashes. This one only warns
+  // about what someone typed, so any case and grouping will do.
   it.each([
     ["four groups of four lowercase letters", "abcd efgh ijkl mnop", true],
     ["sixteen lowercase letters together", "abcdefghijklmnop", true],
@@ -37,7 +34,6 @@ describe("looksLikeGoogleAppPassword", () => {
     expect(looksLikeGoogleAppPassword("“abcdefghijklmnop”")).toBe(true);
   });
 });
-
 
 describe("isGmailAddress", () => {
   it("recognizes Gmail and Google Mail addresses", () => {

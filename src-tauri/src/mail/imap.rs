@@ -1128,8 +1128,9 @@ mod tests {
 
     #[test]
     fn app_passwords() {
-        // Keep these examples aligned with accounts.test.ts.
-        // Differences between Rust and TypeScript are intentional.
+        // Keep these examples aligned with src/app/accounts.test.ts. The rules
+        // differ on purpose: this one fills the box from the clipboard by
+        // itself, so it's stricter than the check on what someone typed.
 
         // Google: lowercase letters, together or in four groups.
         assert!(looks_like_app_password("abcd efgh ijkl mnop"));
@@ -1148,6 +1149,8 @@ mod tests {
         assert!(!looks_like_app_password("abcdefghijklmnopq"));
         assert!(!looks_like_app_password("abcd efgh ijkl mno1"));
         assert!(!looks_like_app_password("hunter2"));
+        assert!(!looks_like_app_password("hello world"));
+        assert!(!looks_like_app_password("https://example.com/abcdefghijklmn"));
         assert!(!looks_like_app_password(""));
 
         // Invisible characters and copied web-page formatting.
