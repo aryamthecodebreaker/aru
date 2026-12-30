@@ -1128,21 +1128,65 @@ mod tests {
 
     #[test]
     fn app_passwords() {
-        assert_eq!(clean_password("imap.gmail.com", " abcd efgh ijkl mnop "), "abcdefghijklmnop");
-        assert_eq!(clean_password("imap.company.io", "my secret pw"), "my secret pw");
+        // Keep these examples aligned with accounts.test.ts.
+        // Differences between Rust and TypeScript are intentional.
+
+        // Google: lowercase letters, together or in four groups.
         assert!(looks_like_app_password("abcd efgh ijkl mnop"));
         assert!(looks_like_app_password("abcdefghijklmnop"));
-        assert!(looks_like_app_password("abcd-efgh-ijkl-mnop"));
-        assert!(!looks_like_app_password("hello world"));
-        assert!(!looks_like_app_password("https://example.com/abcdefghijklmn"));
+
+        // Rust rejects uppercase, mixed case, and arbitrary grouping.
+        assert!(!looks_like_app_password("ABCD EFGH IJKL MNOP"));
+        assert!(!looks_like_app_password("AbCdEfGhIjKlMnOp"));
         assert!(!looks_like_app_password("abcdefgh ijklmnop"));
-        // Copied from a web page: non-breaking spaces, zero-width spaces.
-        assert!(looks_like_app_password("abcd\u{a0}efgh\u{a0}ijkl\u{a0}mnop"));
-        assert!(looks_like_app_password("\u{200b}abcd efgh ijkl mnop\u{200b}\n"));
-        assert_eq!(clean_password("imap.gmail.com", "abcd\u{a0}efgh\u{200b} ijkl\tmnop"), "abcdefghijklmnop");
-        assert_eq!(clean_password("imap.mail.me.com", "\u{feff}abcd-efgh-ijkl-mnop "), "abcd-efgh-ijkl-mnop");
-        assert_eq!(clean_password("imap.gmail.com", "\"abcd efgh ijkl mnop\""), "abcdefghijklmnop");
-        assert_eq!(clean_password("imap.company.io", "\"quoted\""), "\"quoted\"");
+
+        // Apple format.
+        assert!(looks_like_app_password("abcd-efgh-ijkl-mnop"));
+
+        // Invalid inputs.
+        assert!(!looks_like_app_password("abcdefghijklmno"));
+        assert!(!looks_like_app_password("abcdefghijklmnopq"));
+        assert!(!looks_like_app_password("abcd efgh ijkl mno1"));
+        assert!(!looks_like_app_password("hunter2"));
+        assert!(!looks_like_app_password(""));
+
+        // Invisible characters and copied web-page formatting.
+        assert!(looks_like_app_password(
+            "abcd\u{a0}efgh\u{a0}ijkl\u{a0}mnop"
+        ));
+        assert!(looks_like_app_password(
+            "\u{200b}abcd efgh ijkl mnop\u{200b}\n"
+        ));
+
+        // Password cleaning.
+        assert_eq!(
+            clean_password("imap.gmail.com", " abcd efgh ijkl mnop "),
+            "abcdefghijklmnop"
+        );
+        assert_eq!(
+            clean_password("imap.company.io", "my secret pw"),
+            "my secret pw"
+        );
+        assert_eq!(
+            clean_password("imap.gmail.com", "abcd\u{a0}efgh\u{200b} ijkl\tmnop"),
+            "abcdefghijklmnop"
+        );
+        assert_eq!(
+            clean_password("imap.mail.me.com", "\u{feff}abcd-efgh-ijkl-mnop "),
+            "abcd-efgh-ijkl-mnop"
+        );
+        assert_eq!(
+            clean_password("imap.gmail.com", "\"abcd efgh ijkl mnop\""),
+            "abcdefghijklmnop"
+        );
+        assert_eq!(
+            clean_password("imap.company.io", "\"quoted\""),
+            "\"quoted\""
+        );
+        assert_eq!(
+            clean_password("imap.gmail.com", "“abcd efgh ijkl mnop”"),
+            "abcdefghijklmnop"
+        );
     }
 
     /// Aru's real sign-in path against real servers, with made-up accounts:
