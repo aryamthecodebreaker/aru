@@ -226,6 +226,9 @@ try {
         // Windows update, it comes back with the last ones it noted.
         await sleep(name === "firefox" ? 25_000 : 4000);
         const before = pids(name);
+        // The one with the windows: its helpers come and go by themselves.
+        const main = () => ps(`(Get-Process ${name} | Where-Object { $_.MainWindowHandle -ne 0 }).Id -join ','`);
+        const had = main();
         const from = hits.length;
         t = Date.now();
         await click(path);
@@ -233,7 +236,7 @@ try {
         if (name === "firefox" || windows > 1) {
           await ask.waitFor({ timeout: 10_000 });
           const text = await ask.innerText();
-          say(/typed/.test(text) && before.every((p) => pids(name).includes(p)), `${what}: it asks first`);
+          say(/typed/.test(text) && had && main() === had, `${what}: it asks first (${had} -> ${main()}): ${text.replaceAll("\n", " / ")}`);
           await ask.getByRole("button", { name: "Yes, restart it" }).click();
         }
         end = await done(60_000);
