@@ -562,6 +562,12 @@ const STARTUP = [
   { id: "hklm:Drivers", name: "Audio helper", command: "C:/Program Files/Audio/helper.exe", exe: null, scope: "machine", enabled: true, can_change: false },
 ];
 let water = 5;
+let restarting: any = null;
+const tellRestart = (now: object) => (window as any).__aruEmit("procs:restart", (restarting = { ...restarting, ...now }));
+const finishRestart = () => {
+  setTimeout(() => tellRestart({ stage: "starting" }), 500);
+  setTimeout(() => tellRestart({ stage: "done", why: `Restarted ${restarting.name} and cleared 340 MB of its cache.` }), 1500);
+};
 Object.assign(responses, {
   timer_start: (a: any) => {
     TIMERS.push({ id: Math.max(0, ...TIMERS.map((t) => t.id)) + 1, label: a.label, kind: a.kind, duration_ms: a.secs * 1000, ends_at: Date.now() + a.secs * 1000, paused_left: null, cycles: 0 });
@@ -598,14 +604,32 @@ Object.assign(responses, {
     physical_cores: 8,
     cores: Array.from({ length: 8 }, (_, i) => ({ usage: [22, 9, 31, 4, 12, 7, 18, 3][i], mhz: 3200 })),
     groups: [
-      { key: "browser", name: "Browser", exe: "C:/Program Files/Browser/browser.exe", pids: [4100, 4120, 4188], cpu: 6.2, mem: 1.4e9, disk: 2.1e5, app: true, critical: false },
-      { key: "code", name: "Code editor", exe: "C:/Program Files/Code/code.exe", pids: [5200, 5230], cpu: 3.8, mem: 9.2e8, disk: 6.4e4, app: true, critical: false },
-      { key: "aru", name: "Aru", exe: "C:/Program Files/Aru/aru.exe", pids: [6100], cpu: 0.4, mem: 1.1e8, disk: 0, app: true, critical: false },
-      { key: "music", name: "Music", exe: "C:/Program Files/Music/music.exe", pids: [7300], cpu: 1.1, mem: 2.6e8, disk: 0, app: true, critical: false },
-      { key: "search", name: "Search indexer", exe: null, pids: [880], cpu: 0.8, mem: 6.1e7, disk: 4.0e5, app: false, critical: false },
-      { key: "system", name: "System", exe: null, pids: [4], cpu: 0.6, mem: 1.2e7, disk: 1.0e5, app: false, critical: true },
+      { key: "browser", name: "Browser", exe: "C:/Program Files/Browser/browser.exe", pids: [4100, 4120, 4188], cpu: 6.2, mem: 1.4e9, disk: 2.1e5, app: true, critical: false, restart: true },
+      { key: "code", name: "Code editor", exe: "C:/Program Files/Code/code.exe", pids: [5200, 5230], cpu: 3.8, mem: 9.2e8, disk: 6.4e4, app: true, critical: false, restart: true },
+      { key: "aru", name: "Aru", exe: "C:/Program Files/Aru/aru.exe", pids: [6100], cpu: 0.4, mem: 1.1e8, disk: 0, app: true, critical: true, restart: false },
+      { key: "music", name: "Music", exe: "C:/Program Files/Music/music.exe", pids: [7300], cpu: 1.1, mem: 2.6e8, disk: 0, app: true, critical: false, restart: true },
+      { key: "search", name: "Search indexer", exe: null, pids: [880], cpu: 0.8, mem: 6.1e7, disk: 4.0e5, app: false, critical: false, restart: true },
+      { key: "system", name: "System", exe: null, pids: [4], cpu: 0.6, mem: 1.2e7, disk: 1.0e5, app: false, critical: true, restart: false },
     ],
   }),
+  // Browser closes at once, Code editor has unsaved work, and the indexer has no window.
+  procs_restart: (a: any) => {
+    const name = ({ browser: "Browser", code: "Code editor", music: "Music", search: "Search indexer" } as any)[a.key];
+    restarting = { id: Date.now(), key: a.key, name, stage: "closing", why: "" };
+    tellRestart({});
+    if (a.key === "code") setTimeout(() => tellRestart({ stage: "asking", why: `${name} is still open, probably because it has unsaved work. If you restart it now, that work is lost.` }), 700);
+    else if (a.key === "search") tellRestart({ stage: "sure", why: `${name} is working in the background and can't ask you to save. Anything it hasn't saved is lost.` });
+    else finishRestart();
+    return null;
+  },
+  procs_restart_answer: (a: any) => {
+    (window as any).__aruAnswered = a.answer;
+    if (a.answer === "yes") finishRestart();
+    else if (a.answer === "wait") tellRestart({ stage: "waiting", why: `${restarting.name} restarts once you've saved and it closes.` });
+    else (window as any).__aruEmit("procs:restart", (restarting = null));
+    return null;
+  },
+  procs_restart_now: () => restarting,
   procs_end: (a: any) => { (window as any).__aruEnded = a.pids; return a.pids.length; },
   running_look: () => {
     const now = Math.floor(Date.now() / 1000);

@@ -27,6 +27,8 @@ pub struct Group {
     pub app: bool,
     /// Windows and macOS need it; Aru won't end it.
     pub critical: bool,
+    /// Can be closed and started again (restart.rs).
+    pub restart: bool,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -138,7 +140,7 @@ pub fn is_critical(name: &str) -> bool {
 
 /// Whether ending it would hurt the system. A program that only borrows a
 /// Windows name, from a folder that isn't Windows' own, can be ended.
-fn protected(name: &str, exe: Option<&str>) -> bool {
+pub(super) fn protected(name: &str, exe: Option<&str>) -> bool {
     is_critical(name) && !exe.is_some_and(super::running::borrows_name)
 }
 
@@ -205,25 +207,14 @@ fn bundle_name(key: &str) -> &str {
     base.strip_suffix(".app").unwrap_or(base)
 }
 
-pub fn snapshot() -> Snapshot {
-    let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
-    let st = &mut *st;
-    st.sys.refresh_cpu_usage();
-    st.sys
-        .refresh_processes_specifics(ProcessesToUpdate::All, true, refresh_kind());
-    let now = Instant::now();
-    let secs = now.duration_since(st.at).as_secs_f64().max(0.05);
-    st.at = now;
-    let ncpu = st.sys.cpus().len().max(1) as f64;
-    let me = std::process::id();
-    let windowed = imp::windowed_pids();
+/// Every process: its name, its program's file and who started it.
+pub(super) type Info = HashMap<u32, (String, Option<String>, Option<u32>)>;
 
-    // Shared helpers (WebView2, consoles) belong to whoever started them, so
-    // ending "WebView2" can't take down every app that embeds it.
-    let info: HashMap<u32, (String, Option<String>, Option<u32>)> = st
-        .sys
-        .processes()
+pub(super) fn info(sys: &System) -> Info {
+    sys.processes()
         .iter()
+        // Linux threads show up as processes; nothing else does.
+        .filter(|(_, p)| p.thread_kind() != Some(sysinfo::ThreadKind::Userland))
         .map(|(pid, p)| {
             let exe = p
                 .exe()
@@ -240,22 +231,56 @@ pub fn snapshot() -> Snapshot {
                 ),
             )
         })
-        .collect();
-    let owner = |mut pid: u32| -> u32 {
-        for _ in 0..8 {
-            let Some((name, _, parent)) = info.get(&pid) else {
-                break;
-            };
-            if !is_helper(name) {
-                break;
-            }
-            match parent {
-                Some(pp) if *pp != pid && info.contains_key(pp) => pid = *pp,
-                _ => break,
-            }
+        .collect()
+}
+
+/// Shared helpers (WebView2, consoles) belong to whoever started them, so
+/// ending "WebView2" can't take down every app that embeds it.
+fn owner(info: &Info, mut pid: u32) -> u32 {
+    for _ in 0..8 {
+        let Some((name, _, parent)) = info.get(&pid) else {
+            break;
+        };
+        if !is_helper(name) {
+            break;
         }
-        pid
-    };
+        match parent {
+            Some(pp) if *pp != pid && info.contains_key(pp) => pid = *pp,
+            _ => break,
+        }
+    }
+    pid
+}
+
+/// The key of the group a process is listed in.
+pub(super) fn key_in(info: &Info, pid: u32) -> String {
+    let (name, exe, _) = &info[&owner(info, pid)];
+    group_key(name, exe.as_deref())
+}
+
+/// The name a group is listed under.
+pub(super) fn shown_name(key: &str, name: &str, exe: Option<&str>) -> String {
+    exe.filter(|_| !is_bundle(key)).and_then(imp::display_name).unwrap_or_else(|| plain_name(key, full_name(name, exe)))
+}
+
+pub(super) fn windowed() -> HashSet<u32> {
+    imp::windowed_pids()
+}
+
+pub fn snapshot() -> Snapshot {
+    let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
+    let st = &mut *st;
+    st.sys.refresh_cpu_usage();
+    st.sys
+        .refresh_processes_specifics(ProcessesToUpdate::All, true, refresh_kind());
+    let now = Instant::now();
+    let secs = now.duration_since(st.at).as_secs_f64().max(0.05);
+    st.at = now;
+    let ncpu = st.sys.cpus().len().max(1) as f64;
+    let me = std::process::id();
+    let windowed = imp::windowed_pids();
+
+    let info = info(&st.sys);
 
     let mut groups: HashMap<String, Group> = HashMap::new();
     for (pid, p) in st.sys.processes() {
@@ -270,7 +295,7 @@ pub fn snapshot() -> Snapshot {
         if pid == 0 && name.is_empty() {
             continue;
         }
-        let (oname, oexe, _) = &info[&owner(pid)];
+        let (oname, oexe, _) = &info[&owner(&info, pid)];
         // Linux lists its kernel's workers one by one (dozens of "kworker/…").
         let kernel = p.thread_kind().is_some();
         let key = if kernel { "linux kernel".to_string() } else { group_key(oname, oexe.as_deref()) };
@@ -300,6 +325,7 @@ pub fn snapshot() -> Snapshot {
         g.cpu = (g.cpu * 10.0).round() / 10.0;
         g.cpu = g.cpu.clamp(0.0, 100.0);
         g.pids.sort_unstable();
+        g.restart = super::restart::offered(g);
         if let Some(exe) = &g.exe {
             if let Some(n) = st.names.get(exe) {
                 g.name = n.clone();

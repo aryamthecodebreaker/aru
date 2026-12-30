@@ -10,6 +10,7 @@ pub mod levels;
 pub mod media;
 pub mod places;
 pub mod procs;
+pub mod restart;
 pub mod running;
 pub mod startup_apps;
 pub mod screentime;
