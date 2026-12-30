@@ -169,10 +169,10 @@ function AccountRow({ account: a, error, primary }: { account: Account; error?: 
 
 // ----------------------------------------------------------------- calendar
 
-function groupByDay(events: CalEvent[]) {
+export function groupByDay(events: CalEvent[], today = startOfDay(Date.now())) {
   const days = new Map<number, CalEvent[]>();
   for (const e of events) {
-    const k = startOfDay(e.start * 1000);
+    const k = Math.max(startOfDay(e.start * 1000), today);
     days.set(k, [...(days.get(k) ?? []), e]);
   }
   return [...days.entries()].sort((a, b) => a[0] - b[0]);
@@ -270,7 +270,7 @@ export function CalendarPanel() {
     <div className="calp">
       <CalAttention status={calStatus} />
       {joinError && <p role="alert">Couldn’t open the meeting. Copy its link and open it in your browser.</p>}
-      {groupByDay(upcoming).map(([day, list]) => (
+      {groupByDay(upcoming, today).map(([day, list]) => (
         <section key={day} className="calp-day">
           <h2 className="calp-date">
             {day === today ? "Today" : day === addDays(today, 1) ? "Tomorrow" : weekdayLong(day)}

@@ -5,8 +5,9 @@ System panel (and a tile on Home). Names, looks and code are Aru's own.
 
 ## Adding or finishing a tool
 
-Every tool already has its two files. Fill them in; nothing else needs
-editing, so threads working on different tools never touch the same file.
+A tool lives in its own two files, so people working on different tools rarely
+touch the same ones. A brand-new tool must also be registered in two shared
+files, see "Registering a brand-new tool" below.
 
 1. **`src/notch/tools/<id>.tsx`** exports `tool: ToolDef` (see `types.ts`).
    Set `status: "ready"` only when it works end to end on every platform in
@@ -42,15 +43,16 @@ Shared files (only if you must): new `windows` crate features in
 `src-tauri/Cargo.toml`, CSS in `src/styles/panels.css` under a
 `/* tool: <id> */` comment, and a test file `src/notch/tools/<id>.test.ts`.
 
-## Who owns what (v0.3.0)
+## Registering a brand-new tool
 
-- Lead ("Add PowerToys-style tools to Aru"): text-grab, paste-as, auto-dark,
-  pin-on-top, keep-awake, colour-picker, command-bar, app-launcher,
-  image-resizer, the panel itself, integration and the release.
-- "Build screen and mouse tools": screen-ruler, mouse-helpers, window-crop,
-  zoom-draw, drag-windows, accent-picker.
-- "Build file tools": bulk-rename, file-in-use, quick-look, file-templates,
-  file-previews, registry-viewer, hosts-file, env-vars.
-- "Build window and keyboard tools": window-layouts, app-sets, key-remapper,
-  shortcut-sheet, share-mouse, command-helper, monitor-controls,
-  window-hopper.
+1. In `src/notch/tools/index.ts`, import its `tool` and add it to the `TOOLS`
+   array. Without this it never shows up. The array also sets the order tools
+   show in within their group.
+2. In `src-tauri/src/tools/mod.rs`, add a `pub mod <id_with_underscores>;`
+   line, an arm in the `call` match and a line in `start()` (also when your
+   `start` does nothing yet).
+
+A tool with no native side, like `translate` and `world-clock`, has no Rust
+file and skips step 2.
+
+Check the open pull requests first, in case someone is already on it.

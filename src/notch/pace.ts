@@ -26,3 +26,21 @@ export function statsPace(p: PaceInput): number {
   if (p.away || p.message) return PACE_IDLE;
   return p.ticker.includes("cpu") || p.ticker.includes("mem") ? PACE_PILL : PACE_IDLE;
 }
+
+export type PillInput = {
+  /** Tucked away behind a full-screen app: out of sight. */
+  away: boolean;
+  /** Your own message stands in for the readings. */
+  message: boolean;
+  /** The pill holds still, but can still be seen. */
+  frozen: boolean;
+  /** A running timer is among the readings. */
+  counting: boolean;
+};
+
+/** How often the closed pill reads the clock. Held still, it can still be in
+ *  view, so a countdown keeps its seconds and the time is never far behind. */
+export function pillPace(p: PillInput): number {
+  if (p.away || p.message) return 60_000;
+  return p.frozen && !p.counting ? 5_000 : 1000;
+}

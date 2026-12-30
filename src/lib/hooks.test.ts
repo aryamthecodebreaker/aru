@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { api } from "./api";
-import { useSettings } from "./hooks";
+import { useNow, useSettings } from "./hooks";
 
 vi.mock("./api", () => ({ api: { settingsAll: vi.fn(), settingsSet: vi.fn() }, errText: String, on: vi.fn(() => () => {}) }));
 
@@ -79,6 +79,27 @@ it("returns to the saved setting after two quick changes both fail", async () =>
     expect(host.textContent).toBe("default");
   } finally {
     await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reads the clock at once when the pace changes", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const Clock = ({ ms }: { ms: number }) => useNow(ms);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const render = (ms: number) => act(async () => root.render(createElement(Clock, { ms })));
+  try {
+    await render(60_000);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+    expect(host.textContent).toBe("0");
+    await render(1000);
+    expect(host.textContent).toBe("30000");
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });
