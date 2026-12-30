@@ -116,3 +116,19 @@ it("ticks the right task around code samples in and out of quotes", () => {
     expect(toggleTask(text, 0)).toBe(text.replace("[ ] real", "[x] real"));
   }
 });
+
+it("asks for the web pictures of a note over https", () => {
+  const src = (img: string) => /src(?:set)?="([^"]*)"/.exec(renderNote(img, false, true))?.[1];
+  expect(src("![a](http://example.com/a.png)")).toBe("https://example.com/a.png");
+  expect(src('<img src=" HTTP://example.com/a?u=http://b.example/">')).toBe("https://example.com/a?u=http://b.example/");
+  expect(src('<img src="//example.com/a">')).toBe("https://example.com/a");
+  for (const same of ["https://example.com/a", "data:image/png;base64,//8A", "pics/a.png", "/a.png"]) expect(src(`<img src="${same}">`)).toBe(same);
+  expect(src('<img srcset="http://example.com/a,http://b 1x, //example.com/c 2x,http://example.com/d, data:image/png;base64,//8A 3x">')).toBe(
+    "https://example.com/a,http://b 1x, https://example.com/c 2x,https://example.com/d, data:image/png;base64,//8A 3x",
+  );
+  // A long run of commas must not hang the window.
+  const commas = ",".repeat(100_000);
+  expect(src(`<img srcset="${commas}">`)).toBe(commas);
+  // Links are left as written: a site may only answer over http.
+  expect(renderNote("[a](http://example.com/)", false, true)).toContain('href="http://example.com/"');
+});

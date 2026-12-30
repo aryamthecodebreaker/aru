@@ -26,6 +26,22 @@ const md = new Marked({
 /** The block of properties some apps keep at the top of a note. */
 const FRONT_MATTER = /^---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/;
 
+/** A web picture's address over https: Aru loads none over plain http. */
+const overHttps = (url: string) => url.replace(/^[\x00-\x20]*(?:http:[\\/]*|[\\/]{2,})/i, "https://");
+
+/** The same for a srcset, read a word at a time: an address may hold commas,
+ *  and a comma ends it only before a space or after a size. */
+function srcsetOverHttps(srcset: string): string {
+  let address = true;
+  return srcset.replace(/\S+/g, (word) => {
+    const from = address ? 0 : word.indexOf(",");
+    if (from < 0) return word;
+    const url = word.slice(from).replace(/^,+/, "");
+    address = !url || url.endsWith(",");
+    return word.slice(0, word.length - url.length) + overHttps(url);
+  });
+}
+
 /** Markdown to HTML for read mode. Notes can come from anywhere (synced
  *  vaults, downloads), so raw HTML in them is sanitized: no scripts, event
  *  handlers, iframes, forms or styles that could reach Aru's IPC.
@@ -49,9 +65,12 @@ export function notePreview(text: string, tasks: boolean, showImages: boolean) {
   });
 
   let hidden = false;
-  if (!showImages) {
-    for (const el of root.querySelectorAll("[src], [srcset], [poster], [background]")) {
-      for (const attr of ["src", "srcset", "poster", "background"]) {
+  for (const el of root.querySelectorAll("[src], [srcset], [poster], [background]")) {
+    for (const attr of ["src", "srcset", "poster", "background"]) {
+      if (showImages) {
+        const value = el.getAttribute(attr);
+        if (value) el.setAttribute(attr, attr === "srcset" ? srcsetOverHttps(value) : overHttps(value));
+      } else {
         const value = el.getAttribute(attr)?.replace(/[\t\n\r]/g, "").replace(/^[\x00-\x20]+/, "");
         if (!value) continue;
         const web = attr === "srcset" ? /(?:^|,)[\s\x00-\x20]*(?:https?:|[\\/]{2})/i : /^\s*(?:https?:|[\\/]{2})/i;
