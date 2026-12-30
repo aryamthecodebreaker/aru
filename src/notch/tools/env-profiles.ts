@@ -28,6 +28,8 @@ export type Env = {
   /** Set one of your variables, or remove it (null). */
   put: (name: string, v: Var | null) => Promise<void>;
   save: (all: Profile[]) => Promise<void>;
+  /** Ask about everything a switch will change, before it starts. Rejects on Cancel. */
+  ask: (changes: [name: string, value: string | null][]) => Promise<void>;
 };
 
 export const expandOf = (value: string, was?: boolean) => !!was || (value.match(/%/g)?.length ?? 0) >= 2;
@@ -58,6 +60,9 @@ async function off(all: Profile[], i: number, env: Env): Promise<Profile[]> {
 
 /** Switch profile `i` on or off. One is on at a time, so the others go off first. */
 export async function toggleProfile(all: Profile[], i: number, env: Env): Promise<void> {
+  const back = (p: Profile) => p.vars.map((v, k): [string, string | null] => [v.name, p.saved?.[k]?.value ?? null]);
+  const goingOff = all.filter((p) => p.on);
+  await env.ask([...goingOff.flatMap(back), ...(all[i].on ? [] : all[i].vars.map((v): [string, string] => [v.name, v.value]))]);
   if (all[i].on) return void (await off(all, i, env));
   let next = all;
   for (const [j, p] of all.entries()) if (p.on) next = await off(next, j, env);

@@ -17,9 +17,9 @@ export const DEMO_FOLDER = `${HOME}/Documents`;
 /** The open dialog: folders give one folder, `.reg` filters one .reg file. */
 export function dialogOpen(a: Args) {
   const o = a?.options ?? {};
-  if (o.directory) return o.multiple ? [DEMO_FOLDER] : DEMO_FOLDER;
-  if (o.filters?.some((f: any) => f.extensions?.includes("reg"))) return `${HOME}/Downloads/dark-title-bars.reg`;
-  return o.multiple ? DEMO_FILES : `${DEMO_FOLDER}/README.md`;
+  if (o.directory) return [DEMO_FOLDER];
+  if (o.filters?.some((f: any) => f.extensions?.includes("reg"))) return [`${HOME}/Downloads/dark-title-bars.reg`];
+  return o.multiple ? DEMO_FILES : [`${DEMO_FOLDER}/README.md`];
 }
 
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -292,6 +292,7 @@ export function toolAnswers(settings: Record<string, string>): Answers {
     "env-vars:list": () => structuredClone(VARS),
     "env-vars:history": () => structuredClone(HISTORY),
     "env-vars:set": setVar,
+    "env-vars:ask": () => null,
 
     "window-layouts:screens": () => [{ w: 2560, h: 1440 }],
     "window-layouts:apply": () => null,

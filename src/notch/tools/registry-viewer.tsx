@@ -41,7 +41,6 @@ function RegistryViewer({ flash }: ToolCtx) {
   const [view, setView] = useState<"preview" | "text">("preview");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
   const [onlyChanges, setOnlyChanges] = useState(false);
 
   // Re-read the text a moment after editing stops.
@@ -76,7 +75,6 @@ function RegistryViewer({ flash }: ToolCtx) {
     }
   };
   const importNow = async () => {
-    setConfirm(false);
     setBusy(true);
     setErr(null);
     try {
@@ -181,21 +179,9 @@ function RegistryViewer({ flash }: ToolCtx) {
       )}
       <div className="row">
         <span className="faint grow">{parsed ? `${plural(parsed.keys.length, "key")} · ${plural(values, "value")} · ${plural(changes, "change")}${parsed.needs_admin ? " · needs administrator" : ""}` : "Nothing is changed until you press Import."}</span>
-        {confirm ? (
-          <>
-            <span className="err">Make {changes} {changes === 1 ? "change" : "changes"} to the registry?</span>
-            <button className="btn sm danger" autoFocus disabled={shown !== text} onClick={() => void importNow()}>
-              Yes, import
-            </button>
-            <button className="btn sm ghost" onClick={() => setConfirm(false)}>
-              Cancel
-            </button>
-          </>
-        ) : (
-          <button className="btn sm primary" onClick={() => setConfirm(true)} disabled={busy || shown !== text || !parsed || parsed.problems.length > 0 || parsed.keys.length === 0}>
-            {busy ? <Spinner size={14} /> : <Import />} Import
-          </button>
-        )}
+        <button className="btn sm primary" onClick={() => void importNow()} disabled={busy || shown !== text || !parsed || parsed.problems.length > 0 || parsed.keys.length === 0}>
+          {busy ? <Spinner size={14} /> : <Import />} Import
+        </button>
       </div>
     </div>
   );
