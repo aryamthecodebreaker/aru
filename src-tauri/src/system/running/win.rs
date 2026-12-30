@@ -839,7 +839,9 @@ mod tests {
     use super::*;
 
     fn wait_for(exe: &str) -> Maker {
-        for _ in 0..200 {
+        // Up to a minute: Windows reads the whole file, on a thread that gives
+        // way to others, and this test's own program is a big one.
+        for _ in 0..1200 {
             let m = maker(exe);
             if m.trust != Trust::Checking {
                 return m;
