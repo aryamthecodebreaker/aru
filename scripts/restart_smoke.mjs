@@ -227,11 +227,19 @@ try {
         end = await done(60_000);
         console.log(`      ${what}: ${end} (${Date.now() - t} ms)`);
         const left = before.filter((p) => pids(name).includes(p));
-        await sleep(5000);
+        // A browser new to a slow machine takes its time to open its pages.
+        await until(30_000, "its pages", () => pages.every((p) => hits.slice(from).some((h) => h.path === p))).catch(() => {});
         const again = hits.slice(from);
         say(/^Restarted/.test(end) && !left.length, `${what}: everything it ran ended (${before.length} processes)`);
         const back = pages.filter((p) => again.some((h) => h.path === p));
         say(back.length === windows, `${what}: its pages come back (${back.join(" ") || "none"})`);
+        if (back.length !== windows) {
+          console.log(ps(`Get-CimInstance Win32_Process -Filter "Name='${name}.exe'" | Where-Object { $_.CommandLine -notmatch 'contentproc|--type=' } | ForEach-Object { "      $($_.ProcessId) $($_.CommandLine)" }; Get-Process ${name} | Where-Object MainWindowTitle | ForEach-Object { "      window: $($_.MainWindowTitle)" }`));
+          if (name === "firefox") {
+            console.log(ps(`Get-ChildItem '${data}\\session*' -Recurse | ForEach-Object { "      $($_.LastWriteTime.ToString('HH:mm:ss')) $($_.Length) $($_.Name)" }; "      now $(Get-Date -Format HH:mm:ss)"`));
+            for (const f of ["prefs.js", "sessionCheckpoints.json"]) if (existsSync(join(data, f))) console.log(readFileSync(join(data, f), "utf8").split("\n").filter((l) => /sessionstore|startup\.|page/.test(l)).join("\n"));
+          }
+        }
         say(again.some((h) => pages.includes(h.path) && /signed=in/.test(h.cookie)), `${what}: still signed in`);
         if (name !== "firefox") say(again.some((h) => h.path === "/big.js"), `${what}: the cache was cleared`);
       } catch (e) {
