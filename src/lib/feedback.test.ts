@@ -20,7 +20,7 @@ describe("feedback", () => {
     const template = readFileSync(`.github/ISSUE_TEMPLATE/${q.get("template")}`, "utf8");
     for (const id of ["what", "version", "system"]) {
       expect(q.has(id)).toBe(true);
-      expect(template).toContain(`id: ${id}\n`);
+      expect(template).toMatch(new RegExp(`id: ${id}\\r?\\n`));
     }
   });
 
