@@ -222,9 +222,9 @@ try {
           await until(45_000, `${p} opened`, () => hits.some((h) => h.path === p));
           await sleep(3000);
         }
-        // Firefox notes the pages it has open every 15 seconds; ended as for a
-        // Windows update, it comes back with the last ones it noted.
-        await sleep(name === "firefox" ? 25_000 : 4000);
+        // Closed all at once, a browser has what it last wrote down: Firefox its
+        // pages every 15 seconds, Chrome and Edge their sign-ins every 30.
+        await sleep(name === "firefox" || windows > 1 ? 35_000 : 4000);
         const before = pids(name);
         // The one with the windows: its helpers come and go by themselves.
         const main = () => ps(`(Get-Process ${name} | Where-Object { $_.MainWindowHandle -ne 0 }).Id -join ','`);
