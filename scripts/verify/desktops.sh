@@ -133,7 +133,15 @@ try() {
   [ $bad = 0 ] && echo "ok    $name" || { cat "$log"; tail -5 "$lab/out.log"; }
   # An AppImage runs the app as a child, so end the whole group.
   kill -- -$aru 2>/dev/null; sleep .5
-  for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null
+  for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done
+  # One of the desktop's own programs once never went, and held the job for good.
+  for _ in $(seq 50); do [ -n "$(jobs -rp)" ] || break; sleep .1; done
+  for p in $(jobs -rp); do
+    echo "note  $name: still there 5 s after being told to stop: $(ps -o args= -p "$p")"
+    [ "$p" != $aru ] || fail "Aru didn't stop when told to"
+    kill -9 "$p" 2>/dev/null
+  done
+  wait 2>/dev/null
   rm -rf "$lab"
 }
 
