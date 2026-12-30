@@ -82,6 +82,9 @@ pub struct NotchState {
     /// An icon is being carried along the bottom row: the board stays open
     /// wherever the pointer goes until the button is let go.
     pub arranging: AtomicBool,
+    /// A file is being dragged out of the Shelf into another app: the board
+    /// stays open, but clicks and drops beside it reach what's below.
+    pub carrying: AtomicBool,
     /// Tells the hover loop to forget whether the pointer was inside.
     pub reset: AtomicBool,
     /// The window that had the keyboard before the command bar took it.
@@ -115,6 +118,7 @@ impl Default for NotchState {
             command: AtomicBool::new(false),
             held: AtomicBool::new(false),
             arranging: AtomicBool::new(false),
+            carrying: AtomicBool::new(false),
             ack_wait: Mutex::new(None),
             answered: AtomicBool::new(false),
             panel: Mutex::default(),
@@ -1666,7 +1670,7 @@ pub fn start_hover_loop(app: AppHandle) {
                     // dragged past, a click that landed as the board moved):
                     // nothing would ever close it. Fold it away once the
                     // pointer has stayed elsewhere for a moment.
-                    let stray = st.open.load(Ordering::SeqCst) && !st.held.load(Ordering::SeqCst);
+                    let stray = st.open.load(Ordering::SeqCst) && !st.held.load(Ordering::SeqCst) && !st.carrying.load(Ordering::SeqCst);
                     if !stray {
                         left_at = None;
                     } else if now.saturating_duration_since(*left_at.get_or_insert(now)) >= STRAY_CLOSE {
@@ -1694,7 +1698,7 @@ pub fn start_hover_loop(app: AppHandle) {
                         }
                         pass_through(&app, &w);
                         keep_out_of_alt_tab(&w);
-                        if leave_closes(click_only) && st.open.swap(false, Ordering::SeqCst) {
+                        if leave_closes(click_only) && !st.carrying.load(Ordering::SeqCst) && st.open.swap(false, Ordering::SeqCst) {
                             intent.closed(now);
                             emit_hover(&app, false);
                         }

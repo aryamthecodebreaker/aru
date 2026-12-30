@@ -1,0 +1,61 @@
+# Drags a file out of the Shelf on real Windows and Mac desktops with this
+# commit's build: into a folder window, a web page's file box, and back onto the
+# notch. See scripts/shelf_drag_smoke.py.
+name: Shelf drag smoke test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/shelf-drag-smoke.yml
+      - scripts/shelf_drag_smoke.py
+      - src-tauri/src/drag_out.rs
+      - src/notch/dragout.ts
+
+permissions:
+  contents: read
+
+jobs:
+  drag:
+    name: Shelf drag on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Not macos-latest: GitHub often has none of those free for hours.
+        os: [windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build Aru (debug, bundled interface)
+        run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - name: Drag a file out
+        shell: bash
+        run: python scripts/shelf_drag_smoke.py src-tauri/target/debug/aru$([ "$RUNNER_OS" = Windows ] && echo .exe) shots
+      - name: Print the pictures (base64 JPEG)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          for f in shots/*.png; do
+            [ -f "$f" ] || continue
+            python -c "import sys; from PIL import Image; i = Image.open(sys.argv[1]).convert('RGB'); i.thumbnail((1280, 1280)); i.save('out.jpg', quality=55)" "$f"
+            echo "=====BEGIN $(basename "${f%.png}")"
+            python -c "import base64, textwrap; print('\n'.join(textwrap.wrap(base64.b64encode(open('out.jpg', 'rb').read()).decode(), 1000)))"
+            echo "=====END"
+          done

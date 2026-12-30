@@ -14,6 +14,7 @@ mod commands;
 pub mod copilot;
 mod db;
 mod db_copy;
+mod drag_out;
 pub mod features;
 pub mod diagnose;
 pub mod hang;
@@ -685,6 +686,7 @@ pub fn run() {
             commands::open_main,
             commands::notch_test_alert,
             commands::notch_arranging,
+            commands::file_drag_out,
             commands::notch_drag_start,
             commands::notch_open,
             commands::notch_typing,

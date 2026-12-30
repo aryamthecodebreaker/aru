@@ -1681,6 +1681,12 @@ pub fn file_open(app: AppHandle, path: String) -> R<()> {
     open_outside(&app, &path)
 }
 
+/// Drag a file from the Shelf into another app. Answers when it's let go.
+#[tauri::command]
+pub async fn file_drag_out(window: tauri::WebviewWindow, path: String) -> R<()> {
+    crate::drag_out::run(window, path).await
+}
+
 #[derive(Serialize)]
 pub struct Converted {
     pub src: String,

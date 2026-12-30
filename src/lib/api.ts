@@ -535,6 +535,8 @@ export const api = {
   ticketSave: (png: string, day: string) => call<string>("ticket_save", { png, day }),
   showInFolder: (path: string) => call<void>("show_in_folder", { path }),
   fileOpen: (path: string) => call<void>("file_open", { path }),
+  /** Drag a file out from under the pointer into another app. Answers when it's let go. */
+  fileDragOut: (path: string) => call<void>("file_drag_out", { path }),
   imageConvert: (paths: string[], format: string, quality: number, maxSide: number) =>
     call<Converted[]>("image_convert", { paths, format, quality, maxSide }),
   colorPick: () => call<void>("color_pick"),

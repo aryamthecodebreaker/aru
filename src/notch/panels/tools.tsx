@@ -32,10 +32,11 @@ import { CollectControl } from "../../ui/collect";
 import { collectState } from "../../lib/collect";
 import type { PanelProps } from "./index";
 import { CopyMark, UndoBar, useCopyFeedback, useUndo } from "../feedback";
+import { pressFile } from "../dragout";
 import { fileIcon } from "../fileicon";
 import { pasteSource } from "../tools/paste-as";
 import { baseName } from "../tools/files/shared";
-import { openTool } from "../tools/types";
+import { onNotch, openTool } from "../tools/types";
 import { FILE_MANAGER, IS_MAC } from "../../lib/platform";
 import { ChromePicker, INCOGNITO, ProfileMark, openInChrome, targetName, useChromeProfiles } from "../chrome";
 
@@ -187,6 +188,8 @@ export function ShelfPanel() {
   const [err, setErr] = useState<string | null>(null);
   const { copied, copy, error: copyError } = useCopyFeedback();
   const { undo, offerUndo, clearUndo } = useUndo();
+  // The end of a drag is not a click.
+  const dragged = useRef(false);
   // Files can land on the shelf while a dialog is open or an undo is on offer.
   const latest = useRef(items);
   latest.current = items;
@@ -262,8 +265,26 @@ export function ShelfPanel() {
                 {/* The row itself does the likely thing: open the file, or copy the text. */}
                 <button
                   className="shelf-main grow"
-                  title={i.kind === "file" ? `Open ${i.value}` : "Copy"}
-                  onClick={() => (i.kind === "file" ? void api.fileOpen(i.value).catch((e) => setErr(errText(e))) : void copy(i.value))}
+                  title={i.kind === "file" ? `Open ${i.value}, or drag it into another app` : "Copy"}
+                  onPointerDown={(e) => {
+                    dragged.current = false;
+                    if (i.kind !== "file") return;
+                    const start = () => {
+                      dragged.current = true;
+                      setErr(null);
+                    };
+                    // The board may have folded away by then: say it on the pill too.
+                    pressFile(e, i.value, start, (x) => {
+                      setErr(errText(x));
+                      onNotch.say?.(errText(x), baseName(i.value));
+                    });
+                  }}
+                  onClick={(e) => {
+                    // From the keyboard (detail 0) it's always meant.
+                    if (dragged.current && e.detail) return;
+                    if (i.kind === "file") void api.fileOpen(i.value).catch((x) => setErr(errText(x)));
+                    else void copy(i.value);
+                  }}
                 >
                   <Kind width={16} className="faint" />
                   <span className="truncate">{i.kind === "file" ? baseName(i.value) : i.value}</span>

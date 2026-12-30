@@ -43,6 +43,7 @@ import { Spread } from "../ui/Spread";
 import { STAR_DONE } from "../lib/star";
 import { BackToSearch, CommandBar, prettyHotkey } from "./command";
 import { NotchDataProvider, useNotch } from "./data";
+import { draggingOut } from "./dragout";
 import { useHang } from "./hang";
 import { PANELS, panelById } from "./panels";
 import { DOCK_KEY, STARTER, arrange, dockIds, moreIds, togglePin } from "./dock";
@@ -510,6 +511,8 @@ function Notch() {
           return;
         }
         if (e.payload.type !== "drop" || e.payload.paths.length === 0) return;
+        // From the Shelf, dropped back where it was.
+        if (draggingOut()) return;
         const paths = [...new Set(e.payload.paths)];
         if (panelRef.current === "converter") droppedFiles.set((f) => [...f, ...paths.filter((p) => !f.includes(p))]);
         else if (toTool) toolFiles.set(paths);
