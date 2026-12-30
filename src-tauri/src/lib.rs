@@ -51,6 +51,7 @@ mod updater;
 mod system;
 mod timers;
 pub mod terminal;
+pub mod terminal_cat;
 pub mod tools;
 pub mod usage;
 mod vault;
@@ -654,6 +655,8 @@ pub fn run() {
             commands::agents_show,
             commands::codex_connect,
             commands::codex_disconnect,
+            commands::terminal_cat,
+            commands::terminal_cat_set,
             commands::agent_connect,
             commands::agent_disconnect,
             commands::agents_set_approve,

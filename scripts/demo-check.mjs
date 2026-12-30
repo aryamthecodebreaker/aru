@@ -326,6 +326,35 @@ await scenario("Y01-dot-visits-and-stops", "w=notch&fresh", async (page) => {
     if (a === b) return "";
   }
 });
+// One agent waits on you: Dot paws right after the line that says so. Once it
+// has finished instead, Dot comes at once to celebrate, and only once.
+await scenario("Y06-dot-and-agents", "w=notch", async (page) => {
+  const led = page.locator(".pill-led");
+  const says = async () => (await led.getAttribute("aria-label").catch(() => "")) ?? "";
+  const until = async (what, s) => {
+    for (let i = 0; i < s * 2; i++) {
+      if (what.test(await says())) return true;
+      await page.clock.runFor(500);
+    }
+    return false;
+  };
+  if (!(await until(/^Dot is pawing/, 15))) return `an agent waits, and the pill says "${await says()}"`;
+  // Step by step: each waits for the one before to be drawn.
+  for (let i = 0; i < 27; i++) await page.clock.runFor(100);
+  await page.locator(".shell").screenshot({ path: `${OUT}/dot-paws.png` });
+  await page.evaluate(async () => {
+    // Dot keeps quiet while a focus timer runs, and the demo has one.
+    await window.__TAURI_INTERNALS__.invoke("timer_action", { id: 1, action: "cancel" });
+    const all = await window.__TAURI_INTERNALS__.invoke("agents_list");
+    const now = Math.floor(Date.now() / 1000);
+    window.__aruEmit("agents:changed", all.map((a) => (a.state === "waiting" ? { ...a, state: "done", note: null, ask: null, since: now } : a)));
+  });
+  if (!(await until(/^Dot is celebrating/, 3))) return `an agent finished, and the pill says "${await says()}"`;
+  for (let i = 0; i < 28; i++) await page.clock.runFor(100);
+  await page.locator(".shell").screenshot({ path: `${OUT}/dot-cheers.png` });
+  await page.clock.runFor(6000);
+  return (await until(/^Dot is celebrating/, 15)) ? "Dot celebrates the same agent twice" : "";
+});
 await scenario("Y02-day-ticket", "w=notch", async (page) => {
   await page.evaluate(() => window.__aruEmit("notch:hover", true));
   await page.locator("button.apps-btn").click();
@@ -2163,6 +2192,12 @@ await scenario("Y05-dot-switch", "", async (page) => {
   await on.click();
   await page.waitForTimeout(100);
   await page.locator("#set-dot").screenshot({ path: `${OUT}/dot-switch.png` });
+  const cat = page.locator("#set-dot").getByRole("switch", { name: "Show in the terminal" });
+  if ((await cat.getAttribute("aria-checked")) !== "false") return "the terminal cat isn't off by itself";
+  await cat.click();
+  await page.getByText("every Claude Code session you start from now on").waitFor({ timeout: 3000 });
+  await page.locator("#set-dot").screenshot({ path: `${OUT}/dot-terminal.png` });
+  if (!(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("terminal_cat")))) return "the terminal cat isn't on after its switch";
   const items = await page.evaluate(async () => (await window.__TAURI_INTERNALS__.invoke("settings_all"))["ticker.items"]);
   return items === '["time","cpu","dot"]' ? "" : `the readings became ${items}`;
 });

@@ -54,7 +54,7 @@ import { onNotch, toolFiles } from "./tools/types";
 import { statsPace } from "./pace";
 import { soundState } from "./sounds";
 import { hold, next, type Waiting } from "./notifQueue";
-import { dotMood } from "./dot";
+import { dotMood, justDone, type DotInput } from "./dot";
 import { DOT_KEY, dotLook } from "./dotlook";
 import { DotShow } from "./dotshow";
 import { admitAlert, dwell, rotation, TICKER_KEYS, tickerItems, waitsItsTurn, withDot, type TickerKey } from "./ticker";
@@ -626,6 +626,12 @@ function Notch() {
 
 // ---------------------------------------------------------------------- pill
 
+/** When the last agent finished that Dot celebrated. Kept here because the pill
+ *  makes way for every alert, that one's included. */
+let cheered = 0;
+
+const dotNow = (d: ReturnType<typeof useNotch>, more: Pick<DotInput, "resting" | "off" | "visit">): DotInput => ({ now: Date.now(), stats: d.stats, agents: d.agents, media: d.media, timers: d.timers, events: d.events, weather: d.weather, ...more });
+
 /** `frozen`: nobody is looking, or they're watching something full screen,
  *  so the text doesn't move. */
 function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; resting?: boolean; level: Level | null }) {
@@ -639,7 +645,9 @@ function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; re
   const waiting = d.agents.some((a) => a.state === "waiting");
   // Someone waiting on you is never hidden by turning the agents reading off.
   const shown = waiting && !enabled.includes("agents") ? [...enabled, "agents" as const] : enabled;
-  const items = withDot(rotation(tickerItems(shown, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, mail: d.mail, weather: d.weather, media: d.media, unit, agents: d.agents, timers: d.timers }), waiting), enabled.includes("dot"), waiting);
+  const look = useMemo(() => dotLook(s[DOT_KEY]), [s[DOT_KEY]]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dotOn = enabled.includes("dot");
+  const items = withDot(rotation(tickerItems(shown, { now, stats: d.stats, usage: d.usage, events: d.events, unread: d.unread, mail: d.mail, weather: d.weather, media: d.media, unit, agents: d.agents, timers: d.timers }), waiting), dotOn, waiting, !look.off.includes("asking"));
   const [i, setI] = useState(0);
   const current = items.length ? items[i % items.length] : null;
 
@@ -647,7 +655,8 @@ function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; re
   // (not the text), so a reading that changes every second, like a timer
   // counting down, can't keep restarting the wait and stall the rotation.
   const hasItems = items.length > 0;
-  const every = dotLook(s[DOT_KEY]).every;
+  // While an agent waits, Dot comes with every round.
+  const every = waiting ? 1 : look.every;
   useEffect(() => {
     if (!current || message) return;
     // Between its visits, Dot's turn is passed over.
@@ -656,6 +665,19 @@ function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; re
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [i, current?.key, hasItems, !message]);
+
+  // An agent just finished: Dot comes right away, once, whatever its turn.
+  const done = message || !dotOn ? null : justDone(d.agents, now);
+  useEffect(() => {
+    if (done == null || done <= cheered || !items.some((x) => x.key === "dot") || dotMood(dotNow(d, { resting, off: look.off, visit: 0 })) !== "proud") return;
+    cheered = done;
+    setI((n) => {
+      let to = n + 1;
+      while (items[to % items.length].key !== "dot") to++;
+      return to;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done, waiting, resting]);
 
   const playing = d.media?.playing;
   // An agent is waiting on you: the lamp breathes until you look.
@@ -698,7 +720,7 @@ function DotFace({ visit, frozen, resting }: { visit: number; frozen: boolean; r
   const d = useNotch();
   const { s } = useSettings();
   const look = useMemo(() => dotLook(s[DOT_KEY]), [s[DOT_KEY]]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [mood] = useState(() => dotMood({ now: Date.now(), resting, visit, off: look.off, stats: d.stats, agents: d.agents, media: d.media, timers: d.timers, events: d.events, weather: d.weather }));
+  const [mood] = useState(() => dotMood(dotNow(d, { resting, visit, off: look.off })));
   return <DotShow mood={mood} look={look} dot={2.4} still={frozen || !!d.stats?.saver} className={`grow pill-led ${frozen ? "unseen" : ""}`} />;
 }
 

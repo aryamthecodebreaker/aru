@@ -235,6 +235,42 @@ def check_judge_auto():
     return "" if (folder / "keep").exists() else "Auto let a folder be deleted"
 
 
+def check_terminal_cat():
+    """The switch in Settings > Dot, then Claude Code in a real terminal: the
+    cat is above the prompt, cheers when a turn is done, and a session that is
+    open loses it with the next message once the switch is off."""
+    tmux = lambda *a: app.sh("tmux", "-L", "aru-cat", *a)
+    screen = lambda: tmux("capture-pane", "-p", "-t", "cat")
+    switch = lambda: (app.main_window("Settings", quiet=True), app.click("Dot", "main"), app.click("Show in the terminal", "main"))
+    ears = "\u2584       \u2584"
+    folder = PROJECTS / "shop"
+    folder.mkdir(parents=True, exist_ok=True)
+    known = app.HOME / ".claude.json"
+    was = json.loads(known.read_text()) if known.exists() else {}
+    known.write_text(json.dumps({**was, "hasCompletedOnboarding": True, "theme": "dark", "customApiKeyResponses": {"approved": ["stand-in"], "rejected": []}, "projects": {str(folder): {"hasTrustDialogAccepted": True}}}))
+    switch()
+    mod = app.HOME / ".claude/skills/aru-cat"
+    app.until(5, "the cat's folder", lambda: (mod / "dot.json").exists())
+    app.shot("terminal-cat-switch")
+    go.set()
+    env = [f"{k}={v}" for k, v in {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{PORT}", "ANTHROPIC_API_KEY": "stand-in", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "NO_PROXY": "127.0.0.1"}.items()]
+    try:
+        tmux("new-session", "-d", "-s", "cat", "-x", "100", "-y", "36", "-c", folder, "env", "-u", "HTTPS_PROXY", "-u", "HTTP_PROXY", *env, "claude")
+        app.until(20, "the cat above the prompt", lambda: ears in screen())
+        ask = lambda text: (tmux("send-keys", "-t", "cat", text), time.sleep(0.5), tmux("send-keys", "-t", "cat", "Enter"))
+        ask("Sort the shelves")
+        app.until(20, "the cat to cheer", lambda: re.search(r"\u2588  done", screen()))
+        print(screen())
+        switch()
+        if mod.exists():
+            return f"switched off, but {mod} is still there"
+        ask("Now the window")
+        app.until(20, "the cat to go", lambda: ears not in screen() and screen().count("Done") > 1)
+        return ""
+    finally:
+        tmux("kill-server")
+
+
 def check_disconnect():
     """Disconnected in Settings, then a session that was done gets more to do:
     its hooks are silent, so its own file has to say that it works again. Keep

@@ -278,6 +278,8 @@ export type AgentQuestion = {
   options: { label: string; description: string; preview?: string | null }[];
 };
 export type PlanChoice = "ask" | "edits" | "keep";
+/** Dot as Claude Code's terminal draws it (terminal_cat.rs). */
+export type DotDrawing = { name: string; color: string; poses: Record<"stand" | "step" | "blink" | "crouch" | "nap", string[]> };
 export type AgentTool = "claude" | "codex" | "copilot" | "opencode" | "kilo" | "antigravity" | "t3code" | "zcode";
 /** Each coding agent app's name as the notch shows it. */
 export const AGENT_APP: Record<AgentTool, string> = { claude: "Claude", codex: "Codex", copilot: "Copilot", opencode: "OpenCode", kilo: "Kilo", antigravity: "Antigravity", t3code: "T3 Code", zcode: "ZCode" };
@@ -427,6 +429,9 @@ export const api = {
   agentsHere: () => call<AgentTool[]>("agents_here"),
   codexConnect: () => call<void>("codex_connect"),
   codexDisconnect: () => call<void>("codex_disconnect"),
+  terminalCat: () => call<boolean>("terminal_cat"),
+  /** Dot as drawn, or null to take it out of the terminal. */
+  terminalCatSet: (drawing: DotDrawing | null) => call<void>("terminal_cat_set", { drawing }),
   agentConnect: (tool: "copilot" | "antigravity" | "opencode" | "kilo") => call<void>("agent_connect", { tool }),
   agentDisconnect: (tool: "copilot" | "antigravity" | "opencode" | "kilo") => call<void>("agent_disconnect", { tool }),
   agentsSetApprove: (on: boolean, hold?: number) => call<void>("agents_set_approve", { on, hold: hold ?? null }),

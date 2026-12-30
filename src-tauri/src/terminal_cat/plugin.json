@@ -1,0 +1,7 @@
+{
+  "name": "aru-cat",
+  "description": "Dot, the cat from Aru's notch, above your prompt. Switch it off in Aru: Settings > Dot > Show in the terminal.",
+  "version": "1.0.0",
+  "author": { "name": "Aru" },
+  "homepage": "https://tryaru.app"
+}

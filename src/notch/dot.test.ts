@@ -71,6 +71,22 @@ describe("Dot", () => {
     expect(dotMood({ ...base, visit: STAR_EVERY })).toBe("star");
   });
 
+  it("reacts to agents: paws for one that waits, cheers one that's done, dozes when none works", () => {
+    const agent = (state: string, ago: number, note: string | null = null) => ({ state, note, since: base.now / 1000 - ago }) as DotInput["agents"][number];
+    expect(dotMood({ ...base, agents: [agent("working", 5), agent("waiting", 5)] })).toBe("asking");
+    expect(dotMood({ ...base, agents: [agent("done", 5), agent("working", 5)] })).toBe("proud");
+    expect(dotMood({ ...base, agents: [agent("done", 5, "Stopped")] })).toBe("walk");
+    expect(dotMood({ ...base, agents: [agent("done", 60)] })).toBe("walk");
+    expect(dotMood({ ...base, agents: [agent("done", 700), agent("ready", 900)] })).toBe("dozing");
+    expect(dotMood({ ...base, agents: [agent("done", 700), agent("working", 900)] })).toBe("working");
+    expect(dotMood({ ...base, off: ["asking", "finished", "quiet"], agents: [agent("waiting", 5), agent("done", 5)] })).toBe("walk");
+  });
+
+  it("paws right after the line that says who needs you", () => {
+    const items = rotation([{ key: "time", text: "14:00" }, { key: "agents", text: "SHOP NEEDS YOU" }, { key: "cpu", text: "CPU 5%" }], true);
+    expect(withDot(items, true, true, true).map((i) => i.key)).toEqual(["agents", "dot", "agents", "time", "agents", "cpu"]);
+  });
+
   it("stays away while an agent waits, and never comes alone", () => {
     const items = [{ key: "time" as const, text: "14:00" }];
     expect(withDot(items, true, false).map((i) => i.key)).toEqual(["time", "dot"]);

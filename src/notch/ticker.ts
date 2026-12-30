@@ -133,10 +133,14 @@ export function rotation(items: { key: TickerKey; text: string }[], agentsWaitin
   return rest.flatMap((x) => [ask, x]);
 }
 
-/** Dot's turn comes after the readings. It stays away while an agent waits on
- *  you, and doesn't come on its own: with nothing to read, the pill says ARU. */
-export function withDot(items: { key: TickerKey; text: string }[], on: boolean, agentsWaiting: boolean): { key: TickerKey; text: string }[] {
-  return on && !agentsWaiting && items.length ? [...items, { key: "dot", text: "DOT" }] : items;
+/** Dot's turn comes after the readings. While an agent waits on you it stays
+ *  away, or with `paws` comes right after the line that says so. It doesn't come
+ *  on its own: with nothing to read, the pill says ARU. */
+export function withDot(items: { key: TickerKey; text: string }[], on: boolean, agentsWaiting: boolean, paws = false): { key: TickerKey; text: string }[] {
+  if (!on || !items.length) return items;
+  const dot = { key: "dot" as const, text: "DOT" };
+  if (!agentsWaiting) return [...items, dot];
+  return paws ? [items[0], dot, ...items] : items;
 }
 
 type Peekable = { kind: string };

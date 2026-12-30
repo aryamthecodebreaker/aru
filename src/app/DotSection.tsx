@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { api } from "../lib/api";
 import { useJsonSetting, useSettings } from "../lib/hooks";
 import { MOMENTS, type Mood } from "../notch/dot";
-import { DOT_DEFAULT, DOT_KEY, dotLook, PETS, tidyName, type DotLook, type Pet } from "../notch/dotlook";
+import { DOT_DEFAULT, DOT_KEY, dotLook, PETS, posesOf, tidyName, type DotLook, type Pet } from "../notch/dotlook";
 import { DotShow } from "../notch/dotshow";
 import { TICKER_KEYS, type TickerKey } from "../notch/ticker";
 import { Seg, Switch } from "../ui/controls";
@@ -31,6 +32,24 @@ export function DotSection({ Row }: { Row: (p: { label: ReactNode; hint?: ReactN
   const [name, setName] = useState(look.name);
   useEffect(() => setName((n) => (n.trim() === look.name ? n : look.name)), [look.name]);
 
+  // The switch is the folder Aru puts in Claude Code's, so ask for it.
+  const [cat, setCat] = useState<boolean | null>(null);
+  const [catErr, setCatErr] = useState<string | null>(null);
+  useEffect(() => void api.terminalCat().then(setCat, () => {}), []);
+  const putCat = async (on: boolean) => {
+    try {
+      await api.terminalCatSet(on ? { name: look.name, color: look.color, poses: posesOf(look) } : null);
+      setCat(on);
+      setCatErr(null);
+    } catch (e) {
+      setCatErr(String(e));
+    }
+  };
+  // It wears what's chosen here.
+  useEffect(() => {
+    if (cat) void putCat(true);
+  }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <>
       <Row wide label={look.name || "Dot"} hint="A tiny creature that drops by between the ticker's readings, then holds still">
@@ -47,6 +66,12 @@ export function DotSection({ Row }: { Row: (p: { label: ReactNode; hint?: ReactN
         hint={s["message.on"] === "1" && s["message.text"] ? "Your own message is on the notch now. It comes by again once that's off" : "It takes a turn between the ticker's readings"}
       >
         <Switch on={ticker.includes("dot")} onChange={(on) => void setTicker(TICKER_KEYS.filter((k) => (k === "dot" ? on : ticker.includes(k))))} label="Show in the notch" />
+      </Row>
+      <Row
+        label="Show in the terminal"
+        hint={catErr ?? (cat ? "It sits above the prompt in every Claude Code session you start from now on" : "Above the prompt in Claude Code. It types along, cheers when Claude is done, and naps when nothing happens")}
+      >
+        <Switch on={!!cat} onChange={(on) => void putCat(on)} label="Show in the terminal" />
       </Row>
       <Row label="Name" hint="It says its name on quiet walks">
         <input

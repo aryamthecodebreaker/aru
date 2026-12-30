@@ -18,6 +18,7 @@ pub fn run() {
             let _ = std::fs::write(note(&dir), "");
         }
     }
+    let _ = crate::terminal_cat::off();
     let _ = crate::usage::disconnect_codex();
     let _ = crate::copilot::disconnect();
     let _ = crate::antigravity_ask::disconnect();
