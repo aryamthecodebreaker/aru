@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { Marked } from "marked";
+import { Marked, type Token, type Tokens } from "marked";
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -130,26 +130,43 @@ export function findNote(files: string[], name: string, from?: string): string |
 /** A link written with a path, as "[text](../Note.md)", starts at its own note; "[[Note]]" doesn't. */
 export const isPathLink = (href: string) => !href.startsWith(NOTE_HREF);
 
+/** Locate the original lines of Marked's task list items, in rendered order.
+ *  Container prefixes change the nested tokens' columns but not their lines. */
+function taskLines(tokens: Token[], line = 0, rows: { line: number; raw: string }[] = []) {
+  for (const token of tokens) {
+    if (token.type === "list") {
+      let row = line;
+      for (const item of (token as Tokens.List).items) {
+        if (item.task) rows.push({ line: row, raw: item.raw.split("\n", 1)[0] });
+        taskLines(item.tokens, row, rows);
+        row += item.raw.split("\n").length - 1;
+      }
+    } else if (token.type === "blockquote") {
+      taskLines((token as Tokens.Blockquote).tokens, line, rows);
+    }
+    line += token.raw.split("\n").length - 1;
+  }
+  return rows;
+}
+
 /** The note with its nth tick box (as rendered, from 0) switched. */
 export function toggleTask(text: string, n: number): string {
   const front = FRONT_MATTER.exec(text)?.[0] ?? "";
-  let fence = "";
-  let quoted = 0;
-  let seen = -1;
-  const lines = text.slice(front.length).split("\n");
-  for (const [i, line] of lines.entries()) {
-    const depth = /^\s*(?:>\s*)*/.exec(line)![0].split(">").length - 1;
-    // A code sample ends with its quote, and a deeper "> ```" is part of the sample.
-    if (depth < quoted) fence = "";
-    if (!fence) quoted = 0;
-    const f = /^\s*(?:>\s*)*(`{3,}|~{3,})/.exec(line)?.[1];
-    if (f && !fence) [fence, quoted] = [f, depth];
-    else if (f && depth === quoted && f[0] === fence[0] && f.length >= fence.length) fence = "";
-    if (f || fence) continue;
-    const box = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s)/.exec(line);
-    if (!box || ++seen !== n) continue;
-    lines[i] = box[1] + (box[2] === " " ? "x" : " ") + line.slice(box[1].length + 1);
-    return front + lines.join("\n");
-  }
-  return text;
+  const body = text.slice(front.length);
+  const lines = body.split("\n");
+  const rows = taskLines(md.lexer(body));
+  const i = rows[n]?.line;
+  if (i === undefined) return text;
+  const taskBox = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s)/;
+  // Never edit when a parsed task cannot be mapped back to a distinct source line.
+  const boxes = rows.map(({ line, raw }, at) => {
+    const box = taskBox.exec(lines[line] ?? "");
+    const parsed = taskBox.exec(raw);
+    if (!box || !parsed || (at > 0 && line <= rows[at - 1].line)) return null;
+    return lines[line].slice(box[1].length).trimEnd() === raw.slice(parsed[1].length).trimEnd() ? box : null;
+  });
+  if (boxes.some((box) => box === null)) return text;
+  const box = boxes[n]!;
+  lines[i] = box[1] + (box[2] === " " ? "x" : " ") + lines[i].slice(box[1].length + 1);
+  return front + lines.join("\n");
 }

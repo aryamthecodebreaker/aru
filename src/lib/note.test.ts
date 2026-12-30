@@ -132,3 +132,28 @@ it("asks for the web pictures of a note over https", () => {
   // Links are left as written: a site may only answer over http.
   expect(renderNote("[a](http://example.com/)", false, true)).toContain('href="http://example.com/"');
 });
+
+it("ticks only rendered tasks around indented examples and comments", () => {
+  const cases = [
+    "How to write a task:\n\n    - [ ] example\n\nMine:\n\n- [ ] first\n- [ ] second",
+    "<!--\n- [ ] example\n-->\n\n- [ ] first\n- [ ] second",
+    "> <!--\n> - [ ] example\n> -->\n> - [ ] first\n> - [ ] second",
+    "- list\n\n      - [ ] example\n\n  - [ ] first\n- [ ] second",
+    "> quote\nlazy continuation\n\n> - [ ] first\n> - [ ] second",
+    "- list\n\t- [ ] first\n\t- [ ] second",
+    "---\r\na: 1\r\n---\r\n    - [ ] example\r\n\r\n- [ ] first\r\n- [ ] second",
+  ];
+  for (const text of cases) {
+    expect(renderNote(text).match(/type="checkbox"/g)).toHaveLength(2);
+    expect(toggleTask(text, 0)).toBe(text.replace("[ ] first", "[x] first"));
+    expect(toggleTask(text, 1)).toBe(text.replace("[ ] second", "[x] second"));
+    expect(toggleTask(text, 2)).toBe(text);
+  }
+});
+
+it("does not edit a task when its source line is ambiguous", () => {
+  const text = "- - [ ] nested\n- [ ] other";
+  expect(renderNote(text).match(/type="checkbox"/g)).toHaveLength(2);
+  expect(toggleTask(text, 0)).toBe(text);
+  expect(toggleTask(text, 1)).toBe(text);
+});
