@@ -383,7 +383,7 @@ pub fn disconnect() -> Result<(), String> {
 
 fn disconnect_in(home: &Path) -> Result<(), String> {
     crate::usage::change_hooks(&hooks_path(home), "Antigravity", |hooks| {
-        hooks.remove(GROUP);
+        hooks.shift_remove(GROUP);
     })
 }
 

@@ -5,3 +5,8 @@
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --aru-goodbye'
   ${EndIf}
 !macroend
+
+; For whoever removes it without a window, like "winget uninstall --silent".
+!macro NSIS_HOOK_POSTINSTALL
+  WriteRegStr SHCTX "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
+!macroend

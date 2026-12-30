@@ -329,6 +329,11 @@ fn set_by_plugin(app: &AppHandle, on: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Take out the task that starts Aru, for when it's removed.
+pub fn delete_task() {
+    imp::delete_task();
+}
+
 /// On every start of an installed build: put back whatever is missing.
 pub fn repair(app: &AppHandle, switched_off_in_aru: bool) {
     if packaged() {

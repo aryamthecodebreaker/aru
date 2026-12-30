@@ -205,6 +205,12 @@ pub fn write(root: &Path, rel: &str, body: &str, was: Option<&str>) -> Result<()
     saved
 }
 
+/// Why a note can't have this name on Windows: with a ":" it would end up in a
+/// hidden part of another file, where nothing finds it.
+fn bad_name(rel: &str) -> Option<String> {
+    rel.split(['/', '\\']).find_map(crate::tools::bulk_rename::name_problem)
+}
+
 /// Make a new note. Refuses if a note with that name already exists, so New
 /// note can never overwrite one (create_new is atomic, and case-insensitive on
 /// Windows like the file system itself).
@@ -213,6 +219,9 @@ pub fn create(root: &Path, rel: &str, body: &str) -> Result<(), String> {
     let path = resolve(root, rel)?;
     if !rel.to_lowercase().ends_with(".md") {
         return Err("Only .md notes can be saved.".into());
+    }
+    if let Some(why) = bad_name(rel).filter(|_| cfg!(windows)) {
+        return Err(why);
     }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -280,6 +289,19 @@ mod tests {
     thread_local! {
         /// How often `is_dir` had to ask the disk on this thread.
         pub static LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn names_windows_would_hide_or_lose() {
+        for rel in ["Meeting: Q4 plan.md", "Work/con.md", "a?.md", "Work /x.md"] {
+            assert!(bad_name(rel).is_some(), "{rel}");
+        }
+        assert_eq!(bad_name("Work/2026/Q4 plan, für José.md"), None);
+        let dir = std::env::temp_dir().join(format!("aru-vault-names-{}", rand::random::<u64>()));
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(create(&dir, "Meeting: Q4 plan.md", "x").is_err(), cfg!(windows));
+        assert!(!dir.join("Meeting").exists());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

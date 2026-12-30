@@ -26,6 +26,10 @@ on:
         description: Publish the GitHub Release (untick for a test build)
         type: boolean
         default: true
+      allow_partial:
+        description: Publish even without the Mac or Linux files (their copies then ask people to download by hand)
+        type: boolean
+        default: false
       mac_runner:
         description: Mac runner (macos-latest is Apple silicon, but often has a queue of hours)
         type: string
@@ -422,9 +426,9 @@ jobs:
 
   # ------------------------------------------------------- GitHub Release
   # One release per version holding every platform's files, plus the
-  # latest.json that installed copies of Aru check for updates. A Mac or
-  # Linux build failure doesn't hold back the Windows release (those copies
-  # then just keep their current version until the next one).
+  # latest.json that installed copies of Aru check for updates. Nothing goes
+  # out unless all three systems built: this becomes the latest release, which
+  # every copy and install.sh look at (allow_partial above is the way around).
   publish:
     name: Publish the release
     needs: [sign]
@@ -491,10 +495,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MAC: ${{ steps.files.outputs.mac }}
           LINUX: ${{ steps.files.outputs.linux }}
+          PARTIAL: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_partial }}
         run: |
           set -euo pipefail
           tag="v${{ steps.files.outputs.version }}"
           release_flags=()
+          if [[ "$PARTIAL" != true ]]; then
+            [[ "$MAC" == true && "$LINUX" == true ]] || { echo "::error::Waiting for all packages: Mac $MAC, Linux $LINUX"; exit 1; }
+          fi
           title="Aru $tag"
           # A top-level heading in the notes can name the featured change.
           if [[ -s "docs/releases/$tag.md" ]]; then
@@ -511,7 +519,6 @@ jobs:
             else
               message=$(jq -r .head_commit.message "$GITHUB_EVENT_PATH")
               [[ "$GITHUB_REF" == refs/heads/main && -s "docs/releases/$tag.md" ]] || exit 1
-              [[ "$MAC" == true && "$LINUX" == true ]] || { echo "Waiting for all packages"; exit 1; }
               if [[ "$tag" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ && "$message" == "[stable] Release $tag "* ]]; then
                 release_flags+=(--latest)
               elif [[ ! "$tag" =~ ^v[0-9]+[.][0-9]+[.][0-9]+-experimental[.][0-9]+$ || "$message" != "[experimental] Release $tag "* ]]; then

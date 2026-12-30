@@ -76,9 +76,18 @@ jobs:
           $hook = @{ type = 'command'; command = $aru; args = @('--aru-hook') }
           $mine = @{ type = 'command'; command = 'mine.sh' }
           @{ model = 'opus'; statusLine = @{ type = 'command'; command = "`"$aru`" --aru-statusline" }; hooks = @{ Stop = @(@{ hooks = @($hook) }, @{ hooks = @($mine) }) } } | ConvertTo-Json -Depth 9 | Set-Content $file
-          Start-Process "$env:LOCALAPPDATA\Aru\uninstall.exe" '/S' -Wait
+          # The task that starts it at login, as Aru makes it, goes with it.
+          schtasks /Create /TN 'Aru start' /TR "$aru --background" /SC ONCE /ST 00:00 /F
+          if ($LASTEXITCODE) { throw "no task" }
+          # As winget and Windows run it to remove Aru without a window.
+          $quiet = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Aru).QuietUninstallString
+          if ($quiet -ne "`"$env:LOCALAPPDATA\Aru\uninstall.exe`" /S") { throw "quiet uninstall command: $quiet" }
+          Start-Process cmd.exe -ArgumentList "/s /c `"$quiet`"" -Wait
           foreach ($i in 1..60) { if (-not (Test-Path $aru)) { break }; Start-Sleep 1 }
           if (Test-Path $aru) { throw "Aru is still there" }
+          schtasks /Query /TN 'Aru start' 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "its task is still there" }
+          $global:LASTEXITCODE = 0
           $left = Get-Content $file -Raw
           $left
           if ($left -match 'aru' -or $left -notmatch 'mine.sh' -or $left -notmatch 'my-status' -or $left -notmatch 'opus') { throw "not what the user had" }

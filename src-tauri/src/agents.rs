@@ -37,7 +37,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -1488,22 +1488,43 @@ fn wants_place(name: &str) -> bool {
 /// The longest request or header line; Aru's own are far shorter.
 const LINE_MAX: u64 = 8 * 1024;
 
-/// Requests that haven't shown the token yet. Only a few at a time get a
-/// thread; one that has may wait for minutes and no longer counts.
-static UNPROVED: AtomicUsize = AtomicUsize::new(0);
+/// Requests that haven't shown the token yet, oldest first. Only a few at a
+/// time get a thread; one that has may wait for minutes and no longer counts.
+static UNPROVED: Mutex<Vec<(u64, TcpStream)>> = Mutex::new(Vec::new());
 const UNPROVED_MAX: usize = 32;
 
-struct Unproved;
+struct Unproved(u64);
 impl Unproved {
-    fn enter() -> Option<Self> {
-        // Dropped again, and so not counted, when there are too many.
-        let one = Self;
-        (UNPROVED.fetch_add(1, Ordering::AcqRel) < UNPROVED_MAX).then_some(one)
+    /// When there are too many, the oldest is hung up on: a hook proves itself
+    /// at once, so the ones that linger aren't hooks.
+    fn enter(stream: &TcpStream) -> Option<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let (id, stream) = (NEXT.fetch_add(1, Ordering::Relaxed), stream.try_clone().ok()?);
+        let mut all = lock(&UNPROVED);
+        if all.len() >= UNPROVED_MAX {
+            let _ = all.remove(0).1.shutdown(std::net::Shutdown::Both);
+        }
+        all.push((id, stream));
+        Some(Self(id))
     }
 }
 impl Drop for Unproved {
     fn drop(&mut self) {
-        UNPROVED.fetch_sub(1, Ordering::AcqRel);
+        lock(&UNPROVED).retain(|(id, _)| *id != self.0);
+    }
+}
+
+/// Reads until a moment, however slowly the bytes come: a socket's own timeout
+/// starts again with each one.
+pub(crate) struct Until<'a>(pub &'a TcpStream, pub Instant);
+impl Read for Until<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.1.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.0.set_read_timeout(Some(left))?;
+        self.0.read(buf)
     }
 }
 
@@ -1551,8 +1572,7 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) {
 }
 
 fn handle(app: &AppHandle, mut stream: TcpStream, secrets: &Secrets, unproved: Unproved) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let Some(first) = read_request(&mut stream) else { return };
+    let Some(first) = read_request(&mut Until(&stream, Instant::now() + Duration::from_secs(5))) else { return };
     let greeted = first.0 == agent_line::HELLO;
     let request = if greeted { agent_line::welcome(&mut stream, &secrets.token, &first.1) } else { Some(first) };
     let Some((path, headers, body)) = request else {
@@ -1795,7 +1815,7 @@ pub fn start(app: &AppHandle) {
         .spawn(move || {
             let listener = listen();
             for stream in listener.incoming().flatten() {
-                let Some(unproved) = Unproved::enter() else { continue };
+                let Some(unproved) = Unproved::enter(&stream) else { continue };
                 let app = app.clone();
                 let secrets = secrets.clone();
                 // Own thread: a permission request can wait for minutes.
@@ -2395,6 +2415,31 @@ mod tests {
         ] }] } });
         remove_hooks(v.as_object_mut().unwrap());
         assert_eq!(v["hooks"]["Stop"][0]["hooks"], json!([{ "type": "command", "command": "mine.sh" }]));
+    }
+
+    /// Connections that never prove themselves, or send a byte now and then,
+    /// can't keep a hook out.
+    #[test]
+    fn slow_connections_make_room() {
+        let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let pair = || {
+            let far = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+            (l.accept().unwrap().0, far)
+        };
+        let slow: Vec<_> = (0..UNPROVED_MAX).map(|_| pair()).collect();
+        let held: Vec<_> = slow.iter().map(|(near, _)| Unproved::enter(near).unwrap()).collect();
+        let (near, _far) = pair();
+        let new = Unproved::enter(&near).unwrap();
+        assert_eq!((&slow[0].0).read(&mut [0; 8]).unwrap(), 0, "the oldest is hung up on");
+        assert_eq!(lock(&UNPROVED).len(), UNPROVED_MAX);
+        drop((held, new));
+        assert!(lock(&UNPROVED).is_empty());
+
+        let (near, mut far) = pair();
+        let started = Instant::now();
+        std::thread::spawn(move || while far.write_all(b"G").is_ok() { std::thread::sleep(Duration::from_millis(50)) });
+        assert!(read_request(&mut Until(&near, started + Duration::from_millis(300))).is_none());
+        assert!(started.elapsed() < Duration::from_secs(3));
     }
 
     #[test]

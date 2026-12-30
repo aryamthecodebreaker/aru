@@ -350,9 +350,7 @@ pub fn preview(path_str: &str) -> Result<Preview, String> {
                         p.mime = "text/plain".into();
                     }
                     if p.kind == "json" && !truncated {
-                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                            p.text = serde_json::to_string_pretty(&v).ok();
-                        }
+                        p.text = tidy_json(&text);
                     }
                     if p.kind == "csv" {
                         let sep = if mime == "text/tab-separated-values" { '\t' } else { separator(&text) };
@@ -541,9 +539,67 @@ pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> R
 /// Background work started once at launch. None for this tool.
 pub fn start(_app: &tauri::AppHandle) {}
 
+/// JSON laid out in lines, from its own words: the order of the keys, a key
+/// that's there twice and every digit stay as they are in the file.
+fn tidy_json(text: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(text).ok()?;
+    let mut out = String::with_capacity(text.len() * 2);
+    let mut depth = 0;
+    let line = |out: &mut String, depth: usize| {
+        out.push('\n');
+        out.extend(std::iter::repeat_n("  ", depth));
+    };
+    let (mut quoted, mut escaped) = (false, false);
+    let mut chars = text.trim().chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            out.push(c);
+            quoted = escaped || c != '"';
+            escaped = c == '\\' && !escaped;
+            continue;
+        }
+        match c {
+            '{' | '[' => {
+                out.push(c);
+                while chars.next_if(|c| c.is_whitespace()).is_some() {}
+                if let Some(end) = chars.next_if(|c| matches!(c, '}' | ']')) {
+                    out.push(end);
+                } else {
+                    depth += 1;
+                    line(&mut out, depth);
+                }
+            }
+            '}' | ']' => {
+                depth -= 1;
+                line(&mut out, depth);
+                out.push(c);
+            }
+            ',' => {
+                out.push(c);
+                line(&mut out, depth);
+            }
+            ':' => out.push_str(": "),
+            c if c.is_whitespace() => {}
+            c => {
+                out.push(c);
+                quoted = c == '"';
+            }
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn json_keeps_its_own_words() {
+        let text = r#" {"name":"x: {\"y\", \\","id" : 1,"price":1.50,"big":123456789012345678901234567890,"a":[],"a":[1,{ }]} "#;
+        let want = "{\n  \"name\": \"x: {\\\"y\\\", \\\\\",\n  \"id\": 1,\n  \"price\": 1.50,\n  \"big\": 123456789012345678901234567890,\n  \"a\": [],\n  \"a\": [\n    1,\n    {}\n  ]\n}";
+        assert_eq!(tidy_json(text).as_deref(), Some(want));
+        assert_eq!(tidy_json("{a: 1}"), None);
+    }
 
     #[test]
     fn classify_and_detect() {

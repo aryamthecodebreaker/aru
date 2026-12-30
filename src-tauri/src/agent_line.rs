@@ -11,12 +11,12 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rand::Rng;
 use ring::hmac;
 
-use crate::agents::{read_reply, read_request};
+use crate::agents::{read_reply, read_request, Until};
 
 pub const HELLO: &str = "/hello";
 /// How long Aru may take to answer a hello. It does so at once.
@@ -75,8 +75,7 @@ pub fn welcome(stream: &mut TcpStream, secret: &str, hello: &HashMap<String, Str
     let mine = word();
     let proof = proof(secret, "aru", port, theirs, &mine);
     write!(stream, "HTTP/1.1 200 OK\r\nX-Aru-Nonce: {mine}\r\nX-Aru-Proof: {proof}\r\nContent-Length: 0\r\n\r\n").ok()?;
-    stream.set_read_timeout(Some(EVENT_WAIT)).ok()?;
-    let request = read_request(stream)?;
+    let request = read_request(&mut Until(stream, Instant::now() + EVENT_WAIT))?;
     proves(request.1.get("x-aru-proof"), secret, "hook", port, theirs, &mine).then_some(request)
 }
 
