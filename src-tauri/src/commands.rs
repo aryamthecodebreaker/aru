@@ -1591,7 +1591,12 @@ pub fn procs_restart_answer(window: tauri::WebviewWindow, id: u64, answer: Strin
     if window.label() != "notch" {
         return Err("Answer it on the notch.".into());
     }
-    restart::answer(id, &answer)
+    restart::answer(id, &answer)?;
+    if answer == "wait" {
+        // Out of the way of the app's own question.
+        crate::notch::fold(window.app_handle());
+    }
+    Ok(())
 }
 
 #[tauri::command]

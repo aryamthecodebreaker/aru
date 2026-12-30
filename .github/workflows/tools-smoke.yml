@@ -119,6 +119,8 @@ jobs:
           out=$(src-tauri/target/debug/aru --ocr "$RUNNER_TEMP/ocr.png")
           echo "OCR: $out"
           echo "$out" | grep -q "brown fox" && echo "$out" | grep -q "reads this"
+      - name: Restart ends a Mac app and opens it again
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib restarts_a_real_mac_app -- --ignored --nocapture
       - name: Snippets, Pin on top and Monitor controls
         run: python3 scripts/verify/mac-tools.py src-tauri/target/debug/aru shots
       - name: Print screenshots (base64 JPEG)

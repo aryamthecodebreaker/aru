@@ -218,6 +218,13 @@ fn holds_others(file: &str) -> bool {
     )
 }
 
+/// Programs that run other programs, so several may be listed as one.
+fn runs_scripts(file: &str) -> bool {
+    let f = file.to_lowercase();
+    let f = f.strip_suffix(".exe").unwrap_or(&f).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    matches!(f, "python" | "pythonw" | "java" | "javaw" | "node" | "bun" | "deno" | "ruby" | "perl" | "electron" | "dotnet" | "mono" | "mono-sgen" | "wscript" | "autohotkey" | "gjs-console")
+}
+
 fn file_name(exe: &str) -> &str {
     exe.rsplit(['/', '\\']).next().unwrap_or(exe)
 }
@@ -441,6 +448,8 @@ fn restart(key: &str, say: Say, answered: &dyn Fn() -> Option<Answer>) -> Result
     // Where it couldn't ask about losing something, ask first.
     let why = if holds_others(&file) {
         Some(format!("Everything running inside {name} stops, and it can't come back on its own."))
+    } else if starts.len() > 1 && runs_scripts(&file) {
+        Some(format!("{} programs run in {name}, and they all restart. Anything they haven't saved is lost.", starts.len()))
     } else {
         (!seen).then(|| format!("{name} is working in the background and can't ask you to save. Anything it hasn't saved is lost."))
     };
@@ -832,6 +841,57 @@ mod tests {
         assert_eq!(new.len(), 1);
         assert!(new[0].pid().as_u32() != old && new[0].cmd()[1] == "321");
         new[0].kill();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// An app of its own that won't quit while a file says it has unsaved work.
+    /// Run by tools-smoke.yml.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "opens an app on the desktop"]
+    fn restarts_a_real_mac_app() {
+        const APP: &str = r#"import AppKit
+let dirty = Bundle.main.bundlePath + "/../dirty"
+class D: NSObject, NSApplicationDelegate {
+  func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { FileManager.default.fileExists(atPath: dirty) ? .terminateCancel : .terminateNow }
+}
+let d = D(); let app = NSApplication.shared; app.delegate = d; app.setActivationPolicy(.regular)
+let w = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 300, height: 200), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+w.title = "Pad"; w.makeKeyAndOrderFront(nil); app.run()"#;
+        let dir = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!("aru-restart-{:x}", rand::random::<u64>()));
+        let inside = dir.join("Pad.app/Contents/MacOS");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::write(dir.join("main.swift"), APP).unwrap();
+        std::fs::write(inside.join("../Info.plist"), r#"<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Pad</string><key>CFBundleIdentifier</key><string>dev.aru.test.restart</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>"#).unwrap();
+        assert!(std::process::Command::new("swiftc").arg(dir.join("main.swift")).arg("-o").arg(inside.join("Pad")).status().unwrap().success());
+        let key = dir.join("Pad.app").to_string_lossy().into_owned();
+        let pid = || crate::system::macos::regular_app_pids().into_iter().find(|p| proc_of(&look(), *p).is_some_and(|p| p.exe.is_some_and(|e| e.starts_with(&key))));
+        let new = |old: Option<u32>| (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(200));
+            pid().is_some() && pid() != old
+        });
+        assert!(std::process::Command::new("open").arg(&key).status().unwrap().success() && new(None));
+        std::thread::sleep(Duration::from_secs(2));
+        let stages = std::cell::RefCell::new(vec![]);
+        let say: Say = &|f| {
+            let mut r = Restart { id: 1, key: String::new(), name: String::new(), stage: Stage::Closing, why: String::new() };
+            f(&mut r);
+            stages.borrow_mut().push(r.stage);
+        };
+        let old = pid();
+        assert_eq!(restart(&key, say, &|| None), Ok(Some("Restarted Pad.".into())));
+        assert!(new(old) && !stages.borrow().contains(&Stage::Asking), "nothing to ask: {stages:?}");
+        std::thread::sleep(Duration::from_secs(2));
+        // Work to lose: it asks, and no is no.
+        std::fs::write(dir.join("dirty"), "").unwrap();
+        let old = pid();
+        let asked = || stages.borrow().contains(&Stage::Asking);
+        assert_eq!(restart(&key, say, &|| asked().then_some(Answer::Stop)), Ok(None));
+        assert_eq!(pid(), old);
+        stages.borrow_mut().clear();
+        assert_eq!(restart(&key, say, &|| asked().then_some(Answer::Yes)), Ok(Some("Restarted Pad.".into())));
+        assert!(new(old));
+        let _ = std::process::Command::new("pkill").arg("-f").arg(&key).status();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
