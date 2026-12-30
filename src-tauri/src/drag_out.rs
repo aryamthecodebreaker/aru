@@ -128,16 +128,39 @@ mod mac {
     use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{
         NSApplication, NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession, NSDraggingSource, NSEvent, NSEventModifierFlags,
-        NSEventType, NSWindow, NSWorkspace,
+        NSEventType, NSView, NSWindow, NSWorkspace,
     };
     use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString, NSURL};
+
+    pub struct Kept {
+        done: Cell<Option<super::Done>>,
+        page: Retained<NSView>,
+        /// Where the drag began, in the window.
+        at: NSPoint,
+    }
+
+    /// A mouse event of our own at a spot in the window.
+    fn mouse(kind: NSEventType, at: NSPoint, win: &NSWindow, mtm: MainThreadMarker) -> Option<Retained<NSEvent>> {
+        let when = NSApplication::sharedApplication(mtm).currentEvent().map_or(0.0, |e| e.timestamp());
+        NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            kind,
+            at,
+            NSEventModifierFlags::empty(),
+            when,
+            win.windowNumber(),
+            None,
+            0,
+            1,
+            1.0,
+        )
+    }
 
     define_class!(
         // SAFETY: NSObject has no subclassing rules, and no Drop here.
         #[unsafe(super(NSObject))]
         #[thread_kind = MainThreadOnly]
         #[name = "AruShelfDrag"]
-        #[ivars = Cell<Option<super::Done>>]
+        #[ivars = Kept]
         pub struct Source;
 
         unsafe impl NSObjectProtocol for Source {}
@@ -150,7 +173,14 @@ mod mac {
 
             #[unsafe(method(draggingSession:endedAtPoint:operation:))]
             fn ended(&self, _session: &NSDraggingSession, _at: NSPoint, _operation: NSDragOperation) {
-                if let Some(done) = self.ivars().take() {
+                // The drag swallowed the button going up. Until the page hears of
+                // it, it takes the next press for a second button, not a new one.
+                let kept = self.ivars();
+                let up = kept.page.window().and_then(|win| mouse(NSEventType::LeftMouseUp, kept.at, &win, self.mtm()));
+                if let Some(up) = up {
+                    kept.page.mouseUp(&up);
+                }
+                if let Some(done) = kept.done.take() {
                     done(Ok(()));
                 }
             }
@@ -159,7 +189,7 @@ mod mac {
 
     impl Source {
         pub fn when_done(&self, done: super::Done) {
-            self.ivars().set(Some(done));
+            self.ivars().done.set(Some(done));
         }
     }
 
@@ -178,20 +208,10 @@ mod mac {
         unsafe { item.setDraggingFrame_contents(frame, Some(&icon)) };
         // The page's own press is over by the time this runs, so AppKit is
         // given one like it.
-        let when = NSApplication::sharedApplication(mtm).currentEvent().map_or(0.0, |e| e.timestamp());
-        let press = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-            NSEventType::LeftMouseDragged,
-            at,
-            NSEventModifierFlags::empty(),
-            when,
-            win.windowNumber(),
-            None,
-            0,
-            1,
-            1.0,
-        )
-        .ok_or("no mouse event")?;
-        let source = Source::alloc(mtm).set_ivars(Cell::new(None));
+        let press = mouse(NSEventType::LeftMouseDragged, at, win, mtm).ok_or("no mouse event")?;
+        // The page itself, inside the window's view.
+        let page = view.hitTest(at).unwrap_or(view.clone());
+        let source = Source::alloc(mtm).set_ivars(Kept { done: Cell::new(None), page, at });
         // SAFETY: NSObject's plain init.
         let source: Retained<Source> = unsafe { msg_send![super(source), init] };
         view.beginDraggingSessionWithItems_event_source(&NSArray::from_retained_slice(&[item]), &press, ProtocolObject::from_ref(&*source));

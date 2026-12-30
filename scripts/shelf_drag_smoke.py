@@ -258,6 +258,10 @@ LOW = int(500 * z)
 print(f"screen {W}x{H}, notch at {cx}, size {z:.2f}, lab {LAB}", flush=True)
 
 
+def dropped():
+    return [f for f in os.listdir(DST) if f != ".DS_Store"]  # Finder's own
+
+
 def drag(row, to, name, hold=0.6):
     """Open the notch, press on a row, carry it to a spot and let go."""
     glide(W // 2, H - 40)
@@ -299,7 +303,7 @@ try:
     check("dropped back on the notch, it isn't added twice", len(settings()) == len(before) == 2, len(settings()))
 
     drag(GONE_ROW, spot, "gone")
-    check("a file that's gone drops nothing", len(got) == 1 and os.listdir(DST) == [FILE.name], (got, os.listdir(DST)))
+    check("a file that's gone drops nothing", len(got) == 1 and dropped() == [FILE.name], (got, dropped()))
     check("Aru is still running", aru.poll() is None)
 finally:
     button(False)
