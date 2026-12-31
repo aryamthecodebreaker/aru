@@ -2,14 +2,17 @@
 
 Notable changes are summarized here. See the linked release notes for details.
 
-## [Unreleased]
+## [0.3.50](docs/releases/v0.3.50.md)
 
+- **Dot in your terminal.** Turn on Settings > Dot > Show in the terminal, and your cat sits above the prompt in Claude Code. It types along while Claude works, cheers when a turn is done and naps when it's quiet. It's off until you turn it on, and needs Claude Code 2.1.287 or later.
+- **Dot reacts to your agents.** On the notch it paws at the screen when an agent needs you, celebrates when one finishes and sleeps when they all rest. Pick which ones in Settings > Dot.
+- **Take a screenshot of Aru** (Windows). The notch lifted itself over the Snipping Tool, so you couldn't draw a box round it. Now it stays below, open or folded, just as it was.
+- **Hosts file:** paste a whole line like `127.0.0.1 my-site.test` into either box and it's split for you. If an entry can't be saved, Aru says exactly what it needs.
 - **Undo waits for you.** Delete a note or a snippet, or clear the Scratchpad or the Shelf, and Undo is still there when the notch folds and opens again within its 8 seconds. Thanks to @lowlevelbtw.
 - **Copying a pinned clip** no longer adds a second copy of it to the clipboard history. Thanks to @T1lman.
 - **Saved links with a space** in the address open in a Chrome profile. Thanks to @jay23606.
 - **The shortcut sheet** leaves out key remaps and Shift-drag while they're switched off. Thanks to @AnirudhC745.
-- **Take a screenshot of Aru** (Windows). The notch lifted itself over the Snipping Tool, so you couldn't draw a box round it. Now it stays below, open or folded, just as it was.
-- **Hosts file:** paste a whole line like `127.0.0.1 my-site.test` into either box and it's split for you. If an entry can't be saved, Aru says exactly what it needs.
+- **Less work in full screen.** The light that says an agent is waiting holds still while a full-screen app hides the notch.
 
 ## [0.3.49](docs/releases/v0.3.49.md)
 
