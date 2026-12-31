@@ -186,6 +186,11 @@ def shot(name):
     ImageGrab.grab().save(os.path.join("game-cost", f"{LABEL}-{name}.png".replace(" ", "-")))
 
 
+# Servers come with animations off, which also stills Aru: a home PC has them on.
+on = wintypes.BOOL()
+user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)
+user32.SystemParametersInfoW(0x1043, 0, ctypes.c_void_p(1), 3)
+print("animations were", "on" if on.value else "off")
 RATE = cycles_a_second()
 print(f"one core: {RATE / 1e9:.2f} billion cycles a second")
 threading.Thread(target=playing, daemon=True).start()
@@ -202,35 +207,13 @@ hook("UserPromptSubmit", prompt="hello")
 hook("Notification", notification_type="permission_prompt", message="Claude needs your permission to use Bash")
 time.sleep(25)
 shot("agent-waiting-before")
+measure("desktop, an agent waiting", 5)
 game = full()
 measure("full screen, an agent waiting")
 shot("agent-waiting")
 hook("SessionEnd", reason="other")
 close(game)
 
-stop()
-now = int(time.time() * 1000)
-setting("timers.state", json.dumps({"v": 1, "timers": [{"id": 1, "label": "Tea", "kind": "timer", "duration_ms": 5400000, "ends_at": now + 5400000, "paused_left": None, "cycles": 0}]}))
-start()
-shot("timer-before")
-game = full()
-measure("full screen, a timer running")
-close(game)
-stop()
-
-with open(os.path.join(HERE, "media-session.ps1"), encoding="utf-8") as f:
-    song = f.read().replace("setInterval(next, 5000)", "0")
-path = os.path.join(tempfile.gettempdir(), "one-song.ps1")
-with open(path, "w", encoding="utf-8-sig") as f:
-    f.write(song)
-start()
-subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path])
-measure("desktop, a song playing")
-shot("song-before")
-game = full()
-measure("full screen, a song playing")
-shot("song")
-close(game)
 stop()
 
 table = f"### Aru behind a full-screen app: {LABEL}\n\n| Case | All of Aru | aru.exe alone |\n|---|---|---|\n" + "".join(f"| {c} | {t:.2f}% | {a:.2f}% |\n" for c, t, a in rows)
