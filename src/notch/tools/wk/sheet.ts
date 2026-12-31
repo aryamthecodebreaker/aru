@@ -1,3 +1,6 @@
+import type { LinuxCan, Os } from "../../../lib/platform";
+import { comboName, type Rule } from "./keys";
+
 // Shortcut cheat sheet data: [keys, what it does]. Keys use "+" between them.
 export type Group = { title: string; items: [string, string][] };
 
@@ -249,3 +252,33 @@ export function filterGroups(groups: Group[], q: string): Group[] {
 /** "Ctrl + C / X / V" -> [["Ctrl"], ["C", "X", "V"]]: the keys pressed
  *  together, each with its alternatives. */
 export const keycaps = (keys: string): string[][] => keys.split(" + ").map((k) => (k === "/" ? [k] : k.split(" / ")));
+
+export type AruGroupInput = {
+  os: Os;
+  s: Record<string, string | undefined>;
+  rules: Rule[];
+  linuxCan?: Pick<LinuxCan, "place" | "windows">;
+  commandBar?: string | null;
+};
+
+/** The "Aru" section of the shortcut cheat sheet, matching what the tools actually run. */
+export function aruGroup({ os, s, rules, linuxCan, commandBar }: AruGroupInput): Group {
+  const mac = os === "mac";
+  const linux = os === "linux";
+  const mod = mac ? "⌃ + ⌥ + ⌘" : linux ? "Ctrl + Alt + Super" : "Ctrl + Alt + Win";
+  // On Linux both are off until you turn them on.
+  const zoneKeys = linux ? !!linuxCan?.place && s["tool.window-layouts.keys"] === "1" : s["tool.window-layouts.keys"] !== "0";
+  const hopKeys = linux ? !!linuxCan?.windows && s["tool.window-hopper.keys"] === "1" : !mac;
+  const dragSnap = os === "windows" && s["tool.window-layouts.drag"] !== "0";
+  const remapsOn = s["tool.key-remapper.on"] !== "0";
+  return {
+    title: "Aru",
+    items: [
+      ...(commandBar ? [[commandBar, "Command bar"] as [string, string]] : []),
+      ...(zoneKeys ? ([[`${mod} + 1…9`, "Snap to zone"], [`${mod} + ← / →`, "Next zone"]] as [string, string][]) : []),
+      ...(hopKeys ? [["Alt + `", "Next window of this app"] as [string, string]] : []),
+      ...(dragSnap ? [["Shift + drag a window", "Drop it in a zone"] as [string, string]] : []),
+      ...(remapsOn ? rules.filter((r) => r.on).map((r) => [comboName(r.from, mac), `→ ${r.to.key === "Disabled" ? "off" : comboName(r.to, mac)}${r.app ? ` in ${r.app}` : ""}`] as [string, string]) : []),
+    ],
+  };
+}

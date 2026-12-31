@@ -1298,6 +1298,13 @@ await scenario("N02-pill-redraws", "w=notch", async (page) => {
   await page.evaluate(() => window.__aruEmit("notch:resting", true));
   const still = await over3s();
   if (still.draws || still.lamp) return `nobody there, yet ${still.draws} pictures and ${still.lamp} lamp steps in 3 s`;
+  // Behind a game or a film the pill is out of sight, lamp and all.
+  await page.evaluate(() => (window.__aruEmit("notch:resting", false), window.__aruEmit("notch:fullscreen", true)));
+  const hidden = await over3s();
+  if (hidden.draws || hidden.lamp) return `tucked away, yet ${hidden.draws} pictures and ${hidden.lamp} lamp steps in 3 s`;
+  await page.evaluate(() => window.__aruEmit("notch:fullscreen", false));
+  if (!(await over3s()).lamp) return "back in sight, the lamp doesn't breathe again";
+  await page.evaluate(() => window.__aruEmit("notch:resting", true));
   // The readings still take turns then, but don't roll in: that was 16 drawings of the whole notch each time.
   const rolls = () => page.locator(".pill-led").evaluate((e) => getComputedStyle(e).animationName !== "none");
   await set("message.on", "0");

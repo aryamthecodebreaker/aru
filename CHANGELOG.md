@@ -2,6 +2,13 @@
 
 Notable changes are summarized here. See the linked release notes for details.
 
+## [Unreleased]
+
+- **Undo waits for you.** Delete a note or a snippet, or clear the Scratchpad or the Shelf, and Undo is still there when the notch folds and opens again within its 8 seconds. Thanks to @lowlevelbtw.
+- **Copying a pinned clip** no longer adds a second copy of it to the clipboard history. Thanks to @T1lman.
+- **Saved links with a space** in the address open in a Chrome profile. Thanks to @jay23606.
+- **The shortcut sheet** leaves out key remaps and Shift-drag while they're switched off. Thanks to @AnirudhC745.
+
 ## [0.3.49](docs/releases/v0.3.49.md)
 
 - **Restart any app with one click.** In System, under Processes, press the round arrow beside an app. It closes and starts again the way it was. If it may have unsaved work, Aru asks first: cancel, save first, or restart anyway. Web-based apps also get their page cache cleared; sign-ins stay, and browsers come back with their tabs.
