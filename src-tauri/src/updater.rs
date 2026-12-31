@@ -201,16 +201,40 @@ pub fn nobody_there(app: &AppHandle) -> bool {
     !timing && crate::system::screentime::idle_secs() >= APPLY_WHEN_IDLE_SECS && !crate::system::media::now_playing(false).is_some_and(|m| m.playing)
 }
 
+/// Whether this copy is where it stays. On a Mac it can run straight from the
+/// .dmg, where nothing can be replaced.
+fn in_place() -> bool {
+    std::env::current_exe().is_ok_and(|exe| crate::startup::installed_location(&exe.display().to_string()))
+}
+
+/// Whether the user may put another Aru.app in the place of the one `exe` is in.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn own_app(exe: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    // Aru.app/Contents/MacOS/aru: the app itself, and the folder it's in.
+    exe.ancestors().skip(3).take(2).all(|dir| {
+        std::ffi::CString::new(dir.as_os_str().as_bytes()).is_ok_and(|d| {
+            // SAFETY: a terminated string that outlives the call.
+            unsafe { libc::access(d.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+        })
+    })
+}
+
 /// Whether a downloaded update may install by itself while the computer is
-/// idle. A Linux .deb install asks for the admin password (pkexec), so it
-/// waits for the user to click "Update" on the notch instead of greeting
-/// them with a password prompt when they come back.
+/// idle. A Linux .deb install asks for the admin password (pkexec), and so
+/// does a Mac when someone else put Aru in Applications: those wait for the
+/// user to click "Update" on the notch instead of greeting them with a
+/// password prompt when they come back.
 fn installs_quietly() -> bool {
     #[cfg(target_os = "linux")]
     {
         !matches!(tauri::utils::platform::bundle_type(), Some(tauri::utils::config::BundleType::Deb))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        std::env::current_exe().is_ok_and(|exe| own_app(&exe))
+    }
+    #[cfg(windows)]
     {
         true
     }
@@ -277,7 +301,9 @@ async fn check(app: &AppHandle, _guard: tokio::sync::MutexGuard<'_, ()>) -> Resu
     };
     if notify {
         log(&format!("v{} is out but can't update by itself; asking the user to download it", rel.version));
-        crate::notch::alert(app, "update", format!("Aru v{} is out", rel.version), "Open the notch and click it to download", None);
+        // A new download would only be opened from its disk image again.
+        let how = if in_place() { "Open the notch and click it to download" } else { "Drag Aru to Applications and open it there, and it updates itself" };
+        crate::notch::alert(app, "update", format!("Aru v{} is out", rel.version), how, None);
     }
     if changed {
         let _ = app.emit("update:status", status(app));
@@ -289,7 +315,7 @@ enum Signed {
     /// Downloaded, now or earlier.
     Ready,
     /// This version is out, but Aru can't put it in place itself.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(windows, allow(dead_code))]
     ByHand(String),
     /// The newest release has nothing newer.
     Current,
@@ -338,6 +364,11 @@ async fn signed(app: &AppHandle) -> Signed {
     #[cfg(target_os = "linux")]
     if !crate::system::linux::can_replace_itself() {
         log(&format!("update {} found, but this copy can't be written to", update.version));
+        return Signed::ByHand(update.version);
+    }
+    #[cfg(target_os = "macos")]
+    if !in_place() {
+        log(&format!("update {} found, but Aru runs from its disk image", update.version));
         return Signed::ByHand(update.version);
     }
     log(&format!("update {} found; downloading", update.version));
@@ -414,6 +445,28 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Someone else's copy would need an administrator's password.
+    #[cfg(unix)]
+    #[test]
+    fn installs_by_itself_only_over_an_app_of_your_own() {
+        use std::os::unix::fs::PermissionsExt;
+        // Nothing is closed to root.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let apps = std::env::temp_dir().join(format!("aru-apps-{}", rand::random::<u64>()));
+        let app = apps.join("Aru.app");
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        let exe = app.join("Contents/MacOS/aru");
+        assert!(own_app(&exe));
+        for shut in [&app, &apps] {
+            std::fs::set_permissions(shut, std::fs::Permissions::from_mode(0o555)).unwrap();
+            assert!(!own_app(&exe), "{}", shut.display());
+            std::fs::set_permissions(shut, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::remove_dir_all(&apps).unwrap();
+    }
 
     #[test]
     fn checks_by_wall_clock() {

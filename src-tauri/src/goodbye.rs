@@ -1,5 +1,6 @@
 //! Removing Aru on Windows: its uninstaller runs `aru.exe --aru-goodbye`
-//! first (windows/hooks.nsh), which takes Aru out of every coding agent.
+//! first (windows/hooks.nsh), which takes Aru out of every coding agent, and
+//! the task that starts it at login out of Windows.
 //! Otherwise Claude Code says "hook failed" under every message, and the
 //! user's own status line stays gone. A Mac or Linux has no uninstaller, so
 //! the hooks there look for Aru themselves (agents.rs).
@@ -25,6 +26,7 @@ pub fn run() {
     for app in [crate::opencode::ID, crate::opencode::KILO] {
         let _ = crate::opencode::disconnect(app);
     }
+    crate::startup::delete_task();
 }
 
 /// Whether an uninstall took Claude Code's hooks out. Says so once.

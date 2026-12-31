@@ -7,6 +7,7 @@
 //! behave exactly like the Gmail website, and "All Mail" as the folder, so
 //! archiving keeps message ids stable.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -464,11 +465,46 @@ async fn home_folder(cfg: &Config, s: &mut Session) -> Result<(Mailbox, Folders)
     Ok((mailbox, f))
 }
 
-/// An IMAP quoted string. Non-ASCII is dropped: servers only promise ASCII
-/// in quoted strings.
+/// Text for a search: an IMAP quoted string, or a literal (its length, then
+/// the bytes on a new line) when it isn't all English letters, which servers
+/// needn't take in quotes. `search` sends either.
 fn quote(s: &str) -> String {
-    let clean: String = s.chars().filter(|c| c.is_ascii() && !c.is_ascii_control()).collect();
+    let clean: String = s.chars().filter(|c| !c.is_control()).collect();
+    if !clean.is_ascii() {
+        return format!("{{{}}}\r\n{clean}", clean.len());
+    }
     format!("\"{}\"", clean.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// UID SEARCH. After each literal's length the server says to go on, or that
+/// it can't search in these letters.
+async fn search<T: Wire>(s: &mut async_imap::Session<T>, keys: &str) -> Result<HashSet<u32>, String> {
+    use async_imap::imap_proto::{MailboxDatum, Response, Status};
+    let failed = |e: &dyn std::fmt::Display| format!("Search failed: {e}");
+    if keys.is_ascii() {
+        return s.uid_search(keys).await.map_err(|e| failed(&e));
+    }
+    let mut lines = keys.split("\r\n");
+    let first = format!("UID SEARCH CHARSET UTF-8 {}", lines.next().unwrap_or_default());
+    let id = s.run_command(first).await.map_err(|e| failed(&e))?;
+    let mut found = HashSet::new();
+    while let Some(answer) = s.read_response().await.map_err(|e| failed(&e))? {
+        match answer.parsed() {
+            Response::Continue { .. } => {
+                let line = lines.next().ok_or("Search failed: the server asked for more than there is")?;
+                s.run_command_untagged(line).await.map_err(|e| failed(&e))?;
+            }
+            Response::MailboxData(MailboxDatum::Search(ids)) => found.extend(ids),
+            Response::Done { tag, status, .. } if *tag == id => {
+                return match status {
+                    Status::Ok => Ok(found),
+                    _ => Err("This mail server can only search in English letters.".into()),
+                };
+            }
+            _ => {}
+        }
+    }
+    Err("Search failed: the connection was lost".into())
 }
 
 /// Turn the Inbox's Gmail-style query ("in:inbox is:unread from:amazon
@@ -533,7 +569,6 @@ const NEWEST: u32 = 2_000;
 /// the rest only if that doesn't fill the page. The page is the same as from
 /// searching the whole folder.
 async fn search_page<T: Wire>(s: &mut async_imap::Session<T>, mailbox: &Mailbox, keys: &str, below: Option<u32>, max: usize) -> Result<(Vec<u32>, Option<String>), String> {
-    let failed = |e| format!("Search failed: {e}");
     let newest = mailbox.uid_next.map_or(0, |n| n.saturating_sub(1));
     // Ids only grow, so a folder can't hold more mail than its newest id. A
     // server that says otherwise, or doesn't say, is searched whole.
@@ -544,7 +579,7 @@ async fn search_page<T: Wire>(s: &mut async_imap::Session<T>, mailbox: &Mailbox,
         if low > 1 {
             // No upper end on the first page, so mail that just came in counts.
             let end = if top == newest { "*".to_string() } else { top.to_string() };
-            let found = s.uid_search(format!("UID {low}:{end} {keys}")).await.map_err(failed)?;
+            let found = search(s, &format!("UID {low}:{end} {keys}")).await?;
             // "low:*" always includes the newest mail, even when its id is
             // below `low`: only ids inside the range count towards a full page.
             if found.iter().filter(|u| **u >= low && below.is_none_or(|b| **u < b)).count() > max {
@@ -553,7 +588,7 @@ async fn search_page<T: Wire>(s: &mut async_imap::Session<T>, mailbox: &Mailbox,
             // Too few, or nothing because the server won't search by id.
         }
     }
-    let found = s.uid_search(keys).await.map_err(failed)?;
+    let found = search(s, keys).await?;
     Ok(page_of(found.into_iter().collect(), below, max))
 }
 
@@ -996,6 +1031,35 @@ mod tests {
         }
     }
 
+    /// Words in other letters reach the server whole, each after its go-ahead.
+    #[tokio::test]
+    async fn searches_in_any_language() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut tcp, _) = l.accept().await.unwrap();
+            let mut hear = async |want: &str, answer: &str| {
+                let mut got = vec![0; want.len()];
+                tcp.read_exact(&mut got).await.unwrap();
+                assert_eq!(String::from_utf8(got).unwrap(), want);
+                tcp.write_all(answer.as_bytes()).await.unwrap();
+            };
+            hear("A0001 LOGIN \"me\" \"x\"\r\n", "A0001 OK in\r\n").await;
+            hear("A0002 UID SEARCH CHARSET UTF-8 FROM {5}\r\n", "+ go on\r\n").await;
+            hear("josé TEXT {6}\r\n", "+ go on\r\n").await;
+            hear("发票\r\n", "* SEARCH 4 9\r\nA0002 OK done\r\n").await;
+            hear("A0003 UID SEARCH CHARSET UTF-8 TEXT {6}\r\n", "A0003 NO [BADCHARSET (US-ASCII)] no\r\n").await;
+            hear("A0004 UID SEARCH TEXT \"tax\"\r\n", "* SEARCH 7\r\nA0004 OK done\r\n").await;
+        });
+        let client = async_imap::Client::new(TcpStream::connect(addr).await.unwrap());
+        let mut s = client.login("me", "x").await.map_err(|e| e.0).unwrap();
+        assert_eq!(search(&mut s, &translate_query("from:josé 发票")).await, Ok(HashSet::from([4, 9])));
+        assert!(search(&mut s, &translate_query("发票")).await.unwrap_err().contains("English"));
+        // The connection is still good.
+        assert_eq!(search(&mut s, &translate_query("tax")).await, Ok(HashSet::from([7])));
+    }
+
     #[tokio::test]
     async fn a_page_searches_the_newest_mail_first() {
         let asked = |uids: Vec<u32>, unread, keys: &'static str, below| async move {
@@ -1064,21 +1128,68 @@ mod tests {
 
     #[test]
     fn app_passwords() {
-        assert_eq!(clean_password("imap.gmail.com", " abcd efgh ijkl mnop "), "abcdefghijklmnop");
-        assert_eq!(clean_password("imap.company.io", "my secret pw"), "my secret pw");
+        // Keep these examples aligned with src/app/accounts.test.ts. The rules
+        // differ on purpose: this one fills the box from the clipboard by
+        // itself, so it's stricter than the check on what someone typed.
+
+        // Google: lowercase letters, together or in four groups.
         assert!(looks_like_app_password("abcd efgh ijkl mnop"));
         assert!(looks_like_app_password("abcdefghijklmnop"));
+
+        // Rust rejects uppercase, mixed case, and arbitrary grouping.
+        assert!(!looks_like_app_password("ABCD EFGH IJKL MNOP"));
+        assert!(!looks_like_app_password("AbCdEfGhIjKlMnOp"));
+        assert!(!looks_like_app_password("abcdefgh ijklmnop"));
+
+        // Apple format.
         assert!(looks_like_app_password("abcd-efgh-ijkl-mnop"));
+
+        // Invalid inputs.
+        assert!(!looks_like_app_password("abcdefghijklmno"));
+        assert!(!looks_like_app_password("abcdefghijklmnopq"));
+        assert!(!looks_like_app_password("abcd efgh ijkl mno1"));
+        assert!(!looks_like_app_password("hunter2"));
         assert!(!looks_like_app_password("hello world"));
         assert!(!looks_like_app_password("https://example.com/abcdefghijklmn"));
-        assert!(!looks_like_app_password("abcdefgh ijklmnop"));
-        // Copied from a web page: non-breaking spaces, zero-width spaces.
-        assert!(looks_like_app_password("abcd\u{a0}efgh\u{a0}ijkl\u{a0}mnop"));
-        assert!(looks_like_app_password("\u{200b}abcd efgh ijkl mnop\u{200b}\n"));
-        assert_eq!(clean_password("imap.gmail.com", "abcd\u{a0}efgh\u{200b} ijkl\tmnop"), "abcdefghijklmnop");
-        assert_eq!(clean_password("imap.mail.me.com", "\u{feff}abcd-efgh-ijkl-mnop "), "abcd-efgh-ijkl-mnop");
-        assert_eq!(clean_password("imap.gmail.com", "\"abcd efgh ijkl mnop\""), "abcdefghijklmnop");
-        assert_eq!(clean_password("imap.company.io", "\"quoted\""), "\"quoted\"");
+        assert!(!looks_like_app_password(""));
+
+        // Invisible characters and copied web-page formatting.
+        assert!(looks_like_app_password(
+            "abcd\u{a0}efgh\u{a0}ijkl\u{a0}mnop"
+        ));
+        assert!(looks_like_app_password(
+            "\u{200b}abcd efgh ijkl mnop\u{200b}\n"
+        ));
+
+        // Password cleaning.
+        assert_eq!(
+            clean_password("imap.gmail.com", " abcd efgh ijkl mnop "),
+            "abcdefghijklmnop"
+        );
+        assert_eq!(
+            clean_password("imap.company.io", "my secret pw"),
+            "my secret pw"
+        );
+        assert_eq!(
+            clean_password("imap.gmail.com", "abcd\u{a0}efgh\u{200b} ijkl\tmnop"),
+            "abcdefghijklmnop"
+        );
+        assert_eq!(
+            clean_password("imap.mail.me.com", "\u{feff}abcd-efgh-ijkl-mnop "),
+            "abcd-efgh-ijkl-mnop"
+        );
+        assert_eq!(
+            clean_password("imap.gmail.com", "\"abcd efgh ijkl mnop\""),
+            "abcdefghijklmnop"
+        );
+        assert_eq!(
+            clean_password("imap.company.io", "\"quoted\""),
+            "\"quoted\""
+        );
+        assert_eq!(
+            clean_password("imap.gmail.com", "“abcd efgh ijkl mnop”"),
+            "abcdefghijklmnop"
+        );
     }
 
     /// Aru's real sign-in path against real servers, with made-up accounts:
@@ -1153,7 +1264,9 @@ mod tests {
         assert!(!is_microsoft_host("imap.olive.com") && !is_microsoft_host("mail.stayalive.com"));
         assert_eq!(translate_query("in:inbox from:amazon invoice"), "FROM \"amazon\" TEXT \"invoice\"");
         assert_eq!(translate_query("say \"hi\" newer_than:2d"), "TEXT \"say\" TEXT \"\\\"hi\\\"\"");
-        assert_eq!(quote("₹ back\\slash"), "\" back\\\\slash\"");
+        assert_eq!(quote("back\\slash"), "\"back\\\\slash\"");
+        // Its length in bytes, then the word as it is.
+        assert_eq!(translate_query("is:unread from:josé नमस्ते"), "UNSEEN FROM {5}\r\njosé TEXT {18}\r\nनमस्ते");
     }
 
     #[test]

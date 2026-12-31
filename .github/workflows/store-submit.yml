@@ -1,0 +1,116 @@
+name: Send to the Microsoft Store
+
+# Sends each release's Store package to Microsoft, so nobody uploads it by hand
+# (packaging/store/submit.mjs). It looks after every Release run and once a day.
+# While Microsoft is still checking a version it waits, and the next look sends
+# whatever is newest by then. It fails, and GitHub emails the owner, when
+# Microsoft refuses one.
+#
+# Needs the secrets STORE_TENANT_ID, STORE_CLIENT_ID and STORE_CLIENT_SECRET
+# (packaging/store/listing.md). Without them it does nothing.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: check only looks. draft rehearses and throws it away. hold waits for Publish now. publish goes public once it passes.
+        type: choice
+        options: [check, draft, hold, publish]
+        default: check
+      tag:
+        description: Release to send, e.g. v0.3.48 (empty = the latest)
+        type: string
+      replace:
+        description: Remove a submission that failed or was begun by hand
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - packaging/store/submit*.mjs
+      - packaging/store/get-package.sh
+      - .github/workflows/store-submit.yml
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: store-submit-${{ github.event_name == 'pull_request' && github.ref || 'store' }}
+  cancel-in-progress: false
+
+env:
+  # What it does by itself: check, hold or publish (see "action" above). The
+  # owner decides when this goes past check.
+  BY_ITSELF: check
+
+jobs:
+  test:
+    name: Try it on a pretend Store
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: node --test packaging/store/submit.test.mjs
+      - name: Get the newest release's package and notes
+        id: get
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash packaging/store/get-package.sh
+      - name: Read them without asking the Store
+        env:
+          MSIX: ${{ steps.get.outputs.msix }}
+        run: node packaging/store/submit.mjs offline "$MSIX" "$RUNNER_TEMP/notes.md"
+
+  send:
+    name: Send the newest release
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Is the Store connected?
+        id: keys
+        env:
+          ALL: ${{ secrets.STORE_TENANT_ID != '' && secrets.STORE_CLIENT_ID != '' && secrets.STORE_CLIENT_SECRET != '' }}
+        run: |
+          echo "ready=$ALL" >> "$GITHUB_OUTPUT"
+          [ "$ALL" = true ] || echo "::notice::The Store isn't connected yet: see packaging/store/listing.md."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.keys.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.keys.outputs.ready == 'true'
+        with:
+          node-version: 22
+
+      # The package made by the same Release run that published this version.
+      - name: Get the release's package and notes
+        id: get
+        if: steps.keys.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: bash packaging/store/get-package.sh
+
+      - name: Send it
+        if: steps.keys.outputs.ready == 'true'
+        env:
+          ACTION: ${{ inputs.action || env.BY_ITSELF }}
+          MSIX: ${{ steps.get.outputs.msix }}
+          STORE_REPLACE: ${{ inputs.replace || false }}
+          STORE_TENANT_ID: ${{ secrets.STORE_TENANT_ID }}
+          STORE_CLIENT_ID: ${{ secrets.STORE_CLIENT_ID }}
+          STORE_CLIENT_SECRET: ${{ secrets.STORE_CLIENT_SECRET }}
+        run: node packaging/store/submit.mjs "$ACTION" "$MSIX" "$RUNNER_TEMP/notes.md"

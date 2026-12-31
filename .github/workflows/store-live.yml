@@ -1,0 +1,59 @@
+name: Install from the Microsoft Store
+
+# What the Download button on tryaru.app gives a Windows visitor: Microsoft's
+# small installer for the public Store copy of Aru. Installs it on a clean
+# machine, connects Claude Code, answers it from the notch, and removes it.
+on:
+  workflow_dispatch:
+    inputs:
+      product:
+        description: "Only install this Store ID (default: Aru, with everything after it)"
+        required: false
+      name:
+        description: "The package name that goes with it"
+        required: false
+  push:
+    branches: ["claude/**"]
+    paths:
+      - .github/workflows/store-live.yml
+      - scripts/verify/store.ps1
+      - scripts/verify/store.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  store:
+    # GitHub's only Windows 11, and it's on an Arm processor. Aru is x64 only, so
+    # here Microsoft's installer opens the Store app and Get is pressed there. The
+    # x64 machines run Windows Server, which has no Store app: nothing installs.
+    runs-on: windows-11-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock --ignore-scripts --prefix . playwright-core@1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - run: npm install -g @anthropic-ai/claude-code
+      - name: Install, use and remove it
+        shell: pwsh
+        env:
+          PRODUCT: ${{ inputs.product }}
+          NAME: ${{ inputs.name }}
+        run: |
+          if ($env:PRODUCT) { ./scripts/verify/store.ps1 -Product $env:PRODUCT -InstallOnly -Name $env:NAME } else { ./scripts/verify/store.ps1 }
+      - name: Print the pictures
+        if: always()
+        shell: bash
+        run: |
+          for f in store-check/*.jpg; do
+            [ -f "$f" ] || continue
+            echo "=====BEGIN $(basename "${f%.jpg}")"
+            base64 -w 1000 "$f"
+            echo "=====END"
+          done

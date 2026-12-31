@@ -631,7 +631,7 @@ fn read_settings(path: &Path) -> std::io::Result<String> {
 
 /// Write a file that only those can read who can read `like`: settings can
 /// hold keys.
-fn write_like(like: &Path, file: &Path, text: &str) -> std::io::Result<()> {
+fn write_like(like: &Path, file: &Path, text: &[u8]) -> std::io::Result<()> {
     let _ = fs::remove_file(file);
     let mut open = fs::OpenOptions::new();
     open.write(true).create_new(true);
@@ -644,28 +644,46 @@ fn write_like(like: &Path, file: &Path, text: &str) -> std::io::Result<()> {
     #[cfg(not(unix))]
     let _ = like;
     let mut f = open.open(file)?;
-    std::io::Write::write_all(&mut f, text.as_bytes())?;
+    std::io::Write::write_all(&mut f, text)?;
     #[cfg(unix)]
     if let Some(p) = as_before {
         f.set_permissions(p)?;
     }
-    Ok(())
+    // On the disk before it takes the old one's place.
+    f.sync_all()
 }
 
-/// Write settings.json whole or not at all: a temp file next to it, then a
-/// rename over it, so Claude Code never reads a half-written file. Where it's
-/// a link (dotfiles kept in one folder), the file it leads to is written and
-/// the link stays.
+/// Write one of the user's own files whole or not at all: a temp file next to
+/// it, then a rename over it, so nobody reads a half-written one and a full
+/// disk leaves the old one as it was. Where it's a link (dotfiles kept in one
+/// folder), the file it leads to is written and the link stays.
+pub(crate) fn write_whole(path: &Path, text: &[u8]) -> std::io::Result<()> {
+    use std::io::ErrorKind::{CrossesDevices, NotFound, PermissionDenied, ResourceBusy};
+    let real = match fs::canonicalize(path) {
+        Ok(real) if path.is_symlink() => real,
+        // A link to a file that isn't there yet: nothing to lose.
+        Err(e) if e.kind() == NotFound && path.is_symlink() => return fs::write(path, text),
+        _ => path.into(),
+    };
+    let path = real.as_path();
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".aru-tmp");
+    let tmp = path.with_file_name(name);
+    let done = write_like(path, &tmp, text).and_then(|_| fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    match done {
+        // Only the file itself may be changed, not its folder (or it's a disk
+        // of its own, as in a container).
+        Err(e) if matches!(e.kind(), PermissionDenied | ResourceBusy | CrossesDevices) => fs::write(path, text),
+        done => done,
+    }
+}
+
 fn save_settings(path: &Path, v: &Value) -> Result<(), String> {
     let out = serde_json::to_string_pretty(v).map_err(|e| e.to_string())?;
-    let real = if path.is_symlink() { fs::canonicalize(path).unwrap_or_else(|_| path.into()) } else { path.into() };
-    let path = real.as_path();
-    let tmp = path.with_extension("json.aru-tmp");
-    write_like(path, &tmp, &out).map_err(|e| format!("could not write {}: {e}", path.display()))?;
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("could not write {}: {e}", path.display())
-    })
+    write_whole(path, out.as_bytes()).map_err(|e| format!("could not write {}: {e}", path.display()))
 }
 
 /// Copy Claude's settings.json aside before changing it, keeping only the
@@ -673,7 +691,7 @@ fn save_settings(path: &Path, v: &Value) -> Result<(), String> {
 /// copies would otherwise pile up in ~/.claude).
 fn backup_settings(path: &Path, text: &str) -> std::io::Result<()> {
     // To the millisecond: two changes in a row must not share one copy.
-    write_like(path, &path.with_extension(format!("json.aru-backup-{}", chrono::Utc::now().timestamp_millis())), text)?;
+    write_like(path, &path.with_extension(format!("json.aru-backup-{}", chrono::Utc::now().timestamp_millis())), text.as_bytes())?;
     prune_backups(path, 5);
     Ok(())
 }
@@ -721,7 +739,7 @@ fn disconnect_claude_at(path: &Path, data_dir: &Path) -> Result<(), String> {
                 obj.insert("statusLine".into(), serde_json::json!({ "type": "command", "command": cmd }));
             }
             (None, None) => {
-                obj.remove("statusLine");
+                obj.shift_remove("statusLine");
             }
         }
     }
@@ -1161,6 +1179,7 @@ mod tests {
         let after: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(after["statusLine"], before["statusLine"], "status line back exactly, padding included");
         assert_eq!(after["model"], "opus");
+        assert_eq!(after.as_object().unwrap().keys().collect::<Vec<_>>(), ["model", "statusLine", "hooks", "theme"], "in the user's order");
         assert_eq!(after["theme"], "dark", "edits made while connected are kept");
         let stop = after["hooks"]["Stop"].to_string();
         assert!(stop.contains("mine.sh") && stop.contains("later.sh"), "user hooks kept: {stop}");
@@ -1189,6 +1208,23 @@ mod tests {
             assert_eq!(fs::read_to_string(&path).unwrap().contains("opus"), !text.is_empty());
         }
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// What can't be written whole leaves the old file as it was.
+    #[test]
+    fn a_failed_write_keeps_the_old_file() {
+        let dir = std::env::temp_dir().join(format!("aru-whole-{}", rand::random::<u64>()));
+        // Something in the way of the new file, as a full disk would be.
+        fs::create_dir_all(dir.join(".zshrc.aru-tmp")).unwrap();
+        let file = dir.join(".zshrc");
+        fs::write(&file, "mine").unwrap();
+        let done = write_whole(&file, b"new");
+        assert_eq!(fs::read_to_string(&file).unwrap(), if done.is_ok() { "new" } else { "mine" });
+        fs::remove_dir(dir.join(".zshrc.aru-tmp")).unwrap();
+        write_whole(&file, b"new").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[cfg(unix)]

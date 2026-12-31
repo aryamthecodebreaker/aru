@@ -87,6 +87,7 @@ export function usePoll<T>(fn: () => Promise<T>, ms: number, deps: unknown[] = [
 export function useNow(ms = 1000): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
+    setNow(Date.now()); // a change of pace reads the clock straight away
     const id = window.setInterval(() => setNow(Date.now()), ms);
     return () => window.clearInterval(id);
   }, [ms]);

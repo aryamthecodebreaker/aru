@@ -157,7 +157,7 @@ impl Place {
     }
     /// The same number of clock hours later, whatever the clock does between.
     fn shift(self, ts: i64, secs: i64) -> i64 {
-        self.wall(ts).checked_add_signed(Duration::seconds(secs)).map_or(ts, |n| self.ts(n))
+        Duration::try_seconds(secs).and_then(|d| self.wall(ts).checked_add_signed(d)).map_or(ts, |n| self.ts(n))
     }
 }
 
@@ -180,7 +180,8 @@ fn parse_when(p: &Prop) -> Option<When> {
     Some(When { ts, all_day: false })
 }
 
-/// ISO 8601 duration as used by iCal: P1D, PT1H30M, P2W, -PT15M.
+/// ISO 8601 duration as used by iCal: P1D, PT1H30M, P2W, -PT15M. None for one
+/// of more than a hundred years: a feed can say anything.
 fn parse_duration(s: &str) -> Option<i64> {
     let s = s.trim();
     let (sign, s) = match s.strip_prefix('-') {
@@ -198,7 +199,7 @@ fn parse_duration(s: &str) -> Option<i64> {
             _ => {
                 let n: i64 = num.parse().ok()?;
                 num.clear();
-                total += n * match (c, in_time) {
+                let unit = match (c, in_time) {
                     ('W', _) => 7 * 86_400,
                     ('D', _) => 86_400,
                     ('H', true) => 3_600,
@@ -206,6 +207,7 @@ fn parse_duration(s: &str) -> Option<i64> {
                     ('S', true) => 1,
                     _ => return None,
                 };
+                total = n.checked_mul(unit).and_then(|n| total.checked_add(n)).filter(|t| *t <= 100 * 366 * 86_400)?;
             }
         }
     }
@@ -492,6 +494,17 @@ mod tests {
         let got: Vec<(String, i64)> = occurrences(ics, at(1, 0, 0), at(20, 0, 0)).into_iter().map(|o| (o.uid, o.start)).collect();
         let want = [("d@x", at(5, 0, 0)), ("f@x", at(5, 21, 30)), ("f@x", at(6, 22, 0)), ("d@x", at(7, 0, 0)), ("f@x", at(7, 21, 30))];
         assert_eq!(got, want.map(|(u, t)| (u.to_string(), t)));
+    }
+
+    /// Lengths nobody means must not take the rest of the feed with them.
+    #[test]
+    fn endless_events_leave_the_others_be() {
+        for long in ["P200000000000D", "P99999999999999999W", "PT9223372036854775807S", "P9223372036854775807D"] {
+            let ics = format!("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART;VALUE=DATE:20270101\nDURATION:{long}\nEND:VEVENT\nBEGIN:VEVENT\nUID:b\nDTSTART:20270101T100000Z\nDURATION:{long}\nEND:VEVENT\nBEGIN:VEVENT\nUID:c\nDTSTART:20270101T120000Z\nDURATION:P1DT2H\nEND:VEVENT\nEND:VCALENDAR\n");
+            let got = occurrences(&ics, utc(2026, 12, 30, 0, 0), utc(2027, 1, 3, 0, 0));
+            assert_eq!(got.len(), 3, "{long}");
+            assert!(got.iter().any(|o| o.uid == "c" && o.end - o.start == 26 * 3600));
+        }
     }
 
     #[test]

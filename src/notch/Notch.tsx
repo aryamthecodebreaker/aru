@@ -51,7 +51,7 @@ import { IconRow } from "./iconrow";
 import { droppedFiles } from "./panels/tools";
 import { toolTakesFiles } from "./tools";
 import { onNotch, toolFiles } from "./tools/types";
-import { statsPace } from "./pace";
+import { pillPace, statsPace } from "./pace";
 import { soundState } from "./sounds";
 import { hold, next, type Waiting } from "./notifQueue";
 import { dotMood, justDone, type DotInput } from "./dot";
@@ -579,7 +579,7 @@ function Notch() {
             <Pill level={level} />
           </div>
         )}
-        {mode === "pill" && <Pill frozen={behind || resting} resting={resting} level={level} />}
+        {mode === "pill" && <Pill frozen={behind || resting} away={away} resting={resting} level={level} />}
         {mode === "peek" && (picking ? <PickPeek p={picking === "start" ? null : picking} /> : fontPick ? <FontPeek f={fontPick.f} /> : peek && <PeekFace a={peek} onOpen={() => void api.notchOpen().catch(() => {})} />)}
         {mode === "open" && command && !cmdPanel && (
           <CommandBar
@@ -633,14 +633,14 @@ let cheered = 0;
 const dotNow = (d: ReturnType<typeof useNotch>, more: Pick<DotInput, "resting" | "off" | "visit">): DotInput => ({ now: Date.now(), stats: d.stats, agents: d.agents, media: d.media, timers: d.timers, events: d.events, weather: d.weather, ...more });
 
 /** `frozen`: nobody is looking, or they're watching something full screen,
- *  so the text doesn't move. */
-function Pill({ frozen = false, resting = false, level }: { frozen?: boolean; resting?: boolean; level: Level | null }) {
+ *  so the text doesn't move. `away`: tucked out of sight altogether. */
+function Pill({ frozen = false, away = false, resting = false, level }: { frozen?: boolean; away?: boolean; resting?: boolean; level: Level | null }) {
   const d = useNotch();
   const { s } = useSettings();
   const message = s["message.on"] === "1" && s["message.text"] ? s["message.text"] : null;
-  // The readings change every second; your own message stands in for them.
-  const now = useNow(message ? 60_000 : 1000);
   const [enabled] = useJsonSetting<TickerKey[]>("ticker.items", [...TICKER_KEYS]);
+  const counting = enabled.includes("timer") && d.timers.some((t) => t.ends_at != null);
+  const now = useNow(pillPace({ away, message: !!message, frozen, counting }));
   const unit = s["weather.unit"] === "F" ? "F" : "C";
   const waiting = d.agents.some((a) => a.state === "waiting");
   // Someone waiting on you is never hidden by turning the agents reading off.

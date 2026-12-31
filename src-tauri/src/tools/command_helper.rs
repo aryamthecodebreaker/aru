@@ -494,7 +494,7 @@ pub fn update_marked(path: &std::path::Path, on: bool, block: &str, marks: (&str
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    std::fs::write(path, encode(&new, enc)).map_err(|e| e.to_string())
+    crate::usage::write_whole(path, &encode(&new, enc)).map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]

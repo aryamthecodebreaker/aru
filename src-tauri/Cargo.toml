@@ -1,6 +1,6 @@
 [package]
 name = "aru"
-version = "0.3.47"
+version = "0.3.48"
 description = "Aru: a hover notch plus mail, calendar, money and AI usage in one place."
 authors = ["Aru contributors"]
 edition = "2021"
@@ -23,7 +23,8 @@ tauri-plugin-autostart = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 dirs = "6"
-serde_json = "1"
+# In the order people wrote: Aru changes files of theirs, like Claude Code's settings.
+serde_json = { version = "1", features = ["preserve_order"] }
 # http2: a mail list is one request per message; HTTP/2 sends them together over
 # one connection instead of opening a new TLS connection for each.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "http2"] }
