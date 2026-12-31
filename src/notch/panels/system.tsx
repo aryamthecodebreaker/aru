@@ -9,6 +9,7 @@ import {
   Lock,
   Moon,
   RefreshCw,
+  RotateCcw,
   Search,
   Snowflake,
   Sun,
@@ -31,6 +32,7 @@ import { CollectControl } from "../../ui/collect";
 import { Led } from "../../ui/Led";
 import { useNotch } from "../data";
 import { fileIcon } from "../fileicon";
+import { restartAsks, useRestart } from "../restart";
 import { FILE_MANAGER, IS_LINUX, IS_MAC, OS_NAME } from "../../lib/platform";
 
 // -------------------------------------------------------------------- stats
@@ -174,6 +176,16 @@ function ProcessesView({ tabs }: { tabs: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const re = useRestart();
+  const over = !re || re.stage === "done" || re.stage === "failed";
+  // How it went is said for a while, unless something else happened since.
+  const [seen, setSeen] = useState<number | null>(null);
+  useEffect(() => {
+    if (!re || !over) return;
+    refresh();
+    const id = window.setTimeout(() => setSeen(re.id), 10_000);
+    return () => window.clearTimeout(id);
+  }, [re?.id, over]);
 
   useEffect(() => {
     if (!sure) return;
@@ -212,8 +224,19 @@ function ProcessesView({ tabs }: { tabs: ReactNode }) {
   const totMem = stats && stats.mem_total > 0 ? (stats.mem_used / stats.mem_total) * 100 : null;
   const totDisk = snap.groups.reduce((n, g) => n + g.disk, 0);
 
+  const restart = (g: ProcGroup) => {
+    if (!g.restart || !over) return;
+    setSure(null);
+    setErr(null);
+    setNote(null);
+    if (re) setSeen(re.id);
+    api.procsRestart(g.key).catch((e) => setErr(errText(e)));
+  };
+  const doing = re && re.id !== seen && !restartAsks(re) ? (re.stage === "closing" ? `Closing ${re.name}…` : re.stage === "starting" ? `Starting ${re.name} again…` : re.why) : null;
+
   const endTask = (g: ProcGroup) => {
     if (g.critical) return;
+    if (re && over) setSeen(re.id);
     // Background programs have no window to lose; ask once before ending.
     if (!g.app && sure !== g.key) {
       setSure(g.key);
@@ -252,7 +275,7 @@ function ProcessesView({ tabs }: { tabs: ReactNode }) {
   };
 
   const row = (g: ProcGroup) => (
-    <li key={g.key}>
+    <li key={g.key} className="tm-li">
       <button
         className={`tm-row ${sel === g.key ? "on" : ""}`}
         onClick={() => setSel(sel === g.key ? null : g.key)}
@@ -280,6 +303,11 @@ function ProcessesView({ tabs }: { tabs: ReactNode }) {
           {g.disk < 1024 ? "0" : `${bytes(g.disk)}/s`}
         </span>
       </button>
+      {g.restart && (
+        <button className="icon-btn tm-again" aria-label={`Restart ${g.name}`} data-tip="Restart" disabled={busy || !over} onClick={() => restart(g)}>
+          <RotateCcw />
+        </button>
+      )}
     </li>
   );
 
@@ -313,6 +341,11 @@ function ProcessesView({ tabs }: { tabs: ReactNode }) {
                   <FolderOpen /> File location
                 </button>
               )}
+              {picked.restart && (
+                <button className="btn sm" disabled={busy || !over} title="Close it, end everything it left running and open it again" onClick={() => restart(picked)}>
+                  <RotateCcw /> Restart
+                </button>
+              )}
               <button
                 className={`btn sm ${sure === picked.key ? "danger" : ""}`}
                 disabled={picked.critical || busy}
@@ -328,9 +361,14 @@ function ProcessesView({ tabs }: { tabs: ReactNode }) {
             </>
           )}
         </div>
-        {(err || note) && (
-          <p className={err ? "tm-msg bad" : "tm-msg"} role="status">
-            {err ?? note}
+        {(err || doing || note) && (
+          <p className={err || (doing && re?.stage === "failed") ? "tm-msg bad" : "tm-msg"} role="status">
+            {err ?? doing ?? note}
+            {doing && re?.stage === "waiting" && (
+              <button className="btn ghost sm" onClick={() => void api.procsRestartAnswer(re.id, "stop").catch((e) => setErr(errText(e)))}>
+                Don't restart
+              </button>
+            )}
           </p>
         )}
         <div className="tm-head">

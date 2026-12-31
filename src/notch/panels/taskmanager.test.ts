@@ -12,6 +12,7 @@ const g = (name: string, cpu: number, mem: number, disk = 0): ProcGroup => ({
   disk,
   app: false,
   critical: false,
+  restart: true,
 });
 
 describe("task manager", () => {

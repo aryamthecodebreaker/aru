@@ -530,8 +530,16 @@ fn data_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
 
 pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
     match action {
-        "preview" => json(preview(&arg::<String>(&args, "path")?)?),
-        "thumb" => json(thumbnail(&arg::<String>(&args, "path")?, arg::<Option<u32>>(&args, "size")?.unwrap_or(96))?),
+        "preview" => {
+            let path: String = arg(&args, "path")?;
+            crate::picked::check(&path)?;
+            json(preview(&path)?)
+        },
+        "thumb" => {
+            let path: String = arg(&args, "path")?;
+            crate::picked::check(&path)?;
+            json(thumbnail(&path, arg::<Option<u32>>(&args, "size")?.unwrap_or(96))?)
+        }
         _ => Err(super::unknown("quick-look", action)),
     }
 }

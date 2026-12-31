@@ -58,7 +58,11 @@ Use **Settings > Apps > Installed apps > Aru > Uninstall**. To remove your data 
 
 The Microsoft Store version is removed the same way, and Windows deletes its data with it (sign-ins can stay in Credential Manager). Disconnect your coding agents in Settings first: Windows takes a Store app away without letting it tidy up.
 
-Questions: [open an issue](https://github.com/aryamthecodebreaker/aru/issues).
+## Telling us something
+
+**Settings > Aru > Tell us** opens your browser with what you typed already filled in, plus Aru's version and the name of your system, in a Google Form that needs no account, or on GitHub. Google or GitHub gets it when that page opens; we get it only when you press send there. Reports on GitHub are public. What you typed stays in memory until Aru quits, and is never saved.
+
+Questions: use **Tell us**, or [open an issue](https://github.com/aryamthecodebreaker/aru/issues).
 
 ## Keeping this page true
 

@@ -9,7 +9,7 @@ use tauri::AppHandle;
 
 use super::wk::{self, appsets};
 
-pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String> {
+pub fn call(app: &AppHandle, action: &str, args: Value) -> Result<Value, String> {
     match action {
         // The apps open right now, with where their windows are.
         "capture" => {
@@ -17,6 +17,7 @@ pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String
             if list.is_empty() {
                 return Err(empty_reason());
             }
+            crate::picked::keep_apps(app, &list.iter().map(program).collect::<Vec<_>>())?;
             wk::json(list)
         }
         "launch" => {
@@ -24,10 +25,15 @@ pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String
             if apps.is_empty() {
                 return Err("This set has no apps in it".into());
             }
+            crate::picked::may_start(app, apps.iter().map(program).collect())?;
             wk::json(appsets::launch(apps))
         }
         _ => Err(super::unknown("app-sets", action)),
     }
+}
+
+fn program(a: &appsets::AppWin) -> crate::picked::App {
+    crate::picked::App { path: a.path.clone(), aumid: a.aumid.clone(), args: a.args.clone() }
 }
 
 fn empty_reason() -> String {
