@@ -93,6 +93,8 @@ export function register(on) {
   on('session.start', async ($, e, next) => {
     await wake($)
     still = (await $.settings.read().catch(() => ({}))).prefersReducedMotion === true
+    // The row is often drawn before this is read, and nothing else would ask for it again.
+    $.ui.invalidate('ui.render')
     return next(e)
   })
 

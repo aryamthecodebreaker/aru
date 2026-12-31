@@ -75,34 +75,35 @@ const trust = { hasTrustDialogAccepted: true };
 fs.writeFileSync(known, JSON.stringify({ ...was, hasCompletedOnboarding: true, theme: "dark", customApiKeyResponses: { approved: ["stand-in"], rejected: [] }, projects: { ...was.projects, [proj]: trust, [proj.replaceAll("\\", "/")]: trust } }));
 
 // ---- the switch
-let flip;
 let app, browser;
-if (exe) {
-  const { chromium } = await import("playwright-core");
-  execFileSync("reg", ["add", "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", "aru.exe", "/t", "REG_SZ", "/d", "--remote-debugging-port=9333", "/f"], { stdio: "ignore" });
-  app = spawn(exe, [], { stdio: "ignore" });
-  browser = await until(60, "remote debugging", () => chromium.connectOverCDP("http://127.0.0.1:9333"));
-  const main = await until(30, "Aru's main window", () => browser.contexts().flatMap((c) => c.pages()).find((p) => !p.url().includes("w=notch") && p.url().includes("tauri.localhost")));
-  await main.getByRole("button", { name: "Skip tour" }).click({ timeout: 20_000 });
-  await main.locator("nav").getByText("Settings", { exact: true }).first().click();
-  const cat = main.locator("#set-dot").getByRole("switch", { name: "Show in the terminal" });
-  flip = async (on) => {
-    await cat.click();
-    await until(5, `the switch to be ${on ? "on" : "off"}`, async () => (await cat.getAttribute("aria-checked")) === String(on));
-    await main.locator("#set-dot").screenshot({ path: path.join(lab, `switch-${on ? "on" : "off"}.png`) });
-  };
-} else {
-  const stand = ["#.......#", "##.....##", "#########", "##.###.##", "#########", ".#######.", ".##...##."];
-  const low = [".........", ...stand.slice(0, 5), stand[6]];
-  flip = async (on) => {
-    if (!on) return fs.rmSync(mod, { recursive: true });
-    const from = path.join(repo, "src-tauri/src/terminal_cat");
-    fs.mkdirSync(path.join(mod, ".claude-plugin"), { recursive: true });
-    fs.mkdirSync(path.join(mod, "hooks"), { recursive: true });
-    fs.copyFileSync(path.join(from, "plugin.json"), path.join(mod, ".claude-plugin/plugin.json"));
-    for (const f of ["hooks.json", "cat.js"]) fs.copyFileSync(path.join(from, f), path.join(mod, "hooks", f));
-    fs.writeFileSync(path.join(mod, "dot.json"), JSON.stringify({ name: "", color: "", poses: { stand, step: stand, blink: stand, crouch: low, nap: low } }));
-  };
+async function theSwitch() {
+  if (exe) {
+    const { chromium } = await import("playwright-core");
+    execFileSync("reg", ["add", "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", "aru.exe", "/t", "REG_SZ", "/d", "--remote-debugging-port=9333", "/f"], { stdio: "ignore" });
+    app = spawn(exe, [], { stdio: "ignore" });
+    browser = await until(60, "remote debugging", () => chromium.connectOverCDP("http://127.0.0.1:9333"));
+    const main = await until(30, "Aru's main window", () => browser.contexts().flatMap((c) => c.pages()).find((p) => !p.url().includes("w=notch") && p.url().includes("tauri.localhost")));
+    await main.getByRole("button", { name: "Skip tour" }).click({ timeout: 20_000 });
+    await main.locator("nav.rail .rail-btn", { hasText: "Settings" }).first().click();
+    const cat = main.locator("#set-dot").getByRole("switch", { name: "Show in the terminal" });
+    return async (on) => {
+      await cat.click();
+      await until(5, `the switch to be ${on ? "on" : "off"}`, async () => (await cat.getAttribute("aria-checked")) === String(on));
+      await main.locator("#set-dot").screenshot({ path: path.join(lab, `switch-${on ? "on" : "off"}.png`) });
+    };
+  } else {
+    const stand = ["#.......#", "##.....##", "#########", "##.###.##", "#########", ".#######.", ".##...##."];
+    const low = [".........", ...stand.slice(0, 5), stand[6]];
+    return async (on) => {
+      if (!on) return fs.rmSync(mod, { recursive: true });
+      const from = path.join(repo, "src-tauri/src/terminal_cat");
+      fs.mkdirSync(path.join(mod, ".claude-plugin"), { recursive: true });
+      fs.mkdirSync(path.join(mod, "hooks"), { recursive: true });
+      fs.copyFileSync(path.join(from, "plugin.json"), path.join(mod, ".claude-plugin/plugin.json"));
+      for (const f of ["hooks.json", "cat.js"]) fs.copyFileSync(path.join(from, f), path.join(mod, "hooks", f));
+      fs.writeFileSync(path.join(mod, "dot.json"), JSON.stringify({ name: "", color: "", poses: { stand, step: stand, blink: stand, crouch: low, nap: low } }));
+    };
+  }
 }
 
 // ---- Claude Code in a terminal
@@ -111,10 +112,13 @@ const screen = () => Array.from({ length: 34 }, (_, y) => term.buffer.active.get
 const CAT = /▄ {7}▄.*\n *██▄▄▄▄▄██.*\n *██▄███▄██.*\n *██▀▀▀██/;
 let claude;
 let wrong = "";
+const log = path.join(lab, "claude.log");
 try {
+  const flip = await theSwitch();
   await flip(true);
   if (!fs.existsSync(path.join(mod, "dot.json"))) throw new Error("switched on, but there is no dot.json");
-  const [file, args] = windows ? ["cmd.exe", ["/c", "claude", "--allowedTools", "Bash"]] : ["claude", ["--allowedTools", "Bash"]];
+  const flags = ["--allowedTools", "Bash", "--debug-file", log];
+  const [file, args] = windows ? ["cmd.exe", ["/c", "claude", ...flags]] : ["claude", flags];
   claude = pty.spawn(file, args, { cols: 100, rows: 34, cwd: proj, env });
   claude.onData((d) => term.write(d));
   term.onData((d) => claude.write(d)); // the terminal's own answers
@@ -147,8 +151,10 @@ try {
   await until(30, "Dot to go", () => /All good\.[\s\S]*All good\./.test(screen()) && !screen().includes("██▄▄▄▄▄██"));
 } catch (e) {
   wrong = e.message.split("\n")[0];
+  if (exe) execFileSync("python", [path.join(repo, "scripts/desktop_win.py"), "shot", path.join(lab, "failed.jpg")]);
 }
 console.log(screen());
+if (wrong && fs.existsSync(log)) console.log(fs.readFileSync(log, "utf8").split("\n").filter((l) => /aru-cat|hooks (worker|module)|\[ERROR\]|\[WARN\]/.test(l) && !/ cc-plugin/.test(l)).slice(0, 80).join("\n"));
 console.log(wrong ? `FAIL  ${wrong}` : "PASS  terminal-cat");
 claude?.kill();
 app?.kill();

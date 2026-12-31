@@ -14,12 +14,13 @@ async function claude(drawing: () => string, settings = {}) {
   const hooks: Record<string, Hook> = {};
   register((name: string, a: Hook | object, b?: Hook) => (hooks[name] = b ?? (a as Hook)));
   let timers: { ms: number; fn: () => void }[] = [];
+  let asked = 0; // for a new picture
   const $ = {
     plugin: { root: "/cat" },
     fs: { read: async () => drawing() },
     settings: { read: async () => settings },
     clock: { after: (ms: number, fn: () => void) => { const t = { ms, fn }; timers.push(t); return { cancel: () => (timers = timers.filter((x) => x !== t)) }; } },
-    ui: { invalidate: () => {}, resolve: () => ({ Raster: (p: object) => p }) },
+    ui: { invalidate: () => void asked++, resolve: () => ({ Raster: (p: object) => p }) },
   };
   const e = { surface: "terminal", props: { bodyColumns: 80, maxRows: 20, hasSurvey: false }, viewport: { rows: 40 } };
   const next = (x: unknown) => ({ passed: x });
@@ -40,7 +41,7 @@ async function claude(drawing: () => string, settings = {}) {
     return n;
   };
   const nap = () => timers.splice(0).forEach((t) => t.fn());
-  return { send, draw, settle, nap };
+  return { send, draw, settle, nap, asked: () => asked };
 }
 
 const cat = (more = {}) => JSON.stringify({ name: "", color: "", poses: posesOf(DOT_DEFAULT), ...more });
@@ -62,6 +63,14 @@ describe("the cat in the terminal", () => {
     c.nap();
     c.settle();
     expect((await c.draw())?.[1]).toContain("z Z z");
+  });
+
+  it("asks to be drawn once its drawing is read, as the row may have come first", async () => {
+    const c = await claude(() => cat());
+    expect(await c.draw()).toBeNull();
+    await c.send("session.start");
+    expect(c.asked()).toBe(1);
+    expect(await c.draw()).not.toBeNull();
   });
 
   it("hands every event on as it came", async () => {
