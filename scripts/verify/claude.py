@@ -196,9 +196,12 @@ def check_twins():
     claude("shop", "true", ask="Write tests for the basket")
     claude("website", "true", ask="Fix the sign-in page")
     agents()
-    app.until(15, "three sessions in the list", lambda: len(rows()) >= 3)
+    # A session of an earlier check stays as done when it was cut off before
+    # its goodbye reached Aru; it isn't one of the three.
+    mine = lambda: [r for r in rows() if "Tidy up the build" not in r]
+    app.until(15, "three sessions in the list", lambda: len(mine()) >= 3)
     time.sleep(1)
-    seen = rows()
+    seen = mine()
     app.shot("claude-twins")
     go.set()
     if len(seen) != 3:
