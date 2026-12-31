@@ -301,18 +301,20 @@ pub fn start(app: &AppHandle) {
         // The user's own events need no network: there before the notch first asks.
         commands::refresh_my_events_cache(&app.state::<AppState>());
         // The notch says when the computer is back online (data.tsx).
-        let online: Arc<AtomicU64> = Arc::default();
-        let heard = online.clone();
+        let news: Arc<News> = Arc::default();
+        let heard = news.clone();
         app.listen("net:online", move |_| {
-            heard.fetch_add(1, Ordering::Relaxed);
+            heard.online.fetch_add(1, Ordering::Relaxed);
         });
+        let heard = news.clone();
+        app.listen("accounts:changed", move |_| heard.accounts_changed());
         let alerted: Arc<Mutex<HashSet<String>>> = Arc::default();
         let (a, al) = (app.clone(), alerted.clone());
         let mail = Job::new("mail and money", move |t| mail_and_money(a.clone(), t, al.clone()));
         let (a, al) = (app.clone(), alerted.clone());
         let calendar = Job::new("calendar", move |t| calendar_turn(a.clone(), t, al.clone()));
         let app = app.clone();
-        tauri::async_runtime::spawn(google_loop(mail, calendar, online, move || meeting_alerts(app.clone(), alerted.clone())));
+        tauri::async_runtime::spawn(google_loop(mail, calendar, news, move || meeting_alerts(app.clone(), alerted.clone())));
     }
 }
 
@@ -323,10 +325,29 @@ const QUICK: [u64; 4] = [2, 5, 10, 20];
 /// The most rounds a job may add in an hour, on a line that comes and goes.
 const EARLY_PER_HOUR: usize = 20;
 
-/// Every 20 s: start mail (then money) and the calendars if they aren't still
-/// busy, then look for meetings to alert about. A mail server that never
-/// answers holds up neither the calendars nor an alert.
-async fn google_loop<M, C, A>(mut mail: Job<M>, mut calendar: Job<C>, online: Arc<AtomicU64>, alerts: impl Fn() -> A)
+/// What the loop below hears from the rest of Aru.
+#[derive(Default)]
+struct News {
+    /// How often the computer has come back online.
+    online: AtomicU64,
+    /// How often an account was added, signed in again or removed.
+    accounts: AtomicU64,
+    wake: tokio::sync::Notify,
+}
+
+impl News {
+    /// Someone who just signed in is looking at the calendar: ask it now,
+    /// not when its two minutes are up.
+    fn accounts_changed(&self) {
+        self.accounts.fetch_add(1, Ordering::Relaxed);
+        self.wake.notify_one();
+    }
+}
+
+/// Every 20 s, and when the accounts change: start mail (then money) and the
+/// calendars if they aren't still busy, then look for meetings to alert about.
+/// A mail server that never answers holds up neither the calendars nor an alert.
+async fn google_loop<M, C, A>(mut mail: Job<M>, mut calendar: Job<C>, news: Arc<News>, alerts: impl Fn() -> A)
 where
     M: Future<Output = Round> + Send + 'static,
     C: Future<Output = Round> + Send + 'static,
@@ -334,9 +355,10 @@ where
 {
     let mut first = true;
     loop {
-        let heard = online.load(Ordering::Relaxed);
-        mail.tick(heard).await;
-        calendar.tick(heard).await;
+        let heard = news.online.load(Ordering::Relaxed);
+        // The notch asks for the unread mail of a changed account itself.
+        mail.tick(heard, 0).await;
+        calendar.tick(heard, news.accounts.load(Ordering::Relaxed)).await;
         if std::mem::take(&mut first) {
             // Until the notch has loaded, an alert would go nowhere.
             tokio::time::sleep(Duration::from_secs(8)).await;
@@ -347,12 +369,12 @@ where
         if tokio::spawn(alerts()).await.is_err() {
             crate::life::log("meeting alerts failed; continuing");
         }
-        tokio::time::sleep(TICK).await;
+        let _ = tokio::time::timeout(TICK, news.wake.notified()).await;
     }
 }
 
-/// What a job does this tick. `ask`: its two minutes are up. `quick`: how many
-/// times it may ask again soon if there is no network.
+/// What a job does this tick. `ask`: its two minutes are up, or the accounts
+/// changed. `quick`: how many times it may ask again soon if there is no network.
 #[derive(Clone, Copy)]
 struct Turn {
     tick: u64,
@@ -377,12 +399,13 @@ struct Job<F> {
     tick: u64,
     offline: bool,
     heard: u64,
+    accounts: u64,
     early: Vec<tokio::time::Instant>,
 }
 
 impl<F: Future<Output = Round> + Send + 'static> Job<F> {
     fn new(name: &'static str, start: impl Fn(Turn) -> F + Send + 'static) -> Self {
-        Job { name, start: Box::new(start), running: None, tick: 0, offline: false, heard: 0, early: vec![] }
+        Job { name, start: Box::new(start), running: None, tick: 0, offline: false, heard: 0, accounts: 0, early: vec![] }
     }
 
     /// Give a running turn this long to end, and note how it went.
@@ -403,15 +426,16 @@ impl<F: Future<Output = Round> + Send + 'static> Job<F> {
     }
 
     /// Start the next turn, unless the last one is still going.
-    /// `heard`: how often the computer has come back online.
-    async fn tick(&mut self, heard: u64) {
+    /// `heard`: how often the computer has come back online, `accounts`: how
+    /// often the accounts have changed.
+    async fn tick(&mut self, heard: u64, accounts: u64) {
         self.settle(Duration::ZERO).await;
         if self.running.is_some() {
             return;
         }
         self.early.retain(|t| t.elapsed() < Duration::from_secs(3600));
         let left = EARLY_PER_HOUR.saturating_sub(self.early.len());
-        let due = self.tick.is_multiple_of(6);
+        let due = self.tick.is_multiple_of(6) || accounts != self.accounts;
         let early = !due && self.offline && heard != self.heard && left > 0;
         if early {
             self.early.push(tokio::time::Instant::now());
@@ -419,6 +443,7 @@ impl<F: Future<Output = Round> + Send + 'static> Job<F> {
         let ask = due || early;
         if ask {
             self.heard = heard;
+            self.accounts = accounts;
         }
         let quick = if self.offline { 0 } else { left.min(QUICK.len()) };
         self.running = Some(tokio::spawn((self.start)(Turn { tick: self.tick, ask, quick })));
@@ -612,9 +637,9 @@ mod tests {
                 }
             })
         };
-        let online: Arc<AtomicU64> = Arc::default();
+        let news: Arc<News> = Arc::default();
         let looked = logs[2].clone();
-        let main = tokio::spawn(google_loop(job("mail", &logs[0]), job("calendar", &logs[1]), online.clone(), move || {
+        let main = tokio::spawn(google_loop(job("mail", &logs[0]), job("calendar", &logs[1]), news.clone(), move || {
             looked.lock().unwrap().push(t0.elapsed().as_secs());
             std::future::ready(())
         }));
@@ -622,7 +647,7 @@ mod tests {
             tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(Duration::from_secs(every)).await;
-                    online.fetch_add(1, Ordering::Relaxed);
+                    news.online.fetch_add(1, Ordering::Relaxed);
                 }
             });
         }
@@ -640,6 +665,27 @@ mod tests {
         // Later than the quick tries: the next tick after "online".
         let (mail, ..) = simulate(110, 0, |s| s >= 50, Some(50)).await;
         assert!(mail.len() == 6 && (50..=70).contains(mail.last().unwrap()), "{mail:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn signing_in_asks_the_calendar_at_once() {
+        let t0 = tokio::time::Instant::now();
+        let asked: Log = Arc::default();
+        let log = asked.clone();
+        let calendar = Job::new("calendar", move |t| {
+            if t.ask {
+                log.lock().unwrap().push(t0.elapsed().as_secs());
+            }
+            std::future::ready(Round { offline: Some(false), early: 0 })
+        });
+        let mail = Job::new("mail", |_| std::future::ready(Round { offline: None, early: 0 }));
+        let news: Arc<News> = Arc::default();
+        let main = tokio::spawn(google_loop(mail, calendar, news.clone(), || std::future::ready(())));
+        tokio::time::sleep(Duration::from_secs(45)).await;
+        news.accounts_changed();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        main.abort();
+        assert_eq!(*asked.lock().unwrap(), [0, 45]);
     }
 
     #[tokio::test(start_paused = true)]
