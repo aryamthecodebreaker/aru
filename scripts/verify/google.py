@@ -5,7 +5,8 @@
     python3 scripts/verify/google.py
 
 A new user presses the button on the notch, "downloads" the key Google makes,
-and signs in; then a second account; then Aru starts again. The browser and
+and signs in; then a second account; then Aru starts again; then Google signs
+one account out and it signs in again from the notch's Calendar. The browser and
 Google's servers are made up here, so this says nothing about Google's own
 pages. It needs a debug build, so the smoke test (which uses the release build)
 can't run it: a release only ever talks to Google.
@@ -26,6 +27,7 @@ import app  # noqa: E402
 tokens = []  # what each request for a token carried
 apis_on = False
 who = ""  # who signs in next
+signed_out = set()  # whose sign-in Google no longer renews
 slow = 0  # seconds Google takes over a new sign-in
 
 
@@ -42,6 +44,8 @@ class Google(BaseHTTPRequestHandler):
         form = {k: v[0] for k, v in parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode()).items()}
         tokens.append(form)
         me = who if form["grant_type"] == "authorization_code" else form["refresh_token"].removeprefix("renew ")
+        if form["grant_type"] == "refresh_token" and me in signed_out:
+            return self.say(400, {"error": "invalid_grant"})
         # Google renews a sign-in only for the key it was made with.
         if form["grant_type"] == "refresh_token" and form["client_id"] != KEYS.get(me):
             return self.say(400, {"error": "unauthorized_client"})
@@ -49,6 +53,7 @@ class Google(BaseHTTPRequestHandler):
         if form["grant_type"] == "authorization_code":
             time.sleep(slow)
             KEYS[me] = form["client_id"]
+            signed_out.discard(me)
             answer |= {"refresh_token": f"renew {me}", "scope": "openid https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly"}
         self.say(200, answer)
 
@@ -58,6 +63,11 @@ class Google(BaseHTTPRequestHandler):
             return self.say(200, {"email": me})
         if not apis_on:
             return self.say(403, {"error": {"message": "has not been used in project", "details": [{"reason": "SERVICE_DISABLED"}]}})
+        if "/calendarList" in self.path:
+            return self.say(200, {"items": [{"id": me, "summary": me, "primary": True}]})
+        if "/calendar/v3/" in self.path:
+            at = [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + s)) for s in (7200, 10800)]
+            return self.say(200, {"items": [{"id": f"1-{me}", "summary": f"Lunch of {me.split('@')[0]}", "start": {"dateTime": at[0]}, "end": {"dateTime": at[1]}}]})
         self.say(200, {"emailAddress": me, "items": [], "messages": [], "messagesUnread": 0})
 
     def log_message(self, *_):
@@ -201,6 +211,24 @@ def main():
         if app.find("main", lambda t: "signed this account out" in t[1]):
             app.fail("an account was signed out by the restart")
         print("PASS  both stay signed in after a restart")
+
+        # Google signs one out (weekly, for a key in testing). Signing in again
+        # brings its events back at once, not at the next two-minute round.
+        os.kill(app.aru_pid(), 15)
+        app.until(10, "Aru to close", lambda: not app.aru_pid())
+        signed_out.add("sam@example.com")
+        app.launch()
+        app.panel("Calendar", quiet=True)
+        on_screen("notch", "Google signed you out")
+        on_screen("notch", "Lunch of alex")
+        app.shot("google-signed-out")
+        pages = len(opened())
+        app.click("Sign in again", "notch")
+        allow(page("the sign-in again", SIGN_IN, pages), A, "sam@example.com")
+        on_screen("notch", "Lunch of sam", 15)
+        app.until(5, "the sign-out note to go", lambda: not app.find("notch", lambda t: "Google signed you out" in t[1]))
+        app.shot("google-events-back")
+        print("PASS  signing in again brings the calendar back at once")
         app.check()
     finally:
         app.stop()

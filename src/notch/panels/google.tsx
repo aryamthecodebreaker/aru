@@ -217,7 +217,7 @@ function Reconnect({ account, detail }: { account: string; detail?: string }) {
     setState((current) => (current === "done" || current === "error" ? "idle" : current));
     setWhy(undefined);
   }, [detail]);
-  if (state === "done") return <span className="faint">Signed in. Events are back in a minute or two.</span>;
+  if (state === "done") return <span className="faint">Signed in. Loading your events…</span>;
   return (
     <button
       className="btn sm primary"
