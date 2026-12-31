@@ -665,8 +665,9 @@ function Pill({ frozen = false, away = false, resting = false, level }: { frozen
   const playing = d.media?.playing;
   // An agent is waiting on you: the lamp breathes until you look.
   const lamp = useRef<HTMLSpanElement>(null);
-  // With nobody at the computer it stays lit, and breathes again when they're back.
-  const breathing = waiting && !resting;
+  // With nobody at the computer, or tucked away behind a full-screen app, it
+  // stays lit, and breathes again when it can be seen.
+  const breathing = waiting && !resting && !away;
   useSteps(lamp, breathing, 160, (el, n) => {
     el.style.opacity = String(0.65 + 0.35 * Math.cos((n % 10) * (Math.PI / 5)));
   });
