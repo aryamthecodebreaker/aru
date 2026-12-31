@@ -33,6 +33,7 @@ mod mycal;
 mod news;
 mod notch;
 mod notifs;
+mod picked;
 #[cfg(target_os = "linux")]
 mod only_one;
 pub mod opencode;
@@ -389,6 +390,7 @@ fn init_state(app: &tauri::App) -> Result<AppState, String> {
         }
         let _ = db::set_setting(&conn, "dock.news_added", "1");
     }
+    picked::remember(&conn);
     let http = http_client().build().map_err(|e| e.to_string())?;
     Ok(AppState {
         db: Mutex::new(conn),
@@ -586,6 +588,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                picked::chosen(paths);
+            }
             // Closing the main window hides it; Aru keeps running in the tray.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == MAIN {
@@ -717,6 +722,9 @@ pub fn run() {
             commands::stats_now,
             commands::procs_snapshot,
             commands::procs_end,
+            commands::procs_restart,
+            commands::procs_restart_answer,
+            commands::procs_restart_now,
             commands::startup_apps_list,
             commands::startup_app_set,
             commands::startup_apps_settings,
@@ -741,6 +749,7 @@ pub fn run() {
             commands::show_in_folder,
             commands::ticket_save,
             commands::file_open,
+            picked::pick_files,
             commands::image_convert,
             commands::color_pick,
             commands::font_pick,

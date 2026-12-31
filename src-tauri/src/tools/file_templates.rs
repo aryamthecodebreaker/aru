@@ -240,10 +240,15 @@ pub fn call(app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Re
     match action {
         "list" => {
             let items = list(&base)?;
+            crate::picked::ours(dir(&base));
             json(TemplateList { folder: dir(&base).to_string_lossy().into_owned(), items })
         }
         "create" => json(create(&base, &arg::<String>(&args, "template")?, &arg::<String>(&args, "target")?, arg::<Option<String>>(&args, "name")?.as_deref())?),
-        "add" => json(add(&base, &arg::<String>(&args, "from")?)?),
+        "add" => {
+            let from: String = arg(&args, "from")?;
+            crate::picked::check(&from)?;
+            json(add(&base, &from)?)
+        }
         "remove" => json(remove(&base, &arg::<String>(&args, "template")?)?),
         _ => Err(super::unknown("file-templates", action)),
     }

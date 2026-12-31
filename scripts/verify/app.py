@@ -6,7 +6,7 @@ moves the mouse, presses keys, reads what is on screen and takes pictures.
     scripts/verify/app.py start [--keep]     build nothing, start the desktop and Aru as a new user
     scripts/verify/app.py panel "System"     open the notch on a panel and print what it says
     scripts/verify/app.py main "Settings"    open the main window on a section and print it
-    scripts/verify/app.py read notch|main    print what a window says now
+    scripts/verify/app.py read notch|main|question    print what a window says now (question: Aru asking before a change)
     scripts/verify/app.py click "Skip"       click the button, tab or switch with that name
     scripts/verify/app.py type "text"        type; `key Escape` presses a key (xdotool names)
     scripts/verify/app.py close              move the mouse away, so the notch closes
@@ -201,13 +201,17 @@ def atspi():
 
 
 def window(which):
+    """The notch, the main window, or the question Aru asks before it changes the computer."""
     desk = atspi().get_desktop(0)
     for i in range(desk.get_child_count()):
         app = desk.get_child_at_index(i)
         for j in range(app.get_child_count() if app else 0):
             w = app.get_child_at_index(j)
             name = (w.get_name() or "") if w else ""
-            if name.startswith("Aru") and (name == "Aru notch") == (which == "notch"):
+            question = bool(w) and app.get_name() == EXE.name and w.get_role_name() in ("alert", "dialog")
+            if question and which == "question":
+                return w
+            if not question and which != "question" and name.startswith("Aru") and (name == "Aru notch") == (which == "notch"):
                 return w
     return None
 

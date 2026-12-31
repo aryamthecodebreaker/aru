@@ -151,6 +151,26 @@ try {
       console.log(`TIME  ${name} section: ${await settle(main, ".view")} ms`);
     });
   }
+  // Tell us: the real browser gets the words. Nothing is submitted.
+  await step("02-main-tell-us", main, ".feedback", async () => {
+    await main.locator("nav.rail .rail-btn", { hasText: "Settings" }).first().click();
+    await main.getByRole("button", { name: "Tell us", exact: true }).click();
+    await main.locator(".feedback textarea").fill("Walkthrough & 100%");
+    await main.getByRole("button", { name: "Continue in browser" }).click();
+    const find = "Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(msedge|chrome|firefox).exe$' -and $_.CommandLine -match 'entry[.]' } | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }";
+    const opened = await until(20_000, "the browser with the form", () => execFileSync("powershell", ["-NoProfile", "-Command", find], { encoding: "utf8" }).trim());
+    console.log(`BROWSER  ${opened}`);
+    if (!/=Walkthrough(\+|%20)%26(\+|%20)100%25%0A%0A%28Aru/.test(opened)) problem("02-main-tell-us", "the browser got other words");
+    await sleep(6000);
+    desktop("shot", `${OUT}/02-main-tell-us-browser.jpg`);
+    for (const line of opened.split("\n")) {
+      try {
+        execFileSync("taskkill", ["/PID", line.split(" ")[0], "/T", "/F"], { stdio: "ignore" });
+      } catch {}
+    }
+    await sleep(500);
+  });
+  await main.locator(".feedback").getByRole("button", { name: "Close" }).click({ timeout: 3000 }).catch(() => {});
   desktop("shot", `${OUT}/02-main-on-screen.jpg`);
   await main.evaluate(() => void window.__TAURI_INTERNALS__.invoke("plugin:window|close", { label: "main" }).catch(() => {}));
   await sleep(1000);

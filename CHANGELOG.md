@@ -2,8 +2,11 @@
 
 Notable changes are summarized here. See the linked release notes for details.
 
-## [Unreleased]
+## [0.3.49](docs/releases/v0.3.49.md)
 
+- **Restart any app with one click.** In System, under Processes, press the round arrow beside an app. It closes and starts again the way it was. If it may have unsaved work, Aru asks first: cancel, save first, or restart anyway. Web-based apps also get their page cache cleared; sign-ins stay, and browsers come back with their tabs.
+- **Something wrong? Tell us.** Settings > Aru has a box for problems and wishes. It opens your browser with your words filled in, no account needed. Nothing reaches us until you press Submit there.
+- **Your system's own windows.** Aru now uses them to pick files and to confirm changes to your computer.
 - **Tick boxes work in every note.** An indented code sample or a hidden comment with a task in it stopped all the tick boxes in that note. Thanks to @lowlevelbtw.
 - `5pm london time` and `ist to pst time` in the command bar get an answer, like they do without "time". Thanks to @AnirudhC745.
 

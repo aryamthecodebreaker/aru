@@ -54,6 +54,7 @@ import { onNotch, toolFiles } from "./tools/types";
 import { pillPace, statsPace } from "./pace";
 import { soundState } from "./sounds";
 import { hold, next, type Waiting } from "./notifQueue";
+import { RestartAsk, restartAsks, useRestart } from "./restart";
 import { dotMood, justDone, type DotInput } from "./dot";
 import { DOT_KEY, dotLook } from "./dotlook";
 import { DotShow } from "./dotshow";
@@ -167,7 +168,10 @@ function Notch() {
   const panel = asked && features.panelOn(asked.id) ? asked : PANELS[0];
   useEffect(() => void api.notchPanel(panel.id).catch(() => {}), [panel.id]);
 
-  const mode: Mode = picking || fontPick ? "peek" : command || hover || pinned ? "open" : peek ? "peek" : "pill";
+  // A question about unsaved work stays up until it's answered.
+  const restart = useRestart();
+  const asks = restartAsks(restart);
+  const mode: Mode = picking || fontPick ? "peek" : command || hover || pinned || asks ? "open" : peek ? "peek" : "pill";
   const hang = useHang(mode);
   // A full-screen app (a game, a video, a presentation) is in front on the
   // notch's screen: the pill tucks away above the edge, like the taskbar.
@@ -619,6 +623,7 @@ function Notch() {
             onPickFont={pickFont}
           />
         )}
+        {mode === "open" && asks && restart && <RestartAsk key={`${restart.id}${restart.stage}`} r={restart} />}
       </div>
     </div>
   );

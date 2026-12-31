@@ -12,8 +12,11 @@ on:
       - src-tauri/src/system/controls.rs
       - src-tauri/src/snippets.rs
       - src-tauri/src/system/running/**
+      - src-tauri/src/system/restart*.rs
+      - src-tauri/src/system/procs.rs
       - src/notch/panels/running.tsx
       - scripts/running_smoke.mjs
+      - scripts/restart_smoke.mjs
       - scripts/verify/mac-tools.py
       - scripts/verify/mac-page.swift
 
@@ -41,6 +44,9 @@ jobs:
         run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
       - name: What's running finds odd programs made for it
         run: npm install --no-save playwright-core@1 && node scripts/running_smoke.mjs src-tauri/target/debug/aru.exe
+      - name: Restart ends programs and brings them back as they were
+        if: always()
+        run: node scripts/restart_smoke.mjs src-tauri/target/debug/aru.exe
       - name: Print the pictures
         if: always()
         shell: bash
@@ -113,6 +119,8 @@ jobs:
           out=$(src-tauri/target/debug/aru --ocr "$RUNNER_TEMP/ocr.png")
           echo "OCR: $out"
           echo "$out" | grep -q "brown fox" && echo "$out" | grep -q "reads this"
+      - name: Restart ends a Mac app and opens it again
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib restarts_a_real_mac_app -- --ignored --nocapture
       - name: Snippets, Pin on top and Monitor controls
         run: python3 scripts/verify/mac-tools.py src-tauri/target/debug/aru shots
       - name: Print screenshots (base64 JPEG)
