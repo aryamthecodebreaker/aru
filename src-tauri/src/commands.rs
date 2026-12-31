@@ -1093,7 +1093,7 @@ pub fn clip_delete(state: State<AppState>, id: i64) -> R<()> {
 #[tauri::command]
 pub fn clip_pin(state: State<AppState>, id: i64, pinned: bool) -> R<()> {
     let db = state.db.lock().map_err(|_| "database busy")?;
-    sql(db.execute("UPDATE clipboard SET pinned = ?2 WHERE id = ?1", rusqlite::params![id, pinned as i64])).map(|_| ())
+    sql(clipboard::set_pinned(&db, id, pinned))
 }
 
 #[tauri::command]

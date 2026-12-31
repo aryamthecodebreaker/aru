@@ -51,6 +51,17 @@ export function splitLinks(text: string): Part[] {
   return out;
 }
 
+/** The address a saved link keeps: `new URL` encodes a space as %20, and Chrome
+ *  refuses an address with a raw space, so save the parsed form. Null if it isn't a web address. */
+export function savedLinkUrl(text: string): string | null {
+  const t = text.trim();
+  try {
+    return new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`).href;
+  } catch {
+    return null;
+  }
+}
+
 /** Links in a calendar someone else runs can hold anything; only web pages are opened. */
 export const isWebUrl = (u: string | undefined): u is string => /^https?:\/\//i.test(u ?? "");
 

@@ -85,16 +85,31 @@ pub fn remember(conn: &Connection, text: &str) -> rusqlite::Result<()> {
     {
         return Ok(());
     }
+    let now = chrono::Utc::now().timestamp();
     conn.execute("DELETE FROM clipboard WHERE text = ?1 AND pinned = 0", [text])?;
+    // A pinned clip copied again is that same clip, not a second row.
+    if conn.execute("UPDATE clipboard SET at = ?2 WHERE text = ?1 AND pinned = 1", params![text, now])? > 0 {
+        return Ok(());
+    }
     conn.execute(
         "INSERT INTO clipboard(text, at, pinned) VALUES (?1, ?2, 0)",
-        params![text, chrono::Utc::now().timestamp()],
+        params![text, now],
     )?;
     conn.execute(
         "DELETE FROM clipboard WHERE pinned = 0 AND id NOT IN
          (SELECT id FROM clipboard WHERE pinned = 0 ORDER BY at DESC, id DESC LIMIT 200)",
         [],
     )?;
+    Ok(())
+}
+
+/// Pin or unpin a clip. Unpinning takes other rows with the same text along,
+/// which older versions left behind.
+pub fn set_pinned(conn: &Connection, id: i64, pinned: bool) -> rusqlite::Result<()> {
+    conn.execute("UPDATE clipboard SET pinned = ?2 WHERE id = ?1", params![id, pinned])?;
+    if !pinned {
+        conn.execute("DELETE FROM clipboard WHERE pinned = 0 AND id != ?1 AND text = (SELECT text FROM clipboard WHERE id = ?1)", [id])?;
+    }
     Ok(())
 }
 
@@ -435,6 +450,32 @@ mod tests {
         assert!(!collecting(None, Some("1000"), 999));
         assert!(collecting(None, Some("1000"), 1000));
         assert!(!collecting(Some("off"), Some("1000"), 5000));
+    }
+
+    #[test]
+    fn copying_a_pinned_clip_updates_it_without_duplicating() {
+        let c = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&c).unwrap();
+        remember(&c, "my address").unwrap();
+        let id = history(&c).unwrap()[0].id;
+        set_pinned(&c, id, true).unwrap();
+        c.execute("UPDATE clipboard SET at = 1", []).unwrap();
+        remember(&c, "my address").unwrap();
+        let h = history(&c).unwrap();
+        assert_eq!(h.len(), 1);
+        assert!(h[0].pinned);
+        assert!(h[0].at > 1);
+        // Older versions left an unpinned twin. Copying or unpinning clears it away.
+        let twin = || c.execute("INSERT INTO clipboard(text, at, pinned) VALUES ('my address', 2, 0)", []).unwrap();
+        twin();
+        remember(&c, "my address").unwrap();
+        assert_eq!(history(&c).unwrap().len(), 1);
+        twin();
+        remember(&c, "something else").unwrap();
+        set_pinned(&c, id, false).unwrap();
+        let h = history(&c).unwrap();
+        assert_eq!(h.len(), 2);
+        assert!(h.iter().any(|x| x.id == id && !x.pinned));
     }
 
     #[test]

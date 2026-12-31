@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventDescriptionText, meetingUrl, splitLinks } from "./links";
+import { eventDescriptionText, meetingUrl, savedLinkUrl, splitLinks } from "./links";
 
 describe("links", () => {
   it("splits text around urls and drops trailing punctuation", () => {
@@ -72,6 +72,13 @@ describe("links people really paste", () => {
     expect(meetingUrl({ description: `See https://meet.google.com/about/ or join ${meet}` })).toBe(meet);
     expect(meetingUrl({ location: "https://teams.microsoft.com/", description: "https://zoom.us/j/123456789" })).toBe("https://zoom.us/j/123456789");
     expect(meetingUrl({ description: '<a href="https://zoom.us/j/123456789?x=1&amp;pwd=abc">Join</a>' })).toBe("https://zoom.us/j/123456789?x=1&pwd=abc");
+  });
+
+  it("saves a saved link's parsed address, so a space is never kept raw", () => {
+    expect(savedLinkUrl("example.com/my notes")).toBe("https://example.com/my%20notes");
+    expect(savedLinkUrl("docs.example.com/search?q=hello world")).toBe("https://docs.example.com/search?q=hello%20world");
+    expect(savedLinkUrl("  example.com  ")).toBe("https://example.com/");
+    expect(savedLinkUrl("nope nope")).toBeNull();
   });
 
   it("reads tags as tags and the rest as words", () => {

@@ -23,6 +23,7 @@ import { searchEmoji } from "../../lib/emoji-search";
 import { api, errText, type Clip, type Converted, type FontInfo } from "../../lib/api";
 import { fontCss, fontDetail, fontStyle } from "../../lib/font";
 import { isUrl, plural, relative, textMeta } from "../../lib/format";
+import { savedLinkUrl } from "../../lib/links";
 import { useAsync, useEvent, useJsonSetting, useNow, useSettings } from "../../lib/hooks";
 import { useFeatures } from "../../lib/features";
 import { createStore } from "../../lib/store";
@@ -30,7 +31,7 @@ import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
 import { CollectControl } from "../../ui/collect";
 import { collectState } from "../../lib/collect";
 import type { PanelProps } from "./index";
-import { CopyMark, UndoBar, useCopyFeedback, useUndo } from "../feedback";
+import { CopyMark, UndoBar, useCopyFeedback, createUndo } from "../feedback";
 import { pressFile } from "../dragout";
 import { fileIcon } from "../fileicon";
 import { pasteSource } from "../tools/paste-as";
@@ -181,12 +182,12 @@ const ClipRow = memo(
 // -------------------------------------------------------------------- shelf
 
 type ShelfItem = { kind: "file" | "text"; value: string; at: number };
+const useShelfUndo = createUndo<ShelfItem[]>();
 
 export function ShelfPanel() {
   const [items, setItems] = useJsonSetting<ShelfItem[]>("shelf.items", []);
   const [err, setErr] = useState<string | null>(null);
   const { copied, copy, error: copyError } = useCopyFeedback();
-  const { undo, offerUndo, clearUndo } = useUndo();
   // The end of a drag is not a click.
   const dragged = useRef(false);
   // Files can land on the shelf while a dialog is open or an undo is on offer.
@@ -196,6 +197,10 @@ export function ShelfPanel() {
     setErr(null);
     return setItems(next).catch((e) => setErr(errText(e)));
   };
+  const { undo, offerUndo } = useShelfUndo((cleared) => {
+    const now = new Set(latest.current.map((i) => i.value));
+    void put([...latest.current, ...cleared.filter((i) => !now.has(i.value))]);
+  });
   const addFiles = async () => {
     try {
       const paths = await api.pickFiles({ multiple: true });
@@ -222,10 +227,7 @@ export function ShelfPanel() {
   const clear = () => {
     const cleared = items;
     void put([]);
-    offerUndo("Shelf cleared.", () => {
-      const now = new Set(latest.current.map((i) => i.value));
-      void put([...latest.current, ...cleared.filter((i) => !now.has(i.value))]);
-    });
+    offerUndo("Shelf cleared.", cleared);
   };
   return (
     <div className="shelf">
@@ -247,7 +249,7 @@ export function ShelfPanel() {
         )}
       </div>
       {(err || copyError) && <Notice>{err ?? copyError}</Notice>}
-      <UndoBar undo={undo} onDone={clearUndo} />
+      <UndoBar undo={undo} />
       {items.length === 0 ? (
         <button className="dropzone" onClick={() => void addFiles()}>
           <PackageOpen width={26} height={26} />
@@ -723,10 +725,10 @@ export function LinksPanel() {
   const [pick, setPick] = useState<{ url: string | null; label: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const e = ENGINES.find((x) => x.id === engine) ?? ENGINES[0];
-  const normal = (u: string) => (/^https?:\/\//i.test(u) ? u : `https://${u}`);
   const chromeGo = (target: string, u: string | null) => {
     setErr(null);
-    void openInChrome(target, u)
+    // Links saved before the parsed address was kept may still hold a raw space; Chrome refuses those.
+    void openInChrome(target, u && (savedLinkUrl(u) ?? u))
       .then(() => setPick(null))
       .catch((x) => setErr(errText(x)));
   };
@@ -775,16 +777,14 @@ export function LinksPanel() {
           onSubmit={(ev) => {
             ev.preventDefault();
             if (!url.trim()) return;
-            const u = normal(url.trim());
-            let host = u;
-            try {
-              host = new URL(u).hostname.replace(/^www\./, "");
-            } catch {
+            const u = savedLinkUrl(url);
+            if (!u) {
               setErr("Enter a valid website address, like example.com.");
               return;
             }
+            const host = new URL(u).hostname.replace(/^www\./, "");
             setErr(null);
-            void setLinks([...links.filter((x) => x.url !== u), { name: name.trim() || host, url: u, ...(openIn ? { chrome: openIn } : {}) }]);
+            void setLinks([...links.filter((x) => (savedLinkUrl(x.url) ?? x.url) !== u), { name: name.trim() || host, url: u, ...(openIn ? { chrome: openIn } : {}) }]);
             setName("");
             setUrl("");
             setOpenIn("");
