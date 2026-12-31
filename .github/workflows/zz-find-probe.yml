@@ -1,0 +1,19 @@
+name: Temporary find probe
+on:
+  push:
+    branches: [claude/project-thread-ticyci]
+jobs:
+  probe:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          swiftc -O -o /tmp/old probe/old.swift & swiftc -O -o /tmp/new scripts/verify/mac-find.swift; wait
+          sips -g pixelWidth probe/*.png probe/*.jpg | grep pixel
+          for f in probe/asks1.jpg probe/b-63.png probe/a-63.png probe/a-61.png; do
+            sips -s format png -z 1080 1920 $f --out /tmp/x.png >/dev/null
+            for w in "Allow once" "Connect Claude Code" "Settings"; do for t in old new; do
+              echo "== $f $w $t"; time /tmp/$t /tmp/x.png "$w" 2>&1 | cut -c1-200 || true
+            done; done
+          done 2>&1 | grep -v -E "^(user|sys|)$|user|sys"
