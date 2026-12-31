@@ -26,7 +26,7 @@ fn check_name(name: &str) -> Result<(), String> {
 /// locked keyring asks for one first. The async runtime has one thread for
 /// each processor, and with all of them waiting here nothing else in Aru went
 /// on, not even opening the notch. So it's told to use another meanwhile.
-fn patiently<T>(f: impl FnOnce() -> T) -> T {
+pub(crate) fn patiently<T>(f: impl FnOnce() -> T) -> T {
     use tokio::runtime::{Handle, RuntimeFlavor::MultiThread};
     match Handle::try_current() {
         Ok(h) if h.runtime_flavor() == MultiThread => tokio::task::block_in_place(f),

@@ -507,7 +507,8 @@ export const api = {
   chromeOpen: (profile: string | null, incognito: boolean, url: string | null) => call<void>("chrome_open", { profile, incognito, url }),
 
   vaultList: () => call<VaultInfo[]>("vault_list"),
-  vaultAdd: (path: string) => call<void>("vault_add", { path }),
+  /** Asks for a folder and adds it. Null when nothing was picked. */
+  vaultAdd: () => call<string | null>("vault_add"),
   vaultRemove: (path: string) => call<void>("vault_remove", { path }),
   vaultTree: (root: string) => call<VaultNode[]>("vault_tree", { root }),
   vaultRead: (root: string, rel: string) => call<string>("vault_read", { root, rel }),
@@ -548,6 +549,8 @@ export const api = {
   downloads: (days: number) => call<Download[]>("downloads_list", { days }),
   ticketSave: (png: string, day: string) => call<string>("ticket_save", { png, day }),
   showInFolder: (path: string) => call<void>("show_in_folder", { path }),
+  /** The system's file window. Aru only opens and reads what was picked or dropped, so never ask for a path another way. */
+  pickFiles: (options: { title?: string; multiple?: boolean; directory?: boolean; filters?: { name: string; extensions: string[] }[] } = {}) => call<string[]>("pick_files", { options }),
   fileOpen: (path: string) => call<void>("file_open", { path }),
   /** Drag a file out from under the pointer into another app. Answers when it's let go. */
   fileDragOut: (path: string) => call<void>("file_drag_out", { path }),

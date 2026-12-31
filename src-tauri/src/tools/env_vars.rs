@@ -150,15 +150,7 @@ pub fn set(scope: &str, old_name: Option<&str>, var: Option<Var>, log_dir: &Path
         return Ok(());
     }
     if scope == "system" {
-        let tmp = super::temp_path("env", "reg");
-        // reg.exe reads .reg files as UTF-16 with a BOM most reliably.
-        let text = super::registry_viewer::file(SYSTEM_KEY, &lines);
-        let mut bytes = vec![0xFF, 0xFE];
-        bytes.extend(text.encode_utf16().flat_map(|w| w.to_le_bytes()));
-        std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-        let r = super::registry_viewer::import(&tmp.to_string_lossy(), true);
-        let _ = std::fs::remove_file(&tmp);
-        r?;
+        super::registry_viewer::import(&super::registry_viewer::file(SYSTEM_KEY, &lines), true)?;
     } else {
         win::write_user(old_name, var.as_ref())?;
     }
@@ -574,6 +566,16 @@ fn data_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
     app.state::<crate::AppState>().data_dir.clone()
 }
 
+fn same_name(a: &str, b: &str) -> bool {
+    if cfg!(windows) { a.eq_ignore_ascii_case(b) } else { a == b }
+}
+
+fn may_change(app: &tauri::AppHandle, changes: &[crate::picked::Change]) -> Result<(), String> {
+    let now = list()?.user;
+    let was = changes.iter().map(|(n, _)| (n.clone(), now.iter().find(|v| same_name(&v.name, n)).map(|v| v.value.clone()))).collect();
+    crate::picked::may_change_env(app, changes, was)
+}
+
 pub fn call(app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
     let log = data_dir(app).join("backups");
     match action {
@@ -583,8 +585,17 @@ pub fn call(app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Re
             if scope != "user" && scope != "system" {
                 return Err("unknown scope".into());
             }
-            json(set(&scope, arg::<Option<String>>(&args, "old_name")?.as_deref(), arg::<Option<Var>>(&args, "var")?, &log)?)
+            let (old, var) = (arg::<Option<String>>(&args, "old_name")?, arg::<Option<Var>>(&args, "var")?);
+            // Windows asks by itself for the system's.
+            if scope == "user" {
+                let mut changes: Vec<crate::picked::Change> = old.iter().filter(|o| var.as_ref().is_none_or(|v| !same_name(&v.name, o))).map(|o| (o.clone(), None)).collect();
+                changes.extend(var.iter().map(|v| (v.name.clone(), Some(v.value.clone()))));
+                may_change(app, &changes)?;
+            }
+            json(set(&scope, old.as_deref(), var, &log)?)
         }
+        // A profile changes several, one by one: ask once, for all of them.
+        "ask" => json(may_change(app, &arg::<Vec<crate::picked::Change>>(&args, "changes")?)?),
         "history" => json(history(&log, 30)),
         _ => Err(super::unknown("env-vars", action)),
     }

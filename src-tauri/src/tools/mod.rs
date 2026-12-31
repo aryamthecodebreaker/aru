@@ -126,15 +126,16 @@ pub fn start(app: &AppHandle) {
     crate::life::guarded(|| chrome_tabs::start(app));
 }
 
-/// Tools live in the notch and on their own overlays. The main window, which
-/// shows mail and calendars from other people, has none.
-fn has_tools(window: &str) -> bool {
-    window != crate::MAIN
+/// Tools live in the notch, and the one that draws over the screen on its own
+/// overlays. The main window, which shows mail and calendars from other
+/// people, has none.
+fn has_tool(window: &str, tool: &str) -> bool {
+    window == "notch" || (tool == "mouse-helpers" && window.starts_with("tool-ovl-"))
 }
 
 #[tauri::command]
 pub async fn tool_call(app: AppHandle, window: tauri::WebviewWindow, tool: String, action: String, args: Option<Value>) -> Result<Value, String> {
-    if !has_tools(window.label()) {
+    if !has_tool(window.label(), &tool) {
         return Err("Tools open from the notch".into());
     }
     tokio::task::spawn_blocking(move || call(&app, &tool, &action, args.unwrap_or(Value::Null)))
@@ -146,7 +147,8 @@ pub async fn tool_call(app: AppHandle, window: tauri::WebviewWindow, tool: Strin
 mod tests {
     #[test]
     fn the_main_window_has_no_tools() {
-        assert!(!super::has_tools("main"));
-        assert!(super::has_tools("notch") && super::has_tools("tool-ovl-0"));
+        assert!(!super::has_tool("main", "mouse-helpers"));
+        assert!(super::has_tool("notch", "env-vars") && super::has_tool("tool-ovl-0", "mouse-helpers"));
+        assert!(!super::has_tool("tool-ovl-0", "env-vars"));
     }
 }

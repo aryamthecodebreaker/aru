@@ -542,7 +542,7 @@ const responses: Record<string, (a: any) => unknown> = {
     if (!f) throw `${a?.tool} has no action "${a?.action}" yet`;
     return f(a.args ?? {});
   },
-  "plugin:dialog|open": dialogOpen,
+  pick_files: dialogOpen,
 };
 const TOOL_ANSWERS = toolAnswers(SETTINGS);
 
@@ -693,7 +693,7 @@ Object.assign(responses, {
   account_remove: (a: any) => { ACCOUNTS.splice(ACCOUNTS.findIndex((x) => x.email === a.email) >>> 0, 1); void emit("accounts:changed", null); return null; },
   account_set_calendar: (a: any) => { const x = ACCOUNTS.find((y) => y.email === a.email); if (x) x.has_calendar = true; return null; },
   weather_set_place: (a: any) => { SETTINGS["weather.place"] = JSON.stringify(a.place); void emit("settings:changed", ["weather.place", SETTINGS["weather.place"]]); return null; },
-  vault_add: () => null,
+  vault_add: () => "C:/Users/alex/Work vault",
   vault_remove: () => null,
   vault_write: () => null,
   vault_create: () => null,
