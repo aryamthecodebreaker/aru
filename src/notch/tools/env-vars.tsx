@@ -178,6 +178,7 @@ function EnvVars({ flash, fail }: ToolCtx) {
         list: async () => (await ft<Vars>("env-vars", "list")).user,
         put: async (name, v) => void (await ft("env-vars", "set", { scope: "user", old_name: v ? null : name, var: v })),
         save: setProfiles,
+        ask: (changes) => ft<void>("env-vars", "ask", { changes }),
       });
       if (p.on) flash(`${p.name} is off`, "Your variables are back as they were");
       else flash(`${p.name} is on`, `${p.vars.length} variables set`);

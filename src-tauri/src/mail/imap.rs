@@ -39,6 +39,10 @@ pub struct Config {
     pub port: u16,
     pub user: String,
     pub password: String,
+    /// The certificate of a mail bridge on this PC (SHA-256), kept from the
+    /// first sign-in. Accounts added before Aru kept it get it at the next one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cert: Option<String>,
 }
 
 impl Config {
@@ -163,19 +167,31 @@ fn is_local(host: &str) -> bool {
     matches!(host.to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]")
 }
 
-/// TLS for a local bridge: its self-signed certificate is accepted, but
-/// only ever for a loopback address (see `is_local`).
-fn tls_local() -> TlsConnector {
+/// What the bridge check says when another certificate answers. `open` looks for it.
+const OTHER_CERT: &str = "not the certificate this account was added with";
+
+fn fingerprint(cert: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(cert).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// TLS for a local bridge, which signs its own certificate, so nobody vouches
+/// for it: Aru remembers the one from the first sign-in and takes no other.
+/// Only ever for a loopback address (see `is_local`).
+fn tls_local(known: Option<String>) -> TlsConnector {
     use tokio_rustls::rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use tokio_rustls::rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
     use tokio_rustls::rustls::pki_types::{CertificateDer, UnixTime};
     use tokio_rustls::rustls::{DigitallySignedStruct, Error, SignatureScheme};
 
     #[derive(Debug)]
-    struct LocalBridge(Arc<CryptoProvider>);
+    struct LocalBridge(Arc<CryptoProvider>, Option<String>);
     impl ServerCertVerifier for LocalBridge {
-        fn verify_server_cert(&self, _: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime) -> Result<ServerCertVerified, Error> {
-            Ok(ServerCertVerified::assertion())
+        fn verify_server_cert(&self, cert: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime) -> Result<ServerCertVerified, Error> {
+            match &self.1 {
+                Some(known) if *known != fingerprint(cert) => Err(Error::General(OTHER_CERT.into())),
+                _ => Ok(ServerCertVerified::assertion()),
+            }
         }
         fn verify_tls12_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
             verify_tls12_signature(m, c, d, &self.0.signature_verification_algorithms)
@@ -192,7 +208,7 @@ fn tls_local() -> TlsConnector {
         .with_safe_default_protocol_versions()
         .expect("TLS versions")
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(LocalBridge(provider)))
+        .with_custom_certificate_verifier(Arc::new(LocalBridge(provider, known)))
         .with_no_client_auth();
     TlsConnector::from(Arc::new(config))
 }
@@ -345,7 +361,8 @@ impl async_imap::Authenticator for Plain<'_> {
     }
 }
 
-async fn open(cfg: &Config) -> Result<Session, String> {
+/// Signs in. Also answers with a local bridge's certificate.
+async fn open(cfg: &Config) -> Result<(Session, Option<String>), String> {
     let connect = async {
         let local = is_local(&cfg.host);
         let mut tcp = TcpStream::connect((cfg.host.trim_matches(['[', ']']), cfg.port)).await.map_err(|e| {
@@ -362,8 +379,15 @@ async fn open(cfg: &Config) -> Result<Session, String> {
             starttls(&mut tcp, &cfg.host).await?;
         }
         let name = ServerName::try_from(cfg.host.trim_matches(['[', ']']).to_string()).map_err(|_| "That mail server name is not valid.".to_string())?;
-        let connector = if local { tls_local() } else { tls() };
-        let stream = connector.connect(name, tcp).await.map_err(|e| format!("Secure connection to {} failed: {e}", cfg.host))?;
+        let connector = if local { tls_local(cfg.cert.clone()) } else { tls() };
+        let stream = connector.connect(name, tcp).await.map_err(|e| {
+            let e = e.to_string();
+            if e.contains(OTHER_CERT) {
+                return "Something other than the Proton Mail Bridge you added answered, so Aru didn't send your password. If you reinstalled or reset Bridge, add this account again in Settings.".to_string();
+            }
+            format!("Secure connection to {} failed: {e}", cfg.host)
+        })?;
+        let cert = if local { stream.get_ref().1.peer_certificates().and_then(|c| c.first()).map(|c| fingerprint(c)) } else { None };
         let mut client = async_imap::Client::new(stream);
         // After STARTTLS the server doesn't greet again.
         if !upgrade {
@@ -374,12 +398,12 @@ async fn open(cfg: &Config) -> Result<Session, String> {
                 .ok_or_else(|| format!("{} closed the connection.", cfg.host))?;
         }
         let raw = match client.login(&cfg.user, &cfg.password).await {
-            Ok(session) => return Ok(session),
+            Ok(session) => return Ok((session, cert)),
             // LOGIN can't carry non-ASCII passwords on every server, and a
             // few servers reject LOGIN outright: try SASL PLAIN once.
             Err((e, client)) if !cfg.password.is_ascii() || matches!(e, async_imap::error::Error::Bad(_)) => {
                 match client.authenticate("PLAIN", Plain { user: &cfg.user, password: &cfg.password }).await {
-                    Ok(session) => return Ok(session),
+                    Ok(session) => return Ok((session, cert)),
                     Err((e2, _)) => format!("{e} / {e2}"),
                 }
             }
@@ -409,21 +433,23 @@ async fn with_session_for<T, F>(cfg: &Config, limit: Duration, f: F) -> Result<T
 where
     F: for<'a> FnOnce(&'a mut Session) -> futures_util::future::BoxFuture<'a, Result<T, String>>,
 {
-    let mut s = open(cfg).await?;
+    let (mut s, cert) = open(cfg).await?;
+    if let Some(cert) = cert.filter(|_| cfg.cert.is_none()) {
+        super::keep_cert(cfg, cert);
+    }
     let r = tokio::time::timeout(limit, f(&mut s)).await.unwrap_or_else(|_| Err("The mail server took too long to answer.".into()));
     close(s).await;
     r
 }
 
 /// Log in and open the inbox: used to check an account before saving it.
-pub async fn verify(cfg: &Config) -> Result<(), String> {
-    with_session(cfg, |s| {
-        Box::pin(async move {
-            s.select("INBOX").await.map_err(|e| format!("Signed in, but the inbox could not be opened: {e}"))?;
-            Ok(())
-        })
-    })
-    .await
+/// Answers with the certificate to save for a local bridge.
+pub async fn verify(cfg: &Config) -> Result<Option<String>, String> {
+    let (mut s, cert) = open(cfg).await?;
+    let inbox = tokio::time::timeout(TIMEOUT, s.select("INBOX")).await;
+    close(s).await;
+    inbox.map_err(|_| "The mail server took too long to answer.".to_string())?.map_err(|e| format!("Signed in, but the inbox could not be opened: {e}"))?;
+    Ok(cert)
 }
 
 #[derive(Default, Debug, Clone, PartialEq)]
@@ -1098,10 +1124,22 @@ mod tests {
     async fn local_bridge_starttls() {
         let port: u16 = std::env::var("ARU_LOCAL_IMAP_PORT").unwrap().parse().unwrap();
         let password = std::env::var("ARU_LOCAL_IMAP_PASS").unwrap();
-        let cfg = Config { host: "127.0.0.1".into(), port, user: "me@proton.me".into(), password };
-        verify(&cfg).await.unwrap();
-        let bad = Config { password: "wrong".into(), ..cfg };
+        let cfg = Config { host: "127.0.0.1".into(), port, user: "me@proton.me".into(), password, cert: None };
+        let cert = verify(&cfg).await.unwrap();
+        assert!(cert.is_some());
+        assert_eq!(verify(&Config { cert: cert.clone(), ..cfg.clone() }).await.unwrap(), cert);
+        let bad = Config { password: "wrong".into(), ..cfg.clone() };
         assert!(verify(&bad).await.is_err());
+        let other = Config { cert: Some(fingerprint(b"another")), ..cfg };
+        assert!(verify(&other).await.unwrap_err().contains("didn't send your password"));
+    }
+
+    #[test]
+    fn a_password_saved_before_certificates_still_reads() {
+        let old = r#"{"host":"127.0.0.1","port":1143,"user":"me@proton.me","password":"x"}"#;
+        let cfg: Config = serde_json::from_str(old).unwrap();
+        assert_eq!(cfg.cert, None);
+        assert_eq!(serde_json::to_string(&cfg).unwrap(), old);
     }
 
     #[test]
@@ -1208,7 +1246,7 @@ mod tests {
             ("imap.gmx.com", "aru.probe.test.4821@gmx.com", "pässwörd"),
             ("outlook.office365.com", "aru.probe.test.4821@outlook.com", "abcdefghijklmnop"),
         ] {
-            let cfg = Config { host: host.into(), port: 993, user: user.into(), password: pw.into() };
+            let cfg = Config { host: host.into(), port: 993, user: user.into(), password: pw.into(), cert: None };
             let Err(err) = open(&cfg).await else { panic!("{host}: a made-up account signed in") };
             println!("{host}: {err}");
             assert!(err.contains("didn't accept") || err == MICROSOFT_NO, "{host}: {err}");
@@ -1219,7 +1257,7 @@ mod tests {
     /// 10 Dec 2026), as async-imap reports it.
     #[test]
     fn login_errors() {
-        let cfg = |host: &str| Config { host: host.into(), port: 993, user: "me@example.com".into(), password: String::new() };
+        let cfg = |host: &str| Config { host: host.into(), port: 993, user: "me@example.com".into(), password: String::new(), cert: None };
         let no = |info: &str| format!("no response: code: Some(AuthenticationFailed), info: Some(\"{info}\")");
         let gmail = friendly_login_error(&cfg("imap.gmail.com"), &no("Invalid credentials (Failure)"));
         assert!(gmail.contains("app password") && gmail.contains("me@example.com"), "{gmail}");
@@ -1271,7 +1309,7 @@ mod tests {
 
     #[test]
     fn gmail_uses_its_own_search() {
-        let g = Config { host: "imap.gmail.com".into(), port: 993, user: "a@gmail.com".into(), password: "x".into() };
+        let g = Config { host: "imap.gmail.com".into(), port: 993, user: "a@gmail.com".into(), password: "x".into(), cert: None };
         assert_eq!(search_keys(&g, "in:inbox category:primary"), "X-GM-RAW \"in:inbox category:primary\"");
         let k = money_keys(&g, 1_700_000_000);
         assert!(k.starts_with("X-GM-RAW \"(from:("), "{k}");
@@ -1280,7 +1318,7 @@ mod tests {
 
     #[test]
     fn money_search_for_other_servers() {
-        let z = Config { host: "imap.zoho.in".into(), port: 993, user: "a@zohomail.in".into(), password: "x".into() };
+        let z = Config { host: "imap.zoho.in".into(), port: 993, user: "a@zohomail.in".into(), password: "x".into(), cert: None };
         let k = money_keys(&z, 1_700_000_000);
         assert!(k.starts_with("SINCE 14-Nov-2023 (OR FROM \"famapp.in\" (OR FROM"), "{k}");
         assert!(k.contains("SUBJECT \"order confirmation\""));

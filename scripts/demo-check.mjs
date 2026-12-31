@@ -772,6 +772,50 @@ await scenario("system-delete-in-search", "w=notch", async (page) => {
   return "";
 });
 
+// Restarting: one click on the row; unsaved work gets a proper question first.
+await scenario("system-restart", "w=notch", async (page) => {
+  await openBoard(page, "System");
+  const again = async (name) => {
+    await page.locator("li.tm-li", { hasText: name }).first().hover();
+    await page.getByRole("button", { name: `Restart ${name}` }).click();
+  };
+  const said = page.locator(".tm-msg");
+  if (await page.getByRole("button", { name: /Restart (Aru|System)/ }).count()) return "offers to restart Aru or the system";
+  await page.locator("li.tm-li", { hasText: "Browser" }).first().hover();
+  await page.screenshot({ path: `${OUT}/restart-row.png` });
+  await again("Browser");
+  await page.clock.runFor(2000);
+  if (!/Restarted Browser and cleared 340 MB/.test(await said.innerText())) return `one click didn't restart it: ${await said.innerText()}`;
+  await again("Code editor");
+  await page.clock.runFor(1000);
+  const ask = page.getByRole("alertdialog", { name: "Restart without saving?" });
+  if (!/unsaved work/.test(await ask.innerText())) return "no question about unsaved work";
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${OUT}/restart-ask.png` });
+  // The pointer goes to the app's own question; this one stays.
+  await page.evaluate(() => window.__aruEmit("notch:hover", false));
+  await page.clock.runFor(2000);
+  if (!(await ask.isVisible())) return "the question went away with the pointer";
+  await ask.getByRole("button", { name: "Save first" }).click();
+  await page.waitForTimeout(100);
+  if ((await ask.count()) || (await page.locator(".shell.open").count())) return "still in the way of saving";
+  await page.evaluate(() => window.__aruEmit("notch:hover", true));
+  await page.waitForTimeout(300);
+  if (!/once you've saved/.test(await said.innerText())) return "doesn't say it's waiting";
+  await said.getByRole("button", { name: "Don't restart" }).click();
+  await again("Search indexer");
+  await page.getByRole("alertdialog", { name: "Restart Search indexer?" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  if ((await page.getByRole("alertdialog").count()) || (await page.evaluate(() => window.__aruAnswered)) !== "stop") return "Escape isn't a no";
+  await again("Code editor");
+  await page.clock.runFor(1000);
+  await ask.getByRole("button", { name: "Yes, restart anyway" }).click();
+  await page.clock.runFor(2000);
+  if (!/Restarted Code editor/.test(await said.innerText())) return "yes didn't restart it";
+  return "";
+});
+
 await scenario("tools-ranking", "w=notch", async (page) => {
   await openBoard(page, "Tools");
   const input = page.getByLabel("Find a tool");
@@ -2041,6 +2085,36 @@ await scenario("hide-shortcut", "", async (page) => {
   await page.getByRole("button", { name: "Clear alerts" }).click();
   await page.waitForTimeout(200);
   return (await page.getByRole("button", { name: /^Alerts \(/ }).count()) ? "the alerts stay after clearing" : "";
+});
+
+// Something wrong? Tell us: opens the browser with the words in, sends nothing
+// itself, and closing the box by accident keeps what was typed.
+await scenario("S03-tell-us", "", async (page) => {
+  await section(page, "Settings");
+  await page.evaluate(() => {
+    const t = window.__TAURI_INTERNALS__;
+    const real = t.invoke;
+    window.__opened = [];
+    t.invoke = (cmd, args) => (cmd.startsWith("plugin:opener|") ? (window.__opened.push(args.url), Promise.resolve()) : real(cmd, args));
+  });
+  const words = "The notch froze & 50% was gone";
+  const box = page.getByRole("dialog", { name: "Something wrong? Tell us" });
+  await page.getByRole("button", { name: "Tell us", exact: true }).click();
+  const send = box.getByRole("button", { name: "Continue in browser" });
+  if (!(await send.isDisabled())) return "an empty message can be sent";
+  await page.keyboard.type(words);
+  await page.keyboard.press("Escape");
+  if (await box.count()) return "Escape doesn't close it";
+  await page.getByRole("button", { name: "Tell us", exact: true }).click();
+  if ((await box.getByRole("textbox").inputValue()) !== words) return "closing it lost what was typed";
+  if ((await page.evaluate(() => window.__opened.length)) !== 0) return "something opened before it was asked to";
+  await send.click();
+  await box.getByRole("status").getByText("Press Submit").waitFor({ timeout: 2000 });
+  await box.getByRole("button", { name: "Use GitHub instead" }).click();
+  await box.getByRole("status").getByText("Press Create").waitFor({ timeout: 2000 });
+  const [form, github] = (await page.evaluate(() => window.__opened)).map((u) => new URL(u));
+  if (![...form.searchParams.values()].some((v) => v.startsWith(`${words}\n\n(Aru `))) return `the form opened as ${form}`;
+  return github.searchParams.get("what") === words && github.searchParams.get("version") ? "" : `GitHub opened as ${github}`;
 });
 
 // Enter in the search only jumps: it must not press what it lands on.

@@ -128,8 +128,16 @@ fn json<T: serde::Serialize>(v: T) -> Result<serde_json::Value, String> {
 
 pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
     match action {
-        "gallery" => json(gallery(&arg::<String>(&args, "path")?, arg::<Option<bool>>(&args, "hidden")?.unwrap_or(false))?),
-        "faces" => json(faces(&arg::<Vec<String>>(&args, "paths")?, arg::<Option<u32>>(&args, "size")?.unwrap_or(160), arg(&args, "quick")?)),
+        "gallery" => {
+            let path: String = arg(&args, "path")?;
+            crate::picked::check(&path)?;
+            json(gallery(&path, arg::<Option<bool>>(&args, "hidden")?.unwrap_or(false))?)
+        }
+        "faces" => {
+            let paths: Vec<String> = arg(&args, "paths")?;
+            paths.iter().try_for_each(|p| crate::picked::check(p))?;
+            json(faces(&paths, arg::<Option<u32>>(&args, "size")?.unwrap_or(160), arg(&args, "quick")?))
+        }
         "home" => json(home_folders()),
         _ => Err(super::unknown("file-previews", action)),
     }

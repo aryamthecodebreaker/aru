@@ -1227,3 +1227,49 @@ button.ver:not(.ready):hover:not(:disabled) {
     animation: none;
   }
 }
+
+/* A question over the whole board (restart.tsx). */
+.shell > .quest-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  background: rgba(0, 0, 0, 0.66);
+}
+.quest {
+  display: grid;
+  gap: 14px;
+  width: 500px;
+  padding: 24px 26px 22px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-3);
+  background: var(--panel);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+.quest:focus {
+  outline: none;
+}
+.quest h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-hi);
+  font-size: 20px;
+  font-weight: 600;
+}
+.quest p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.quest .quest-err {
+  color: var(--danger);
+}
+.quest-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}

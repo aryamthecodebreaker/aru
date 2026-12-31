@@ -297,8 +297,9 @@ pub async fn add_account(
     if password.is_empty() {
         return Err("Paste the app password first.".into());
     }
-    let cfg = imap::Config { host, port, user: email.clone(), password };
-    imap::verify(&cfg).await?;
+    // No certificate yet: adding a bridge again is how a new one is accepted.
+    let mut cfg = imap::Config { host, port, user: email.clone(), password, cert: None };
+    cfg.cert = imap::verify(&cfg).await?;
     let ical = match calendar.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
         Some(c) => Some(check_ical(state, c).await?),
         None => None,
@@ -330,6 +331,19 @@ pub async fn set_calendar(state: &AppState, email: &str, url: &str) -> Result<()
     }
     let u = check_ical(state, url).await?;
     secrets::write(&ical_key(email), &u)
+}
+
+/// Remember a bridge's certificate for an account that was added before Aru
+/// kept it, unless the account has changed meanwhile.
+fn keep_cert(cfg: &imap::Config, cert: String) {
+    let key = imap_key(&cfg.user);
+    let saved = secrets::try_read(&key).ok().flatten().and_then(|s| serde_json::from_str::<imap::Config>(&s).ok());
+    if saved.as_ref() == Some(cfg) {
+        let done = serde_json::to_string(&imap::Config { cert: Some(cert), ..cfg.clone() }).map_err(|e| e.to_string()).and_then(|s| secrets::write(&key, &s));
+        if let Err(e) = done {
+            crate::life::log(&format!("Bridge certificate not saved: {e}"));
+        }
+    }
 }
 
 /// Forget the password and calendar link. The account row is removed by

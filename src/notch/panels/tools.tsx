@@ -1,4 +1,3 @@
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   ClipboardPaste,
@@ -204,8 +203,7 @@ export function ShelfPanel() {
   });
   const addFiles = async () => {
     try {
-      const picked = await openDialog({ multiple: true });
-      const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
+      const paths = await api.pickFiles({ multiple: true });
       if (paths.length) add(paths.map((p) => ({ kind: "file", value: p, at: Date.now() })));
     } catch (e) {
       setErr(errText(e));
@@ -328,8 +326,7 @@ export function ConverterPanel() {
   const images = files.filter((f) => IMAGE_EXT.includes(f.split(".").pop()?.toLowerCase() ?? ""));
   const skipped = files.length - images.length;
   const addImages = async () => {
-    const picked = await openDialog({ multiple: true, filters: [{ name: "Images", extensions: IMAGE_EXT }] });
-    const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
+    const paths = await api.pickFiles({ multiple: true, filters: [{ name: "Images", extensions: IMAGE_EXT }] });
     droppedFiles.set((f) => [...new Set([...f, ...paths])]);
   };
 

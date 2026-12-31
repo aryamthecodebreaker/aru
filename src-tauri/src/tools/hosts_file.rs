@@ -161,7 +161,7 @@ pub fn save(lines: &[Line], expected_stamp: &str, backup_dir: &Path) -> Result<S
     if std::fs::write(&p, &new).is_err() {
         let tmp = super::temp_path("hosts", "txt");
         std::fs::write(&tmp, &new).map_err(|e| e.to_string())?;
-        let r = write_as_admin(&tmp, &p);
+        let r = write_as_admin(&tmp, &p, &new);
         let _ = std::fs::remove_file(&tmp);
         r?;
     } else {
@@ -199,37 +199,33 @@ fn prune_backups(dir: &Path, keep: usize) {
 }
 
 #[cfg(windows)]
-fn write_as_admin(tmp: &Path, dest: &Path) -> Result<(), String> {
-    elevate::run("cmd.exe", &copy_args(tmp, dest)?)
+fn write_as_admin(tmp: &Path, dest: &Path, text: &str) -> Result<(), String> {
+    let held = elevate::hold(tmp, text.as_bytes())?;
+    elevate::run("cmd.exe", &copy_args(&held.path, dest)?)
 }
 
 #[cfg(windows)]
 fn copy_args(tmp: &Path, dest: &Path) -> Result<String, String> {
     use self::elevate::quote_cmd;
     Ok(format!(
-        "/d /c copy /y {} {} >nul && ipconfig /flushdns >nul",
+        "/d /c copy /y {} {} >nul && {} /flushdns >nul",
         quote_cmd(&tmp.to_string_lossy())?,
-        quote_cmd(&dest.to_string_lossy())?
+        quote_cmd(&dest.to_string_lossy())?,
+        quote_cmd(&elevate::system("ipconfig.exe").to_string_lossy())?
     ))
 }
 
 #[cfg(target_os = "macos")]
-fn write_as_admin(tmp: &Path, dest: &Path) -> Result<(), String> {
-    use self::elevate::{quote_sh, run_shell};
-    run_shell(&format!(
-        "/bin/cp {} {} && /usr/bin/dscacheutil -flushcache; /usr/bin/killall -HUP mDNSResponder; true",
-        quote_sh(&tmp.to_string_lossy()),
-        quote_sh(&dest.to_string_lossy())
-    ))
+fn write_as_admin(tmp: &Path, dest: &Path, text: &str) -> Result<(), String> {
+    elevate::run_shell(&format!("{} && {{ /usr/bin/dscacheutil -flushcache; /usr/bin/killall -HUP mDNSResponder; true; }}", elevate::copy_script(tmp, dest, text.as_bytes())))
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn write_as_admin(tmp: &Path, dest: &Path) -> Result<(), String> {
+fn write_as_admin(tmp: &Path, dest: &Path, text: &str) -> Result<(), String> {
     if std::fs::canonicalize(dest).is_ok_and(|p| p.starts_with("/nix/store")) {
         return Err("NixOS makes this file itself. Change networking.hosts in your configuration instead.".into());
     }
-    // `cp` writes into the file that's there, so its owner and rights stay.
-    elevate::run("cp", &[&tmp.to_string_lossy(), &dest.to_string_lossy()])
+    elevate::run("sh", &["-c", &elevate::copy_script(tmp, dest, text.as_bytes())])
 }
 
 fn flush_dns() {
@@ -248,6 +244,65 @@ pub mod elevate {
     // machine-wide settings (hosts file, system environment variables, .reg
     // import). Windows shows its UAC prompt; a Mac asks for the admin password.
     // Returns Ok(()) only if the program ran and exited with 0.
+    //
+    // What the program reads must be what Aru wrote, however long the prompt
+    // stays open: use `hold` on Windows and `copy_script` elsewhere.
+
+    /// A program of Windows by its whole path, so nothing else of that name runs.
+    #[cfg(windows)]
+    pub fn system(program: &str) -> std::path::PathBuf {
+        use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetWindowsDirectoryW};
+        let mut buf = [0u16; 260];
+        // Registry Editor is one folder up from the others.
+        let n = unsafe { if program == "regedit.exe" { GetWindowsDirectoryW(Some(&mut buf)) } else { GetSystemDirectoryW(Some(&mut buf)) } } as usize;
+        std::path::PathBuf::from(String::from_utf16_lossy(&buf[..n.min(buf.len())])).join(program)
+    }
+
+    /// A file nothing can change, replace or move while this is around.
+    #[cfg(windows)]
+    pub struct Held {
+        pub path: std::path::PathBuf,
+        _file: std::fs::File,
+    }
+
+    /// Hold the file Aru just wrote, once it's sure to have these bytes.
+    #[cfg(windows)]
+    pub fn hold(path: &std::path::Path, bytes: &[u8]) -> Result<Held, String> {
+        use std::io::Read;
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let mut file = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path).map_err(|e| e.to_string())?;
+        let mut now = Vec::new();
+        file.read_to_end(&mut now).map_err(|e| e.to_string())?;
+        if now != bytes {
+            return Err(CHANGED.into());
+        }
+        // Past any links on the way, which could be pointed elsewhere.
+        let whole = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+        let whole = whole.to_string_lossy();
+        // Older programs don't take the \\?\ in front.
+        let plain = whole.strip_prefix(r"\\?\UNC\").map(|p| format!(r"\\{p}")).or_else(|| whole.strip_prefix(r"\\?\").map(str::to_string));
+        Ok(Held { path: plain.unwrap_or_else(|| whole.to_string()).into(), _file: file })
+    }
+
+    const CHANGED: &str = "Something changed the file before it could be saved, so nothing was done. Try again.";
+
+    /// For `sh`, as administrator: put `bytes`, which Aru wrote to `from`,
+    /// into `to`. It takes a copy only the administrator can touch, and uses
+    /// that only if it's right. Writing into `to` keeps its owner and rights.
+    #[cfg(unix)]
+    pub fn copy_script(from: &std::path::Path, to: &std::path::Path, bytes: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        let sum: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+        let tool = if cfg!(target_os = "macos") { "/usr/bin/env -i /usr/bin/shasum -a 256" } else { "sha256sum" };
+        format!(
+            "PATH=/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin; export PATH; umask 077; t=$(mktemp /tmp/.aru-XXXXXXXXXX) || exit 1; trap 'rm -f \"$t\"' EXIT; \
+             cat {} > \"$t\" || exit 1; [ \"$({tool} < \"$t\" | cut -c1-64)\" = {sum} ] || {{ echo {} >&2; exit 1; }}; cat \"$t\" > {}",
+            quote_sh(&from.to_string_lossy()),
+            quote_sh(CHANGED),
+            quote_sh(&to.to_string_lossy())
+        )
+    }
 
     #[cfg(windows)]
     fn execute(program: &str, args: &str) -> Result<windows::Win32::Foundation::HANDLE, String> {
@@ -257,7 +312,7 @@ pub mod elevate {
         use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
         let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-        let prog = wide(program);
+        let prog = wide(&system(program).to_string_lossy());
         let params = wide(args);
         let mut info = SHELLEXECUTEINFOW {
             cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -338,7 +393,7 @@ pub mod elevate {
     }
 
     /// Quote one argument for /bin/sh.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(windows, allow(dead_code))]
     pub fn quote_sh(arg: &str) -> String {
         format!("'{}'", arg.replace('\'', "'\\''"))
     }
@@ -385,6 +440,48 @@ pub mod elevate {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        /// The administrator step, run as yourself.
+        #[cfg(unix)]
+        #[test]
+        fn only_what_aru_wrote_is_copied() {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = std::env::temp_dir().join(format!("aru it's {:x}", rand::random::<u64>()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let (from, to) = (dir.join("new"), dir.join("hosts"));
+            std::fs::write(&from, "127.0.0.1 a\n").unwrap();
+            std::fs::write(&to, "old").unwrap();
+            std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o644)).unwrap();
+            let script = copy_script(&from, &to, b"127.0.0.1 a\n");
+            let run = || std::process::Command::new("/bin/sh").arg("-c").arg(&script).output().unwrap();
+            assert!(run().status.success());
+            assert_eq!(std::fs::read_to_string(&to).unwrap(), "127.0.0.1 a\n");
+            assert_eq!(std::fs::metadata(&to).unwrap().permissions().mode() & 0o777, 0o644);
+            std::fs::write(&from, "10.0.0.1 a\n").unwrap();
+            let out = run();
+            assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("nothing was done"));
+            assert_eq!(std::fs::read_to_string(&to).unwrap(), "127.0.0.1 a\n");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        #[cfg(windows)]
+        #[test]
+        fn a_held_file_stays_as_it_is() {
+            let dir = std::env::temp_dir().join(format!("aru held {:x}", rand::random::<u64>()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("new.txt");
+            std::fs::write(&path, "right").unwrap();
+            assert!(hold(&path, b"wrong").is_err());
+            let held = hold(&path, b"right").unwrap();
+            assert!(std::fs::write(&path, "other").is_err());
+            assert!(std::fs::remove_file(&path).is_err());
+            assert!(std::fs::rename(&path, dir.join("b.txt")).is_err());
+            assert!(std::fs::rename(&dir, dir.with_extension("b")).is_err());
+            assert_eq!(std::fs::read_to_string(&held.path).unwrap(), "right");
+            drop(held);
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert!(system("reg.exe").exists() && system("regedit.exe").exists());
+        }
         #[test]
         fn quoting() {
             assert_eq!(quote_win("C:\\a.txt"), "C:\\a.txt");
@@ -420,6 +517,7 @@ pub fn call(app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Re
         "backups" => {
             let d = data_dir(app).join("backups");
             std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+            crate::picked::ours(&d);
             json(d.to_string_lossy().into_owned())
         }
         _ => Err(super::unknown("hosts-file", action)),
@@ -493,7 +591,9 @@ mod tests {
         let (from, to) = (dir.join("new.txt"), dir.join("hosts"));
         std::fs::write(&from, "127.0.0.1 a").unwrap();
         std::fs::write(&to, "old").unwrap();
-        let ok = std::process::Command::new("cmd.exe").raw_arg(copy_args(&from, &to).unwrap()).status().unwrap();
+        let held = elevate::hold(&from, b"127.0.0.1 a").unwrap();
+        let ok = std::process::Command::new("cmd.exe").raw_arg(copy_args(&held.path, &to).unwrap()).status().unwrap();
+        drop(held);
         assert!(ok.success());
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "127.0.0.1 a");
         let _ = std::fs::remove_dir_all(&dir);

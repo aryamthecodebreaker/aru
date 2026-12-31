@@ -8,7 +8,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::google::{calendar, gmail, oauth};
 use crate::notch::{self, NotchState, Rect};
-use crate::system::{audio, clipboard, color, controls, convert, devices, font, fx, media, procs, running, screentime, startup_apps, stats, weather};
+use crate::system::{audio, clipboard, color, controls, convert, devices, font, fx, media, procs, restart, running, screentime, startup_apps, stats, weather};
 use crate::tools::mouse_helpers::kit::hotkeys;
 use crate::{claude_stats, db, mail, money, mycal, timers::Timer, usage, vault, AppState};
 
@@ -39,6 +39,7 @@ pub fn settings_set(app: AppHandle, state: State<AppState>, key: String, value: 
     if key.is_empty() || key.len() > 100 || value.len() > 20_000 {
         return Err("invalid setting".into());
     }
+    crate::picked::check_setting(&key, &value)?;
     {
         let db = state.db.lock().map_err(|_| "database busy")?;
         sql(db::set_setting(&db, &key, &value))?;
@@ -1505,16 +1506,21 @@ pub fn vault_list(state: State<AppState>) -> Vec<vault::VaultInfo> {
     vault_roots(&state).iter().map(|r| vault::info(r)).collect()
 }
 
+/// Pick a folder and add it. Answers with its path, or None if nothing was picked.
 #[tauri::command(async)]
-pub fn vault_add(state: State<AppState>, path: String) -> R<()> {
+pub fn vault_add(window: tauri::WebviewWindow, state: State<AppState>) -> R<Option<String>> {
+    let Some(path) = crate::picked::pick_folder(&window, "Add an Obsidian vault folder") else { return Ok(None) };
     if !PathBuf::from(&path).is_dir() {
         return Err("That folder does not exist.".into());
     }
     let mut roots = vault_roots(&state);
-    if !roots.iter().any(|r| vault::same_root(r, &path)) {
-        roots.push(path);
+    // The way it's already written in the list.
+    if let Some(had) = roots.iter().find(|r| vault::same_root(r, &path)) {
+        return Ok(Some(had.clone()));
     }
-    save_vault_roots(&state, &roots)
+    roots.push(path.clone());
+    save_vault_roots(&state, &roots)?;
+    Ok(Some(path))
 }
 
 /// Forget a vault. Its files are not touched.
@@ -1575,6 +1581,33 @@ pub async fn procs_snapshot() -> R<procs::Snapshot> {
 #[tauri::command]
 pub async fn procs_end(pids: Vec<u32>, file: Option<String>) -> R<usize> {
     blocking(move || procs::end(&pids, file.as_deref())).await?
+}
+
+/// `key`: a program from `procs_snapshot`. Only the notch may ask.
+#[tauri::command]
+pub fn procs_restart(window: tauri::WebviewWindow, key: String) -> R<()> {
+    if window.label() != "notch" {
+        return Err("Restart it from the notch.".into());
+    }
+    restart::begin(window.app_handle(), key)
+}
+
+#[tauri::command]
+pub fn procs_restart_answer(window: tauri::WebviewWindow, id: u64, answer: String) -> R<()> {
+    if window.label() != "notch" {
+        return Err("Answer it on the notch.".into());
+    }
+    restart::answer(id, &answer)?;
+    if answer == "wait" {
+        // Out of the way of the app's own question.
+        crate::notch::fold(window.app_handle());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn procs_restart_now() -> Option<restart::Restart> {
+    restart::now()
 }
 
 #[tauri::command]
@@ -1704,11 +1737,15 @@ pub async fn show_in_folder(path: String) -> R<()> {
     blocking(move || controls::show_in_folder(&path)).await?
 }
 
-#[tauri::command]
-pub fn file_open(app: AppHandle, path: String) -> R<()> {
+#[tauri::command(async)]
+pub fn file_open(app: AppHandle, window: tauri::WebviewWindow, path: String) -> R<()> {
+    if window.label() != "notch" {
+        return Err("Files open from the notch".into());
+    }
     if !std::path::Path::new(&path).exists() {
         return Err("That file is no longer there.".into());
     }
+    crate::picked::may_open(&app, &path)?;
     open_outside(&app, &path)
 }
 
@@ -1917,7 +1954,7 @@ mod waiting_tests {
     #[test]
     fn commands_that_can_wait_long_stay_off_the_main_thread() {
         let code = include_str!("commands.rs").replace("\r\n", "\n");
-        for name in ["update_install", "google_client_ready", "google_client_save", "google_client_find", "accounts_list", "account_remove", "vault_list", "vault_add", "vault_remove", "vault_read", "vault_write", "vault_create"] {
+        for name in ["update_install", "google_client_ready", "google_client_save", "google_client_find", "accounts_list", "account_remove", "vault_list", "vault_add", "vault_remove", "vault_read", "vault_write", "vault_create", "file_open"] {
             assert!(code.contains(&format!("#[tauri::command(async)]\npub fn {name}(")), "{name}");
         }
     }
