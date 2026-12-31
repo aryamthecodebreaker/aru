@@ -2107,6 +2107,30 @@ input.np-bar[type="range"]::-webkit-slider-thumb {
   font-size: 12.5px;
   text-align: right;
 }
+/* Restart sits on the row, over the end of the name, while it's pointed at. */
+.tm-li {
+  position: relative;
+}
+.tm-again {
+  position: absolute;
+  top: 1px;
+  right: 272px;
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+}
+.tm-again svg {
+  width: 14px;
+  height: 14px;
+}
+.tm-li:hover .tm-again,
+.tm-again:focus-visible {
+  background: var(--panel-3);
+  opacity: 1;
+}
+.tm-li:has(.tm-again):is(:hover, :focus-within) .tm-name {
+  padding-right: 36px;
+}
 .tm-row:hover {
   background: var(--panel-2);
 }

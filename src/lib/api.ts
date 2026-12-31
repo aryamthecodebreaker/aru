@@ -219,7 +219,11 @@ export type ProcGroup = {
   disk: number;
   app: boolean;
   critical: boolean;
+  /** Can be closed and started again. */
+  restart: boolean;
 };
+/** `sure` and `asking` wait for an answer (notch/restart.tsx). */
+export type Restart = { id: number; key: string; name: string; stage: "sure" | "closing" | "asking" | "waiting" | "starting" | "done" | "failed"; why: string };
 export type ProcSnapshot = { groups: ProcGroup[]; processes: number; cpu_name: string; cores: { usage: number; mhz: number }[]; physical_cores: number };
 export type StartupItem = { id: string; name: string; command: string; exe: string | null; scope: string; enabled: boolean; can_change: boolean };
 export type AppVolume = { pid: number; name: string; volume: number; muted: boolean; active: boolean };
@@ -503,7 +507,8 @@ export const api = {
   chromeOpen: (profile: string | null, incognito: boolean, url: string | null) => call<void>("chrome_open", { profile, incognito, url }),
 
   vaultList: () => call<VaultInfo[]>("vault_list"),
-  vaultAdd: (path: string) => call<void>("vault_add", { path }),
+  /** Asks for a folder and adds it. Null when nothing was picked. */
+  vaultAdd: () => call<string | null>("vault_add"),
   vaultRemove: (path: string) => call<void>("vault_remove", { path }),
   vaultTree: (root: string) => call<VaultNode[]>("vault_tree", { root }),
   vaultRead: (root: string, rel: string) => call<string>("vault_read", { root, rel }),
@@ -516,6 +521,10 @@ export const api = {
   procs: () => call<ProcSnapshot>("procs_snapshot"),
   /** `file`: end only those still running it. Windows gives numbers out again. */
   procsEnd: (pids: number[], file?: string) => call<number>("procs_end", { pids, file }),
+  /** Goes on by itself; each step is told by event `procs:restart`. */
+  procsRestart: (key: string) => call<void>("procs_restart", { key }),
+  procsRestartAnswer: (id: number, answer: "yes" | "wait" | "stop") => call<void>("procs_restart_answer", { id, answer }),
+  procsRestartNow: () => call<Restart | null>("procs_restart_now"),
   startupApps: () => call<StartupItem[]>("startup_apps_list"),
   startupAppSet: (id: string, enabled: boolean) => call<void>("startup_app_set", { id, enabled }),
   startupAppsSettings: () => call<void>("startup_apps_settings"),
@@ -540,6 +549,8 @@ export const api = {
   downloads: (days: number) => call<Download[]>("downloads_list", { days }),
   ticketSave: (png: string, day: string) => call<string>("ticket_save", { png, day }),
   showInFolder: (path: string) => call<void>("show_in_folder", { path }),
+  /** The system's file window. Aru only opens and reads what was picked or dropped, so never ask for a path another way. */
+  pickFiles: (options: { title?: string; multiple?: boolean; directory?: boolean; filters?: { name: string; extensions: string[] }[] } = {}) => call<string[]>("pick_files", { options }),
   fileOpen: (path: string) => call<void>("file_open", { path }),
   /** Drag a file out from under the pointer into another app. Answers when it's let go. */
   fileDragOut: (path: string) => call<void>("file_drag_out", { path }),

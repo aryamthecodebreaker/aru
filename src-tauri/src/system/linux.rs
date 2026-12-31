@@ -307,6 +307,16 @@ pub fn activate_window(win: u32) {
     });
 }
 
+/// Ask a window to close, as its X button does.
+pub fn close_window(win: u32) {
+    with_x(|conn, root| {
+        use x11rb::protocol::xproto::{ClientMessageEvent, EventMask};
+        let ev = ClientMessageEvent::new(32, win, atom(conn, "_NET_CLOSE_WINDOW")?, [0u32, 2, 0, 0, 0]);
+        conn.send_event(false, root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, ev).ok()?;
+        conn.flush().ok()
+    });
+}
+
 /// The window manager's name, as it gives it ("GNOME Shell", "bspwm").
 pub fn window_manager() -> Option<String> {
     with_x(|conn, root| {

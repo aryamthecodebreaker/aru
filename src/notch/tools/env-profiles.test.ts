@@ -6,7 +6,7 @@ const profile = (name: string, vars: Record<string, string>): Profile => ({ name
 
 /** A pretend PC. `fails` lists variables Windows refuses to change. */
 function pc(start: Var[], profiles: Profile[]) {
-  const s = { vars: start, profiles, fails: [] as string[] };
+  const s = { vars: start, profiles, fails: [] as string[], asked: [] as unknown[], no: false };
   const env: Env = {
     list: async () => s.vars,
     put: async (name, x) => {
@@ -14,6 +14,10 @@ function pc(start: Var[], profiles: Profile[]) {
       s.vars = [...s.vars.filter((y) => y.name !== name), ...(x ? [x] : [])];
     },
     save: async (all) => void (s.profiles = all),
+    ask: async (changes) => {
+      if (s.no) throw new Error("Cancelled");
+      s.asked.push(changes);
+    },
   };
   const value = (name: string) => s.vars.find((x) => x.name === name)?.value;
   return { s, value, toggle: (i: number) => toggleProfile(s.profiles, i, env) };
@@ -29,6 +33,20 @@ describe("environment profiles", () => {
     expect(c.s.profiles.map((p) => p.on)).toEqual([false, true]);
     await c.toggle(1);
     expect(c.value("JAVA_HOME")).toBe("mine");
+  });
+
+  it("asks once about all of it, and changes nothing after a no", async () => {
+    const c = pc([v("ONE", "mine")], [profile("A", { ONE: "a", TWO: "a" }), profile("B", { ONE: "b" })]);
+    await c.toggle(0);
+    await c.toggle(1);
+    expect(c.s.asked).toEqual([
+      [["ONE", "a"], ["TWO", "a"]],
+      [["ONE", "mine"], ["TWO", null], ["ONE", "b"]],
+    ]);
+    c.s.no = true;
+    await expect(c.toggle(1)).rejects.toThrow("Cancelled");
+    expect(c.value("ONE")).toBe("b");
+    expect(c.s.profiles[1].on).toBe(true);
   });
 
   it("undoes a switch that fails halfway", async () => {

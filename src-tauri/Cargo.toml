@@ -1,6 +1,6 @@
 [package]
 name = "aru"
-version = "0.3.48"
+version = "0.3.49"
 description = "Aru: a hover notch plus mail, calendar, money and AI usage in one place."
 authors = ["Aru contributors"]
 edition = "2021"
@@ -112,6 +112,7 @@ windows = { version = "0.61", features = [
   "Win32_System_ProcessStatus",
   "Win32_System_Recovery",
   "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
   "Win32_System_RestartManager",
   "Win32_System_Rpc",
   "Win32_System_Shutdown",

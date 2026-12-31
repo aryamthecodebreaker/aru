@@ -1,6 +1,5 @@
 import { NoteRead } from "../ui/NoteRead";
 import { Retry } from "../ui/Retry";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { findNote, isPathLink, linkedNote, toggleTask } from "../lib/note";
 import { ChevronRight, Eye, FileText, Folder, FolderMinus, FolderOpen, FolderPlus, PenLine, Plus, Search } from "../ui/icons";
@@ -19,9 +18,8 @@ export function VaultView() {
   const root = list.find((v) => v.path === s["vault.current"])?.path ?? list[0]?.path ?? null;
 
   const add = async () => {
-    const dir = await openDialog({ directory: true, title: "Add an Obsidian vault folder" });
-    if (typeof dir !== "string") return;
-    await api.vaultAdd(dir);
+    const dir = await api.vaultAdd();
+    if (!dir) return;
     await vaults.reload();
     await set("vault.current", dir);
   };

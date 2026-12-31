@@ -1,7 +1,6 @@
 // Bits shared by the file tools (bulk-rename, file-in-use, quick-look,
 // file-templates, file-previews, registry-viewer, hosts-file, env-vars).
 // Owner: thread "Build file tools".
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FilePlus, FolderPlus, PackageOpen, X, type IconType } from "../../../ui/icons";
 import { useEffect, type ReactNode } from "react";
 import { api, errText } from "../../../lib/api";
@@ -46,8 +45,7 @@ export function useShelfFiles(): string[] {
 }
 
 export async function pickFiles(opts: { folders?: boolean; multiple?: boolean; filters?: { name: string; extensions: string[] }[] } = {}): Promise<string[]> {
-  const picked = await openDialog({ multiple: opts.multiple ?? true, directory: !!opts.folders, filters: opts.filters });
-  return Array.isArray(picked) ? picked : picked ? [picked] : [];
+  return api.pickFiles({ multiple: opts.multiple ?? true, directory: !!opts.folders, filters: opts.filters });
 }
 
 type PickerProps = {

@@ -133,8 +133,11 @@ else fail "command helper isn't in .bashrc"; fi
 tool Developer "Environment variables"; app click "New" notch
 # The name box is left of this switch (Ubuntu 22.04 gives an empty box no name to find it by).
 app click "Edit as a list" notch; xdotool mousemove_relative -- -200 0 click 1; sleep .3; xdotool type --delay 40 PATH; sleep .4
-app click "Add entry" notch; xdotool type --delay 40 '~/aru-test'; app click "Save" notch; sleep .5
-HOME=$home bash -lc 'echo $PATH' | grep -q ":$home/aru-test$" && ok "a new terminal has the variable" || fail "variables: a new terminal doesn't have it"
+app click "Add entry" notch; xdotool type --delay 40 '~/aru-test'; app click "Save" notch; sleep 1; shot question
+variable() { HOME=$home bash -lc 'echo $PATH' | grep -q ":$home/aru-test$"; }
+app read question | grep -q "aru-test" && ! variable && ok "Aru asks before it changes a variable" || fail "variables: Aru doesn't ask first"
+app click "Change" question; sleep .5
+variable && ok "a new terminal has the variable" || fail "variables: a new terminal doesn't have it"
 
 app check || bad=1
 kill $xterm 2>/dev/null; app stop

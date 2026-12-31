@@ -377,12 +377,25 @@ pub fn compare(p: &mut Parsed) {
 #[cfg(not(windows))]
 pub fn compare(_p: &mut Parsed) {}
 
-/// Import a .reg file into the registry.
+/// Import .reg text into the registry, by way of a file nothing else can
+/// change until it's done.
 #[cfg(windows)]
-pub fn import(path: &str, needs_admin: bool) -> Result<(), String> {
+pub fn import(text: &str, needs_admin: bool) -> Result<(), String> {
+    let tmp = super::temp_path("import", "reg");
+    let bytes = utf16_bytes(text);
+    let r = std::fs::write(&tmp, &bytes)
+        .map_err(|e| e.to_string())
+        .and_then(|_| super::hosts_file::elevate::hold(&tmp, &bytes))
+        .and_then(|held| import_file(&held.path.to_string_lossy(), needs_admin));
+    let _ = std::fs::remove_file(&tmp);
+    r
+}
+
+#[cfg(windows)]
+fn import_file(path: &str, needs_admin: bool) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     if !needs_admin {
-        let out = std::process::Command::new("reg.exe")
+        let out = std::process::Command::new(super::hosts_file::elevate::system("reg.exe"))
             .args(["import", path])
             .creation_flags(0x0800_0000)
             .output()
@@ -397,7 +410,7 @@ pub fn import(path: &str, needs_admin: bool) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-pub fn import(_path: &str, _needs_admin: bool) -> Result<(), String> {
+pub fn import(_text: &str, _needs_admin: bool) -> Result<(), String> {
     Err("Registry files only work on Windows".into())
 }
 
@@ -520,7 +533,7 @@ struct RegOpen {
     parsed: Parsed,
 }
 
-pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
+pub fn call(app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
     match action {
         "parse" => {
             let mut p = parse(&arg::<String>(&args, "text")?);
@@ -529,6 +542,7 @@ pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> R
         }
         "open" => {
             let path: String = arg(&args, "path")?;
+            crate::picked::check(&path)?;
             let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
             if meta.len() > 20 * 1024 * 1024 {
                 return Err("That file is too big to preview (over 20 MB)".into());
@@ -540,20 +554,20 @@ pub fn call(_app: &tauri::AppHandle, action: &str, args: serde_json::Value) -> R
             compare(&mut parsed);
             json(RegOpen { path, text, parsed })
         }
-        "import" => json(import_text(&arg::<String>(&args, "text")?)?),
+        "import" => json(import_text(app, &arg::<String>(&args, "text")?)?),
         "jump" => json(jump(&arg::<String>(&args, "key")?)?),
         _ => Err(super::unknown("registry-viewer", action)),
     }
 }
 
-fn write_utf16(path: &std::path::Path, text: &str) -> Result<(), String> {
-    let mut bytes = vec![0xFF, 0xFE];
-    bytes.extend(text.encode_utf16().flat_map(|w| w.to_le_bytes()));
-    std::fs::write(path, bytes).map_err(|e| e.to_string())
+/// reg.exe reads .reg files as UTF-16 with a BOM most reliably.
+#[cfg(windows)]
+fn utf16_bytes(text: &str) -> Vec<u8> {
+    [0xFF, 0xFE].into_iter().chain(text.encode_utf16().flat_map(|w| w.to_le_bytes())).collect()
 }
 
-/// Import the text shown in the editor (saved to a temporary .reg first).
-fn import_text(text: &str) -> Result<(), String> {
+/// Import the text shown in the editor.
+fn import_text(app: &tauri::AppHandle, text: &str) -> Result<(), String> {
     let parsed = parse(text);
     if let Some(p) = parsed.problems.first() {
         return Err(format!("Fix line {} first: {}", p.line, p.message));
@@ -561,11 +575,11 @@ fn import_text(text: &str) -> Result<(), String> {
     if parsed.keys.is_empty() {
         return Err("There's nothing to import".into());
     }
-    let tmp = super::temp_path("import", "reg");
-    write_utf16(&tmp, text)?;
-    let r = import(&tmp.to_string_lossy(), parsed.needs_admin);
-    let _ = std::fs::remove_file(&tmp);
-    r
+    if cfg!(windows) {
+        let keys: Vec<String> = parsed.keys.iter().map(|k| if k.delete { format!("Delete {}", k.path) } else { k.path.clone() }).collect();
+        crate::picked::ask(app, "Import this into the registry? It changes:", &keys, "Import")?;
+    }
+    import(text, parsed.needs_admin)
 }
 
 /// Open Registry Editor at a key.
@@ -574,11 +588,7 @@ fn jump(key: &str) -> Result<(), String> {
     let full = normalise_key(key).ok_or("That isn't a registry key")?;
     let line = value_line("LastKey", Some(&format!("Computer\\{full}")), false);
     let text = file("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Applets\\Regedit", &[line]);
-    let tmp = super::temp_path("regjump", "reg");
-    write_utf16(&tmp, &text)?;
-    let r = import(&tmp.to_string_lossy(), false);
-    let _ = std::fs::remove_file(&tmp);
-    r?;
+    import(&text, false)?;
     // regedit's manifest asks for administrator rights; ShellExecute shows
     // the prompt where a plain spawn would fail. -m allows a second window.
     // Registry Editor stays open, so don't wait for it to exit.
@@ -715,6 +725,19 @@ mod tests {
         }
         logical.extend(pending);
         logical
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_takes_in_an_import() {
+        let key = format!("Software\\AruTest{:x}", rand::random::<u64>());
+        let reg = |args: &[&str]| std::process::Command::new("reg.exe").args(args).output().unwrap();
+        let full = format!("HKCU\\{key}");
+        let done = import(&format!("Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\{key}]\r\n\"name\"=\"made up\"\r\n"), false);
+        let seen = reg(&["query", &full, "/v", "name"]);
+        reg(&["delete", &full, "/f"]);
+        done.unwrap();
+        assert!(String::from_utf8_lossy(&seen.stdout).contains("made up"));
     }
 
     #[test]
