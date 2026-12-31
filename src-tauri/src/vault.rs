@@ -211,6 +211,20 @@ fn bad_name(rel: &str) -> Option<String> {
     rel.split(['/', '\\']).find_map(crate::tools::bulk_rename::name_problem)
 }
 
+/// Why Aru wouldn't show a note with this name: `skip` leaves out dot names and
+/// node_modules, and "Ideas/" would become a note called ".md".
+fn hidden_name(rel: &str) -> Option<&'static str> {
+    rel.split(|c| c == '/' || (cfg!(windows) && c == '\\')).find_map(|part| {
+        if part.trim().is_empty() || part.eq_ignore_ascii_case(".md") {
+            Some("Type a name for the note and for each folder.")
+        } else if part.starts_with('.') {
+            Some("Names can't start with a dot. Aru and Obsidian hide those.")
+        } else {
+            skip(part).then_some("Aru doesn't show notes in node_modules. Pick another folder name.")
+        }
+    })
+}
+
 /// Make a new note. Refuses if a note with that name already exists, so New
 /// note can never overwrite one (create_new is atomic, and case-insensitive on
 /// Windows like the file system itself).
@@ -219,6 +233,9 @@ pub fn create(root: &Path, rel: &str, body: &str) -> Result<(), String> {
     let path = resolve(root, rel)?;
     if !rel.to_lowercase().ends_with(".md") {
         return Err("Only .md notes can be saved.".into());
+    }
+    if let Some(why) = hidden_name(rel) {
+        return Err(why.into());
     }
     if let Some(why) = bad_name(rel).filter(|_| cfg!(windows)) {
         return Err(why);
@@ -484,6 +501,26 @@ mod tests {
         write(&dir, "a.md", "from Obsidian", Some("two")).unwrap();
         write(&dir, "a.md", "three", None).unwrap();
         assert_eq!(read(&dir, "a.md").unwrap(), "three");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_note_never_gets_a_hidden_name() {
+        let dir = std::env::temp_dir().join(format!("aru-vault-hidden-{}", rand::random::<u64>()));
+        fs::create_dir_all(&dir).unwrap();
+        for (rel, why) in [
+            ("Ideas/.md", "Type a name"), ("Ideas/.MD", "Type a name"), ("Ideas//Plan.md", "Type a name"), ("Ideas/ /Plan.md", "Type a name"),
+            (".plan.md", "dot"), ("Work/.drafts/todo.md", "dot"), ("node_modules/Plan.md", "node_modules"),
+        ] {
+            let err = create(&dir, rel, "x").unwrap_err();
+            assert!(err.contains(why), "{rel}: {err}");
+        }
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "nothing is left behind");
+        for rel in ["Plan v1.2.md", "Ideas/a.b/Plan.md"] {
+            create(&dir, rel, "x").unwrap();
+            assert_eq!(read(&dir, rel).unwrap(), "x");
+        }
+        assert_eq!(tree(&dir).len(), 2);
         fs::remove_dir_all(&dir).unwrap();
     }
 
