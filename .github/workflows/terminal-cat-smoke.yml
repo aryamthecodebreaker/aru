@@ -52,10 +52,12 @@ jobs:
           chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper || true
           if [ "$RUNNER_OS" = Windows ]; then exe=src-tauri/target/debug/aru.exe; fi
           node scripts/verify/terminal-cat.mjs "$RUNNER_TEMP/cat-lab" $exe
-      - uses: actions/upload-artifact@v7
+      - name: Pictures, as base64 in the log
         if: always() && runner.os == 'Windows'
-        with:
-          name: terminal-cat-windows
-          path: |
-            ${{ runner.temp }}/cat-lab/*.png
-            ${{ runner.temp }}/cat-lab/*.jpg
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/cat-lab"
+          for f in switch-on.png windows-terminal-3.jpg windows-terminal-8.jpg failed.jpg; do
+            [ -e "$f" ] || continue
+            echo "=====BEGIN $f"; base64 -w 1000 "$f"; echo "=====END"
+          done
