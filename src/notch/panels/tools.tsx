@@ -32,7 +32,7 @@ import { Notice, Range, Seg, Spinner, Switch } from "../../ui/controls";
 import { CollectControl } from "../../ui/collect";
 import { collectState } from "../../lib/collect";
 import type { PanelProps } from "./index";
-import { CopyMark, UndoBar, useCopyFeedback, useUndo } from "../feedback";
+import { CopyMark, UndoBar, useCopyFeedback, createUndo } from "../feedback";
 import { pressFile } from "../dragout";
 import { fileIcon } from "../fileicon";
 import { pasteSource } from "../tools/paste-as";
@@ -183,12 +183,12 @@ const ClipRow = memo(
 // -------------------------------------------------------------------- shelf
 
 type ShelfItem = { kind: "file" | "text"; value: string; at: number };
+const useShelfUndo = createUndo<ShelfItem[]>();
 
 export function ShelfPanel() {
   const [items, setItems] = useJsonSetting<ShelfItem[]>("shelf.items", []);
   const [err, setErr] = useState<string | null>(null);
   const { copied, copy, error: copyError } = useCopyFeedback();
-  const { undo, offerUndo, clearUndo } = useUndo();
   // The end of a drag is not a click.
   const dragged = useRef(false);
   // Files can land on the shelf while a dialog is open or an undo is on offer.
@@ -198,6 +198,10 @@ export function ShelfPanel() {
     setErr(null);
     return setItems(next).catch((e) => setErr(errText(e)));
   };
+  const { undo, offerUndo } = useShelfUndo((cleared) => {
+    const now = new Set(latest.current.map((i) => i.value));
+    void put([...latest.current, ...cleared.filter((i) => !now.has(i.value))]);
+  });
   const addFiles = async () => {
     try {
       const picked = await openDialog({ multiple: true });
@@ -225,10 +229,7 @@ export function ShelfPanel() {
   const clear = () => {
     const cleared = items;
     void put([]);
-    offerUndo("Shelf cleared.", () => {
-      const now = new Set(latest.current.map((i) => i.value));
-      void put([...latest.current, ...cleared.filter((i) => !now.has(i.value))]);
-    });
+    offerUndo("Shelf cleared.", cleared);
   };
   return (
     <div className="shelf">
@@ -250,7 +251,7 @@ export function ShelfPanel() {
         )}
       </div>
       {(err || copyError) && <Notice>{err ?? copyError}</Notice>}
-      <UndoBar undo={undo} onDone={clearUndo} />
+      <UndoBar undo={undo} />
       {items.length === 0 ? (
         <button className="dropzone" onClick={() => void addFiles()}>
           <PackageOpen width={26} height={26} />
