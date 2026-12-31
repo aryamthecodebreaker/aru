@@ -9,12 +9,14 @@ import { createTextSave } from "../../lib/textSave";
 import { Notice, Range, Seg, Switch } from "../../ui/controls";
 import { Led, type LedEffect } from "../../ui/Led";
 import { IS_MAC } from "../../lib/platform";
-import { CopyMark, UndoBar, useCopyFeedback, useUndo } from "../feedback";
+import { CopyMark, UndoBar, useCopyFeedback, createUndo } from "../feedback";
 
 const SAVE_KEYS = IS_MAC ? "⌘↩" : "Ctrl+Enter";
 
 const message = createTextSave(400, (text) => saveSetting("message.text", text));
 const scratchpad = createTextSave(500, (text) => saveSetting("scratchpad", text));
+const useScratchUndo = createUndo<string>();
+const useNoteUndo = createUndo<Note>();
 
 function SaveFailed({ retry }: { retry: () => void }) {
   return (
@@ -103,7 +105,7 @@ export function ScratchpadPanel() {
   const text = draft?.text ?? s.scratchpad ?? "";
   const m = textMeta(text);
   const { copied, copy, error } = useCopyFeedback();
-  const { undo, offerUndo, clearUndo } = useUndo();
+  const { undo, offerUndo, clearUndo } = useScratchUndo((previous) => scratchpad.edit(previous));
   return (
     <div className="scratch">
       <textarea className="field" value={text} onChange={(e) => (clearUndo(), scratchpad.edit(e.target.value))} placeholder="Anything. It saves as you type." aria-label="Scratchpad" />
@@ -126,13 +128,13 @@ export function ScratchpadPanel() {
           disabled={!text}
           onClick={() => {
             scratchpad.edit("");
-            offerUndo("Scratchpad cleared.", () => scratchpad.edit(text));
+            offerUndo("Scratchpad cleared.", text);
           }}
         >
           Clear
         </button>
       </div>
-      <UndoBar undo={undo} onDone={clearUndo} />
+      <UndoBar undo={undo} />
     </div>
   );
 }
@@ -152,7 +154,7 @@ export function NotesPanel() {
   const now = useNow(60_000);
   const run = (p: Promise<unknown>) => p.then(notes.reload).catch((e) => setErr(errText(e)));
   const { copied, copy, error: copyError } = useCopyFeedback();
-  const { undo, offerUndo, clearUndo } = useUndo();
+  const { undo, offerUndo } = useNoteUndo((n) => void run(api.noteSave(null, n.body, n.pinned)));
   const pin = async (n: Note) => {
     setSaving(true);
     try {
@@ -181,7 +183,7 @@ export function NotesPanel() {
         setDraft("");
         setErr(null);
       }
-      offerUndo("Note deleted.", () => void run(api.noteSave(null, n.body, n.pinned)));
+      offerUndo("Note deleted.", n);
       void notes.reload();
     } catch (e) {
       setErr(errText(e));
@@ -237,7 +239,7 @@ export function NotesPanel() {
           </button>
         </div>
         {(err || copyError) && <Notice>{err ?? copyError}</Notice>}
-        <UndoBar undo={undo} onDone={clearUndo} />
+        <UndoBar undo={undo} />
       </form>
       <ul className="notesp-list">
         {notes.data && list.length === 0 && <li className="muted">No notes yet.</li>}
@@ -268,6 +270,7 @@ export function NotesPanel() {
 // ----------------------------------------------------------------- snippets
 
 type Snippet = { trigger: string; text: string };
+const useSnippetUndo = createUndo<Snippet>();
 
 const useTrigger = createSession("");
 const useSnippetText = createSession("");
@@ -283,7 +286,6 @@ export function SnippetsPanel() {
   const [text, setText] = useSnippetText();
   const [editing, setEditing] = useSnippetEditing();
   const { copied, copy, error: copyError } = useCopyFeedback();
-  const { undo, offerUndo, clearUndo } = useUndo();
   const on = s["snippets.on"] !== "0";
   const t = trigger.trim();
   const problem = !t
@@ -325,12 +327,13 @@ export function SnippetsPanel() {
 
   const listRef = useRef(list);
   listRef.current = list;
+  const { undo, offerUndo } = useSnippetUndo((x) => {
+    // Its shortcut may have been given to a new snippet since.
+    if (!listRef.current.some((y) => y.trigger === x.trigger)) void save([x, ...listRef.current], false);
+  });
   const remove = async (x: Snippet) => {
     if (!(await save(list.filter((y) => y.trigger !== x.trigger), editing === x.trigger))) return;
-    offerUndo(`${x.trigger} deleted.`, () => {
-      // Its shortcut may have been given to a new snippet since.
-      if (!listRef.current.some((y) => y.trigger === x.trigger)) void save([x, ...listRef.current], false);
-    });
+    offerUndo(`${x.trigger} deleted.`, x);
   };
 
   return (
@@ -358,7 +361,7 @@ export function SnippetsPanel() {
           aria-label="Snippet text"
         />
         {(error || copyError) && <Notice>{error ?? copyError}</Notice>}
-        <UndoBar undo={undo} onDone={clearUndo} />
+        <UndoBar undo={undo} />
         {problem && <p className="err">{problem}</p>}
         <div className="row">
           <Switch on={on} onChange={(v) => void set("snippets.on", v ? "1" : "0")} label="Expand snippets while typing" />
