@@ -16,4 +16,4 @@ jobs:
             for w in "Allow once" "Connect Claude Code" "Settings"; do for t in old new; do
               echo "== $f $w $t"; time /tmp/$t /tmp/x.png "$w" 2>&1 | cut -c1-200 || true
             done; done
-          done 2>&1 | grep -v -E "^(user|sys|)$|user|sys"
+          done 2>&1 | grep -v -E "^user|^sys"

@@ -151,7 +151,7 @@ function LocalOnly({ go }: { go: (panel: string) => void }) {
   const cloud = useFeatures().toolOn("cloud-tasks");
   return (
     <div className="agents-local">
-      <small className="faint">Aru sees agents that run on {THIS_COMPUTER}. Conversations in the cloud don't show here.</small>
+      <span className="faint">Aru sees agents that run on {THIS_COMPUTER}. Conversations in the cloud don't show here.</span>
       {cloud && (
         <button
           className="btn sm ghost"
