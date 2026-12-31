@@ -1,0 +1,61 @@
+name: Terminal cat smoke
+
+# Dot in the terminal with the real Claude Code, on Windows (switched on and
+# off in the real Aru's Settings) and on Mac. Linux: scripts/verify/claude.py.
+# Run it by hand when Claude Code changes how its plugins draw.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/terminal-cat-smoke.yml
+      - scripts/verify/terminal-cat.mjs
+      - src-tauri/src/terminal_cat.rs
+      - src-tauri/src/terminal_cat/**
+
+permissions:
+  contents: read
+
+jobs:
+  cat:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - if: runner.os == 'Windows'
+        run: npm ci
+      - if: runner.os == 'Windows'
+        run: npm run build
+      - if: runner.os == 'Windows'
+        uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Windows'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - if: runner.os == 'Windows'
+        run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - if: runner.os == 'Windows'
+        run: python -m pip install --quiet pillow
+      - run: npm install -g @anthropic-ai/claude-code
+      - run: npm install --no-save node-pty@1 @xterm/headless@6 playwright-core@1
+      - name: Dot sits above the prompt, types, cheers and leaves
+        shell: bash
+        run: |
+          claude --version
+          chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper || true
+          if [ "$RUNNER_OS" = Windows ]; then exe=src-tauri/target/debug/aru.exe; fi
+          node scripts/verify/terminal-cat.mjs "$RUNNER_TEMP/cat-lab" $exe
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'Windows'
+        with:
+          name: terminal-cat-windows
+          path: |
+            ${{ runner.temp }}/cat-lab/*.png
+            ${{ runner.temp }}/cat-lab/*.jpg
