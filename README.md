@@ -54,7 +54,7 @@ It runs on your PC only: Claude Code's hooks hand each event to Aru on `127.0.0.
 | | |
 |---|---|
 | <img src="docs/media/panel-agents.webp" alt="Agents panel"> | <img src="docs/media/panel-tools.webp" alt="Tools panel"> |
-| **Agents.** Who's working, who needs you, Allow or Deny. | **Tools.** 34 small power tools on Windows, from text grab to window layouts. Fewer on Mac and Linux. |
+| **Agents.** Who's working, who needs you, Allow or Deny. | **Tools.** 35 small power tools on Windows, from text grab to window layouts. Fewer on Mac and Linux. |
 | <img src="docs/media/panel-calendar.webp" alt="Calendar panel"> | <img src="docs/media/panel-ai-usage.webp" alt="AI usage panel"> |
 | **Calendar.** Every calendar in one list, with one-click Join. | **AI usage.** Claude and Codex limits before you hit them. |
 | <img src="docs/media/window-inbox.webp" alt="Inbox window"> | <img src="docs/media/window-money.webp" alt="Money window"> |
@@ -92,11 +92,9 @@ Aru has no account, no server and no telemetry. Remote images in email stay bloc
 
 **The plan can change.** This is a plan, not a promise. Features can move to another version, change or be dropped, and there are no dates.
 
-### 0.3.50 · Out now
+### 0.3.51 · Out now
 
-- **Dot in your terminal.** Your cat sits above the prompt in Claude Code, if you turn it on.
-- **Dot reacts to your agents** when one needs you, finishes or rests.
-- **Screenshots of Aru** work with the Snipping Tool on Windows.
+- **Cloud tasks.** Give Claude Code a task from the notch, pick the model, and it keeps going with your computer off.
 
 ### Later · No version yet
 

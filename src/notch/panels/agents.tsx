@@ -4,7 +4,10 @@ import { duration } from "../../lib/format";
 import { useAsync, useNow, useSettings } from "../../lib/hooks";
 import { THIS_COMPUTER } from "../../lib/platform";
 import { Led } from "../../ui/Led";
+import { useFeatures } from "../../lib/features";
 import { useNotch } from "../data";
+import { openTool } from "../tools/types";
+import type { PanelProps } from ".";
 import { JudgeControls } from "./judge";
 import { ConnectClaude } from "./ai";
 
@@ -28,7 +31,7 @@ export function byUrgency(agents: Agent[]): Agent[] {
 /** Live sessions of every coding agent Aru knows, styled as a departure
  *  board. Permission requests from Claude Code, Codex, Copilot, Antigravity, OpenCode and Kilo,
  *  and Claude's questions and plans, can be answered right here. */
-export function AgentsPanel() {
+export function AgentsPanel({ go }: PanelProps) {
   const { agents, usage, refreshUsage } = useNotch();
   const now = useNow(1000);
   const [showErr, setShowErr] = useState<string | null>(null);
@@ -44,7 +47,7 @@ export function AgentsPanel() {
           <Led text="NO AGENTS RUNNING" dot={3} color="var(--ink-3)" fit />
           <p className="muted">Start Claude Code, Codex, Copilot CLI, OpenCode, Kilo, Antigravity, T3 Code or ZCode and each session shows up here: what it's doing, when it needs you, and when it's done.</p>
           <EmptyOffer claude={!!usage && !usage.claude_connected} onClaude={refreshUsage} />
-          <LocalOnly />
+          <LocalOnly go={go} />
         </div>
       </div>
     );
@@ -96,7 +99,7 @@ export function AgentsPanel() {
       <LinkHint tool="opencode" agents={agents} />
       <LinkHint tool="kilo" agents={agents} />
       {judge}
-      <LocalOnly />
+      <LocalOnly go={go} />
     </div>
   );
 }
@@ -144,8 +147,24 @@ export function ConnectAgent({ tool }: { tool: OtherTool }) {
 }
 
 /** What this list can't know, so a missing conversation isn't a riddle. */
-function LocalOnly() {
-  return <small className="faint agents-local">Aru sees agents that run on {THIS_COMPUTER}. Conversations in the cloud don't show here.</small>;
+function LocalOnly({ go }: { go: (panel: string) => void }) {
+  const cloud = useFeatures().toolOn("cloud-tasks");
+  return (
+    <div className="agents-local">
+      <span className="faint">Aru sees agents that run on {THIS_COMPUTER}. Conversations in the cloud don't show here.</span>
+      {cloud && (
+        <button
+          className="btn sm ghost"
+          onClick={() => {
+            openTool.set("cloud-tasks");
+            go("tools");
+          }}
+        >
+          Send a task to the cloud
+        </button>
+      )}
+    </div>
+  );
 }
 
 /** What a session is doing, in words. */

@@ -2,6 +2,11 @@
 
 Notable changes are summarized here. See the linked release notes for details.
 
+## [0.3.51](docs/releases/v0.3.51.md)
+
+- **Send Claude a task and close your laptop.** Tools > Cloud tasks: write a task, pick the project and the model, and Claude Code works on it in the cloud, also with your computer off. Send it more messages from Aru, or open the chat in your browser to read the answer. Or type `cloud fix the login bug` in the command bar, and it's filled in for you.
+- **What it needs:** Claude Code on your computer, signed in with a paid Claude plan. Tasks use that plan. Aru shows which account a task goes to, and never sees your sign-in. If your project isn't on GitHub, Claude Code asks before it uploads anything, and Aru shows you that question.
+
 ## [0.3.50](docs/releases/v0.3.50.md)
 
 - **Dot in your terminal.** Turn on Settings > Dot > Show in the terminal, and your cat sits above the prompt in Claude Code. It types along while Claude works, cheers when a turn is done and naps when it's quiet. It's off until you turn it on, and needs Claude Code 2.1.287 or later.

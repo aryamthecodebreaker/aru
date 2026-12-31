@@ -2534,6 +2534,45 @@ input.np-bar[type="range"]::-webkit-slider-thumb {
   flex: none;
 }
 
+/* tool: cloud-tasks */
+.ct {
+  display: grid;
+  gap: 10px;
+}
+.ct .faint {
+  font-size: 12px;
+}
+.ct-task {
+  width: 100%;
+  resize: vertical;
+}
+.ct-project {
+  max-width: 200px;
+}
+.ct-ask {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--panel);
+}
+.ct-asked {
+  max-height: 160px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ct-sent > li {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+}
+.ct-what {
+  display: grid;
+  min-width: 0;
+}
+
 /* tool: text-grab */
 .grab-tool {
   display: grid;

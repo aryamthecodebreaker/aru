@@ -34,6 +34,7 @@ import { tool as commandHelper } from "./command-helper";
 import { tool as monitorControls } from "./monitor-controls";
 import { tool as windowHopper } from "./window-hopper";
 import { tool as chromeTabs } from "./chrome-tabs";
+import { tool as cloudTasks } from "./cloud-tasks";
 import { tool as worldClock } from "./world-clock";
 import { tool as translate } from "./translate";
 
@@ -62,6 +63,7 @@ export const TOOLS: ToolDef[] = [
   fileTemplates,
   filePreviews,
   registryViewer,
+  cloudTasks,
   hostsFile,
   envVars,
   windowLayouts,
