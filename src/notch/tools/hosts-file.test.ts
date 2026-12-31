@@ -106,3 +106,26 @@ it("adds, deletes and saves in a list longer than a page", async () => {
     await close();
   }
 }, 20_000); // hundreds of rows drawn several times: 6 s on a busy Mac
+
+it("takes a whole pasted line in either box, and says what's missing", async () => {
+  const { host, names, click, type, button, close } = await openList(250);
+  const address = () => host.querySelector<HTMLInputElement>('.hosts-list > :last-child [aria-label="Address"]')!;
+  const last = () => [address().value, names().slice(-1)[0], host.querySelector<HTMLInputElement>('.hosts-list > :last-child [aria-label="Note"]')!.value];
+  try {
+    await click(button("Add"));
+    expect(host.textContent).toContain("Type a host name beside 127.0.0.1");
+    await type(address(), "10.0.0.5 nas.test box.test # at home");
+    expect(last()).toEqual(["10.0.0.5", "nas.test box.test", "at home"]);
+    await type(document.activeElement as HTMLInputElement, "::1 six.test");
+    expect(last()).toEqual(["::1", "six.test", "at home"]);
+    await type(address(), "");
+    expect(host.textContent).toContain("“six.test” needs an IP address in its first box, like 127.0.0.1.");
+    await type(address(), "127.0.0.1");
+    await act(async () => address().dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true })));
+    expect((document.activeElement as HTMLInputElement).value).toBe("six.test");
+    expect(host.querySelector<HTMLButtonElement>("button.primary")!.disabled).toBe(false);
+  } finally {
+    await click(host.querySelector('.hosts-list > :last-child [aria-label="Delete entry"]'));
+    await close();
+  }
+}, 20_000);

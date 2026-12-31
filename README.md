@@ -92,11 +92,11 @@ Aru has no account, no server and no telemetry. Remote images in email stay bloc
 
 **The plan can change.** This is a plan, not a promise. Features can move to another version, change or be dropped, and there are no dates.
 
-### 0.3.49 · Out now
+### 0.3.50 · Out now
 
-- **Restart any app with one click.** Aru asks first if there may be unsaved work.
-- **Something wrong? Tell us.** Send a problem or a wish from Settings, with no account.
-- **Your system's own windows** for picking files and confirming changes to your computer.
+- **Dot in your terminal.** Your cat sits above the prompt in Claude Code, if you turn it on.
+- **Dot reacts to your agents** when one needs you, finishes or rests.
+- **Screenshots of Aru** work with the Snipping Tool on Windows.
 
 ### Later · No version yet
 
