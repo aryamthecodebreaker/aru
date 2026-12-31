@@ -8,6 +8,8 @@ Notable changes are summarized here. See the linked release notes for details.
 - **Copying a pinned clip** no longer adds a second copy of it to the clipboard history. Thanks to @T1lman.
 - **Saved links with a space** in the address open in a Chrome profile. Thanks to @jay23606.
 - **The shortcut sheet** leaves out key remaps and Shift-drag while they're switched off. Thanks to @AnirudhC745.
+- **Take a screenshot of Aru** (Windows). The notch lifted itself over the Snipping Tool, so you couldn't draw a box round it. Now it stays below, open or folded, just as it was.
+- **Hosts file:** paste a whole line like `127.0.0.1 my-site.test` into either box and it's split for you. If an entry can't be saved, Aru says exactly what it needs.
 
 ## [0.3.49](docs/releases/v0.3.49.md)
 
