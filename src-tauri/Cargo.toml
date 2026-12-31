@@ -51,6 +51,8 @@ chrono-tz = "0.10"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 quick-xml = "0.42"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "gif", "webp"] }
+portable-pty = "0.9"
+vt100 = "0.16"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.38"

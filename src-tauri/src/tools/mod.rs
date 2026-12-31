@@ -38,6 +38,7 @@ pub mod command_helper;
 pub mod monitor_controls;
 pub mod window_hopper;
 pub mod chrome_tabs;
+pub mod cloud_tasks;
 // Shared by the window and keyboard tools (window-layouts, app-sets, key-remapper...).
 pub mod wk;
 
@@ -86,6 +87,7 @@ pub fn call(app: &AppHandle, tool: &str, action: &str, args: Value) -> Result<Va
         "monitor-controls" => monitor_controls::call(app, action, args),
         "window-hopper" => window_hopper::call(app, action, args),
         "chrome-tabs" => chrome_tabs::call(app, action, args),
+        "cloud-tasks" => cloud_tasks::call(app, action, args),
         _ => Err(format!("No tool called {tool}")),
     }
 }
@@ -124,6 +126,7 @@ pub fn start(app: &AppHandle) {
     crate::life::guarded(|| monitor_controls::start(app));
     crate::life::guarded(|| window_hopper::start(app));
     crate::life::guarded(|| chrome_tabs::start(app));
+    crate::life::guarded(|| cloud_tasks::start(app));
 }
 
 /// Tools live in the notch, and the one that draws over the screen on its own

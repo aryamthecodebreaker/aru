@@ -876,6 +876,37 @@ await check("tools-chrome-tabs", async (page) => {
   return "";
 }, "w=notch", undefined, SYSTEMS.windows);
 
+// W10: a task goes to the cloud from the command bar, a question is only
+// answered by the user, and more messages can follow.
+await scenario("W10-cloud-tasks", "w=notch", async (page) => {
+  await openBoard(page, "Tools");
+  await page.locator('[data-tool="cloud-tasks"]').click();
+  const task = page.getByLabel("Task", { exact: true });
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  if (await send.isEnabled()) return "an empty task can be sent";
+  await task.fill("Fix the login bug\nIt only fails on Safari");
+  await page.getByRole("group", { name: "Model" }).getByText("Haiku", { exact: true }).click();
+  await page.screenshot({ path: `${OUT}/cloud-tasks-write.png` });
+  await page.getByText("Goes to alex@example.com").waitFor();
+  await send.click();
+  await page.getByText("shop · Haiku").waitFor();
+  if (await task.inputValue()) return "the sent task is still in the box";
+  await page.getByLabel("Message to Fix the login bug").fill("Add a test too");
+  await page.keyboard.press("Enter");
+  await page.getByText("Message sent").waitFor();
+  await page.screenshot({ path: `${OUT}/cloud-tasks-sent.png` });
+  await task.fill("Add opening hours");
+  await page.getByLabel("Project", { exact: true }).selectOption({ label: "garden-site" });
+  await send.click();
+  await page.getByText("Claude Code asks first").waitFor();
+  await page.screenshot({ path: `${OUT}/cloud-tasks-ask.png` });
+  await page.getByRole("button", { name: "No, don't start the session" }).click();
+  await page.getByText("Nothing was uploaded").waitFor();
+  if ((await task.inputValue()) !== "Add opening hours") return "saying no lost the task";
+  if (await page.getByLabel("Message to Add opening hours").count()) return "a task that never started is listed";
+  return "";
+});
+
 await scenario("sound-fade-return", "w=notch", async (page) => {
   await openBoard(page, "Sounds");
   const fade = page.getByRole("group", { name: "Fade out after" }).getByText("30 min", { exact: true });

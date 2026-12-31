@@ -176,6 +176,7 @@ function setVar({ scope, old_name, var: next }: { scope: "user" | "system"; old_
 // ----------------------------------------------- helper, sharing, overlay
 
 const PACKAGES: Record<string, string> = { jq: "jqlang.jq", rg: "BurntSushi.ripgrep.MSVC", git: "Git.Git", ffmpeg: "Gyan.FFmpeg", node: "OpenJS.NodeJS.LTS" };
+let cloudSent = 0;
 const helper = { shells: [{ name: "PowerShell 7", path: `${HOME}/Documents/PowerShell/profile.ps1`, on: false }, { name: "Windows PowerShell", path: `${HOME}/Documents/WindowsPowerShell/profile.ps1`, on: false }], blocked: null, manager: "windows" };
 const mouse = { clickLock: false };
 
@@ -222,6 +223,22 @@ export function toolAnswers(settings: Record<string, string>): Answers {
     },
     "pin-on-top:toggle_front": () => ({ ...WINDOWS[0], pinned: true }),
 
+    "cloud-tasks:setup": () => ({ installed: new URLSearchParams(location.search).get("claude") !== "none", projects: [{ path: `${HOME}/code/shop`, name: "shop" }, { path: `${HOME}/code/garden-site`, name: "garden-site" }] }),
+    "cloud-tasks:account": () => ({ signed_in: true, email: "alex@example.com" }),
+    // "garden-site" isn't on GitHub, so Claude Code asks first.
+    "cloud-tasks:start": ({ folder }) =>
+      new Promise((done) =>
+        setTimeout(
+          () => done(folder.endsWith("shop") ? { id: `session_01Demo${++cloudSent}` } : { ask: { text: "Upload this repository to Anthropic?\nThis cloud session isn't starting from GitHub, so Claude Code would upload your local repository instead.", options: ["No, don't start the session", "Yes, upload it and don't ask again for this repository"] } }),
+          600,
+        ),
+      ),
+    "cloud-tasks:answer": ({ option }) => {
+      if (option.startsWith("No")) throw "Nothing was uploaded and no cloud session was started.";
+      return { id: `session_01Demo${++cloudSent}` };
+    },
+    "cloud-tasks:cancel": () => null,
+    "cloud-tasks:send": () => null,
     "chrome-tabs:list": () => CHROME.map((p) => ({ ...p })),
     "chrome-tabs:set": ({ dirs, on }) => {
       for (const p of CHROME.filter((c) => dirs.includes(c.dir) && c.side !== on)) {

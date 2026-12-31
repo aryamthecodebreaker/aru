@@ -35,6 +35,7 @@ import {
   TextCursorInput,
   Timer as TimerIcon,
   Video,
+  Cloud,
   VenetianMask,
   Volume2,
   Zap,
@@ -59,6 +60,7 @@ import { NO_PICK, reconcile, selectedIndex, step, type Pick } from "./cmdselect"
 import { PANELS } from "./panels";
 import { TOOLS } from "./tools";
 import { toolScore } from "./tools/search";
+import { cloudDraft, titleOf } from "./tools/cloud-tasks";
 import { openTool, runsHere } from "./tools/types";
 import { pinFront } from "./tools/pin-on-top";
 import { grabText } from "./tools/text-grab";
@@ -168,7 +170,7 @@ function boost(u: Usage | undefined, id: string, now: number): number {
 }
 
 /** Examples the command bar shows one at a time, so people find what it can do. */
-const TRY = ["lock", "gmail", "5 usd in inr", "tea 5m", "15% of 80", "sin(30 deg)", ":fire", "note buy milk", "dark mode", "what font", "colour picker", "keep awake", "time in tokyo", "india to usa", "translate hello to hindi", "join", "yt lofi"];
+const TRY = ["lock", "gmail", "5 usd in inr", "tea 5m", "15% of 80", "sin(30 deg)", ":fire", "note buy milk", "dark mode", "what font", "colour picker", "keep awake", "time in tokyo", "india to usa", "translate hello to hindi", "cloud fix the login bug", "join", "yt lofi"];
 
 /** A stable DOM id for a result, so the active option a screen reader
  * follows stays the same item when the list around it changes. */
@@ -380,6 +382,23 @@ export function CommandBar(props: {
             .noteSave(null, note[1], false)
             .then(() => done("Note saved", note[1]))
             .catch((e) => fail(e)),
+      });
+    }
+
+    const cloud = /^cloud\s+(\S[\s\S]*)/i.exec(text);
+    if (cloud && features.toolOn("cloud-tasks")) {
+      // Fills it in rather than sending: the project and model are picked there.
+      push({
+        id: "cloud",
+        title: `Cloud task: ${titleOf(cloud[1])}`,
+        sub: "Claude Code runs it in the cloud",
+        kind: "Tool",
+        icon: Cloud,
+        score: 2700,
+        run: () => {
+          cloudDraft.set(cloud[1]);
+          runTool("cloud-tasks");
+        },
       });
     }
 
