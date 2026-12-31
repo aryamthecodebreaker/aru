@@ -53,7 +53,7 @@ DISPLAY = os.environ.get("ARU_DISPLAY", ":87")  # out of the way of a real scree
 PACKAGES = (
     "libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev "
     "xvfb openbox xcompmgr xdotool x11-utils imagemagick hsetroot xclip dbus-x11 gnome-keyring libsecret-tools pulseaudio pulseaudio-utils "
-    "python3-gi gir1.2-atspi-2.0 at-spi2-core"
+    "python3-gi gir1.2-atspi-2.0 at-spi2-core tmux"
 )
 
 
