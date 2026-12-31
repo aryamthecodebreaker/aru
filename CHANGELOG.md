@@ -2,6 +2,10 @@
 
 Notable changes are summarized here. See the linked release notes for details.
 
+## [Unreleased]
+
+- **New notes can't vanish.** A name Aru wouldn't show afterwards, like `.plan` or `Ideas/`, is refused with the reason. Thanks to @A2-37.
+
 ## [0.3.51](docs/releases/v0.3.51.md)
 
 - **Send Claude a task and close your laptop.** Tools > Cloud tasks: write a task, pick the project and the model, and Claude Code works on it in the cloud, also with your computer off. Send it more messages from Aru, or open the chat in your browser to read the answer. Or type `cloud fix the login bug` in the command bar, and it's filled in for you.
