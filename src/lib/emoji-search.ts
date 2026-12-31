@@ -30,6 +30,9 @@ const norm = (s: string) =>
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f'’]/g, "")
+    // "+1" and "-1" are thumbs up and down: keep the sign as a word before the clean-up drops it.
+    .replace(/(^|[\s:])\+1\b/g, "$1plus1")
+    .replace(/(^|[\s:])-1\b/g, "$1minus1")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
