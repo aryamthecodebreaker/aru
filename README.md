@@ -92,12 +92,11 @@ Aru has no account, no server and no telemetry. Remote images in email stay bloc
 
 **The plan can change.** This is a plan, not a promise. Features can move to another version, change or be dropped, and there are no dates.
 
-### 0.3.48 · Out now
+### 0.3.49 · Out now
 
-- **Mail search in every language.** Words in Hindi, Chinese or with accents are found with an app password too.
-- **Steadier calendars.** One broken event can't stop the rest, and events that last several days stay under Today.
-- **Safer files.** A full disk can't empty your terminal's settings file.
-- **Coding agents get through.** Other programs can't block their requests.
+- **Restart any app with one click.** Aru asks first if there may be unsaved work.
+- **Something wrong? Tell us.** Send a problem or a wish from Settings, with no account.
+- **Your system's own windows** for picking files and confirming changes to your computer.
 
 ### Later · No version yet
 
