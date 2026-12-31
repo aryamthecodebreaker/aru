@@ -292,6 +292,8 @@ mod tests {
             line(json!({ "type": "last-prompt", "lastPrompt": "second" })),
             line(json!({ "type": "user", "isSidechain": true, "message": { "content": "a subagent's" } })),
             line(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "content": "ok" }] } })),
+            line(json!({ "type": "user", "message": { "content": "<bash-input>npm test</bash-input>" } })),
+            line(json!({ "type": "user", "message": { "content": "<bash-stdout>FAIL src/cart.test.ts\n  1 failing</bash-stdout><bash-stderr></bash-stderr>" } })),
         ];
         assert_eq!(said(&log.join("\n"), 0), Said { prompt: Some("second".into()), title: Some("Shop".into()), stopped: false });
         assert_eq!(said(&log[2], 0).title.as_deref(), Some("Made up"));

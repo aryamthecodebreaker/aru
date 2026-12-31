@@ -312,7 +312,7 @@ pub fn project_of(cwd: &str) -> String {
 /// their place: slash commands, news from what runs in the background, and
 /// what a project's threads tell each other.
 pub(crate) fn typed(prompt: &str) -> bool {
-    const NOT: [&str; 6] = ["<task-notification", "<command-", "<local-command", "<relay", "<coordinator-relay", "[Request interrupted"];
+    const NOT: [&str; 9] = ["<task-notification", "<command-", "<local-command", "<bash-input", "<bash-stdout", "<bash-stderr", "<relay", "<coordinator-relay", "[Request interrupted"];
     !NOT.iter().any(|t| prompt.trim_start().starts_with(t))
 }
 
