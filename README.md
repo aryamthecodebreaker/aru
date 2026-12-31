@@ -115,7 +115,7 @@ Aru is Rust and React on [Tauri](https://tauri.app). You don't need Windows or R
 - [CONTRIBUTING.md](CONTRIBUTING.md): the rules, and where things live
 - [Building from source](docs/BUILDING.md) and [how it's designed](DESIGN.md)
 - [Good first issues](https://github.com/aryamthecodebreaker/aru/labels/good%20first%20issue)
-- [Report a bug or ask for something](https://github.com/aryamthecodebreaker/aru/issues)
+- [Report a bug or ask for something](https://github.com/aryamthecodebreaker/aru/issues), or use **Settings > Aru > Tell us** in the app
 
 If Aru earns a spot on your screen, a star helps other people find it.
 
