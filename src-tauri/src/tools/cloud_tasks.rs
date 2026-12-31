@@ -47,7 +47,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String> {
     let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     match action {
-        "setup" => Ok(json!({ "installed": claude().is_some(), "projects": projects() })),
+        "setup" => Ok(json!({ "installed": claude().is_some(), "projects": projects().into_iter().take(30).collect::<Vec<_>>() })),
         "account" => account(),
         "start" => start_task(&text("task"), Path::new(&text("folder")), &text("model")),
         "answer" => answer(&text("option")),
@@ -144,6 +144,16 @@ fn projects() -> Vec<Project> {
     crate::usage::claude_dir().map(|d| projects_in(&d)).unwrap_or_default()
 }
 
+/// Claude Code reads settings from the folder it starts in, so a page can only
+/// name one it was used in before, or one the person picked.
+fn known(folder: &Path) -> bool {
+    used(folder) || crate::picked::is_known(folder)
+}
+
+fn used(folder: &Path) -> bool {
+    projects().iter().any(|p| Path::new(&p.path) == folder)
+}
+
 fn projects_in(dir: &Path) -> Vec<Project> {
     // The list sits beside ~/.claude, or inside a folder the user moved it to.
     // Both files can exist, one of them without a list.
@@ -159,7 +169,7 @@ fn projects_in(dir: &Path) -> Vec<Project> {
         })
         .collect();
     found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
-    found.into_iter().map(|(_, p)| p).take(30).collect()
+    found.into_iter().map(|(_, p)| p).collect()
 }
 
 // ---- Starting ----
@@ -226,6 +236,9 @@ fn start_task(task: &str, folder: &Path, model: &str) -> Result<Value, String> {
     let args = start_args(task, model)?;
     if !folder.is_absolute() || !folder.is_dir() {
         return Err("That project folder isn't there any more. Pick another one.".into());
+    }
+    if !known(folder) {
+        return Err("Pick this folder with “Other folder” first.".into());
     }
     let _one = STARTING.try_lock().map_err(|_| "Another task is still being sent.")?;
     drop(lock(&ASKING).take());
@@ -405,7 +418,8 @@ fn send(id: &str, text: &str, folder: &Path) -> Result<Value, String> {
     }
     let mut c = quiet(&claude().ok_or(NOT_FOUND)?);
     c.args(["-p", "--cloud", id, "--output-format", "json"]);
-    if let Some(d) = Some(folder.to_path_buf()).filter(|d| d.is_absolute() && d.is_dir()).or_else(dirs::home_dir) {
+    // With -p it doesn't ask whether to trust a folder, so only one it knows.
+    if let Some(d) = Some(folder.to_path_buf()).filter(|d| d.is_dir() && used(d)).or_else(dirs::home_dir) {
         c.current_dir(d);
     }
     c.stderr(Stdio::piped());
@@ -504,6 +518,16 @@ mod tests {
         let found: Vec<String> = projects_in(&dir).into_iter().map(|p| p.path).collect();
         assert_eq!(found, [shop.to_str().unwrap()]);
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn only_folders_the_person_picked() {
+        let folder = std::env::temp_dir().join(format!("aru-cloud-{:x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&folder).unwrap();
+        assert!(start_task("hi", &folder, "").unwrap_err().starts_with("Pick this folder"));
+        crate::picked::chosen([&folder]);
+        assert!(known(&folder) && !known(&folder.join("../elsewhere")));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
