@@ -894,6 +894,10 @@ await scenario("W10-cloud-tasks", "w=notch", async (page) => {
   await page.getByLabel("Message to Fix the login bug").fill("Add a test too");
   await page.keyboard.press("Enter");
   await page.getByText("Message sent").waitFor();
+  if (!(await page.getByText("Message sent").evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + 4, r.y + r.height / 2));
+  }))) return "Message sent is out of sight";
   await page.screenshot({ path: `${OUT}/cloud-tasks-sent.png` });
   await task.fill("Add opening hours");
   await page.getByLabel("Project", { exact: true }).selectOption({ label: "garden-site" });

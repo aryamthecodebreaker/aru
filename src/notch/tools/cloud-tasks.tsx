@@ -199,6 +199,9 @@ function CloudTasks({ flash }: ToolCtx) {
   );
 }
 
+/** What a message led to can come in below the board's edge. */
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
 /** Messages being written, by task. */
 const messages = createStore<Record<string, string>>({});
 
@@ -255,7 +258,7 @@ function SentTask({ task, now, onForget }: { task: Task; now: number; onForget: 
         )}
       </div>
       {note && (
-        <p className={note.err ? "err" : "faint"} role={note.err ? "alert" : "status"}>
+        <p ref={intoView} className={note.err ? "err" : "faint"} role={note.err ? "alert" : "status"}>
           {note.text}
         </p>
       )}
