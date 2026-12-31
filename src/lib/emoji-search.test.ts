@@ -26,6 +26,11 @@ describe("emoji search", () => {
     ["lol", "😂"], ["hbd", "🎂"], ["good luck", "🍀"], ["wfh", "🏠️"], ["goat", "🐐"], ["stonks", "📈"], ["idk", "🤷"], ["i'm dead", "💀"], ["tada", "🎉"], ["+1", "👍️"], ["rupee", "₹"], ["diwali", "🪔"], ["mind blown", "🤯"], ["table flip", "(╯°□°)╯︵ ┻━┻"], ["infinity", "∞"], ["squared", "²"],
   ])("knows what %s means", (q, want) => expect(find(q)).toContain(want));
   it.each([["brithday", "🎂"], ["hapy", "😊"], ["piza", "🍕"], ["elefant", "🐘"], ["congradulations", "🎉"], ["guitr", "🎸"], ["brithd", "🎂"]])("forgives %s", (q, want) => expect(find(q, 12)).toContain(want));
+  it("tells +1 and -1 apart", () => {
+    expect(find("+1", 1)[0]).toBe("👍️");
+    expect(searchEmoji(list, "-1")[0].label).toBe("thumbs down");
+    expect(searchEmoji(list, ":-1:")[0].label).toBe("thumbs down");
+  });
   it("takes words in any order and other forms, and skips filler", () => {
     expect(find("heart red", 3)).toContain("❤️");
     expect(find("the dancing woman", 3)).toContain("💃");
