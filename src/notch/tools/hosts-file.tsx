@@ -18,6 +18,22 @@ const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 const looksIp = (s: string) => IPV4.test(s) || (s.includes(":") && /^[0-9a-fA-F:.]+$/.test(s));
 const HOST = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
 
+/** A whole line of a hosts file ("127.0.0.1 my.test # note") put in one box. */
+function wholeLine(text: string): Partial<Entry> | null {
+  const [, address, names, , comment] = /^\s*(\S+)\s+([^\s#][^#]*)(#(.*))?$/.exec(text) ?? [];
+  if (!address || !looksIp(address)) return null;
+  return { address, names: names.trim().split(/\s+/), ...(comment?.trim() ? { comment: comment.trim() } : {}) };
+}
+
+/** What stops an entry from being saved, in words. */
+function wrong(e: Entry): string | null {
+  const address = e.address.trim();
+  if (!looksIp(address)) return `${e.names.length ? `“${e.names.join(" ")}”` : "An entry"} needs an IP address in its first box, like 127.0.0.1${address ? `. “${address}” isn't one` : ""}.`;
+  if (!e.names.length) return `Type a host name beside ${address}, like my-site.test.`;
+  const name = e.names.find((n) => !HOST.test(n));
+  return name ? `“${name}” isn't a host name. Use letters, numbers, dots and dashes, like my-site.test.` : null;
+}
+
 /** Rows drawn at a time. A block list can hold tens of thousands. */
 const PAGE = 200;
 
@@ -66,7 +82,8 @@ function HostsEditor({ flash }: ToolCtx) {
   const top = shown.slice(0, most);
   const end = shown.slice(most).filter(([, i]) => i >= lines.length - tail);
   const hidden = shown.length - top.length - end.length;
-  const bad = entries.find(([e]) => !looksIp(e.address.trim()) || !e.names.length || e.names.some((n) => !HOST.test(n)));
+  let bad: string | null = null;
+  for (const [e] of entries) if ((bad = wrong(e))) break;
 
   const edit = (i: number, patch: Partial<Entry>) => setLines((ls) => ls.map((l, j) => (j === i && l.kind === "entry" ? { ...l, ...patch } : l)));
   // A new entry goes to the end: show it, and put the cursor in its names.
@@ -112,12 +129,24 @@ function HostsEditor({ flash }: ToolCtx) {
   const row = ([e, i]: readonly [Entry, number]) => (
     <li key={i} className={`hosts-row ${e.enabled ? "" : "off"}`}>
       <Switch on={e.enabled} onChange={(v) => edit(i, { enabled: v })} label={e.enabled ? "On" : "Off"} />
-      <input className={`field hosts-ip ${looksIp(e.address.trim()) ? "" : "bad"}`} value={e.address} onChange={(ev) => edit(i, { address: ev.target.value.trim() })} aria-label="Address" spellCheck={false} />
+      <input
+        className={`field hosts-ip ${looksIp(e.address.trim()) ? "" : "bad"}`}
+        value={e.address}
+        onChange={(ev) => edit(i, wholeLine(ev.target.value) ?? { address: ev.target.value.trim() })}
+        onKeyDown={(ev) => {
+          // As in the file itself, a space ends the address.
+          if (ev.key !== " " || !looksIp(e.address.trim())) return;
+          ev.preventDefault();
+          ev.currentTarget.parentElement?.querySelector<HTMLInputElement>('input[aria-label="Host names"]')?.focus();
+        }}
+        aria-label="Address"
+        spellCheck={false}
+      />
       <input
         className="field grow"
         value={draft[i].kind === "entry" ? draft[i].names.join(" ") : ""}
         placeholder="host names, space between"
-        onChange={(ev) => edit(i, { names: ev.target.value.split(/\s/) })}
+        onChange={(ev) => edit(i, wholeLine(ev.target.value) ?? { names: ev.target.value.split(/\s/) })}
         aria-label="Host names"
         spellCheck={false}
       />
@@ -156,7 +185,7 @@ function HostsEditor({ flash }: ToolCtx) {
         </button>
       </form>
       {err && <Notice>{err}</Notice>}
-      {bad && <Notice>Check the entry for “{bad[0].names.join(" ") || bad[0].address}”: it needs an IP address (like 127.0.0.1) and host names.</Notice>}
+      {bad && <Notice>{bad}</Notice>}
       <ul className="list ft-scroll hosts-list" ref={rows}>
         {top.map(row)}
         {hidden > 0 && (

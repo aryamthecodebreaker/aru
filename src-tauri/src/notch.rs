@@ -343,6 +343,66 @@ fn covered_at(_w: &WebviewWindow, _x: f64, _y: f64) -> bool {
     false
 }
 
+/// Is the system's snipping tool, or another screenshot app, holding the whole
+/// screen for a picture? The notch then stays just as it is, below it. It used
+/// to lift itself over it, so nobody could draw a box round the notch.
+#[cfg(windows)]
+fn snipping() -> bool {
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsZoomed, WindowFromPoint, GA_ROOT,
+    };
+    unsafe {
+        let mut p = POINT::default();
+        if GetCursorPos(&mut p).is_err() {
+            return false;
+        }
+        let mut m = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mut m).as_bool() {
+            return false;
+        }
+        let s = m.rcMonitor;
+        let holds = |h: HWND| {
+            let mut r = RECT::default();
+            if h.is_invalid() || IsZoomed(h).as_bool() || GetWindowRect(h, &mut r).is_err() {
+                return false;
+            }
+            if !covers((r.left, r.top, r.right, r.bottom), (s.left, s.top, s.right - s.left, s.bottom - s.top)) {
+                return false;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            crate::system::screentime::process_exe(pid).is_some_and(|exe| takes_pictures(&exe))
+        };
+        // The app in front too: its small toolbar can be under the pointer.
+        holds(GetAncestor(WindowFromPoint(p), GA_ROOT)) || holds(GetForegroundWindow())
+    }
+}
+
+#[cfg(not(windows))]
+fn snipping() -> bool {
+    false
+}
+
+/// Screenshot apps that cover the screen while you choose a part of it.
+/// `exe` is a lower-case file name.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn takes_pictures(exe: &str) -> bool {
+    const APPS: [&str; 9] = [
+        "screenclippinghost.exe",
+        "snippingtool.exe",
+        "screensketch.exe",
+        "sharex.exe",
+        "lightshot.exe",
+        "greenshot.exe",
+        "flameshot.exe",
+        "picpick.exe",
+        "snipaste.exe",
+    ];
+    APPS.contains(&exe)
+}
+
 /// Lift the notch the moment another app reorders the always-on-top band
 /// while the pointer is on the notch, instead of waiting for the next tick
 /// of the hover loop (a press in between would land on the other app).
@@ -369,7 +429,7 @@ mod lift {
             return;
         }
         let top = GetAncestor(WindowFromPoint(p), GA_ROOT);
-        if top.0 as isize != notch {
+        if top.0 as isize != notch && !super::snipping() {
             let _ = SetWindowPos(HWND(notch as _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
@@ -1663,6 +1723,12 @@ pub fn start_hover_loop(app: AppHandle) {
                         }
                     }
                 }
+                // Someone is taking a screenshot, maybe of the notch: no
+                // folding, opening or lifting until they're done.
+                if snipping() {
+                    left_at = None;
+                    return;
+                }
                 // The command bar keeps the board open and clickable until
                 // it closes itself (Esc, a pick, or a click elsewhere).
                 if st.command.load(Ordering::SeqCst) {
@@ -1789,6 +1855,9 @@ const LIFTS: u32 = 5;
 /// system moved it, and tuck it away (or keep it on top, if asked to) while a
 /// full-screen app is in front on its screen.
 fn check_screen(app: &AppHandle, w: &WebviewWindow, inside: bool, fullscreen: &mut bool, strays: &mut u32, lifts: &mut u32) {
+    if snipping() {
+        return;
+    }
     let st = app.state::<NotchState>();
     let Some(scr) = home_screen(app, &screens::list(w)) else { return };
     let Some(was) = placed(app) else { return };
@@ -1906,6 +1975,12 @@ fn show_alert(app: &AppHandle, a: Alert) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_a_screenshot_app() {
+        assert!(takes_pictures("snippingtool.exe") && takes_pictures("screenclippinghost.exe"));
+        assert!(!takes_pictures("vlc.exe") && !takes_pictures("explorer.exe"));
+    }
 
     #[test]
     fn hidden_alerts_wait_in_the_main_window_without_album_art() {

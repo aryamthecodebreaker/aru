@@ -1,5 +1,6 @@
 """Does the pill tuck away behind a full-screen app, and stay in sight with
-"Stay on top of full screen" on? Looks at the real screen, on a real Windows
+"Stay on top of full screen" on? And does it stay below a screenshot app, so
+you can take a picture of it? Looks at the real screen, on a real Windows
 desktop (the CI runner). Run by .github/workflows/notch-drag-smoke.yml.
 
     python scripts/over_fullscreen_smoke.py <path to aru.exe> [screenshot folder]
@@ -7,6 +8,7 @@ desktop (the CI runner). Run by .github/workflows/notch-drag-smoke.yml.
 
 import ctypes
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -18,6 +20,12 @@ from PIL import ImageGrab
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.SetProcessDPIAware()
+user32.WindowFromPoint.argtypes = [wintypes.POINT]
+user32.WindowFromPoint.restype = wintypes.HWND
+user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetAncestor.restype = wintypes.HWND
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 
 ARU = sys.argv[1]
 OUT = sys.argv[2] if len(sys.argv) > 2 else "over-fullscreen"
@@ -138,8 +146,82 @@ def browser():
     return subprocess.Popen([EDGE, f"--user-data-dir={profile}", "--no-first-run", "--kiosk", f"file:///{page}", "--edge-kiosk-type=fullscreen"])
 
 
+def top_at(x, y):
+    """(the window under this point, the program it belongs to)"""
+    h = user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2)
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+    k32 = ctypes.WinDLL("kernel32")
+    k32.OpenProcess.restype = wintypes.HANDLE
+    p = k32.OpenProcess(0x1000, False, pid.value)
+    buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+    k32.QueryFullProcessImageNameW(wintypes.HANDLE(p), 0, buf, ctypes.byref(n))
+    k32.CloseHandle(wintypes.HANDLE(p))
+    r = wintypes.RECT()
+    user32.GetWindowRect(h, ctypes.byref(r))
+    return os.path.basename(buf.value).lower(), (r.left, r.top, r.right, r.bottom)
+
+
+def wiggle(x, y, seconds):
+    for i in range(int(seconds * 10)):
+        user32.SetCursorPos(x + i % 2 * 3, y)
+        time.sleep(0.1)
+
+
+def screenshot(name, start, exe, stop):
+    """With the board open and the pointer on it, a screenshot app takes the
+    screen. The notch must stay under it, and work again afterwards."""
+    l, t, r, _ = notch_rect()
+    cx = (l + r) // 2
+    wiggle(cx, t + 12, 3)
+    check(f"{name}: the board is open first", top_at(cx, t + 200)[0] == "aru.exe", str(top_at(cx, t + 200)))
+    start()
+    for _ in range(100):
+        wiggle(cx, t + 200, 0.2)
+        if top_at(200, 500)[0] == exe:
+            break
+    wiggle(cx, t + 200, 3)
+    seen = [top_at(cx, t + 200)]
+    ImageGrab.grab().save(os.path.join(OUT, f"{name}-board.png"))
+    # On to the pill, where hovering would lift the notch, and off again.
+    wiggle(cx, t + 12, 3)
+    seen.append(top_at(cx, t + 12))
+    wiggle(200, 500, 2)
+    seen += [top_at(cx, t + 12), top_at(cx, t + 200)]
+    check(f"{name}: the notch stays under it", all(s[0] == exe for s in seen), str(seen))
+    stop()
+    time.sleep(3)
+    wiggle(cx, t + 12, 3)
+    check(f"{name}: and opens again afterwards", top_at(cx, t + 200)[0] == "aru.exe", str(top_at(cx, t + 200)))
+    wiggle(200, 500, 2)
+
+
+def screenshots():
+    # The stand-in: the full-screen window, from a program with that name.
+    fake = os.path.join(sys.base_exec_prefix, "SnippingTool.exe")
+    shutil.copy(os.path.join(sys.base_exec_prefix, "python.exe"), fake)
+    app = []
+    screenshot(
+        "snip-stand-in",
+        lambda: app.append(subprocess.Popen([fake, os.path.join(HERE, "fullscreen_window.py"), "topmost"])),
+        "snippingtool.exe",
+        lambda: app[0].kill(),
+    )
+    os.remove(fake)
+    # The real one, where this Windows has it: says what its window is.
+    subprocess.Popen(["explorer.exe", "ms-screenclip:"])
+    time.sleep(8)
+    print("real snipping tool:", top_at(200, 500), flush=True)
+    ImageGrab.grab().save(os.path.join(OUT, "snip-real.png"))
+    user32.keybd_event(0x1B, 0, 0, 0)
+    user32.keybd_event(0x1B, 0, 2, 0)
+    time.sleep(2)
+
+
 user32.SetCursorPos(200, user32.GetSystemMetrics(1) - 200)
 start_aru()
+screenshots()
+user32.SetCursorPos(200, user32.GetSystemMetrics(1) - 200)
 over("off-window", window(), False)
 stop_aru()
 
