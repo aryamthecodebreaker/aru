@@ -298,6 +298,8 @@ const responses: Record<string, (a: any) => unknown> = {
   agents_answer_plan: (a) => { w.__aruAnswered = a; return demoAnswered(a.id, "working"); },
   agents_show: (a) => { w.__aruShown = a.id; return null; },
   codex_connect: () => { SETTINGS["agents.codex"] = "1"; void emit("settings:changed", ["agents.codex", "1"]); return null; },
+  terminal_cat: () => SETTINGS["demo.cat"] === "1",
+  terminal_cat_set: (a: any) => { SETTINGS["demo.cat"] = a.drawing ? "1" : "0"; return null; },
   agent_connect: (a: any) => { SETTINGS[`agents.${a.tool}_fresh`] = "1"; void emit("settings:changed", [`agents.${a.tool}_fresh`, "1"]); SETTINGS[`agents.${a.tool}`] = "1"; void emit("settings:changed", [`agents.${a.tool}`, "1"]); return null; },
   agent_disconnect: (a: any) => { SETTINGS[`agents.${a.tool}`] = "0"; void emit("settings:changed", [`agents.${a.tool}`, "0"]); return null; },
   codex_disconnect: () => { SETTINGS["agents.codex"] = "0"; void emit("settings:changed", ["agents.codex", "0"]); return null; },

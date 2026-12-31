@@ -86,16 +86,21 @@ export function dotLook(saved: string | undefined): DotLook {
 const POSES = ["stand", "step", "blink", "crouch", "nap"] as const;
 export type Body = Record<(typeof POSES)[number], string>;
 
-/** The letters that draw this pet in each pose. A drawing of your own has no
- *  eyes we know of, so it doesn't blink; it still walks, hops and naps. */
-export function bodyOf(look: Pick<DotLook, "pet" | "own">): Body {
+/** This pet's rows of lights in each pose. A drawing of your own has no eyes
+ *  we know of, so it doesn't blink; it still walks, hops and naps. */
+export function posesOf(look: Pick<DotLook, "pet" | "own">): Record<keyof Body, string[]> {
   const own = look.pet === "own";
   const d: Drawing = own ? { label: "", stand: look.own, feet: look.own[6], shut: {} } : PETS[look.pet as keyof typeof PETS];
   const shut = d.stand.map((row, i) => d.shut[i] ?? row);
   // Down on its feet: everything a row lower, and the row above the feet gone.
   const down = (rows: string[]) => [".".repeat(DOT_COLS), ...rows.slice(0, 5), rows[6]];
-  const rows: Record<keyof Body, string[]> = { stand: d.stand, step: [...d.stand.slice(0, 6), d.feet], blink: shut, crouch: d.hop ?? down(d.stand), nap: down(shut) };
-  const first = 0xe100 + (own ? 0 : Object.keys(PETS).indexOf(look.pet) + 1) * 8;
+  return { stand: d.stand, step: [...d.stand.slice(0, 6), d.feet], blink: shut, crouch: d.hop ?? down(d.stand), nap: down(shut) };
+}
+
+/** The letters that draw this pet in each pose. */
+export function bodyOf(look: Pick<DotLook, "pet" | "own">): Body {
+  const rows = posesOf(look);
+  const first = 0xe100 + (look.pet === "own" ? 0 : Object.keys(PETS).indexOf(look.pet) + 1) * 8;
   return Object.fromEntries(
     POSES.map((pose, i) => {
       const letter = String.fromCharCode(first + i);

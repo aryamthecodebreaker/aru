@@ -1016,8 +1016,24 @@ pub fn agent_disconnect(app: AppHandle, state: State<AppState>, tool: String) ->
     }
 }
 
+/// Whether Dot sits in Claude Code's terminal (terminal_cat.rs).
+#[tauri::command(async)]
+pub fn terminal_cat() -> bool {
+    crate::terminal_cat::on()
+}
+
+/// Put Dot there as drawn, or take it away.
+#[tauri::command(async)]
+pub fn terminal_cat_set(drawing: Option<crate::terminal_cat::Drawing>) -> R<()> {
+    match drawing {
+        Some(d) => crate::terminal_cat::draw(&d),
+        None => crate::terminal_cat::off(),
+    }
+}
+
 /// At start: bring those files up to this version of Aru, and to where it is.
 pub fn refresh_agent_links(app: &AppHandle) {
+    crate::terminal_cat::refresh();
     if cfg!(debug_assertions) {
         return;
     }
