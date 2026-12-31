@@ -92,11 +92,9 @@ Aru has no account, no server and no telemetry. Remote images in email stay bloc
 
 **The plan can change.** This is a plan, not a promise. Features can move to another version, change or be dropped, and there are no dates.
 
-### 0.3.50 · Out now
+### 0.3.51 · Out now
 
-- **Dot in your terminal.** Your cat sits above the prompt in Claude Code, if you turn it on.
-- **Dot reacts to your agents** when one needs you, finishes or rests.
-- **Screenshots of Aru** work with the Snipping Tool on Windows.
+- **Cloud tasks.** Give Claude Code a task from the notch, pick the model, and it keeps going with your computer off.
 
 ### Later · No version yet
 
