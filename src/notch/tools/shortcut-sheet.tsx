@@ -6,8 +6,8 @@ import { IS_LINUX, IS_MAC, LINUX_CAN, OS } from "../../lib/platform";
 import { Switch } from "../../ui/controls";
 import { prettyHotkey } from "../command";
 import { openTool, type ToolCtx, type ToolDef } from "./types";
-import { comboName, type Rule } from "./wk/keys";
-import { appSheet, filterGroups, keycaps, linuxGroups, MAC, WINDOWS, type Group } from "./wk/sheet";
+import { type Rule } from "./wk/keys";
+import { appSheet, aruGroup, filterGroups, keycaps, linuxGroups, MAC, WINDOWS } from "./wk/sheet";
 
 // "Hold Win" (Windows): the notch opens on this sheet; letting go closes it.
 if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
@@ -46,20 +46,13 @@ function ShortcutSheet({ fail }: ToolCtx) {
       .catch(() => {});
   }, []);
 
-  const mod = IS_MAC ? "⌃ + ⌥ + ⌘" : IS_LINUX ? "Ctrl + Alt + Super" : "Ctrl + Alt + Win";
-  // On Linux both are off until you turn them on.
-  const zoneKeys = IS_LINUX ? LINUX_CAN.place && s["tool.window-layouts.keys"] === "1" : s["tool.window-layouts.keys"] !== "0";
-  const hopKeys = IS_LINUX ? LINUX_CAN.windows && s["tool.window-hopper.keys"] === "1" : !IS_MAC;
-  const aru: Group = {
-    title: "Aru",
-    items: [
-      ...(bar.data?.active ? [[prettyHotkey(bar.data.active).split("+").join(" + "), "Command bar"] as [string, string]] : []),
-      ...(zoneKeys ? ([[`${mod} + 1…9`, "Snap to zone"], [`${mod} + ← / →`, "Next zone"]] as [string, string][]) : []),
-      ...(hopKeys ? [["Alt + `", "Next window of this app"] as [string, string]] : []),
-      ...(OS === "windows" ? [["Shift + drag a window", "Drop it in a zone"] as [string, string]] : []),
-      ...rules.filter((r) => r.on).map((r) => [comboName(r.from, IS_MAC), `→ ${r.to.key === "Disabled" ? "off" : comboName(r.to, IS_MAC)}${r.app ? ` in ${r.app}` : ""}`] as [string, string]),
-    ],
-  };
+  const aru = aruGroup({
+    os: OS,
+    s,
+    rules,
+    linuxCan: LINUX_CAN,
+    commandBar: bar.data?.active ? prettyHotkey(bar.data.active).split("+").join(" + ") : null,
+  });
   const here = appSheet(app, OS);
   const groups = filterGroups([...(here ? [{ title: `You're in: ${here.name}`, items: here.items }] : []), ...(IS_MAC ? MAC : IS_LINUX ? linuxGroups(desktop) : WINDOWS), ...(aru.items.length ? [aru] : [])], q);
 
