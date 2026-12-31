@@ -137,7 +137,7 @@ try {
 
   if (exe) {
     // The same in Windows Terminal, for a person to look at.
-    fs.writeFileSync(path.join(lab, "run.cmd"), `@echo off\r\n${Object.entries(extra).map(([k, v]) => `set ${k}=${v}`).join("\r\n")}\r\nset CI=\r\nset GITHUB_ACTIONS=\r\nclaude --allowedTools Bash "Tidy up the build"\r\n`);
+    fs.writeFileSync(path.join(lab, "run.cmd"), `@echo off\r\n${Object.entries(extra).map(([k, v]) => `set ${k}=${v}`).join("\r\n")}\r\nset CI=\r\nset GITHUB_ACTIONS=\r\nclaude "Tidy up the build" --allowedTools Bash\r\n`);
     spawn("wt.exe", ["-w", "cat", "--size", "100,30", "new-tab", "-d", proj, "cmd", "/k", path.join(lab, "run.cmd")], { stdio: "ignore", shell: true });
     for (let i = 1; i <= 8; i++) {
       await sleep(2000);
