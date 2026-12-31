@@ -266,7 +266,7 @@ function SentTask({ task, now, onForget }: { task: Task; now: number; onForget: 
 export const tool: ToolDef = {
   id: "cloud-tasks",
   name: "Cloud tasks",
-  blurb: "Give Claude Code a task that runs in the cloud.",
+  blurb: "Give Claude Code a cloud task.",
   icon: Cloud,
   group: "Developer",
   platforms: ["windows", "mac", "linux"],

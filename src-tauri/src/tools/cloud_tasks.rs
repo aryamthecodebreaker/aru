@@ -141,11 +141,14 @@ struct Project {
 
 /// Folders Claude Code was used in that are git projects, latest first.
 fn projects() -> Vec<Project> {
-    let Some(dir) = crate::usage::claude_dir() else { return vec![] };
+    crate::usage::claude_dir().map(|d| projects_in(&d)).unwrap_or_default()
+}
+
+fn projects_in(dir: &Path) -> Vec<Project> {
     // The list sits beside ~/.claude, or inside a folder the user moved it to.
-    let file = [dir.join(".claude.json"), dir.with_file_name(".claude.json")].into_iter().find(|f| f.is_file());
-    let Some(list) = file.and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return vec![] };
-    let Some(all) = list.get("projects").and_then(Value::as_object) else { return vec![] };
+    // Both files can exist, one of them without a list.
+    let list = |f: PathBuf| serde_json::from_slice::<Value>(&std::fs::read(f).ok()?).ok()?.get("projects")?.as_object().cloned();
+    let Some(all) = [dir.join(".claude.json"), dir.with_file_name(".claude.json")].into_iter().filter_map(list).find(|l| !l.is_empty()) else { return vec![] };
     let mut found: Vec<(SystemTime, Project)> = all
         .keys()
         .filter(|p| Path::new(p).join(".git").exists())
@@ -259,7 +262,8 @@ fn open(exe: &Path, args: &[String], folder: &Path) -> Result<Run, String> {
             // until it's told. The question can arrive in two halves.
             last.extend_from_slice(&buf[..n]);
             if last.windows(4).any(|b| b == b"\x1b[6n") {
-                let _ = write!(lock(&w), "\x1b[{};{}R", row + 1, col + 1);
+                // In one write: Windows doesn't take the answer in parts.
+                let _ = lock(&w).write_all(format!("\x1b[{};{}R", row + 1, col + 1).as_bytes());
                 last.clear();
             }
             last.drain(..last.len().saturating_sub(3));
@@ -487,6 +491,19 @@ mod tests {
         assert_eq!(account_of(r#"{"loggedIn": false, "authMethod": "none"}"#)["signed_in"], false);
         assert_eq!(account_of(r#"{"loggedIn": true, "authMethod": "api_key"}"#)["signed_in"], false, "a key can't start one");
         assert_eq!(account_of("error: unknown command"), Value::Null);
+    }
+
+    #[test]
+    fn projects_come_from_the_file_that_lists_them() {
+        let home = crate::tools::temp_path("cloud-projects", "d");
+        let (dir, shop) = (home.join(".claude"), home.join("shop"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(shop.join(".git")).unwrap();
+        std::fs::write(dir.join(".claude.json"), "{\"userID\":\"x\"}").unwrap();
+        std::fs::write(home.join(".claude.json"), json!({ "projects": { shop.to_str().unwrap(): {}, home.to_str().unwrap(): {} } }).to_string()).unwrap();
+        let found: Vec<String> = projects_in(&dir).into_iter().map(|p| p.path).collect();
+        assert_eq!(found, [shop.to_str().unwrap()]);
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
