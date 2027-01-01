@@ -14,6 +14,22 @@ permissions:
   contents: read
 
 jobs:
+  files:
+    # What the Store hands out now: every file, to compare with the release's.
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - shell: pwsh
+        run: |
+          ./scripts/verify/store.ps1 -InstallOnly
+          $pkg = Get-AppxPackage aryamthecodebreaker.Aru
+          "$($pkg.PackageFullName)  $($pkg.Publisher)"
+          Get-ChildItem $pkg.InstallLocation -Recurse -File | ForEach-Object { "$((Get-FileHash $_.FullName).Hash)  $($_.Length)  $($_.FullName.Substring($pkg.InstallLocation.Length))" }
   switch:
     runs-on: windows-11-arm # see store-live.yml
     timeout-minutes: 25
