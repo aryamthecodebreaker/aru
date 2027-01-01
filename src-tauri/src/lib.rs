@@ -360,6 +360,11 @@ fn init_state(app: &tauri::App) -> Result<AppState, String> {
     #[cfg(unix)]
     private_data_folder(&data_dir);
     let conn = db_copy::open(&data_dir).map_err(|e| e.to_string())?;
+    match money::forget_removed(&conn) {
+        Ok(true) => db_copy::refresh(&data_dir),
+        Ok(false) => {}
+        Err(e) => life::log(&format!("money of removed accounts: {e}")),
+    }
     if db::get_setting(&conn, "weather.place").is_none() {
         if let Some(p) = system::weather::place_from_numa() {
             let _ = db::set_setting(&conn, "weather.place", &serde_json::to_string(&p).unwrap_or_default());

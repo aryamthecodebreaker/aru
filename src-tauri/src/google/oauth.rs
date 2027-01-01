@@ -468,6 +468,10 @@ pub fn remove_account(state: &AppState, email: &str) -> Result<(), String> {
     if crate::db::get_setting(&db, "money.account").as_deref() == Some(email) {
         let _ = crate::db::set_setting(&db, "money.account", "");
     }
+    crate::money::forget_removed(&db).map_err(|e| e.to_string())?;
+    drop(db);
+    // The daily copy may hold the account too.
+    crate::db_copy::refresh(&state.data_dir);
     Ok(())
 }
 

@@ -407,6 +407,7 @@ pub fn account_remove(app: AppHandle, state: State<AppState>, email: String) -> 
         c.mail.forget(&email);
     }
     let _ = app.emit("accounts:changed", &email);
+    let _ = app.emit("money:changed", ());
     Ok(())
 }
 
