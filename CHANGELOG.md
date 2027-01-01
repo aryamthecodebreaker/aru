@@ -7,6 +7,7 @@ Notable changes are summarized here. See the linked release notes for details.
 - **New notes can't vanish.** A name Aru wouldn't show afterwards, like `.plan` or `Ideas/`, is refused with the reason. Thanks to @A2-37.
 - **Emoji search:** `-1` finds thumbs down, not thumbs up. Thanks to @jay23606.
 - **Agents:** after a `!` command in Claude Code, the notch keeps showing what you asked, not the command's output. Thanks to @jay23606.
+- **Quick Look and File previews** say so when a long text file is cut at 6,000 lines. Thanks to @jay23606.
 
 ## [0.3.51](docs/releases/v0.3.51.md)
 
