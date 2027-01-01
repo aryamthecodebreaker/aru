@@ -11,7 +11,7 @@ import { hasRemoteContent, mailCsp } from "../lib/mailbody";
 import { sameFields } from "../lib/same";
 import { Notice, Seg, Spinner } from "../ui/controls";
 import { SyncNotice } from "./SyncNotice";
-import { friendlySyncError } from "../lib/syncerror";
+import { friendlySyncError, needsSignIn } from "../lib/syncerror";
 import { unreadTotal } from "../lib/unread";
 import { AddAccount } from "./AddAccount";
 
@@ -198,6 +198,13 @@ function MailPane({ accounts, colors, showAccount, folder, onFolder, message, on
   }, [key]);
   const known = useRef<number | null>(null);
   useEvent<Unread[]>("mail:unread", (all) => {
+    // Signed out by the mail service: its mail leaves the screen too.
+    const out = all.filter((u) => needsSignIn(u.error)).map((u) => u.account);
+    if (msgs.some((m) => out.includes(m.account))) {
+      setPage((c) => ({ ...c, msgs: c.msgs.filter((m) => !out.includes(m.account)) }));
+      setErrors((c) => ({ ...c, ...Object.fromEntries(all.filter((u) => accounts.includes(u.account) && out.includes(u.account)).map((u) => [u.account, u.error!])) }));
+    }
+    setOpen((m) => (m && out.includes(m.account) ? null : m));
     const n = all.filter((u) => accounts.includes(u.account)).reduce((sum, u) => sum + u.inbox, 0);
     if (known.current != null && n > known.current && !older.current) void load();
     known.current = n;
@@ -510,11 +517,13 @@ const bodyKey = (m: MessageSummary) => `mail:${m.account}:${m.id}`;
 const byDate = (list: MessageSummary[]) => list.sort((a, b) => b.date - a.date);
 
 /** An account that couldn't be reached answers with an error and no mail: keep
- *  what this list last showed of it, and its place for "Load older mail". */
+ *  what this list last showed of it, and its place for "Load older mail". Not
+ *  for an account that was signed out: its mail goes with the sign-in. */
 function keepFailed(last: Page, next: Page, errors: Record<string, string>): Page {
-  const kept = last.key === next.key ? last.msgs.filter((m) => m.account in errors) : [];
+  const unreached = (account: string) => account in errors && !needsSignIn(errors[account]);
+  const kept = last.key === next.key ? last.msgs.filter((m) => unreached(m.account)) : [];
   if (!kept.length) return next;
-  const places = Object.entries(last.pages).filter(([account]) => account in errors);
+  const places = Object.entries(last.pages).filter(([account]) => unreached(account));
   return { ...next, msgs: byDate([...next.msgs, ...kept]), pages: { ...next.pages, ...Object.fromEntries(places) } };
 }
 

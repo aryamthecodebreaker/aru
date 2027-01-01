@@ -409,6 +409,26 @@ pub fn synced_key(account: &str) -> String {
     format!("money.synced2.{account}")
 }
 
+/// Erase what Money read from accounts that are no longer in Aru, and wipe it
+/// from the file. Runs when one is removed, and at each start for those an
+/// older version left. Says whether there was any.
+pub fn forget_removed(conn: &Connection) -> rusqlite::Result<bool> {
+    let tx = conn.unchecked_transaction()?;
+    let gone = tx.execute("DELETE FROM transactions WHERE account NOT IN (SELECT email FROM accounts)", [])?
+        + tx.execute("DELETE FROM settings WHERE key LIKE 'money.synced%' AND key NOT IN (SELECT 'money.synced2.' || email FROM accounts)", [])?;
+    if gone == 0 {
+        return Ok(false);
+    }
+    // These marks don't say whose they are. Without them the next sync reads
+    // the last days again, and an account added again is read from the start.
+    tx.execute("DELETE FROM money_seen", [])?;
+    link_duplicates(&tx)?;
+    tx.commit()?;
+    // The old pages are still in the file beside the database until now.
+    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+    Ok(true)
+}
+
 /// Fetch new money emails for `account` and store what parses. First run
 /// looks back a year; later runs only look at mail since the last complete
 /// sync. Works for Google sign-in and app-password (IMAP) accounts alike.
@@ -430,6 +450,8 @@ pub async fn sync(state: &AppState, account: &str) -> Result<SyncResult, String>
     };
 
     let stored = store(&state.db, account, &got, started)?;
+    // It may have been removed while its mail was being read.
+    forget_removed(&*state.db.lock().map_err(|_| "database busy")?).map_err(|e| e.to_string())?;
     Ok(SyncResult {
         account: account.to_string(),
         scanned: got.scanned,
@@ -658,6 +680,43 @@ mod tests {
         insert(&c, "a", "r2", day + 60, "", &txn(50_000, Direction::Out, "Shop", Kind::Receipt, None)).unwrap();
         assert_eq!(link_duplicates(&c).unwrap(), 1);
         assert_eq!(summary(&c, 0, i64::MAX).unwrap().totals[0].spent_minor, 100_000);
+    }
+
+    #[test]
+    fn a_removed_account_leaves_no_money_in_the_file() {
+        let dir = std::env::temp_dir().join(format!("aru-money-gone-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = crate::db::open(&dir.join("t.db")).unwrap();
+        for who in ["sam@example.com", "kim@example.com"] {
+            c.execute("INSERT INTO accounts(email, added_at, color) VALUES (?1, 1, '')", [who]).unwrap();
+            crate::db::set_setting(&c, &synced_key(who), "1").unwrap();
+        }
+        let day = 1_795_452_648;
+        // Sam's receipt hides Kim's line for the same payment.
+        insert(&c, "sam@example.com", "r", day, "SamSubject", &txn(50_000, Direction::Out, "SamShop", Kind::Receipt, None)).unwrap();
+        insert(&c, "kim@example.com", "w", day, "KimSubject", &txn(50_000, Direction::Out, "KimShop", Kind::Wallet, None)).unwrap();
+        c.execute("UPDATE transactions SET overridden = 1 WHERE msg_id = 'r'", []).unwrap();
+        c.execute("INSERT INTO money_seen VALUES ('r'), ('w')", []).unwrap();
+        link_duplicates(&c).unwrap();
+        assert!(!forget_removed(&c).unwrap(), "both are still here");
+        assert_eq!(recent(&c, 9).unwrap().len(), 1);
+
+        c.execute("DELETE FROM accounts WHERE email = 'sam@example.com'", []).unwrap();
+        assert!(forget_removed(&c).unwrap());
+        let left = recent(&c, 9).unwrap();
+        assert_eq!(left.iter().map(|t| t.counterparty.as_str()).collect::<Vec<_>>(), ["KimShop"]);
+        assert_eq!(crate::db::get_setting(&c, &synced_key("sam@example.com")), None);
+        assert!(crate::db::get_setting(&c, &synced_key("kim@example.com")).is_some());
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM money_seen", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        // Aru is still open: nothing waits for it to close.
+        for f in ["t.db", "t.db-wal"] {
+            let text = String::from_utf8_lossy(&std::fs::read(dir.join(f)).unwrap()).into_owned();
+            for word in ["SamSubject", "SamShop", "sam@example.com"] {
+                assert!(!text.contains(word), "{word} is still in {f}");
+            }
+        }
+        drop(c);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1684,6 +1684,16 @@ await scenario("G01-google-first-time", "fresh", async (page) => {
   await page.getByText("Waiting for the download").waitFor({ timeout: 3000 });
   await page.evaluate(() => { window.__aruKeyDownloaded = true; window.__aruApisOff = true; });
   await page.clock.runFor(2000);
+  // Whose key it is, is asked; "no" goes on waiting.
+  if (await page.getByText("One last press").count()) return "used a key from Downloads without asking";
+  await page.getByText("client_secret_1-a").waitFor({ timeout: 3000 });
+  await page.getByRole("button", { name: "No, wait for mine" }).click();
+  await page.clock.runFor(3000);
+  if (await page.getByRole("button", { name: "Yes, use it" }).count()) return "asked again about a key they said no to";
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in with Google", exact: true }).click();
+  await page.clock.runFor(2000);
+  await page.getByRole("button", { name: "Yes, use it" }).click();
   await page.getByText("One last press").waitFor({ timeout: 3000 });
   await page.evaluate(() => { window.__aruApisOff = false; });
   await page.getByRole("button", { name: "Done", exact: true }).click();

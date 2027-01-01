@@ -6,20 +6,22 @@
 
 A new user presses the button on the notch, "downloads" the key Google makes,
 and signs in; then a second account; then Aru starts again; then Google signs
-one account out and it signs in again from the notch's Calendar. The browser and
+one account out and it signs in again from the notch's Calendar; then another is
+signed out with its Inbox open. The browser and
 Google's servers are made up here, so this says nothing about Google's own
 pages. It needs a debug build, so the smoke test (which uses the release build)
 can't run it: a release only ever talks to Google.
 """
 import json
 import os
+import sqlite3
 import sys
 import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).parent))
 import app  # noqa: E402
@@ -43,6 +45,8 @@ class Google(BaseHTTPRequestHandler):
     def do_POST(self):
         form = {k: v[0] for k, v in parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode()).items()}
         tokens.append(form)
+        if "revoke" in self.path:
+            return self.say(200, {})
         me = who if form["grant_type"] == "authorization_code" else form["refresh_token"].removeprefix("renew ")
         if form["grant_type"] == "refresh_token" and me in signed_out:
             return self.say(400, {"error": "invalid_grant"})
@@ -63,9 +67,20 @@ class Google(BaseHTTPRequestHandler):
             return self.say(200, {"email": me})
         if not apis_on:
             return self.say(403, {"error": {"message": "has not been used in project", "details": [{"reason": "SERVICE_DISABLED"}]}})
+        if me in signed_out:
+            return self.say(401, {"error": {"message": "Invalid Credentials"}})
+        if "/messages?" in self.path and me.startswith("alex"):
+            return self.say(200, {"messages": [{"id": "m1"}]})
+        if "/messages/m1" in self.path:
+            head = [{"name": "From", "value": "Kim <kim@example.com>"}, {"name": "Subject", "value": "Hello alex"}]
+            return self.say(200, {"id": "m1", "threadId": "m1", "labelIds": ["INBOX"], "snippet": "Hi", "internalDate": str(int(time.time() * 1000)), "payload": {"headers": head}})
         if "/calendarList" in self.path:
-            return self.say(200, {"items": [{"id": me, "summary": me, "primary": True}]})
+            mine = {"id": me, "summary": me, "primary": True, "selected": True, "accessRole": "owner"}
+            # Someone else let sam see theirs: Google lists it with sam's own.
+            theirs = {"id": "kim@example.com", "summary": "Kim's calendar", "selected": True, "accessRole": "reader"}
+            return self.say(200, {"items": [mine, theirs] if me.startswith("sam") else [mine]})
         if "/calendar/v3/" in self.path:
+            me = unquote(self.path.split("/calendars/")[1].split("/")[0])
             at = [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + s)) for s in (7200, 10800)]
             return self.say(200, {"items": [{"id": f"1-{me}", "summary": f"Lunch of {me.split('@')[0]}", "start": {"dateTime": at[0]}, "end": {"dateTime": at[1]}}]})
         self.say(200, {"emailAddress": me, "items": [], "messages": [], "messagesUnread": 0})
@@ -107,6 +122,34 @@ def allow(url, key, email):
         app.fail("the browser wasn't told that Aru is connected")
 
 
+def use_key(key):
+    """It may be anyone's file, so Aru asks."""
+    pages = len(opened())
+    on_screen("main", f"client_secret_{key}", 20)
+    time.sleep(2)
+    if len(opened()) != pages:
+        app.fail("a key from Downloads was used without asking")
+    app.click("Yes, use it", "main")
+
+
+def nothing_of(email):
+    if email in saved_accounts() or app.find("main", lambda t: email in t[1] and "Google" not in t[1]):
+        app.fail(f"{email} was added before the person said it's theirs")
+
+
+def saved_accounts():
+    with sqlite3.connect(f"file:{app.DATA / 'aru.db'}?mode=ro", uri=True) as db:
+        return [r[0] for r in db.execute("SELECT email FROM accounts")]
+
+
+def is_mine(email, yes=True):
+    """Aru's question before an account it doesn't know is saved."""
+    on_screen("question", email)
+    nothing_of(email)
+    app.shot("google-question")
+    app.click("Yes, it's mine" if yes else "No", "question")
+
+
 def on_screen(which, words, secs=15):
     app.until(secs, f'"{words}" in the {which} window', lambda: app.find(which, lambda t: words in t[1]))
 
@@ -139,7 +182,16 @@ def main():
         on_screen("main", "Waiting for the download")
         app.shot("google-waiting")
         download(A)
-        allow(page("the sign-in", SIGN_IN, 1), A, "sam@example.com")
+        use_key(A)
+        # The browser was signed in to someone else's account: say no.
+        allow(page("the sign-in", SIGN_IN, 1), A, "kim@example.com")
+        is_mine("kim@example.com", yes=False)
+        app.until(10, "Google told to forget it", lambda: any(t.get("token") == "renew kim@example.com" for t in tokens))
+        time.sleep(1)
+        nothing_of("kim@example.com")
+        app.click("Sign in with Google", "main")
+        allow(page("the sign-in", SIGN_IN, 2), A, "sam@example.com")
+        is_mine("sam@example.com")
         on_screen("main", "Google still has Gmail and Calendar switched off")
         app.close()
         app.shot("google-last-press")
@@ -147,7 +199,7 @@ def main():
         on_screen("notch", "Turn on Gmail")
         app.close()
         app.click("Turn them on", "main")
-        if "&project=111&" not in page("Gmail and Calendar's switch", "https://console.cloud.google.com/flows/enableapi", 2):
+        if "&project=111&" not in page("Gmail and Calendar's switch", "https://console.cloud.google.com/flows/enableapi", 3):
             app.fail("the page to turn on Gmail is for another project")
         apis_on = True
         app.click("Done", "main")
@@ -159,20 +211,21 @@ def main():
         app.click("Open my inbox", "main")
         app.main_window("Settings", quiet=True)
         app.click("Sign in with Google", "main")
-        page("Google's setup", SETUP, 3)
+        page("Google's setup", SETUP, 4)
         # Google's page closed: Cancel brings the button back, and it works.
         app.click("Cancel", "main")
         on_screen("main", "Sign in with Google")
         app.click("Sign in with Google", "main")
-        page("Google's setup", SETUP, 4)
+        page("Google's setup", SETUP, 5)
         time.sleep(4)
-        if len(opened()) != 5:
+        if len(opened()) != 6:
             app.fail("the first account's key was taken for the second one")
         download(B)
+        use_key(B)
         # The sign-in page closed too: open it again, or cancel and start over.
-        page("the sign-in", SIGN_IN, 5)
+        page("the sign-in", SIGN_IN, 6)
         app.click("Open the page again", "main")
-        closed = page("the sign-in again", SIGN_IN, 6)
+        closed = page("the sign-in again", SIGN_IN, 7)
         app.click("Cancel", "main")
         time.sleep(1)
         try:
@@ -184,14 +237,15 @@ def main():
         # Cancel also counts after pressing Allow, while Google is still answering.
         app.click("Sign in with Google", "main")
         slow = 5
-        allow(page("the sign-in after Cancel", SIGN_IN, 7), B, "late@example.com")
+        allow(page("the sign-in after Cancel", SIGN_IN, 8), B, "late@example.com")
         app.click("Cancel", "main")
         time.sleep(slow + 2)
         slow = 0
         if app.find("main", lambda t: "late@example.com" in t[1]):
             app.fail("the account was added after Cancel")
         app.click("Sign in with Google", "main")
-        allow(page("the sign-in after a late Cancel", SIGN_IN, 8), B, "alex@example.com")
+        allow(page("the sign-in after a late Cancel", SIGN_IN, 9), B, "alex@example.com")
+        is_mine("alex@example.com")
         on_screen("main", "alex@example.com")
         app.until(10, "the form closing", lambda: not app.find("main", lambda t: "Waiting for the download" in t[1]))
         time.sleep(1)
@@ -225,10 +279,42 @@ def main():
         pages = len(opened())
         app.click("Sign in again", "notch")
         allow(page("the sign-in again", SIGN_IN, pages), A, "sam@example.com")
+        if app.find("question", lambda t: "sam@example.com" in t[1]):
+            app.fail("asked again about an account Aru knows")
         on_screen("notch", "Lunch of sam", 15)
         app.until(5, "the sign-out note to go", lambda: not app.find("notch", lambda t: "Google signed you out" in t[1]))
         app.shot("google-events-back")
+        # A calendar that belongs to someone else waits to be asked for.
+        if app.find("notch", lambda t: "Lunch of kim" in t[1]):
+            app.fail("someone else's calendar showed up by itself")
+        app.close()
+        app.main_window("Calendar", quiet=True)
+        if app.find("main", lambda t: "Lunch of kim" in t[1]):
+            app.fail("someone else's calendar showed up by itself in the main window")
+        app.click("Shared", "main")
+        on_screen("main", "Lunch of kim")
+        app.shot("google-shared-main")
+        app.panel("Calendar", quiet=True)
+        on_screen("notch", "Kim's calendar", 15)
+        app.shot("google-shared-on")
+        app.close()
+        app.click("Shared", "main")
+        app.panel("Calendar", quiet=True)
+        app.until(10, "someone else's events to go", lambda: not app.find("notch", lambda t: "Lunch of kim" in t[1]))
+        print("PASS  someone else's calendar shows only when asked for")
         print("PASS  signing in again brings the calendar back at once")
+
+        # Taken away on Google's own page while the Inbox is open: the mail
+        # already on screen goes at the next mail check.
+        app.close()
+        app.main_window("Inbox", quiet=True)
+        on_screen("main", "Hello alex", 15)
+        app.shot("google-inbox")
+        signed_out.add("alex@example.com")
+        app.until(150, "the signed-out account's mail to go", lambda: not app.find("main", lambda t: "Hello alex" in t[1]))
+        on_screen("main", "Google signed Aru out")
+        app.shot("google-inbox-signed-out")
+        print("PASS  an open Inbox lets go of an account that was signed out")
         app.check()
     finally:
         app.stop()

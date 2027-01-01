@@ -2,7 +2,7 @@
 //! damaged (a power cut can do that). Without it Aru could never start again.
 
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use rusqlite::{Connection, ErrorCode};
@@ -59,6 +59,8 @@ fn forget_damaged(dir: &Path) {
 /// and reading their mail again doesn't add them twice. Money's "read up to here" marks go with its entries, or only
 /// the last days would come back.
 fn save(dir: &Path) -> rusqlite::Result<()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock();
     let new = dir.join("aru-copy.new");
     let _ = std::fs::remove_file(&new);
     Connection::open(dir.join(LIVE))?.execute("VACUUM INTO ?1", [new.to_string_lossy()])?;
@@ -69,6 +71,18 @@ fn save(dir: &Path) -> rusqlite::Result<()> {
         crate::life::log(&format!("daily copy: {e}"));
     }
     Ok(())
+}
+
+/// Make the daily copy again now, so it doesn't keep what was just removed.
+/// A copy that can't be made again goes.
+pub fn refresh(dir: &Path) {
+    if !dir.join(COPY).exists() {
+        return;
+    }
+    if let Err(e) = save(dir) {
+        crate::life::log(&format!("daily copy: {e}"));
+        let _ = std::fs::remove_file(dir.join(COPY));
+    }
 }
 
 /// Say so if this start went back to the copy, then keep the copy fresh.
@@ -119,8 +133,11 @@ mod tests {
         }
         save(&dir).unwrap();
         save(&dir).unwrap(); // takes the place of the last one
+        set_setting(&conn, "removed", "since-the-copy").unwrap();
+        refresh(&dir);
         drop(conn);
         let copy = std::fs::read(dir.join(COPY)).unwrap();
+        assert!(copy.windows(14).any(|w| w == b"since-the-copy"));
         assert!(!copy.windows(12).any(|w| w == b"private-word"));
 
         // What a power cut leaves on Windows: the right size, all zeros.

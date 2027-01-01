@@ -56,6 +56,8 @@ export type CalEvent = {
   all_day: boolean;
   link: string;
   meet: string;
+  /** From a calendar someone else shares with the account. */
+  shared?: boolean;
 };
 /** One of the user's own events (kept on this computer). Times in secs. */
 export type MyEvent = {
@@ -75,7 +77,8 @@ export const MY_EVENTS = "local";
 /** Which calendars made it into the notch's last refresh. */
 export type CalProblem = { account: string; reason: "sign_in" | "error"; detail: string; last_known: boolean };
 export type CalStatus = { checked: number; hidden: number; attention: CalProblem[]; refreshed_at: number };
-export type EventsPage = { events: CalEvent[]; errors: Record<string, string> };
+/** `shared`: names of the calendars other people share with these accounts. */
+export type EventsPage = { events: CalEvent[]; errors: Record<string, string>; shared?: string[] };
 
 export type Txn = {
   id: number;
@@ -370,7 +373,9 @@ export const api = {
   /** Can this account (none: a new one) go straight to Google's sign-in page? */
   googleClientReady: (email?: string) => call<boolean>("google_client_ready", { email: email ?? null }),
   googleClientSave: (idOrJson: string, secret: string, shared: boolean) => call<void>("google_client_save", { idOrJson, secret, shared }),
-  googleClientFind: (shared: boolean) => call<boolean>("google_client_find", { shared }),
+  /** A key in Downloads or on the clipboard that Aru doesn't have; it may be someone else's. `not`: ids to leave out. */
+  googleClientFind: (not: string[]) => call<{ id: string; file: string | null } | null>("google_client_find", { not }),
+  googleClientUse: (id: string, not: string[], shared: boolean) => call<void>("google_client_use", { id, not, shared }),
   /** Google's page to turn on Gmail and Calendar, if they're off for this account. */
   googleApisOff: (email: string) => call<string | null>("google_apis_off", { email }),
   accounts: () => call<Account[]>("accounts_list"),

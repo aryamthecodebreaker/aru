@@ -843,6 +843,7 @@ function RemoveButton({ email, onRemoved }: { email: string; onRemoved: () => vo
     );
   return (
     <span className="row">
+      <span className="muted">Its entries in Money go too.</span>
       <Act className="btn danger sm" run={() => api.accountRemove(email).then(onRemoved)}>
         Remove
       </Act>

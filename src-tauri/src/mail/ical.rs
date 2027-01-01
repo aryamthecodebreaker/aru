@@ -455,6 +455,17 @@ pub fn normalize_url(input: &str) -> Result<String, String> {
     Ok(u.to_string())
 }
 
+/// Whose calendar a Google link opens: its address is part of the link.
+pub fn owner(link: &str) -> Option<String> {
+    let u = url::Url::parse(&normalize_url(link).ok()?).ok()?;
+    if u.host_str() != Some("calendar.google.com") {
+        return None;
+    }
+    let id = u.path().strip_prefix("/calendar/ical/")?.split('/').next()?;
+    let id = url::form_urlencoded::parse(format!("x={}", id.replace('+', "%2B")).as_bytes()).next()?.1.into_owned();
+    id.contains('@').then_some(id)
+}
+
 /// True when clipboard text is a private calendar feed link (Google's "Secret
 /// address in iCal format", an iCloud public calendar, Outlook's ICS link or
 /// any .ics URL), so the setup screen can fill it in by itself. Ordinary web
@@ -483,6 +494,17 @@ pub fn looks_like_ics(body: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_google_link_says_whose_it_is() {
+        for link in ["https://calendar.google.com/calendar/ical/sam%40example.com/private-0/basic.ics", "webcal://calendar.google.com/calendar/ical/sam@example.com/public/basic.ics"] {
+            assert_eq!(owner(link).as_deref(), Some("sam@example.com"));
+        }
+        assert_eq!(owner("https://calendar.google.com/calendar/ical/sam+a%40example.com/private-0/basic.ics").as_deref(), Some("sam+a@example.com"));
+        for link in ["https://p01-caldav.icloud.com/published/2/abc", "https://example.com/calendar/ical/sam%40example.com/x.ics", "nope"] {
+            assert_eq!(owner(link), None);
+        }
+    }
     use chrono::DateTime;
 
     #[test]

@@ -26,6 +26,7 @@ mod chrome;
 mod launcher;
 #[cfg(target_os = "linux")]
 mod linux_notch;
+pub mod leftovers;
 pub mod life;
 mod lyrics;
 mod mail;
@@ -360,6 +361,11 @@ fn init_state(app: &tauri::App) -> Result<AppState, String> {
     #[cfg(unix)]
     private_data_folder(&data_dir);
     let conn = db_copy::open(&data_dir).map_err(|e| e.to_string())?;
+    match money::forget_removed(&conn) {
+        Ok(true) => db_copy::refresh(&data_dir),
+        Ok(false) => {}
+        Err(e) => life::log(&format!("money of removed accounts: {e}")),
+    }
     if db::get_setting(&conn, "weather.place").is_none() {
         if let Some(p) = system::weather::place_from_numa() {
             let _ = db::set_setting(&conn, "weather.place", &serde_json::to_string(&p).unwrap_or_default());
@@ -512,6 +518,9 @@ pub fn run() {
         Some(only_one::Turn::First(listener)) => listener,
         None => None,
     };
+    if !leftovers::settle() {
+        return;
+    }
     let app = tauri::Builder::default()
         // A second launch shows the window, unless it's a background start
         // (login, or the watchdog) finding Aru already running.
@@ -615,6 +624,7 @@ pub fn run() {
             commands::google_client_ready,
             commands::google_client_save,
             commands::google_client_find,
+            commands::google_client_use,
             commands::google_apis_off,
             commands::accounts_list,
             commands::account_add,
