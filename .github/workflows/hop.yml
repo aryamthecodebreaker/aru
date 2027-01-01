@@ -1,0 +1,66 @@
+# One-off for 0.3.52, not for main: 0.3.51 as released, updated to the test build.
+name: Hop from 0.3.51
+on:
+  push:
+    paths: [".github/workflows/hop.yml"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hop:
+    name: 0.3.51 to 0.3.52, ${{ matrix.mode }}
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [self, quiet, window]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get both versions
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 53020473461 -n aru-windows -D old
+          run=53144112841
+          if [ ${{ matrix.mode }} = self ]; then
+            # Needs the signed one, which is being built from this same commit.
+            for _ in $(seq 170); do
+              run=$(gh run list -w release.yml -b "$GITHUB_REF_NAME" -c "$GITHUB_SHA" --json databaseId,status,conclusion -q '.[0] | select(.status=="completed" and .conclusion=="success") | .databaseId')
+              [ -n "$run" ] && break; sleep 60
+            done
+            gh run download "$run" -n update-manifest-test -D new
+          fi
+          gh run download "$run" -n aru-windows -D new
+          mkdir feed; find new -type f -exec cp {} feed/ \;
+          ls -lR old feed
+      - name: Stand in for github.com
+        if: matrix.mode == 'self'
+        shell: bash
+        run: |
+          export MSYS_NO_PATHCONV=1
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout ca.key -out ca.crt -subj "/CN=Hop test CA"
+          openssl req -newkey rsa:2048 -nodes -keyout s.key -out s.csr -subj "/CN=github.com"
+          printf 'subjectAltName=DNS:github.com,DNS:api.github.com\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > ext
+          openssl x509 -req -in s.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile ext -out s.crt
+          certutil -addstore -f Root ca.crt
+      - name: Hop
+        shell: pwsh
+        run: |
+          if ('${{ matrix.mode }}' -eq 'self') {
+            Start-Process node -ArgumentList "scripts/hop/hop-server.mjs feed s.crt s.key requests.log" -WindowStyle Hidden
+            Add-Content "$env:windir\System32\drivers\etc\hosts" "`n127.0.0.1 github.com api.github.com"
+            Start-Sleep 3
+            curl.exe -s --ssl-no-revoke https://github.com/aryamthecodebreaker/aru/releases/latest/download/latest.json | Select-String version
+          }
+          $old = (Get-ChildItem old -Recurse -Filter *_x64-setup.exe).FullName
+          $new = (Get-ChildItem feed -Filter *_x64-setup.exe).FullName
+          ./scripts/hop/hop.ps1 ${{ matrix.mode }} $old $new
+      - name: What happened
+        if: always()
+        shell: pwsh
+        run: |
+          (Get-Content "$env:windir\System32\drivers\etc\hosts") -notmatch 'api.github.com' | Set-Content "$env:windir\System32\drivers\etc\hosts"
+          Get-Content requests.log -ErrorAction SilentlyContinue
+          Get-Content "$env:APPDATA\dev.aru.app\aru.log" -ErrorAction SilentlyContinue
