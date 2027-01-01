@@ -266,7 +266,8 @@ pub async fn check_ical(state: &AppState, url: &str) -> Result<String, String> {
     Ok(url)
 }
 
-/// Check the password (and calendar link), then save the account.
+/// Check the password (and calendar link), then save the account. `mine` asks
+/// whether an address Aru doesn't have yet is theirs; on no, nothing is kept.
 pub async fn add_account(
     state: &AppState,
     email: &str,
@@ -274,6 +275,7 @@ pub async fn add_account(
     host: Option<String>,
     port: Option<u16>,
     calendar: Option<String>,
+    mine: impl FnOnce(&str) -> bool + Send + 'static,
 ) -> Result<String, String> {
     let email = email.trim().to_lowercase();
     if !valid_email(&email) {
@@ -304,6 +306,17 @@ pub async fn add_account(
         Some(c) => Some(check_ical(state, c).await?),
         None => None,
     };
+
+    let had = {
+        let db = state.db.lock().map_err(|_| "database busy")?;
+        db.query_row("SELECT 1 FROM accounts WHERE email = ?1", [&email], |_| Ok(())).is_ok()
+    };
+    if !had {
+        let who = email.clone();
+        if !tokio::task::spawn_blocking(move || mine(&who)).await.map_err(|e| e.to_string())? {
+            return Err(crate::google::oauth::CANCELLED.into());
+        }
+    }
 
     secrets::write(&imap_key(&email), &serde_json::to_string(&cfg).map_err(|e| e.to_string())?)?;
     if let Some(u) = &ical {

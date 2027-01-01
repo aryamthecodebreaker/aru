@@ -6,6 +6,7 @@ import { useDebounced } from "../lib/hooks";
 import { Notice, Spinner } from "../ui/controls";
 import { THIS_COMPUTER } from "../lib/platform";
 import { GoogleSignIn } from "./GoogleSignIn";
+import { SIGN_IN_CANCELLED } from "../lib/signin";
 
 const TWO_STEP = "https://myaccount.google.com/signinoptions/twosv";
 const APP_PASSWORDS = "https://myaccount.google.com/apppasswords";
@@ -165,7 +166,7 @@ export function AddAccount({
       onConnected?.(who);
       setAdded(who);
     } catch (e) {
-      setErr(errText(e));
+      setErr(errText(e) === SIGN_IN_CANCELLED ? null : errText(e));
     } finally {
       setBusy(false);
     }

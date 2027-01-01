@@ -194,14 +194,36 @@ pub fn google_client_save(id_or_json: String, secret: String, shared: bool) -> R
     oauth::save_client(&oauth::parse_client_input(&id_or_json, &secret)?, shared)
 }
 
+#[derive(Serialize)]
+pub struct FoundKey {
+    pub id: String,
+    /// Its name in Downloads. None: it was copied.
+    pub file: Option<String>,
+}
+
 /// The setup's last step: find the Google key file the user just downloaded
-/// (client_secret_….json in Downloads) or the JSON they copied, and save it.
-/// True once a key Aru didn't have yet is saved.
+/// (client_secret_….json in Downloads) or the JSON they copied. Only says what
+/// it found: it may be someone else's. `not`: keys they said no to.
 #[tauri::command(async)]
-pub fn google_client_find(state: State<AppState>, shared: bool) -> bool {
-    let known = oauth::known_clients(&state);
-    let found = oauth::find_downloaded_client(&known).or_else(|| copied_google_client().filter(|c| !known.contains(&c.id)));
-    found.is_some_and(|c| oauth::save_client(&c, shared).is_ok())
+pub fn google_client_find(state: State<AppState>, not: Vec<String>) -> Option<FoundKey> {
+    let (c, file) = found_google_client(&state, &not)?;
+    Some(FoundKey { id: c.id, file })
+}
+
+/// Save the key `google_client_find` told of, once the person said it's theirs.
+#[tauri::command(async)]
+pub fn google_client_use(state: State<AppState>, id: String, not: Vec<String>, shared: bool) -> R<()> {
+    let (c, _) = found_google_client(&state, &not).filter(|(c, _)| c.id == id).ok_or("That key isn't there any more. Download it again.")?;
+    oauth::save_client(&c, shared)
+}
+
+fn found_google_client(state: &AppState, not: &[String]) -> Option<(oauth::Client, Option<String>)> {
+    let mut known = oauth::known_clients(state);
+    known.extend_from_slice(not);
+    match oauth::find_downloaded_client(&known) {
+        Some((c, file)) => Some((c, Some(file))),
+        None => copied_google_client().filter(|c| !known.contains(&c.id)).map(|c| (c, None)),
+    }
 }
 
 /// Google's page to turn on Gmail and Calendar, when they're off for this
@@ -284,7 +306,9 @@ fn open_outside(app: &AppHandle, target: &str) -> R<()> {
 #[tauri::command]
 pub async fn account_add(app: AppHandle, state: State<'_, AppState>, hint: Option<String>, fresh: Option<bool>) -> R<String> {
     let opener = app.clone();
-    let email = oauth::add_account(&state, |url| open_outside(&opener, url), hint, fresh.unwrap_or(false)).await?;
+    let asker = app.clone();
+    let mine = move |email: &str| crate::picked::is_mine(&asker, "account", email);
+    let email = oauth::add_account(&state, |url| open_outside(&opener, url), mine, hint, fresh.unwrap_or(false)).await?;
     let _ = app.emit("accounts:changed", &email);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.set_focus();
@@ -316,14 +340,28 @@ pub async fn imap_account_add(
     port: Option<u16>,
     calendar: Option<String>,
 ) -> R<String> {
-    let email = mail::add_account(&state, &email, &password, host, port, calendar).await?;
+    if let Some(c) = &calendar {
+        may_add_calendar(&app, &email, c).await?;
+    }
+    let asker = app.clone();
+    let mine = move |email: &str| crate::picked::is_mine(&asker, "account", email);
+    let email = mail::add_account(&state, &email, &password, host, port, calendar, mine).await?;
     let _ = app.emit("accounts:changed", &email);
     Ok(email)
+}
+
+/// A calendar link can say whose calendar it is, and that may not be the account's.
+async fn may_add_calendar(app: &AppHandle, email: &str, url: &str) -> R<()> {
+    let Some(whose) = mail::ical::owner(url).filter(|w| !w.eq_ignore_ascii_case(email.trim())) else { return Ok(()) };
+    let app = app.clone();
+    let yes = tokio::task::spawn_blocking(move || crate::picked::is_mine(&app, "calendar", &whose)).await.map_err(|e| e.to_string())?;
+    if yes { Ok(()) } else { Err("That calendar wasn't added.".into()) }
 }
 
 /// Save (or clear with "") an account's private calendar link.
 #[tauri::command]
 pub async fn account_set_calendar(app: AppHandle, state: State<'_, AppState>, email: String, url: String) -> R<()> {
+    may_add_calendar(&app, &email, &url).await?;
     mail::set_calendar(&state, &email, &url).await?;
     let _ = app.emit("accounts:changed", &email);
     let _ = app.emit("calendar:changed", ());
@@ -1985,7 +2023,7 @@ mod waiting_tests {
     #[test]
     fn commands_that_can_wait_long_stay_off_the_main_thread() {
         let code = include_str!("commands.rs").replace("\r\n", "\n");
-        for name in ["update_install", "google_client_ready", "google_client_save", "google_client_find", "accounts_list", "account_remove", "vault_list", "vault_add", "vault_remove", "vault_read", "vault_write", "vault_create", "file_open"] {
+        for name in ["update_install", "google_client_ready", "google_client_save", "google_client_find", "google_client_use", "accounts_list", "account_remove", "vault_list", "vault_add", "vault_remove", "vault_read", "vault_write", "vault_create", "file_open"] {
             assert!(code.contains(&format!("#[tauri::command(async)]\npub fn {name}(")), "{name}");
         }
     }

@@ -25,6 +25,7 @@ mod chrome;
 mod launcher;
 #[cfg(target_os = "linux")]
 mod linux_notch;
+pub mod leftovers;
 pub mod life;
 mod lyrics;
 mod mail;
@@ -511,6 +512,9 @@ pub fn run() {
         Some(only_one::Turn::First(listener)) => listener,
         None => None,
     };
+    if !leftovers::settle() {
+        return;
+    }
     let app = tauri::Builder::default()
         // A second launch shows the window, unless it's a background start
         // (login, or the watchdog) finding Aru already running.
@@ -614,6 +618,7 @@ pub fn run() {
             commands::google_client_ready,
             commands::google_client_save,
             commands::google_client_find,
+            commands::google_client_use,
             commands::google_apis_off,
             commands::accounts_list,
             commands::account_add,

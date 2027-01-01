@@ -1,6 +1,7 @@
 //! Removing Aru on Windows: its uninstaller runs `aru.exe --aru-goodbye`
 //! first (windows/hooks.nsh), which takes Aru out of every coding agent, and
-//! the task that starts it at login out of Windows.
+//! the task that starts it at login out of Windows. The saved sign-ins go too:
+//! whoever uses the computer next must not find someone's mail open.
 //! Otherwise Claude Code says "hook failed" under every message, and the
 //! user's own status line stays gone. A Mac or Linux has no uninstaller, so
 //! the hooks there look for Aru themselves (agents.rs).
@@ -13,7 +14,18 @@ fn note(data_dir: &Path) -> PathBuf {
     data_dir.join("claude-was-connected")
 }
 
-pub fn run() {
+/// `for_good`: not just to make room for another version.
+pub fn run(for_good: bool) {
+    #[cfg(windows)]
+    if for_good && !crate::leftovers::store_copy() {
+        crate::leftovers::forget_sign_ins();
+    }
+    #[cfg(windows)]
+    if !for_good {
+        crate::leftovers::being_replaced();
+    }
+    #[cfg(not(windows))]
+    let _ = for_good;
     if let Some(dir) = crate::agents::data_dir_guess() {
         if crate::usage::claude_connected(&dir) && crate::usage::disconnect_claude(&dir).is_ok() {
             let _ = std::fs::write(note(&dir), "");

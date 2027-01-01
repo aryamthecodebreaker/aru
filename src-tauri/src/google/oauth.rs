@@ -17,6 +17,7 @@ use crate::{secrets, AppState};
 
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+const REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
 const USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 pub const SCOPES: &str = "openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events";
 /// The key any account may use (the seven-step guide's, or an older Aru's).
@@ -34,6 +35,8 @@ fn saved_client(name: &str) -> Option<Client> {
     serde_json::from_str(&secrets::read(name)?).ok()
 }
 const NO_KEY: &str = "This account isn't set up with Google yet. Add it again in Settings, Email accounts.";
+/// The screens know this one by its words: src/lib/signin.ts.
+pub const CANCELLED: &str = "Sign-in cancelled.";
 pub const SIGN_IN_AGAIN: &str = "SIGN_IN_AGAIN";
 /// Google signed in but left out a permission Aru needs (a box left unticked
 /// on Google's consent page). The UI turns it into "tick every box".
@@ -142,11 +145,12 @@ pub fn parse_client_input(id_or_json: &str, secret: &str) -> Result<Client, Stri
 
 /// The newest Google OAuth key file ("client_secret_<id>.json") downloaded
 /// in the last two hours, from the Downloads folder, leaving out `known` ids.
-pub fn find_downloaded_client(known: &[String]) -> Option<Client> {
+/// It may be anyone's: ask before using it.
+pub fn find_downloaded_client(known: &[String]) -> Option<(Client, String)> {
     newest_client_in(&crate::system::controls::downloads_dir()?, Duration::from_secs(2 * 3600), known)
 }
 
-fn newest_client_in(dir: &std::path::Path, max_age: Duration, known: &[String]) -> Option<Client> {
+fn newest_client_in(dir: &std::path::Path, max_age: Duration, known: &[String]) -> Option<(Client, String)> {
     let now = std::time::SystemTime::now();
     let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(dir)
         .ok()?
@@ -164,8 +168,8 @@ fn newest_client_in(dir: &std::path::Path, max_age: Duration, known: &[String]) 
     files.sort_by_key(|f| std::cmp::Reverse(f.0));
     files
         .into_iter()
-        .filter_map(|(_, p)| parse_client_input(&std::fs::read_to_string(p).ok()?, "").ok())
-        .find(|c| !known.contains(&c.id))
+        .filter_map(|(_, p)| Some((parse_client_input(&std::fs::read_to_string(&p).ok()?, "").ok()?, p.file_name()?.to_string_lossy().into_owned())))
+        .find(|(c, _)| !known.contains(&c.id))
 }
 
 fn save_as(name: &str, c: &Client) -> Result<(), String> {
@@ -268,8 +272,7 @@ fn not_cancelled(before: u64) -> Result<(), String> {
     if CANCELS.load(Ordering::Relaxed) == before {
         Ok(())
     } else {
-        // The screens know this one by its words: src/lib/signin.ts.
-        Err("Sign-in cancelled.".into())
+        Err(CANCELLED.into())
     }
 }
 
@@ -328,10 +331,12 @@ fn now() -> i64 {
 }
 
 /// Full sign-in: open the browser, wait for Google, store the account.
-/// `open` is how to open the URL (the Tauri opener in the app).
+/// `open` is how to open the URL (the Tauri opener in the app). `mine` asks
+/// whether an address Aru doesn't have yet is theirs; on no, nothing is kept.
 pub async fn add_account(
     state: &AppState,
     open: impl Fn(&str) -> Result<(), String>,
+    mine: impl FnOnce(&str) -> bool + Send + 'static,
     hint: Option<String>,
     fresh: bool,
 ) -> Result<String, String> {
@@ -390,6 +395,15 @@ pub async fn add_account(
     let email = info.email.to_lowercase();
     // Cancel also counts while Google was answering: nothing is saved yet.
     not_cancelled(cancels)?;
+    if !accounts(state).iter().any(|a| a.eq_ignore_ascii_case(&email)) {
+        let who = email.clone();
+        if !tokio::task::spawn_blocking(move || mine(&who)).await.map_err(|e| e.to_string())? {
+            // Google forgets the sign-in too.
+            let _ = state.http.post(super::at(REVOKE_URL)).form(&[("token", refresh.as_str())]).send().await;
+            return Err(CANCELLED.into());
+        }
+        not_cancelled(cancels)?;
+    }
     // The sign-in only renews with the key it was made with, so the key goes first.
     match from {
         From::New => {
@@ -615,7 +629,8 @@ mod tests {
         assert!(newest_client_in(&dir, Duration::from_secs(60), &[]).is_none());
         let j = r#"{"installed":{"client_id":"9-z.apps.googleusercontent.com","client_secret":"GOCSPX-zyxwvutsrq"}}"#;
         std::fs::write(dir.join("client_secret_9-z.apps.googleusercontent.com.json"), j).unwrap();
-        let c = newest_client_in(&dir, Duration::from_secs(60), &[]).expect("found");
+        let (c, name) = newest_client_in(&dir, Duration::from_secs(60), &[]).expect("found");
+        assert_eq!(name, "client_secret_9-z.apps.googleusercontent.com.json");
         assert_eq!(c.id, "9-z.apps.googleusercontent.com");
         assert_eq!(c.secret, "GOCSPX-zyxwvutsrq");
         // A second account's setup waits for its own file.

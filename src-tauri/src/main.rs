@@ -46,8 +46,9 @@ fn main() {
         return;
     }
     // `aru.exe --aru-goodbye`: the Windows uninstaller, before it deletes Aru (goodbye.rs).
+    // With `--replaced`: an installer is putting another version in its place.
     if args.get(1).map(String::as_str) == Some("--aru-goodbye") {
-        aru_lib::goodbye::run();
+        aru_lib::goodbye::run(args.get(2).map(String::as_str) != Some("--replaced"));
         return;
     }
     // `aru --adopt-signins`: an update taking over the saved sign-ins (signins.rs).
