@@ -224,18 +224,45 @@ export function parseClock(
 
   if (minute > 59) return null;
 
-  // Use local calendar setters so the target follows local time and DST.
-  const target = new Date(now);
-  if (day === "tomorrow") target.setDate(target.getDate() + 1);
-  target.setHours(hour, minute, 0, 0);
-
-  // Without an explicit day, a past time means the next occurrence.
-  if (!day && target.getTime() <= now) {
-    target.setDate(target.getDate() + 1);
+  const clockTimesOn = (date: Date): Date[] => {
+    const target = new Date(date);
     target.setHours(hour, minute, 0, 0);
-  }
 
-  if (day === "today" && target.getTime() <= now) return null;
+    // During fall-back, setHours chooses the earlier of two matching local times.
+    const offsetChange =
+      new Date(target.getTime() + 36 * 60 * 60 * 1000).getTimezoneOffset() -
+      target.getTimezoneOffset();
+    if (offsetChange > 0) {
+      const repeated = new Date(target.getTime() + offsetChange * 60 * 1000);
+      if (
+        repeated.getFullYear() === target.getFullYear() &&
+        repeated.getMonth() === target.getMonth() &&
+        repeated.getDate() === target.getDate() &&
+        repeated.getHours() === hour &&
+        repeated.getMinutes() === minute
+      ) {
+        return [target, repeated];
+      }
+    }
+
+    return [target];
+  };
+
+  const targetDate = new Date(now);
+  if (day === "tomorrow") targetDate.setDate(targetDate.getDate() + 1);
+
+  let target =
+    day === "tomorrow"
+      ? clockTimesOn(targetDate)[0]
+      : clockTimesOn(targetDate).find((candidate) => candidate.getTime() > now);
+
+  if (day === "today" && !target) return null;
+
+  // Without an explicit day, a past clock time means the next occurrence.
+  if (!target) {
+    targetDate.setDate(targetDate.getDate() + 1);
+    target = clockTimesOn(targetDate)[0];
+  }
 
   return { at: target.getTime(), label };
 }

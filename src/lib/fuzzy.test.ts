@@ -228,6 +228,47 @@ describe("clock-time reminders", () => {
     });
   });
 
+  it("uses the next occurrence of an ambiguous clock time during fall-back", () => {
+    const originalTimezone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+
+    try {
+      const now = Date.parse("2027-11-07T06:30:00Z");
+      const expected = Date.parse("2027-11-07T06:45:00Z");
+
+      expect(parseClock("remind me at 1:45am", now)).toEqual({
+        at: expected,
+        label: "",
+      });
+      expect(parseClock("remind me today at 1:45am", now)).toEqual({
+        at: expected,
+        label: "",
+      });
+    } finally {
+      if (originalTimezone == null) delete process.env.TZ;
+      else process.env.TZ = originalTimezone;
+    }
+  });
+
+  it("keeps a tomorrow reminder under the timer limit across fall-back", () => {
+    const originalTimezone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+
+    try {
+      const now = Date.parse("2027-11-06T00:00:00-04:00");
+      const at = Date.parse("2027-11-07T23:59:00-05:00");
+
+      expect(parseTimer("remind me tomorrow at 11:59pm", now)).toEqual({
+        secs: 48 * 60 * 60 + 59 * 60,
+        label: "",
+        at,
+      });
+    } finally {
+      if (originalTimezone == null) delete process.env.TZ;
+      else process.env.TZ = originalTimezone;
+    }
+  });
+
   it("keeps duration reminders from interpreting clock times in their labels", () => {
     expect(parseTimer("remind me in 10 min to join the 5pm call", now)).toEqual({
       secs: 10 * 60,

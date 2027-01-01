@@ -1317,7 +1317,7 @@ pub fn timers_list(state: State<AppState>) -> Vec<Timer> {
     state.timers.lock().map(|t| t.list.clone()).unwrap_or_default()
 }
 
-const MAX_TIMER_SECS: i64 = 48 * 3600;
+const MAX_TIMER_SECS: i64 = 49 * 3600;
 
 fn timer_secs_valid(secs: i64) -> bool {
     (1..=MAX_TIMER_SECS).contains(&secs)
@@ -1337,10 +1337,11 @@ mod timer_start_tests {
     use super::timer_secs_valid;
 
     #[test]
-    fn allows_reminders_up_to_48_hours() {
+    fn allows_reminders_up_to_49_hours() {
         assert!(timer_secs_valid(24 * 3600 + 1));
-        assert!(timer_secs_valid(48 * 3600));
-        assert!(!timer_secs_valid(48 * 3600 + 1));
+        assert!(timer_secs_valid(48 * 3600 + 59 * 60));
+        assert!(timer_secs_valid(49 * 3600));
+        assert!(!timer_secs_valid(49 * 3600 + 1));
     }
 }
 
