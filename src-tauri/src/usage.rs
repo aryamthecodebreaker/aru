@@ -1289,7 +1289,8 @@ mod tests {
         std::os::unix::fs::symlink(&real, &path).unwrap();
         connect_claude_at(&path, &data, "aru", None).unwrap();
         assert!(path.is_symlink() && fs::read_to_string(&real).unwrap().contains("--aru-hook"));
-        for f in fs::read_dir(&claude).unwrap().chain(fs::read_dir(&dotfiles).unwrap()).flatten() {
+        // The settings and their backup, which can hold a key; `skills` beside them can't.
+        for f in fs::read_dir(&claude).unwrap().chain(fs::read_dir(&dotfiles).unwrap()).flatten().filter(|f| f.path().is_file()) {
             assert_eq!(fs::metadata(f.path()).unwrap().permissions().mode() & 0o777, 0o600, "{:?}", f.path());
         }
         disconnect_claude_at(&path, &data).unwrap();
