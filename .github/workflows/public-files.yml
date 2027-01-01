@@ -1,0 +1,61 @@
+name: Look through what the builds leave behind
+
+# One-off: searches build files and logs for anything private. Says what kind
+# and where, never the text itself: these logs are public too.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [.github/workflows/public-files.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: sudo apt-get install -yqq p7zip-full >/dev/null; python3 -I scripts/verify/public_files.py
+  both:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock --ignore-scripts --prefix . playwright-core@1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          function Stop-Aru { Get-Process aru -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
+          function Left {
+            Get-ChildItem "$env:APPDATA\dev.aru.app" -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.FullName)  $($_.Length)" }
+            Get-ChildItem "$env:LOCALAPPDATA\Packages" -Filter "aryam*" | ForEach-Object { Get-ChildItem $_.FullName -Recurse -File -Filter "aru*" } | ForEach-Object { "  $($_.FullName)  $($_.Length)" }
+            cmdkey /list | Select-String "aru"
+          }
+          ./scripts/verify/store.ps1 -InstallOnly
+          $pkg = Get-AppxPackage aryamthecodebreaker.Aru
+          Start-Sleep 10
+          Stop-Aru
+          "== the Store copy"
+          node scripts/verify/store-switch.mjs store "$($pkg.PackageFamilyName)!Aru" first
+          Stop-Aru
+          Left
+          gh run download 53020473461 -R $env:GITHUB_REPOSITORY -n aru-windows -D old
+          $setup = Get-ChildItem old -Recurse -Filter "*setup.exe" | Select-Object -First 1
+          "== then $($setup.Name), $((Get-FileHash $setup.FullName).Hash)"
+          Start-Process $setup.FullName -ArgumentList "/S" -Wait
+          Stop-Aru
+          node scripts/verify/store-switch.mjs exe "$env:LOCALAPPDATA\Aru\aru.exe"
+          Stop-Aru
+          Left
