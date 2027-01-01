@@ -13,7 +13,7 @@ const browser = await until(60, "Aru", () => chromium.connectOverCDP("http://127
 const main = await until(40, "the main window", () => browser.contexts().flatMap((c) => c.pages()).find((p) => !p.url().includes("w=notch") && p.url().includes("tauri.localhost")));
 const ask = (c, a) => main.evaluate(([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a), [c, a]);
 const text = async () => (await main.locator("body").innerText()).replace(/\s+/g, " ");
-const go = (name) => main.getByRole("button", { name, exact: true }).first().click({ timeout: 5000 });
+const go = (name) => main.getByRole("button", { name: new RegExp(`^${name}`) }).first().click({ timeout: 5000 });
 await sleep(8000);
 await main.getByRole("button", { name: "Skip tour" }).click({ timeout: 3000 }).catch(() => {});
 console.log("accounts:", JSON.stringify((await ask("accounts_list")).map((a) => a.email)));
