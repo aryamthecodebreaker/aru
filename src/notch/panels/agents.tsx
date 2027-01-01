@@ -6,7 +6,6 @@ import { THIS_COMPUTER } from "../../lib/platform";
 import { Led } from "../../ui/Led";
 import { useFeatures } from "../../lib/features";
 import { useNotch } from "../data";
-import { openTool } from "../tools/types";
 import type { PanelProps } from ".";
 import { JudgeControls } from "./judge";
 import { ConnectClaude } from "./ai";
@@ -148,17 +147,14 @@ export function ConnectAgent({ tool }: { tool: OtherTool }) {
 
 /** What this list can't know, so a missing conversation isn't a riddle. */
 function LocalOnly({ go }: { go: (panel: string) => void }) {
-  const cloud = useFeatures().toolOn("cloud-tasks");
+  const cloud = useFeatures().panelOn("cloud");
   return (
     <div className="agents-local">
       <span className="faint">Aru sees agents that run on {THIS_COMPUTER}. Conversations in the cloud don't show here.</span>
       {cloud && (
         <button
           className="btn sm ghost"
-          onClick={() => {
-            openTool.set("cloud-tasks");
-            go("tools");
-          }}
+          onClick={() => go("cloud")}
         >
           Send a task to the cloud
         </button>

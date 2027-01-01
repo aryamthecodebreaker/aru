@@ -879,8 +879,17 @@ await check("tools-chrome-tabs", async (page) => {
 // W10: a task goes to the cloud from the command bar, a question is only
 // answered by the user, and more messages can follow.
 await scenario("W10-cloud-tasks", "w=notch", async (page) => {
+  const title = () => page.locator(".board-title h1").innerText();
   await openBoard(page, "Tools");
   await page.locator('[data-tool="cloud-tasks"]').click();
+  if ((await title()) !== "Cloud tasks") return "the tile in Tools doesn't open the panel";
+  await page.locator(".dock-btn").first().click();
+  if (await page.locator('.dock-btn[aria-label="Cloud tasks"]').count()) return "it's in the bottom row, not behind More";
+  await page.locator(".dock-more").hover();
+  await page.clock.runFor(200);
+  await page.screenshot({ path: `${OUT}/cloud-tasks-more.png` });
+  await page.locator(".more-btn", { hasText: "Cloud tasks" }).click();
+  if ((await title()) !== "Cloud tasks") return "the icon behind More doesn't open the panel";
   const task = page.getByLabel("Task", { exact: true });
   const send = page.getByRole("button", { name: "Send", exact: true });
   if (await send.isEnabled()) return "an empty task can be sent";
@@ -1368,7 +1377,7 @@ await scenario("N02-pill-redraws", "w=notch", async (page) => {
 // X01: Settings, Features. A panel or tool switched off disappears from the
 // Apps grid, the bottom row, the Tools panel and the command bar; the rest stay.
 await scenario("X01-features-off", "w=notch", async (page) => {
-  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_set", { key: "features.off", value: JSON.stringify(["panel.weather", "tool.text-grab"]) }));
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_set", { key: "features.off", value: JSON.stringify(["panel.weather", "panel.cloud", "tool.text-grab"]) }));
   await openBoard(page);
   await page.locator("button.apps-btn").click();
   const tiles = await page.locator(".apps-grid .app-tile").allInnerTexts();
@@ -1378,6 +1387,7 @@ await scenario("X01-features-off", "w=notch", async (page) => {
   await page.waitForTimeout(300);
   const tools = await page.locator(".board-body").innerText();
   if (/Text grab/i.test(tools)) return "Text grab still in Tools after switching it off";
+  if (/Cloud tasks/i.test(tools)) return "a tile for a panel that's off is still in Tools";
   if (!/World clock/i.test(tools)) return "a tool that's still on went missing";
   return "";
 });

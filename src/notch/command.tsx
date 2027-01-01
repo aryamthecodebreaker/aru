@@ -105,6 +105,7 @@ const equals = (sub: string) => sub.replace(/^(.*?) =(.*)$/, "= $1$2");
 const PANEL_WORDS: Record<string, string[]> = {
   home: ["dashboard", "overview"],
   agents: ["coding agents", "agent sessions", "aru judge", "permissions"],
+  cloud: ["claude cloud", "cloud agent", "claude code", "send task", "background agent", "remote agent", "prompt"],
   news: ["rss", "headlines", "feeds"],
   notifs: ["alerts", "toasts", "notification centre", "action center"],
   mail: ["unread mail", "email inbox"],
@@ -386,18 +387,18 @@ export function CommandBar(props: {
     }
 
     const cloud = /^cloud\s+(\S[\s\S]*)/i.exec(text);
-    if (cloud && features.toolOn("cloud-tasks")) {
+    if (cloud && features.panelOn("cloud")) {
       // Fills it in rather than sending: the project and model are picked there.
       push({
         id: "cloud",
         title: `Cloud task: ${titleOf(cloud[1])}`,
         sub: "Claude Code runs it in the cloud",
-        kind: "Tool",
+        kind: "Panel",
         icon: Cloud,
         score: 2700,
         run: () => {
           cloudDraft.set(cloud[1]);
-          runTool("cloud-tasks");
+          props.onPanel("cloud");
         },
       });
     }
@@ -418,8 +419,10 @@ export function CommandBar(props: {
       if (s != null) push({ id: c.id, title: c.title, sub: c.sub, kind: "Chrome", icon: c.icon, score: s + 55, match: s, run: c.run });
     }
     // Tools from the Tools panel (the command bar itself is one; skip it here).
-    const tools = TOOLS.filter((t) => t.status === "ready" && runsHere(t) && t.id !== "command-bar" && t.id !== "app-launcher" && features.toolOn(t.id));
+    const tools = TOOLS.filter((t) => t.status === "ready" && runsHere(t) && t.id !== "command-bar" && t.id !== "app-launcher" && features.toolOn(t.id) && (!t.panel || features.panelOn(t.panel)));
     for (const t of tools) {
+      // Its panel is listed below, under the same name.
+      if (t.panel && PANELS.some((p) => p.id === t.panel && p.title === t.name)) continue;
       const s = find((x) => toolScore(x, t));
       if (s != null) push({ id: `tool:${t.id}`, title: t.name, sub: t.blurb, kind: "Tool", icon: t.icon, score: s + 45, match: s, run: () => runTool(t.id) });
     }

@@ -1,15 +1,16 @@
 import { ArrowLeft, Search } from "../../ui/icons";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { toolScore } from "./search";
-import { Notice, Seg } from "../../ui/controls";
-import { api, errText } from "../../lib/api";
+import { Seg } from "../../ui/controls";
+import { api } from "../../lib/api";
 import { useFeatures } from "../../lib/features";
 import { useAsync, useSettings } from "../../lib/hooks";
 import { createStore } from "../../lib/store";
 import type { PanelProps } from "../panels";
 import { nextTile } from "./grid-nav";
+import { useToolCtx } from "./say";
 import { TOOLS, toolById } from "./index";
-import { GROUPS, listedHere, onNotch, onlyOn, openTool, runsHere, type ToolCtx, type ToolDef, type ToolGroup } from "./types";
+import { GROUPS, listedHere, onlyOn, openTool, runsHere, type ToolDef, type ToolGroup } from "./types";
 
 type Shown = "All" | ToolGroup;
 /** The group picked last, kept while Aru runs. */
@@ -23,23 +24,7 @@ export function ToolsPanel(props: PanelProps) {
   const open = toolById(openTool.use() ?? undefined);
   const [q, setQ] = useState("");
   const show = shownGroup.use();
-  const [msg, setMsg] = useState<{ title: string; body?: string; err?: boolean } | null>(null);
-  const here = useRef(false);
-  useEffect(() => {
-    here.current = true;
-    return () => void (here.current = false);
-  }, []);
-  const ctx: ToolCtx = {
-    ...props,
-    flash: (title, body) => (here.current ? setMsg({ title, body }) : onNotch.say?.(title, body)),
-    fail: (e) => (here.current ? setMsg({ title: errText(e), err: true }) : onNotch.say?.(errText(e))),
-  };
-  // Good news leaves by itself; errors stay until the next action.
-  useEffect(() => {
-    if (!msg || msg.err) return;
-    const t = window.setTimeout(() => setMsg(null), 5000);
-    return () => window.clearTimeout(t);
-  }, [msg]);
+  const { ctx, notice, clear } = useToolCtx(props);
 
   const search = useRef<HTMLInputElement>(null);
   const grid = useRef<HTMLDivElement>(null);
@@ -65,12 +50,10 @@ export function ToolsPanel(props: PanelProps) {
   const awake = useAsync(() => api.awakeGet(), [open]);
   const bar = useAsync(() => api.commandStatus(), []);
 
-  const notice = msg && <Notice info={!msg.err}>{msg.body ? `${msg.title}. ${msg.body}` : msg.title}</Notice>;
-
   if (open?.Comp && usable(open)) {
     const Comp = open.Comp;
     const leave = () => {
-      setMsg(null);
+      clear();
       openTool.set(null);
     };
     return (
@@ -106,7 +89,7 @@ export function ToolsPanel(props: PanelProps) {
   }
 
   const start = (t: ToolDef) => {
-    setMsg(null);
+    clear();
     if (!usable(t)) return;
     if (t.Comp) {
       back.current = { id: t.id, top: grid.current?.scrollTop ?? 0 };
@@ -115,7 +98,7 @@ export function ToolsPanel(props: PanelProps) {
     else if (t.run) void Promise.resolve(t.run(ctx)).catch(ctx.fail);
   };
   const text = q.trim();
-  const listed = TOOLS.filter((t) => listedHere(t) && features.toolOn(t.id));
+  const listed = TOOLS.filter((t) => listedHere(t) && features.toolOn(t.id) && (!t.panel || features.panelOn(t.panel)));
   const found = listed
     .map((tool) => ({ tool, score: toolScore(text, tool, true) ?? -1 }))
     .filter((match) => match.score >= 0)

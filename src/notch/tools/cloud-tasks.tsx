@@ -8,6 +8,8 @@ import { createSession, createStore } from "../../lib/store";
 import { Notice, Seg, Spinner } from "../../ui/controls";
 import { useNotch } from "../data";
 import { baseName, pickFiles } from "./files/shared";
+import type { PanelProps } from "../panels";
+import { useToolCtx } from "./say";
 import type { ToolCtx, ToolDef } from "./types";
 
 type Setup = { installed: boolean; projects: { path: string; name: string }[] };
@@ -266,6 +268,18 @@ function SentTask({ task, now, onForget }: { task: Task; now: number; onForget: 
   );
 }
 
+/** Its own panel, behind More. */
+export function CloudPanel(props: PanelProps) {
+  const { ctx, notice } = useToolCtx(props);
+  return (
+    <div className="ct-panel">
+      {notice}
+      <CloudTasks {...ctx} />
+    </div>
+  );
+}
+
+// The tile stays in Tools, and opens the panel.
 export const tool: ToolDef = {
   id: "cloud-tasks",
   name: "Cloud tasks",
@@ -275,5 +289,5 @@ export const tool: ToolDef = {
   platforms: ["windows", "mac", "linux"],
   status: "ready",
   words: ["claude cloud", "cloud agent", "claude code", "send task", "background agent", "remote agent", "prompt"],
-  Comp: CloudTasks,
+  panel: "cloud",
 };

@@ -4,6 +4,7 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Cloud tasks has its own panel.** Point at More on the notch and press the cloud. Drag it into the bottom row if you use it a lot.
 - **New notes can't vanish.** A name Aru wouldn't show afterwards, like `.plan` or `Ideas/`, is refused with the reason. Thanks to @A2-37.
 - **Emoji search:** `-1` finds thumbs down, not thumbs up. Thanks to @jay23606.
 - **Agents:** after a `!` command in Claude Code, the notch keeps showing what you asked, not the command's output. Thanks to @jay23606.

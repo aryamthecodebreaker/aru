@@ -176,14 +176,14 @@ export function HomePanel({ go }: PanelProps) {
       <button className="bay home-tools" onClick={() => go("tools")}>
         <h2 className="bay-h">Tools</h2>
         <div className="home-tools-icons" aria-hidden>
-          {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id))
+          {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id) && (!t.panel || features.panelOn(t.panel)))
             .slice(0, 6)
             .map((t) => (
               <t.icon key={t.id} />
             ))}
         </div>
         <p className="muted">
-          {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id)).length} small tools for your desktop
+          {TOOLS.filter((t) => t.status === "ready" && runsHere(t) && features.toolOn(t.id) && (!t.panel || features.panelOn(t.panel))).length} small tools for your desktop
         </p>
       </button>
       <div className="home-look" role="group" aria-label="Notch style">
