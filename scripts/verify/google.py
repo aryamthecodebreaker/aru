@@ -19,7 +19,7 @@ import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).parent))
 import app  # noqa: E402
@@ -64,8 +64,12 @@ class Google(BaseHTTPRequestHandler):
         if not apis_on:
             return self.say(403, {"error": {"message": "has not been used in project", "details": [{"reason": "SERVICE_DISABLED"}]}})
         if "/calendarList" in self.path:
-            return self.say(200, {"items": [{"id": me, "summary": me, "primary": True}]})
+            mine = {"id": me, "summary": me, "primary": True, "selected": True, "accessRole": "owner"}
+            # Someone else let sam see theirs: Google lists it with sam's own.
+            theirs = {"id": "kim@example.com", "summary": "Kim's calendar", "selected": True, "accessRole": "reader"}
+            return self.say(200, {"items": [mine, theirs] if me.startswith("sam") else [mine]})
         if "/calendar/v3/" in self.path:
+            me = unquote(self.path.split("/calendars/")[1].split("/")[0])
             at = [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + s)) for s in (7200, 10800)]
             return self.say(200, {"items": [{"id": f"1-{me}", "summary": f"Lunch of {me.split('@')[0]}", "start": {"dateTime": at[0]}, "end": {"dateTime": at[1]}}]})
         self.say(200, {"emailAddress": me, "items": [], "messages": [], "messagesUnread": 0})
@@ -228,6 +232,24 @@ def main():
         on_screen("notch", "Lunch of sam", 15)
         app.until(5, "the sign-out note to go", lambda: not app.find("notch", lambda t: "Google signed you out" in t[1]))
         app.shot("google-events-back")
+        # A calendar that belongs to someone else waits to be asked for.
+        if app.find("notch", lambda t: "Lunch of kim" in t[1]):
+            app.fail("someone else's calendar showed up by itself")
+        app.close()
+        app.main_window("Calendar", quiet=True)
+        if app.find("main", lambda t: "Lunch of kim" in t[1]):
+            app.fail("someone else's calendar showed up by itself in the main window")
+        app.click("Shared", "main")
+        on_screen("main", "Lunch of kim")
+        app.shot("google-shared-main")
+        app.panel("Calendar", quiet=True)
+        on_screen("notch", "Kim's calendar", 15)
+        app.shot("google-shared-on")
+        app.close()
+        app.click("Shared", "main")
+        app.panel("Calendar", quiet=True)
+        app.until(10, "someone else's events to go", lambda: not app.find("notch", lambda t: "Lunch of kim" in t[1]))
+        print("PASS  someone else's calendar shows only when asked for")
         print("PASS  signing in again brings the calendar back at once")
         app.check()
     finally:

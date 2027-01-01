@@ -545,7 +545,13 @@ pub async fn mail_ahead(state: State<'_, AppState>, account: String, id: String)
 pub struct EventsPage {
     pub events: Vec<calendar::Event>,
     pub errors: HashMap<String, String>,
+    /// Names of the calendars other people share with these accounts.
+    pub shared: Vec<String>,
 }
+
+/// Calendars other people share (a family's, a colleague's) stay out until
+/// asked for: their events would look like the user's own.
+pub const SHARED_CALENDARS: &str = "calendar.shared";
 
 pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i64) -> EventsPage {
     let colors: HashMap<String, String> = list_accounts(state)
@@ -554,7 +560,10 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
         .map(|a| (a.email, a.color))
         .collect();
     // Off unless switched on in Calendar: they crowd out the user's own events.
-    let holidays = setting(state, "calendar.holidays").as_deref() == Some("true");
+    let show = calendar::Extras {
+        holidays: setting(state, "calendar.holidays").as_deref() == Some("true"),
+        shared: setting(state, SHARED_CALENDARS).as_deref() == Some("true"),
+    };
     let turns = tokio::sync::Semaphore::new(calendar::AT_ONCE);
     // Together, so one slow account doesn't hold up the others.
     let answers = futures_util::future::join_all(accounts.iter().filter(|a| *a != mycal::ACCOUNT).map(|a| {
@@ -562,15 +571,15 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
         async move {
             if mail::kind_of(state, a) == "imap" {
                 let _turn = turns.acquire().await;
-                mail::events(state, a, color, from, to).await
+                mail::events(state, a, color, from, to).await.map(|ev| (ev, vec![]))
             } else {
-                calendar::events(state, a, color, holidays, from, to, turns).await
+                calendar::events(state, a, color, show, from, to, turns).await
             }
         }
     }))
     .await;
     let mut answers = answers.into_iter();
-    let mut out = EventsPage { events: vec![], errors: HashMap::new() };
+    let mut out = EventsPage { events: vec![], errors: HashMap::new(), shared: vec![] };
     for a in accounts {
         // Read last: one may have been added while Google was answering.
         if a == mycal::ACCOUNT {
@@ -584,12 +593,17 @@ pub async fn events_for(state: &AppState, accounts: &[String], from: i64, to: i6
         }
         let Some(r) = answers.next() else { continue };
         match r {
-            Ok(ev) => out.events.extend(ev),
+            Ok((ev, others)) => {
+                out.events.extend(ev);
+                out.shared.extend(others);
+            }
             Err(e) => {
                 out.errors.insert(a.clone(), e);
             }
         }
     }
+    out.shared.sort();
+    out.shared.dedup();
     calendar::one_of_each_holiday(&mut out.events);
     out.events.sort_by_key(|e| e.start);
     out
@@ -1902,11 +1916,12 @@ mod cal_status_tests {
             link: String::new(),
             meet: String::new(),
             holiday: false,
+            shared: false,
         }
     }
 
     fn page(events: Vec<calendar::Event>, errors: &[(&str, &str)]) -> EventsPage {
-        EventsPage { events, errors: errors.iter().map(|(a, e)| (a.to_string(), e.to_string())).collect() }
+        EventsPage { events, errors: errors.iter().map(|(a, e)| (a.to_string(), e.to_string())).collect(), shared: vec![] }
     }
 
     #[test]

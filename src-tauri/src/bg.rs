@@ -308,6 +308,12 @@ pub fn start(app: &AppHandle) {
         });
         let heard = news.clone();
         app.listen("accounts:changed", move |_| heard.accounts_changed());
+        let heard = news.clone();
+        app.listen("settings:changed", move |e| {
+            if e.payload().contains(commands::SHARED_CALENDARS) {
+                heard.accounts_changed();
+            }
+        });
         let alerted: Arc<Mutex<HashSet<String>>> = Arc::default();
         let (a, al) = (app.clone(), alerted.clone());
         let mail = Job::new("mail and money", move |t| mail_and_money(a.clone(), t, al.clone()));
@@ -536,7 +542,10 @@ async fn calendar_round(app: AppHandle, alerted: Arc<Mutex<HashSet<String>>>) ->
         }
     }
     if let Ok(mut c) = st.cache.lock() {
-        let (events, status) = commands::merge_refresh(&c.events, page, &still, &signed_out, hidden_n, now);
+        let (mut events, status) = commands::merge_refresh(&c.events, page, &still, &signed_out, hidden_n, now);
+        // Switched off while Google was answering, or Google couldn't be asked.
+        let shared = setting(&app, commands::SHARED_CALENDARS).as_deref() == Some("true");
+        events.retain(|e| shared || !e.shared);
         c.events = events;
         c.cal_status = status;
     }

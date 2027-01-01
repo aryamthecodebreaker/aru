@@ -56,6 +56,8 @@ export type CalEvent = {
   all_day: boolean;
   link: string;
   meet: string;
+  /** From a calendar someone else shares with the account. */
+  shared?: boolean;
 };
 /** One of the user's own events (kept on this computer). Times in secs. */
 export type MyEvent = {
@@ -75,7 +77,8 @@ export const MY_EVENTS = "local";
 /** Which calendars made it into the notch's last refresh. */
 export type CalProblem = { account: string; reason: "sign_in" | "error"; detail: string; last_known: boolean };
 export type CalStatus = { checked: number; hidden: number; attention: CalProblem[]; refreshed_at: number };
-export type EventsPage = { events: CalEvent[]; errors: Record<string, string> };
+/** `shared`: names of the calendars other people share with these accounts. */
+export type EventsPage = { events: CalEvent[]; errors: Record<string, string>; shared?: string[] };
 
 export type Txn = {
   id: number;
