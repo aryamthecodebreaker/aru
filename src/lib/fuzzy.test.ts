@@ -1,4 +1,3 @@
-
 import { describe, expect, it } from "vitest";
 import { askedFor, fuzzyWords, dropGuesses, fuzzy, looksLikeDomain, parseClock, parseTimer } from "./fuzzy";
 
@@ -26,14 +25,12 @@ describe("fuzzy guesses", () => {
     ["wether", "Weather"],
     ["clipbaord", "Clipboard"],
   ])("%s finds %s", (q, text) => expect(fuzzy(q, text)).not.toBeNull());
-
   it.each([
     ["wifi", "What's using this file"],
     ["house", "Mouse helpers"],
     ["cal", "Pick a colour"],
     ["tile", "Time"],
   ])("%s doesn't find %s", (q, text) => expect(fuzzy(q, text)).toBeNull());
-
   it("stays quick on a long snippet", () => {
     // Every word fits the start of the query, so trying each way never ends.
     const text = "to the team that heard the rest at the start ".repeat(40);
@@ -42,7 +39,6 @@ describe("fuzzy guesses", () => {
     expect(fuzzy("thteathtrsz", text)).toBeNull();
     expect(performance.now() - start).toBeLessThan(1000);
   });
-
   it("ranks a typo under everything else", () => {
     expect(fuzzy("clndr", "Calendar")!).toBeGreaterThan(fuzzy("calender", "Calendar")!);
   });
@@ -50,10 +46,7 @@ describe("fuzzy guesses", () => {
 
 describe("dropGuesses", () => {
   const web: { title: string; match?: number } = { title: "Search the web" };
-  const item = (query: string, title: string): typeof web => ({
-    title,
-    match: fuzzy(query, title) ?? undefined,
-  });
+  const item = (query: string, title: string): typeof web => ({ title, match: fuzzy(query, title) ?? undefined });
 
   it("drops guesses once something really matches", () => {
     const list = [item("clr", "CLR settings"), item("clr", "Pick a colour"), web];
@@ -83,19 +76,8 @@ describe("timers in plain words", () => {
     ["wake me in 20m", 1200, ""],
     ["2 min for tea", 120, "tea"],
   ];
-
-  it.each(cases)("%s", (q, secs, label) =>
-    expect(parseTimer(q)).toEqual({ secs, label }),
-  );
-
-  it.each([
-    "timer",
-    "10",
-    "remind me",
-    "remind me to stretch",
-    "1.5 hours in minutes",
-    "in 2026",
-  ])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
+  it.each(cases)("%s", (q, secs, label) => expect(parseTimer(q)).toEqual({ secs, label }));
+  it.each(["timer", "10", "remind me", "remind me to stretch", "1.5 hours in minutes", "in 2026"])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
 });
 
 describe("clock-time reminders", () => {
@@ -172,10 +154,10 @@ describe("clock-time reminders", () => {
   });
 
   it("supports alarm clock syntax", () => {
-    expect(parseTimer("alarm 6:45", now)).toEqual({
-      secs: 8 * 60 * 60 + 45 * 60,
+    expect(parseTimer("alarm 06:45", now)).toEqual({
+      secs: 20 * 60 * 60 + 45 * 60,
       label: "",
-      at: new Date(2027, 0, 1, 18, 45).getTime(),
+      at: new Date(2027, 0, 2, 6, 45).getTime(),
     });
   });
 
@@ -184,6 +166,34 @@ describe("clock-time reminders", () => {
       secs: 23 * 60 * 60,
       label: "",
       at: new Date(2027, 0, 2, 9, 0).getTime(),
+    });
+  });
+
+  it("supports reminders more than 24 hours away", () => {
+    expect(parseTimer("remind me tomorrow at 5pm", now)).toEqual({
+      secs: 31 * 60 * 60,
+      label: "",
+      at: new Date(2027, 0, 2, 17, 0).getTime(),
+    });
+  });
+
+  it("uses the clock time after at, not a time in the reminder label", () => {
+    expect(parseTimer("remind me to read 5:30 notes at 6pm", now)).toEqual({
+      secs: 8 * 60 * 60,
+      label: "read 5:30 notes",
+      at: new Date(2027, 0, 1, 18, 0).getTime(),
+    });
+  });
+
+  it("leaves reminders with unsupported weekdays unparsed", () => {
+    expect(parseTimer("remind me on friday at 5pm", now)).toBeNull();
+  });
+
+  it("consumes the final period in p.m.", () => {
+    expect(parseTimer("remind me at 5 p.m.", now)).toEqual({
+      secs: 7 * 60 * 60,
+      label: "",
+      at: new Date(2027, 0, 1, 17, 0).getTime(),
     });
   });
 
@@ -217,6 +227,17 @@ describe("clock-time reminders", () => {
       at: expected,
     });
   });
+
+  it("keeps duration reminders from interpreting clock times in their labels", () => {
+    expect(parseTimer("remind me in 10 min to join the 5pm call", now)).toEqual({
+      secs: 10 * 60,
+      label: "join the 5pm call",
+    });
+    expect(parseTimer("remind me to prep for the 3pm meeting in 20 min", now)).toEqual({
+      secs: 20 * 60,
+      label: "prep for the 3pm meeting",
+    });
+  });
 });
 
 describe("askedFor", () => {
@@ -234,7 +255,6 @@ describe("askedFor", () => {
 
 describe("fuzzyWords", () => {
   const mic = ["Mute microphone", "mic", "mic off"];
-
   it("takes words in any order", () => {
     expect(fuzzyWords("mic mute", mic)).toBe(420);
     expect(fuzzyWords("mute mic", mic)).toBeGreaterThan(420);

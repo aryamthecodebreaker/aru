@@ -1,4 +1,3 @@
-
 // Ranking for the command bar. Higher is better; null means no match.
 //
 // Order of preference: the whole text, then a prefix of the text, then a
@@ -163,15 +162,40 @@ export function parseClock(
   if (!prefix && !implicitDay) return null;
 
   const isAlarm = prefix?.[1].toLowerCase() === "alarm";
-  if (prefix) text = prefix[2];
+  if (/\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(text)) return null;
 
-  // Find a clock time. Bare numbers are deliberately not treated as times.
-  const clockMatch =
-    /\b(noon|midnight|\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?|\d{1,2}:\d{2})\b/i.exec(text);
+  const clockPattern = String.raw`(noon|midnight|\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?|\d{1,2}:\d{2})`;
+  let rawTime: string;
+  let day: string | undefined;
+  let label = "";
 
-  if (!clockMatch) return null;
+  if (isAlarm) {
+    const match = new RegExp(`^${clockPattern}$`, "i").exec(prefix[2]);
+    if (!match) return null;
+    rawTime = match[1];
+  } else if (prefix) {
+    const match = new RegExp(
+      `^(?:(today|tomorrow)\\s+)?(?:(?:to\\s+)?(.+?)\\s+)?at\\s+${clockPattern}(?:\\s+to\\s+(.+))?$`,
+      "i",
+    ).exec(prefix[2]);
+    if (!match) return null;
+    day = match[1]?.toLowerCase();
+    label = [match[2]?.replace(/^to\s+/i, "").trim(), match[4]]
+      .filter(Boolean)
+      .join(" ");
+    rawTime = match[3];
+  } else {
+    const match = new RegExp(
+      `^(today|tomorrow)\\s+at\\s+${clockPattern}(?:\\s+to\\s+(.+))?$`,
+      "i",
+    ).exec(text);
+    if (!match) return null;
+    day = match[1].toLowerCase();
+    rawTime = match[2];
+    label = match[3] ?? "";
+  }
 
-  const rawTime = clockMatch[1].toLowerCase().replace(/\s+/g, "");
+  rawTime = rawTime.toLowerCase().replace(/\s+/g, "");
   let hour: number;
   let minute = 0;
 
@@ -195,29 +219,10 @@ export function parseClock(
       if (meridiem.startsWith("p")) hour += 12;
     } else if (match[2] == null || hour > 23) {
       return null;
-    } else if (isAlarm && hour >= 1 && hour < 12) {
-      hour += 12;
     }
   }
 
   if (minute > 59) return null;
-
-  // Remove only an "at" immediately before the clock, preserving label text.
-  const before = text
-    .slice(0, clockMatch.index)
-    .replace(/\bat\s*$/i, "");
-  const after = text.slice(clockMatch.index + clockMatch[0].length);
-  text = `${before} ${after}`.trim();
-
-  // Support "tomorrow at 9am" and "at 9am tomorrow".
-  const dayMatches = [...text.matchAll(/\b(today|tomorrow)\b/gi)];
-  if (dayMatches.length > 1) return null;
-
-  const day = dayMatches[0]?.[1].toLowerCase();
-  text = text.replace(/\b(today|tomorrow)\b/gi, "").trim();
-
-  // The remaining words are the reminder label.
-  const label = text.replace(/^to\s+/i, "").trim();
 
   // Use local calendar setters so the target follows local time and DST.
   const target = new Date(now);
