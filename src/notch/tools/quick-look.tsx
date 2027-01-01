@@ -113,17 +113,28 @@ function FontSample({ p }: { p: Preview }) {
   );
 }
 
+export const LINE_LIMIT = 6000;
+
+/** The first LINE_LIMIT lines of `text`, and how many lines it has in all. */
+export function capLines(text: string): { shown: string[]; total: number } {
+  const lines = text.split(/\r?\n/);
+  return { shown: lines.slice(0, LINE_LIMIT), total: lines.length };
+}
+
 function Lines({ text }: { text: string }) {
-  const lines = useMemo(() => text.split(/\r?\n/), [text]);
+  const { shown, total } = useMemo(() => capLines(text), [text]);
   return (
-    <pre className="ql-code">
-      {lines.slice(0, 6000).map((l, i) => (
-        <div key={i}>
-          <span className="ql-ln">{i + 1}</span>
-          <span>{l || " "}</span>
-        </div>
-      ))}
-    </pre>
+    <>
+      <pre className="ql-code">
+        {shown.map((l, i) => (
+          <div key={i}>
+            <span className="ql-ln">{i + 1}</span>
+            <span>{l || " "}</span>
+          </div>
+        ))}
+      </pre>
+      {total > shown.length && <p className="faint">Showing the first {LINE_LIMIT.toLocaleString("en-US")} of {total.toLocaleString("en-US")} lines. Open the file to see the rest.</p>}
+    </>
   );
 }
 
