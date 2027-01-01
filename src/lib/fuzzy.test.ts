@@ -1,5 +1,6 @@
+
 import { describe, expect, it } from "vitest";
-import { askedFor, fuzzyWords, dropGuesses, fuzzy, looksLikeDomain, parseTimer } from "./fuzzy";
+import { askedFor, fuzzyWords, dropGuesses, fuzzy, looksLikeDomain, parseClock, parseTimer } from "./fuzzy";
 
 describe("looksLikeDomain", () => {
   it("opens site names but not file names", () => {
@@ -25,12 +26,14 @@ describe("fuzzy guesses", () => {
     ["wether", "Weather"],
     ["clipbaord", "Clipboard"],
   ])("%s finds %s", (q, text) => expect(fuzzy(q, text)).not.toBeNull());
+
   it.each([
     ["wifi", "What's using this file"],
     ["house", "Mouse helpers"],
     ["cal", "Pick a colour"],
     ["tile", "Time"],
   ])("%s doesn't find %s", (q, text) => expect(fuzzy(q, text)).toBeNull());
+
   it("stays quick on a long snippet", () => {
     // Every word fits the start of the query, so trying each way never ends.
     const text = "to the team that heard the rest at the start ".repeat(40);
@@ -39,6 +42,7 @@ describe("fuzzy guesses", () => {
     expect(fuzzy("thteathtrsz", text)).toBeNull();
     expect(performance.now() - start).toBeLessThan(1000);
   });
+
   it("ranks a typo under everything else", () => {
     expect(fuzzy("clndr", "Calendar")!).toBeGreaterThan(fuzzy("calender", "Calendar")!);
   });
@@ -46,7 +50,10 @@ describe("fuzzy guesses", () => {
 
 describe("dropGuesses", () => {
   const web: { title: string; match?: number } = { title: "Search the web" };
-  const item = (query: string, title: string): typeof web => ({ title, match: fuzzy(query, title) ?? undefined });
+  const item = (query: string, title: string): typeof web => ({
+    title,
+    match: fuzzy(query, title) ?? undefined,
+  });
 
   it("drops guesses once something really matches", () => {
     const list = [item("clr", "CLR settings"), item("clr", "Pick a colour"), web];
@@ -76,8 +83,140 @@ describe("timers in plain words", () => {
     ["wake me in 20m", 1200, ""],
     ["2 min for tea", 120, "tea"],
   ];
-  it.each(cases)("%s", (q, secs, label) => expect(parseTimer(q)).toEqual({ secs, label }));
-  it.each(["timer", "10", "remind me", "remind me to stretch", "1.5 hours in minutes", "in 2026"])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
+
+  it.each(cases)("%s", (q, secs, label) =>
+    expect(parseTimer(q)).toEqual({ secs, label }),
+  );
+
+  it.each([
+    "timer",
+    "10",
+    "remind me",
+    "remind me to stretch",
+    "1.5 hours in minutes",
+    "in 2026",
+  ])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
+});
+
+describe("clock-time reminders", () => {
+  const now = new Date(2027, 0, 1, 10, 0).getTime();
+
+  it.each([
+    ["remind me at 5pm", new Date(2027, 0, 1, 17, 0).getTime(), ""],
+    ["remind me at 5:30 pm", new Date(2027, 0, 1, 17, 30).getTime(), ""],
+    ["remind me at 17:30", new Date(2027, 0, 1, 17, 30).getTime(), ""],
+    ["remind me at noon", new Date(2027, 0, 1, 12, 0).getTime(), ""],
+    ["remind me at midnight", new Date(2027, 0, 2, 0, 0).getTime(), ""],
+    ["remind me tomorrow at 9am", new Date(2027, 0, 2, 9, 0).getTime(), ""],
+    ["remind me today at 5pm", new Date(2027, 0, 1, 17, 0).getTime(), ""],
+  ])("parses %s", (query, at, label) => {
+    expect(parseClock(query, now)).toEqual({ at, label });
+  });
+
+  it("supports reminder labels before the clock time", () => {
+    expect(parseTimer("remind me to call mom at 5pm", now)).toEqual({
+      secs: 7 * 60 * 60,
+      label: "call mom",
+      at: new Date(2027, 0, 1, 17, 0).getTime(),
+    });
+  });
+
+  it("removes the at prefix without removing it from the reminder label", () => {
+    expect(parseTimer("remind me to look at this at 5pm", now)).toEqual({
+      secs: 7 * 60 * 60,
+      label: "look at this",
+      at: new Date(2027, 0, 1, 17, 0).getTime(),
+    });
+  });
+
+  it("supports reminder labels after the clock time", () => {
+    expect(parseTimer("remind me at 17:30 to leave", now)).toEqual({
+      secs: 7 * 60 * 60 + 30 * 60,
+      label: "leave",
+      at: new Date(2027, 0, 1, 17, 30).getTime(),
+    });
+  });
+
+  it("supports a reminder label after tomorrow's clock time", () => {
+    expect(parseTimer("remind me tomorrow at 9am to send the invoice", now)).toEqual({
+      secs: 23 * 60 * 60,
+      label: "send the invoice",
+      at: new Date(2027, 0, 2, 9, 0).getTime(),
+    });
+  });
+
+  it("moves a past clock time to tomorrow", () => {
+    expect(parseClock("remind me at 9am", now)).toEqual({
+      at: new Date(2027, 0, 2, 9, 0).getTime(),
+      label: "",
+    });
+  });
+
+  it("keeps a future clock time today", () => {
+    expect(parseClock("remind me at 5pm", now)).toEqual({
+      at: new Date(2027, 0, 1, 17, 0).getTime(),
+      label: "",
+    });
+  });
+
+  it("handles 12 AM and 12 PM correctly", () => {
+    expect(parseClock("remind me at 12am", now)).toEqual({
+      at: new Date(2027, 0, 2, 0, 0).getTime(),
+      label: "",
+    });
+
+    expect(parseClock("remind me at 12pm", now)).toEqual({
+      at: new Date(2027, 0, 1, 12, 0).getTime(),
+      label: "",
+    });
+  });
+
+  it("supports alarm clock syntax", () => {
+    expect(parseTimer("alarm 6:45", now)).toEqual({
+      secs: 8 * 60 * 60 + 45 * 60,
+      label: "",
+      at: new Date(2027, 0, 1, 18, 45).getTime(),
+    });
+  });
+
+  it("supports tomorrow at a clock time without a reminder prefix", () => {
+    expect(parseTimer("tomorrow at 9am", now)).toEqual({
+      secs: 23 * 60 * 60,
+      label: "",
+      at: new Date(2027, 0, 2, 9, 0).getTime(),
+    });
+  });
+
+  it.each([
+    "remind me at 25:00",
+    "remind me at 5:75pm",
+    "remind me at 13pm",
+    "remind me at 0am",
+    "remind me at 5",
+  ])("rejects invalid or ambiguous clock time: %s", (query) => {
+    expect(parseTimer(query, now)).toBeNull();
+  });
+
+  it("converts clock reminders into timer durations", () => {
+    expect(parseTimer("remind me at 5pm", now)).toEqual({
+      secs: 7 * 60 * 60,
+      label: "",
+      at: new Date(2027, 0, 1, 17, 0).getTime(),
+    });
+  });
+
+  it("handles a daylight-saving transition using local clock time", () => {
+    const beforeDST = new Date(2027, 2, 14, 1, 30).getTime();
+    const expected = new Date(2027, 2, 14, 3, 30).getTime();
+
+    const result = parseTimer("remind me at 3:30am", beforeDST);
+
+    expect(result).toEqual({
+      secs: Math.ceil((expected - beforeDST) / 1000),
+      label: "",
+      at: expected,
+    });
+  });
 });
 
 describe("askedFor", () => {
@@ -95,6 +234,7 @@ describe("askedFor", () => {
 
 describe("fuzzyWords", () => {
   const mic = ["Mute microphone", "mic", "mic off"];
+
   it("takes words in any order", () => {
     expect(fuzzyWords("mic mute", mic)).toBe(420);
     expect(fuzzyWords("mute mic", mic)).toBeGreaterThan(420);

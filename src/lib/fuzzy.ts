@@ -1,3 +1,4 @@
+
 // Ranking for the command bar. Higher is better; null means no match.
 //
 // Order of preference: the whole text, then a prefix of the text, then a
@@ -149,9 +150,106 @@ function durationSeconds(src: string): number | null {
   return Math.round(total);
 }
 
-/** "timer 10m tea", "10m tea", "25m", "set a timer for 5 minutes", "remind me
- *  to stretch in half an hour" -> a timer; null if it isn't one. */
-export function parseTimer(src: string): { secs: number; label: string } | null {
+/** Parses reminders such as "remind me at 5pm", "remind me tomorrow at 9am",
+ *  and "alarm 6:45" into a local clock timestamp. */
+export function parseClock(
+  src: string,
+  now = Date.now(),
+): { at: number; label: string } | null {
+  let text = src.trim().replace(/^please\s+/i, "");
+
+  const prefix = /^(remind me|wake me(?: up)?|alarm)\s+(.+)$/i.exec(text);
+  const implicitDay = /^(today|tomorrow)\b/i.test(text);
+  if (!prefix && !implicitDay) return null;
+
+  const isAlarm = prefix?.[1].toLowerCase() === "alarm";
+  if (prefix) text = prefix[2];
+
+  // Find a clock time. Bare numbers are deliberately not treated as times.
+  const clockMatch =
+    /\b(noon|midnight|\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?|\d{1,2}:\d{2})\b/i.exec(text);
+
+  if (!clockMatch) return null;
+
+  const rawTime = clockMatch[1].toLowerCase().replace(/\s+/g, "");
+  let hour: number;
+  let minute = 0;
+
+  if (rawTime === "noon") {
+    hour = 12;
+  } else if (rawTime === "midnight") {
+    hour = 0;
+  } else {
+    const match = /^(\d{1,2})(?::(\d{2}))?([ap]\.?m\.?)?$/i.exec(rawTime);
+    if (!match) return null;
+
+    hour = Number(match[1]);
+    minute = Number(match[2] ?? 0);
+    const meridiem = match[3];
+
+    if (minute > 59) return null;
+
+    if (meridiem) {
+      if (hour < 1 || hour > 12) return null;
+      hour %= 12;
+      if (meridiem.startsWith("p")) hour += 12;
+    } else if (match[2] == null || hour > 23) {
+      return null;
+    } else if (isAlarm && hour >= 1 && hour < 12) {
+      hour += 12;
+    }
+  }
+
+  if (minute > 59) return null;
+
+  // Remove only an "at" immediately before the clock, preserving label text.
+  const before = text
+    .slice(0, clockMatch.index)
+    .replace(/\bat\s*$/i, "");
+  const after = text.slice(clockMatch.index + clockMatch[0].length);
+  text = `${before} ${after}`.trim();
+
+  // Support "tomorrow at 9am" and "at 9am tomorrow".
+  const dayMatches = [...text.matchAll(/\b(today|tomorrow)\b/gi)];
+  if (dayMatches.length > 1) return null;
+
+  const day = dayMatches[0]?.[1].toLowerCase();
+  text = text.replace(/\b(today|tomorrow)\b/gi, "").trim();
+
+  // The remaining words are the reminder label.
+  const label = text.replace(/^to\s+/i, "").trim();
+
+  // Use local calendar setters so the target follows local time and DST.
+  const target = new Date(now);
+  if (day === "tomorrow") target.setDate(target.getDate() + 1);
+  target.setHours(hour, minute, 0, 0);
+
+  // Without an explicit day, a past time means the next occurrence.
+  if (!day && target.getTime() <= now) {
+    target.setDate(target.getDate() + 1);
+    target.setHours(hour, minute, 0, 0);
+  }
+
+  if (day === "today" && target.getTime() <= now) return null;
+
+  return { at: target.getTime(), label };
+}
+
+/** "timer 10m tea", "10m tea", "25m", "set a timer for 5 minutes",
+ *  "remind me to stretch in half an hour", or a clock-time reminder. */
+export function parseTimer(
+  src: string,
+  now = Date.now(),
+): { secs: number; label: string; at?: number } | null {
+  const clock = parseClock(src, now);
+  if (clock) {
+    return {
+      secs: Math.ceil((clock.at - now) / 1000),
+      label: clock.label,
+      at: clock.at,
+    };
+  }
+
   const said = src.trim().replace(/^(?:please\s+)?(?:set|start)\s+(?:an?\s+)?/i, "");
   const later = /^(?:remind me|wake me(?: up)?)\s+(?:to\s+(.+)\s+)?in\s+(.+)$/i.exec(said);
   if (later?.[1]) {
@@ -161,7 +259,7 @@ export function parseTimer(src: string): { secs: number; label: string } | null 
   const named = /^(?:timer|countdown)\s+(?:for\s+|of\s+)?/i;
   const text = (later ? later[2] : said.replace(named, "").replace(/^in\s+/i, "")).replace(/\s+(?:timer|countdown)$/i, "");
   // "timer 10": a number alone is minutes, once you've said it's a timer.
-  if (named.test(said) && /^\d+(\.\d+)?$/.test(text)) return parseTimer(`${text}m`);
+  if (named.test(said) && /^\d+(\.\d+)?$/.test(text)) return parseTimer(`${text}m`, now);
   const whole = parseDuration(text);
   if (whole != null) return { secs: whole, label: "" };
   if (!/^\d/.test(text)) {
