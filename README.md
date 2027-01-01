@@ -92,9 +92,10 @@ Aru has no account, no server and no telemetry. Remote images in email stay bloc
 
 **The plan can change.** This is a plan, not a promise. Features can move to another version, change or be dropped, and there are no dates.
 
-### 0.3.51 · Out now
+### 0.3.52 · Out now
 
-- **Cloud tasks.** Give Claude Code a task from the notch, pick the model, and it keeps going with your computer off.
+- **Cloud tasks in More.** Its own icon and panel: give Claude Code a task and it keeps going with your computer off.
+- **Calendar comes straight back** when you sign in to Google again.
 
 ### Later · No version yet
 
