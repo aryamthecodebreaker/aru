@@ -59,7 +59,7 @@ fn on_in(claude: &Path) -> bool {
 }
 
 /// Whole or not at all: a session may be reading it.
-fn put(file: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn put(file: &Path, text: &str) -> std::io::Result<()> {
     if fs::read_to_string(file).is_ok_and(|t| t == text) {
         return Ok(());
     }
@@ -95,16 +95,20 @@ pub fn off() -> Result<(), String> {
     crate::usage::claude_dir().map_or(Ok(()), |c| off_in(&c))
 }
 
-/// Takes away what Aru put there, and the folders only if nothing else is in them.
 fn off_in(claude: &Path) -> Result<(), String> {
-    let dir = folder(claude);
-    for place in std::iter::once(DRAWING).chain(FILES.iter().map(|f| f.0)) {
+    take_away(&folder(claude), std::iter::once(DRAWING).chain(FILES.iter().map(|f| f.0)))
+}
+
+/// Takes away what Aru put in a mod's folder, and the folders only if nothing
+/// else is in them.
+pub(crate) fn take_away<'a>(dir: &Path, places: impl Iterator<Item = &'a str>) -> Result<(), String> {
+    for place in places {
         match fs::remove_file(dir.join(place)) {
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(format!("could not remove {}: {e}", dir.join(place).display())),
             _ => {}
         }
     }
-    for d in [dir.join("hooks"), dir.join(".claude-plugin"), dir] {
+    for d in [dir.join("hooks"), dir.join(".claude-plugin"), dir.to_path_buf()] {
         let _ = fs::remove_dir(d);
     }
     Ok(())

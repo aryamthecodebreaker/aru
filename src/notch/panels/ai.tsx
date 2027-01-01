@@ -126,7 +126,7 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
           now={now}
           missing={
             usage?.claude_connected ? (
-              <p className="muted">Waiting for Claude Code to report its limits. Send any message in Claude Code in a terminal.</p>
+              <p className="muted">Waiting for Claude Code to report its limits. Start a new session there and send any message.</p>
             ) : (
               <div className="aip-connect">
                 <p className="muted">Aru reads Claude's limits through Claude Code's status line.</p>

@@ -217,8 +217,8 @@ export function SettingsView() {
 
         {SECTIONS.includes("App notifications") && <NotificationsSection />}
 
-        <Group title="Claude Code" note={`Aru reads your Claude limits from Claude Code's status line, activity from its local logs, and live sessions from its own files. Connect it to answer Claude from the notch too, through small hooks that talk only to Aru. Nothing leaves ${THIS_COMPUTER}.`}>
-          <Row label={usage.data?.claude_connected ? "Connected" : "Not connected"} hint={usage.data?.claude_connected ? `Plan: ${usage.data.claude_plan ?? "unknown"}` : "Adds a small status-line command and a few hooks to Claude Code's settings, after a backup. Your current status line is put back if you disconnect."}>
+        <Group title="Claude Code" note={`Aru gets your Claude limits from Claude Code itself, activity from its local logs, and live sessions from its own files. Connect it to answer Claude from the notch too, through small hooks that talk only to Aru. Nothing leaves ${THIS_COMPUTER}.`}>
+          <Row label={usage.data?.claude_connected ? "Connected" : "Not connected"} hint={usage.data?.claude_connected ? `Plan: ${usage.data.claude_plan ?? "unknown"}` : "Adds a small status-line command and a few hooks to Claude Code's settings, after a backup, and a small add-on that tells Aru your limits. Your current status line is put back if you disconnect."}>
             {usage.data?.claude_connected ? (
               <Act className="btn ghost" run={() => api.claudeDisconnect().then(usage.reload)}>
                 Disconnect

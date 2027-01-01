@@ -1,0 +1,7 @@
+{
+  "name": "aru-limits",
+  "description": "Tells Aru how much of your Claude plan is used, so it can show your limits. To remove it, disconnect Claude Code in Aru's Settings.",
+  "version": "1.0.0",
+  "author": { "name": "Aru" },
+  "homepage": "https://tryaru.app"
+}

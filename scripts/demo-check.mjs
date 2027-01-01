@@ -1165,6 +1165,16 @@ await scenario("P06-claude-connected-before", "w=notch&fixture=claude-connected"
   return (await offer.count()) ? "still offered once it's on" : "";
 });
 
+// P08: a dash for Claude's limit says why.
+await scenario("P08-claude-limit-missing", "w=notch&fixture=claude-limit-old", async (page) => {
+  await openBoard(page, "Home");
+  const why = page.getByText("Claude updates when you next use Claude Code.");
+  if (!(await why.count())) return "dashes, and no reason";
+  await page.screenshot({ path: `${OUT}/claude-limit-missing.png` });
+  const cut = await why.evaluate((el) => { const b = el.closest(".bay"); return b.scrollHeight > b.clientHeight + 1; });
+  return cut ? "the reason doesn't fit its tile" : "";
+});
+
 // T00: start, pause, resume and stop a timer.
 await scenario("T00-timer-controls", "w=notch", async (page) => {
   await openBoard(page, "Timers");

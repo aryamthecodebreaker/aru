@@ -4,7 +4,8 @@
 //!   session files under `~/.codex/sessions`.
 //! - Claude Code hands `rate_limits` to its status-line command. Aru can wrap
 //!   the user's existing status line with a tiny script that saves a copy
-//!   (installed only when the user clicks "Connect Claude").
+//!   (installed only when the user clicks "Connect Claude"). Only terminals
+//!   have a status line; claude_limits.rs hears from the other sessions.
 //!
 //! When a source has nothing, the UI says "no data yet". Nothing is guessed.
 
@@ -457,14 +458,23 @@ pub fn claude_status_file(data_dir: &Path) -> PathBuf {
     data_dir.join("claude-status.json")
 }
 
-pub fn claude_limits(data_dir: &Path) -> Option<Limits> {
-    let path = claude_status_file(data_dir);
-    let read_at = fs::metadata(&path)
+fn claude_reading(path: &Path) -> Option<Limits> {
+    let read_at = fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
         .map(|d| d.as_secs() as i64)?;
-    let l = parse_claude_status(&fs::read_to_string(&path).ok()?, read_at)?;
+    parse_claude_status(&fs::read_to_string(path).ok()?, read_at)
+}
+
+pub fn claude_limits(data_dir: &Path) -> Option<Limits> {
+    claude_limits_in(data_dir, claude_dir().as_deref())
+}
+
+/// The newest of what a terminal and any other session last said.
+fn claude_limits_in(data_dir: &Path, claude: Option<&Path>) -> Option<Limits> {
+    let files = [Some(claude_status_file(data_dir)), claude.map(crate::claude_limits::reading)];
+    let l = files.into_iter().flatten().filter_map(|f| claude_reading(&f)).max_by_key(|l| l.read_at)?;
     let at = now();
     Some(Limits {
         five_hour: l.five_hour.map(|w| settle(w, at)),
@@ -619,7 +629,11 @@ fn connect_claude_with(path: &Path, data_dir: &Path, exe: &str, approve: Option<
     obj.insert("statusLine".into(), serde_json::json!({ "type": "command", "command": ours }));
 
     crate::agents::install_hooks(obj, exe, approve)?;
-    save_settings(path, &v)
+    save_settings(path, &v)?;
+    if let Some(claude) = path.parent() {
+        crate::claude_limits::on(claude);
+    }
+    Ok(())
 }
 
 /// An agent's settings as text. Windows' own editors and PowerShell put a
@@ -747,7 +761,7 @@ fn disconnect_claude_at(path: &Path, data_dir: &Path) -> Result<(), String> {
     save_settings(path, &v)?;
     let _ = fs::remove_file(prev_status_file(data_dir));
     let _ = fs::remove_file(data_dir.join("statusline-prev.cmd"));
-    Ok(())
+    path.parent().map_or(Ok(()), crate::claude_limits::off)
 }
 
 /// If Claude Code is connected but its hooks are from an older Aru (or the
@@ -756,7 +770,11 @@ pub fn refresh_hooks(data_dir: &Path, exe: &str, approve: Option<u64>) -> Result
     if !claude_connected(data_dir) {
         return Ok(false);
     }
-    refresh_at(&claude_settings_path().ok_or("home folder not found")?, data_dir, exe, approve, cfg!(windows))
+    let path = claude_settings_path().ok_or("home folder not found")?;
+    if let Some(claude) = path.parent() {
+        crate::claude_limits::on(claude);
+    }
+    refresh_at(&path, data_dir, exe, approve, cfg!(windows))
 }
 
 /// Also moves Aru's status line to the current kind (the old Windows
@@ -1170,6 +1188,9 @@ mod tests {
         assert!(is_our_status(v["statusLine"]["command"].as_str().unwrap(), &data));
         // Connecting twice keeps the user's original, not Aru's own line.
         connect_claude_at(&path, &data, "C:/Aru/aru.exe", Some(45)).unwrap();
+        assert!(claude.join("skills/aru-limits/hooks/limits.js").is_file());
+        fs::write(crate::claude_limits::reading(&claude), "{}").unwrap();
+        fs::write(claude.join("skills/aru-limits/limits.cut-off.tmp"), "").unwrap();
         // The user adds a hook of their own inside one of Aru's groups.
         v = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         v["hooks"]["Stop"][1]["hooks"].as_array_mut().unwrap().push(serde_json::json!({ "type": "command", "command": "later.sh" }));
@@ -1185,6 +1206,32 @@ mod tests {
         assert!(stop.contains("mine.sh") && stop.contains("later.sh"), "user hooks kept: {stop}");
         assert!(!after.to_string().contains("--aru-hook"));
         assert!(after["hooks"].get("PermissionRequest").is_none());
+        assert!(!claude.join("skills/aru-limits").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn claude_limits_come_from_whoever_spoke_last() {
+        let root = std::env::temp_dir().join(format!("aru-limits-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (claude, data) = (root.join(".claude"), root.join("data"));
+        let (terminal, other) = (claude_status_file(&data), crate::claude_limits::reading(&claude));
+        let say = |file: &Path, used: u32, ago: u64| {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, format!(r#"{{"rate_limits":{{"five_hour":{{"used_percentage":{used},"resets_at":"2099-01-01T09:49:30.000Z"}}}}}}"#)).unwrap();
+            fs::File::options().write(true).open(file).unwrap().set_modified(SystemTime::now() - Duration::from_secs(ago)).unwrap();
+        };
+        let used = || claude_limits_in(&data, Some(&claude)).map(|l| l.five_hour.unwrap().used_percent);
+        assert_eq!(used(), None);
+        say(&terminal, 1, 900);
+        assert_eq!(used(), Some(1.0));
+        say(&other, 37, 60);
+        assert_eq!(used(), Some(37.0));
+        say(&terminal, 40, 5);
+        assert_eq!(used(), Some(40.0));
+        // A session that just opened has no limits yet; that isn't news.
+        fs::write(&terminal, "{}").unwrap();
+        assert_eq!(used(), Some(37.0));
         let _ = fs::remove_dir_all(&root);
     }
 
