@@ -87,7 +87,6 @@ with sqlite3.connect(DATA / "aru.db") as db:
     db.execute("INSERT INTO accounts(email, added_at, color, needs_auth, kind) VALUES (?, ?, '#5aa9ff', 0, 'google')", (ME, int(time.time())))
 for name, value in ((f"google.rt.{ME}", f"renew {ME}"), (f"google.client.{ME}", json.dumps({"id": KEY, "secret": "made-up-secret"}).replace('"', '\\"'))):
     subprocess.run(f'cmdkey "/generic:default.dev.aru.app/{name}" /user:default "/pass:{value}"', check=True, capture_output=True)
-os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=9333"
 subprocess.Popen([exe])
 subprocess.run(["node", "scripts/verify/disk.mjs", "read"], check=True)
 print("asked for:", sorted(set(asked)))

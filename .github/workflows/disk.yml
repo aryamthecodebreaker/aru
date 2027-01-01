@@ -30,6 +30,8 @@ jobs:
       - shell: bash
         run: |
           cd old && npm ci --no-audit --no-fund && npm run build
+          # The port has to be built in, as in update-smoke.yml.
+          node -e "const fs=require('fs'),f='src-tauri/tauri.conf.json',c=JSON.parse(fs.readFileSync(f));for(const w of c.app.windows)w.additionalBrowserArgs='--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9333';fs.writeFileSync(f,JSON.stringify(c))"
           cargo build --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
       - shell: bash
         run: python scripts/verify/disk.py old/src-tauri/target/debug/aru.exe
