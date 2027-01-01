@@ -113,17 +113,37 @@ function FontSample({ p }: { p: Preview }) {
   );
 }
 
-function Lines({ text }: { text: string }) {
-  const lines = useMemo(() => text.split(/\r?\n/), [text]);
+export const LINE_LIMIT = 6000;
+
+/** The first LINE_LIMIT lines of `text`, and how many lines it has in all.
+ *  The line break that ends a file doesn't start another line. */
+export function capLines(text: string): { shown: string[]; total: number } {
+  const lines = text.split(/\r?\n/);
+  return { shown: lines.slice(0, LINE_LIMIT), total: lines.length - (lines[lines.length - 1] ? 0 : 1) };
+}
+
+/** `truncated`: `text` is only the start of the file, so its line count isn't the file's. */
+function Lines({ text, truncated }: { text: string; truncated: boolean }) {
+  const { shown, total } = useMemo(() => capLines(text), [text]);
   return (
-    <pre className="ql-code">
-      {lines.slice(0, 6000).map((l, i) => (
-        <div key={i}>
-          <span className="ql-ln">{i + 1}</span>
-          <span>{l || " "}</span>
-        </div>
-      ))}
-    </pre>
+    <>
+      <pre className="ql-code">
+        {shown.map((l, i) => (
+          <div key={i}>
+            <span className="ql-ln">{i + 1}</span>
+            <span>{l || " "}</span>
+          </div>
+        ))}
+      </pre>
+      {total > shown.length ? (
+        <p className="faint">
+          Showing the first {LINE_LIMIT.toLocaleString("en-US")}
+          {truncated ? "" : ` of ${total.toLocaleString("en-US")}`} lines. Open the file to see the rest.
+        </p>
+      ) : (
+        truncated && <p className="faint">Showing the first 512 KB.</p>
+      )}
+    </>
   );
 }
 
@@ -141,13 +161,15 @@ export function PreviewView({ p, open }: { p: Preview; open?: (path: string) => 
 
   if (p.note) return <Notice info>{p.note}</Notice>;
   if (blob && silent === blob) return <Notice info>Aru can't play this one here. Open it to play it in its own app.</Notice>;
+  // Says itself what it left out.
+  const lines = <Lines text={p.text ?? ""} truncated={p.truncated} />;
   let body: React.ReactNode = null;
   switch (p.kind) {
     case "image":
       body = p.data && <img className="ql-img" src={`data:${p.mime};base64,${p.data}`} alt={p.name} />;
       break;
     case "svg":
-      body = source ? <Lines text={p.text ?? ""} /> : <img className="ql-img ql-checker" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(p.text ?? "")}`} alt={p.name} />;
+      body = source ? lines : <img className="ql-img ql-checker" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(p.text ?? "")}`} alt={p.name} />;
       break;
     case "pdf":
       body = blob && <iframe className="ql-frame" src={blob} title={p.name} />;
@@ -162,7 +184,7 @@ export function PreviewView({ p, open }: { p: Preview; open?: (path: string) => 
       body = <FontSample p={p} />;
       break;
     case "markdown":
-      body = source ? <Lines text={p.text ?? ""} /> : <Markdown key={p.path} text={p.text ?? ""} />;
+      body = source ? lines : <Markdown key={p.path} text={p.text ?? ""} />;
       break;
     case "csv":
       body = (
@@ -204,7 +226,7 @@ export function PreviewView({ p, open }: { p: Preview; open?: (path: string) => 
       );
       break;
     default:
-      body = <Lines text={p.text ?? ""} />;
+      body = lines;
   }
   return (
     <div className="ql-body">
@@ -214,7 +236,7 @@ export function PreviewView({ p, open }: { p: Preview; open?: (path: string) => 
         </button>
       )}
       {body}
-      {p.more_rows ? <p className="faint">Showing the first {p.rows?.length} rows. There are more.</p> : p.truncated && <p className="faint">Showing the first 512 KB.</p>}
+      {p.more_rows ? <p className="faint">Showing the first {p.rows?.length} rows. There are more.</p> : p.truncated && body !== lines && <p className="faint">Showing the first 512 KB.</p>}
     </div>
   );
 }
