@@ -353,8 +353,9 @@ const responses: Record<string, (a: any) => unknown> = {
     hide_key_active: !!SETTINGS["notch.hide_key"] && SETTINGS["notch.hide_key"] !== "off",
   }),
   autostart_get: () => true,
-  google_client_ready: () => (window as any).__aruKeyDownloaded || (!FRESH && !(window as any).__aruNoGoogleKey),
-  google_client_find: () => !!(window as any).__aruKeyDownloaded,
+  google_client_ready: () => (!FRESH && !(window as any).__aruNoGoogleKey),
+  google_client_find: (a) => ((window as any).__aruKeyDownloaded && !a.not.includes("1-a.apps.googleusercontent.com") ? { id: "1-a.apps.googleusercontent.com", file: "client_secret_1-a.apps.googleusercontent.com.json" } : null),
+  google_client_use: () => null,
   google_apis_off: () => ((window as any).__aruApisOff ? "https://console.cloud.google.com/flows/enableapi" : null),
   google_client_save: () => null,
   account_add_cancel: () => null,
@@ -897,6 +898,13 @@ if (fixture === "claude-files") {
 if (fixture === "claude-connected") {
   // P06: connected by an older Aru, which left answering off without a word.
   delete SETTINGS["agents.approve"];
+}
+if (fixture === "claude-limit-old") {
+  // P08: the last reading is from before the 5 hours started again. Nobody
+  // waits, or that would have the limits' place on Home.
+  for (const a of AGENTS) if (a.state === "waiting") a.state = "working";
+  const usage = responses.usage_snapshot(null);
+  responses.usage_snapshot = () => ({ ...usage, claude: { ...usage.claude, five_hour: { used_percent: 0, resets_at: null, window_minutes: 300, reset_passed: true }, read_at: S - 10 * 86400 } });
 }
 if (fixture === "collision") {
   // The review's case: agent A asks, a new song starts, agent B asks, then

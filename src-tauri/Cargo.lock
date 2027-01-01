@@ -120,7 +120,7 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "aru"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "ammonia",
  "arboard",

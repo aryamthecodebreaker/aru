@@ -879,8 +879,17 @@ await check("tools-chrome-tabs", async (page) => {
 // W10: a task goes to the cloud from the command bar, a question is only
 // answered by the user, and more messages can follow.
 await scenario("W10-cloud-tasks", "w=notch", async (page) => {
+  const title = () => page.locator(".board-title h1").innerText();
   await openBoard(page, "Tools");
   await page.locator('[data-tool="cloud-tasks"]').click();
+  if ((await title()) !== "Cloud tasks") return "the tile in Tools doesn't open the panel";
+  await page.locator(".dock-btn").first().click();
+  if (await page.locator('.dock-btn[aria-label="Cloud tasks"]').count()) return "it's in the bottom row, not behind More";
+  await page.locator(".dock-more").hover();
+  await page.clock.runFor(200);
+  await page.screenshot({ path: `${OUT}/cloud-tasks-more.png` });
+  await page.locator(".more-btn", { hasText: "Cloud tasks" }).click();
+  if ((await title()) !== "Cloud tasks") return "the icon behind More doesn't open the panel";
   const task = page.getByLabel("Task", { exact: true });
   const send = page.getByRole("button", { name: "Send", exact: true });
   if (await send.isEnabled()) return "an empty task can be sent";
@@ -1165,6 +1174,16 @@ await scenario("P06-claude-connected-before", "w=notch&fixture=claude-connected"
   return (await offer.count()) ? "still offered once it's on" : "";
 });
 
+// P08: a dash for Claude's limit says why.
+await scenario("P08-claude-limit-missing", "w=notch&fixture=claude-limit-old", async (page) => {
+  await openBoard(page, "Home");
+  const why = page.getByText("Updates when you use Claude Code.");
+  if (!(await why.count())) return "dashes, and no reason";
+  await page.screenshot({ path: `${OUT}/claude-limit-missing.png` });
+  const cut = await why.evaluate((el) => { const b = el.closest(".bay"); return b.scrollHeight > b.clientHeight + 1; });
+  return cut ? "the reason doesn't fit its tile" : "";
+});
+
 // T00: start, pause, resume and stop a timer.
 await scenario("T00-timer-controls", "w=notch", async (page) => {
   await openBoard(page, "Timers");
@@ -1368,7 +1387,7 @@ await scenario("N02-pill-redraws", "w=notch", async (page) => {
 // X01: Settings, Features. A panel or tool switched off disappears from the
 // Apps grid, the bottom row, the Tools panel and the command bar; the rest stay.
 await scenario("X01-features-off", "w=notch", async (page) => {
-  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_set", { key: "features.off", value: JSON.stringify(["panel.weather", "tool.text-grab"]) }));
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_set", { key: "features.off", value: JSON.stringify(["panel.weather", "panel.cloud", "tool.text-grab"]) }));
   await openBoard(page);
   await page.locator("button.apps-btn").click();
   const tiles = await page.locator(".apps-grid .app-tile").allInnerTexts();
@@ -1378,6 +1397,7 @@ await scenario("X01-features-off", "w=notch", async (page) => {
   await page.waitForTimeout(300);
   const tools = await page.locator(".board-body").innerText();
   if (/Text grab/i.test(tools)) return "Text grab still in Tools after switching it off";
+  if (/Cloud tasks/i.test(tools)) return "a tile for a panel that's off is still in Tools";
   if (!/World clock/i.test(tools)) return "a tool that's still on went missing";
   return "";
 });
@@ -1664,6 +1684,16 @@ await scenario("G01-google-first-time", "fresh", async (page) => {
   await page.getByText("Waiting for the download").waitFor({ timeout: 3000 });
   await page.evaluate(() => { window.__aruKeyDownloaded = true; window.__aruApisOff = true; });
   await page.clock.runFor(2000);
+  // Whose key it is, is asked; "no" goes on waiting.
+  if (await page.getByText("One last press").count()) return "used a key from Downloads without asking";
+  await page.getByText("client_secret_1-a").waitFor({ timeout: 3000 });
+  await page.getByRole("button", { name: "No, wait for mine" }).click();
+  await page.clock.runFor(3000);
+  if (await page.getByRole("button", { name: "Yes, use it" }).count()) return "asked again about a key they said no to";
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in with Google", exact: true }).click();
+  await page.clock.runFor(2000);
+  await page.getByRole("button", { name: "Yes, use it" }).click();
   await page.getByText("One last press").waitFor({ timeout: 3000 });
   await page.evaluate(() => { window.__aruApisOff = false; });
   await page.getByRole("button", { name: "Done", exact: true }).click();

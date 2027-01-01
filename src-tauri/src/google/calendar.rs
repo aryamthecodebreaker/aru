@@ -28,6 +28,38 @@ struct CalItem {
     background_color: Option<String>,
     primary: Option<bool>,
     selected: Option<bool>,
+    #[serde(rename = "accessRole")]
+    access_role: Option<String>,
+    /// Whose calendar it is. Google leaves it out for an account's main one.
+    #[serde(rename = "dataOwner")]
+    data_owner: Option<String>,
+}
+
+impl CalItem {
+    /// Does it belong to someone other than `email`? A family group's calendar
+    /// counts whoever made it, because everyone in the group adds to it. The
+    /// "owner" role alone proves little: it can be given to anybody. Calendars
+    /// that are nobody's own (holidays, birthdays, an imported link) don't count.
+    fn someone_elses(&self, email: &str) -> bool {
+        if self.primary.unwrap_or(false) || self.id.ends_with("@group.v.calendar.google.com") || self.id.ends_with("@import.calendar.google.com") {
+            return false;
+        }
+        if self.id.starts_with("family") && self.id.ends_with("@group.calendar.google.com") {
+            return true;
+        }
+        match &self.data_owner {
+            Some(owner) => !owner.eq_ignore_ascii_case(email),
+            None => self.access_role.as_deref().is_some_and(|r| r != "owner"),
+        }
+    }
+}
+
+/// What an account's calendars bring besides its own events.
+#[derive(Clone, Copy, Default)]
+pub struct Extras {
+    pub holidays: bool,
+    /// Calendars other people share with the account.
+    pub shared: bool,
 }
 
 #[derive(Deserialize)]
@@ -77,6 +109,8 @@ pub struct Event {
     /// From one of Google's public holiday calendars.
     #[serde(skip)]
     pub holiday: bool,
+    /// From a calendar that belongs to someone else.
+    pub shared: bool,
 }
 
 /// Google adds a public holiday calendar to every account by itself
@@ -150,14 +184,16 @@ async fn all_events(state: &AppState, email: &str, url: &str) -> Result<Vec<RawE
 }
 
 /// Events in [from, to) for one account across its visible calendars, with
-/// public holidays only when asked for. The calendars are asked together, as
+/// public holidays and other people's calendars only when asked for; and the
+/// names of other people's calendars, shown or not. The calendars are asked together, as
 /// far as `turns` (shared by the accounts of one refresh) allows.
-pub async fn events(state: &AppState, email: &str, account_color: &str, holidays: bool, from: i64, to: i64, turns: &Semaphore) -> Result<Vec<Event>, String> {
+pub async fn events(state: &AppState, email: &str, account_color: &str, show: Extras, from: i64, to: i64, turns: &Semaphore) -> Result<(Vec<Event>, Vec<String>), String> {
     let mut cals = {
         let _turn = turns.acquire().await;
         calendars(state, email).await?
     };
-    cals.retain(|c| holidays || !is_holiday_calendar(&c.id));
+    let others = cals.iter().filter(|c| c.someone_elses(email)).map(|c| c.summary.clone().unwrap_or_default()).collect();
+    cals.retain(|c| (show.holidays || !is_holiday_calendar(&c.id)) && (show.shared || !c.someone_elses(email)));
     let ask = |cal: &CalItem| {
         let url = format!(
             "{BASE}/calendars/{}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin={}&timeMax={}",
@@ -191,6 +227,7 @@ pub async fn events(state: &AppState, email: &str, account_color: &str, holidays
     let mut out = vec![];
     for (cal, answer) in cals.iter().zip(answers) {
         let holiday = is_holiday_calendar(&cal.id);
+        let shared = cal.someone_elses(email);
         let answer = match answer {
             Some(r) => r,
             None => {
@@ -227,11 +264,12 @@ pub async fn events(state: &AppState, email: &str, account_color: &str, holidays
                 link: e.html_link.unwrap_or_default(),
                 meet: e.hangout_link.unwrap_or_default(),
                 holiday,
+                shared,
             });
         }
     }
     out.sort_by_key(|e| e.start);
-    Ok(out)
+    Ok((out, others))
 }
 
 /// A new event from Aru's editor, saved to the account's main calendar.
@@ -353,6 +391,22 @@ mod tests {
     }
 
     #[test]
+    fn knows_whose_calendar_it_is() {
+        let of = |json: &str| serde_json::from_str::<CalItem>(json).unwrap().someone_elses("Sam@example.com");
+        // Shared by someone, even with every right, and a family group's.
+        assert!(of(r#"{"id":"kim@example.com","accessRole":"reader"}"#));
+        assert!(of(r#"{"id":"a@group.calendar.google.com","accessRole":"owner","dataOwner":"kim@example.com"}"#));
+        assert!(of(r#"{"id":"family0123@group.calendar.google.com","accessRole":"owner","dataOwner":"sam@example.com"}"#));
+        // Sam's own, and those that are nobody's.
+        assert!(!of(r#"{"id":"sam@example.com","primary":true,"accessRole":"owner"}"#));
+        assert!(!of(r#"{"id":"a@group.calendar.google.com","accessRole":"owner","dataOwner":"sam@example.com"}"#));
+        assert!(!of(r#"{"id":"a@group.calendar.google.com","accessRole":"owner"}"#));
+        for id in ["addressbook#contacts@group.v.calendar.google.com", "en.uk#holiday@group.v.calendar.google.com", "x@import.calendar.google.com"] {
+            assert!(!of(&format!(r#"{{"id":"{id}","accessRole":"reader"}}"#)), "{id}");
+        }
+    }
+
+    #[test]
     fn the_same_holiday_from_two_accounts_shows_once() {
         let ev = |account: &str, title: &str, start: i64, holiday: bool| Event {
             account: account.into(),
@@ -368,6 +422,7 @@ mod tests {
             link: String::new(),
             meet: String::new(),
             holiday,
+            shared: false,
         };
         let mut v = vec![
             ev("a", "Christmas", 0, true),

@@ -123,7 +123,7 @@ const STEPS: Step[] = [
     url: "https://console.cloud.google.com/auth/clients/create",
     body: () => (
       <>
-        Application type: <b>Desktop app</b>. Name: <b>Aru</b>. Press <b>Create</b>, then press <b>Download JSON</b> in the box that opens. Aru finds the file in your Downloads by itself.
+        Application type: <b>Desktop app</b>. Name: <b>Aru</b>. Press <b>Create</b>, then press <b>Download JSON</b> in the box that opens. Aru finds the file in your Downloads and asks if it's yours.
       </>
     ),
   },
@@ -212,8 +212,6 @@ export function GoogleKeyGuide({ email, onSaved }: { email: string; onSaved: () 
     localStorage.removeItem(STEP_KEY);
     onSaved();
   };
-  // On the last step, watch Downloads (and the clipboard) for the key.
-  useKeyWatch(last, true, done);
 
   return (
     <div className={`gsetup${step.key ? " key" : ""}`}>
@@ -252,9 +250,7 @@ export function GoogleKeyGuide({ email, onSaved }: { email: string; onSaved: () 
       </div>
       {last && (
         <>
-          <span className="faint srow-h">
-            <Spinner size={12} /> Waiting for the downloaded file…
-          </span>
+          <WatchForKey shared onSaved={done} />
           {!paste ? (
             <button type="button" className="link-btn faint" onClick={() => setPaste(true)}>
               It didn't download? Paste the Client ID and secret instead
@@ -277,7 +273,7 @@ export const QUICK_SETUP = "https://console.cloud.google.com/auth/overview/perso
 /**
  * Sign in with Google, one button. An account whose key exists goes straight
  * to Google's sign-in page. The first time, the same button opens Google's
- * one-page setup, and Aru goes on by itself once the key lands in Downloads.
+ * one-page setup, and Aru goes on once the key lands in Downloads and they say it's theirs.
  * After the browser sign-in, onAdded gets the account's address.
  */
 export function GoogleSignIn({ email, start, onAdded }: { email: string; /** The button was already pressed somewhere else (the notch, Settings). */ start?: boolean; onAdded: (email: string) => void }) {
@@ -391,13 +387,13 @@ export function GoogleSignIn({ email, start, onAdded }: { email: string; /** The
             Tick <b>I agree</b> and press <b>Continue</b>. Everything else is filled in.
           </li>
           <li>
-            Press <b>Download JSON</b>. Aru spots the file by itself.
+            Press <b>Download JSON</b>. Aru spots the file and asks if it's yours.
           </li>
           <li>
             Pick the same Google account, tick every box and press <b>Continue</b>. That's it.
           </li>
         </ol>
-        <WatchForKey onSaved={gotKey} />
+        <WatchForKey shared={false} onSaved={gotKey} />
         <span className="faint srow-h">You only do this once per Google account. After that, signing in is one click.</span>
         <div className="row">
           <button type="button" className="btn sm" onClick={openSetup}>
@@ -455,38 +451,23 @@ export function GoogleSignIn({ email, start, onAdded }: { email: string; /** The
   );
 }
 
-/** Waits for the key: the file in Downloads, or its text on the clipboard. */
-function WatchForKey({ onSaved }: { onSaved: () => void }) {
-  useKeyWatch(true, false, onSaved);
-  return (
-    <span className="faint srow-h" role="status">
-      <Spinner size={12} /> Waiting for the download…
-    </span>
-  );
-}
-
-function useKeyWatch(on: boolean, shared: boolean, onSaved: () => void) {
-  // The parent passes a fresh onSaved on every render; keeping it in a ref
-  // stops its identity from restarting the watch below.
-  const saved = useRef(onSaved);
+/** Waits for the key: the file in Downloads, or its text on the clipboard. It
+ * may be there from someone else, so it's used only once they say so. */
+function WatchForKey({ shared, onSaved }: { shared: boolean; onSaved: () => void }) {
+  const [found, setFound] = useState<{ id: string; file: string | null } | null>(null);
+  const [not, setNot] = useState<string[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
-    saved.current = onSaved;
-  }, [onSaved]);
-  useEffect(() => {
-    if (!on) return;
+    if (found) return;
     let live = true;
     let asking = false;
     const t = window.setInterval(() => {
       if (asking) return;
       asking = true;
       void api
-        .googleClientFind(shared)
-        .then((ok) => {
-          if (!ok || !live) return;
-          live = false;
-          window.clearInterval(t);
-          saved.current();
-        })
+        .googleClientFind(not)
+        .then((key) => live && key && setFound(key))
         .catch(() => undefined)
         .finally(() => (asking = false));
     }, 1500);
@@ -494,7 +475,51 @@ function useKeyWatch(on: boolean, shared: boolean, onSaved: () => void) {
       live = false;
       window.clearInterval(t);
     };
-  }, [on, shared]);
+  }, [found, not]);
+  if (!found)
+    return (
+      <>
+        <span className="faint srow-h" role="status">
+          <Spinner size={12} /> Waiting for the download…
+        </span>
+        {err && <Notice>{err}</Notice>}
+      </>
+    );
+  const use = async () => {
+    setSaving(true);
+    setErr(null);
+    try {
+      await api.googleClientUse(found.id, not, shared);
+      onSaved();
+    } catch (e) {
+      setErr(errText(e));
+      setFound(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="add-step" role="group" aria-label="Use this key?">
+      <span className="srow-l" role="status">{found.file ? "Found a Google key in Downloads. Did you just make it?" : "Found a Google key you copied. Did you just make it?"}</span>
+      <p className="faint srow-h mono">{found.file ?? found.id}</p>
+      <div className="row">
+        <button type="button" className="btn primary sm" disabled={saving} onClick={() => void use()}>
+          {saving && <Spinner size={14} />} Yes, use it
+        </button>
+        <button
+          type="button"
+          className="btn sm"
+          disabled={saving}
+          onClick={() => {
+            setNot([...not, found.id]);
+            setFound(null);
+          }}
+        >
+          No, wait for mine
+        </button>
+      </div>
+    </div>
+  );
 }
 
 /** Google's setup page can leave Gmail or Calendar off. One press fixes it. */

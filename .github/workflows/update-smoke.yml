@@ -10,6 +10,8 @@ on:
     paths:
       - src-tauri/src/updater.rs
       - src-tauri/src/goodbye.rs
+      - src-tauri/src/leftovers.rs
+      - scripts/verify/leftovers.*
       - src-tauri/windows/hooks.nsh
       - scripts/update-smoke.mjs
       - .github/workflows/update-smoke.yml
@@ -97,6 +99,12 @@ jobs:
           foreach ($i in 1..60) { if ((Get-Content $file -Raw) -match '--aru-hook') { break }; Start-Sleep 1 }
           Get-Process aru -ErrorAction SilentlyContinue | Stop-Process -Force
           if ((Get-Content $file -Raw) -notmatch '--aru-hook') { throw "not connected again" }
+
+      - name: What stays after an update and after removing it
+        shell: pwsh
+        run: |
+          npm install --no-save playwright@1
+          ./scripts/verify/leftovers.ps1 (Get-Item src-tauri/target/release/bundle/nsis/*_0.0.1_x64-setup.exe).FullName
 
       - name: Fail one install, recover, then update to the latest release
         shell: pwsh

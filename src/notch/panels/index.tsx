@@ -4,6 +4,7 @@ import {
   Bot,
   CalendarDays,
   ClipboardList,
+  Cloud,
   CloudSun,
   Cpu,
   Download,
@@ -49,6 +50,7 @@ import { MessagePanel, NotesPanel, ScratchpadPanel, SnippetsPanel } from "./writ
 import { IS_LINUX, IS_MAC, LINUX_CAN, type LinuxCan } from "../../lib/platform";
 import { ToolsPanel } from "../tools/panel";
 import { TOOLS } from "../tools";
+import { CloudPanel } from "../tools/cloud-tasks";
 import { listedHere } from "../tools/types";
 import { addDays, dayShort, monthYear } from "../../lib/format";
 
@@ -80,6 +82,7 @@ const ALL_PANELS: PanelDef[] = [
   { id: "news", title: "News", icon: Newspaper, Comp: NewsPanel, guide: () => "Your own sources" },
   { id: "notifs", title: "App notifications", short: "Notifications", icon: BellRing, Comp: NotifsPanel, windowsOnly: true },
   { id: "agents", title: "Agents", icon: Bot, Comp: AgentsPanel, guide: () => "Live sessions" },
+  { id: "cloud", title: "Cloud tasks", icon: Cloud, Comp: CloudPanel, guide: () => "Claude Code" },
   { id: "media", title: "Now playing", icon: Music, Comp: MediaPanel },
   { id: "volume", title: "Volume", icon: Volume2, Comp: VolumePanel },
   { id: "mail", title: "Mail", icon: Mail, Comp: MailPanel, guide: () => "Primary inbox" },

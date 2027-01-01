@@ -332,14 +332,17 @@ jobs:
           path: built
 
       # GitHub's machines come with the Visual C++ runtime and many PCs don't,
-      # so take it away and start Aru. 0.3.28 needed it, and must fail here:
-      # that shows the test works.
+      # so take it away and start Aru. A small program built to need it (as
+      # Aru 0.3.28 did) must fail here: that shows the test works.
       - name: Aru starts on a PC without the Visual C++ runtime
         shell: pwsh
         run: |
-          Invoke-WebRequest https://github.com/aryamthecodebreaker/aru/releases/download/v0.3.28/Aru_0.3.28_x64-setup.exe -OutFile "$env:RUNNER_TEMP\old.exe"
-          if ((Get-FileHash "$env:RUNNER_TEMP\old.exe" -Algorithm SHA256).Hash -ne 'E488E693FBB4B6C5513487087E2831446D4AFE9EC1FF82E5AD1C0829A9DCF417') { throw "This isn't the 0.3.28 installer that was published" }
-          Start-Process "$env:RUNNER_TEMP\old.exe" /S -Wait
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          'int main(void) { return 0; }' | Set-Content needs.c
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && cl /nologo /MD needs.c"
+          if ($LASTEXITCODE) { throw "the small program didn't build" }
+          & "$PWD\needs.exe"
+          if ($LASTEXITCODE) { throw "the small program doesn't start even with the runtime" }
           $away = foreach ($n in 'vcruntime140', 'vcruntime140_1', 'msvcp140') {
             $dll = "$env:windir\System32\$n.dll"
             if (Test-Path $dll) {
@@ -361,14 +364,14 @@ jobs:
             if ($p.WaitForExit(20000)) { return '0x{0:X8}' -f $p.ExitCode }
             'running'
           }
-          $old = Start-Aru "$env:LOCALAPPDATA\Aru\aru.exe"
+          $needs = Start-Aru "$PWD\needs.exe"
           $new = Start-Aru "$PWD\built\aru.exe"
-          "0.3.28: $old, this build: $new"
+          "Needs the runtime: $needs, this build: $new"
           Get-Content "$env:APPDATA\dev.aru.app\aru.log" -ErrorAction SilentlyContinue
           Get-Process aru -ErrorAction SilentlyContinue | Stop-Process -Force
           $env:Path = $path
           $away | ForEach-Object { Rename-Item "$_.away" (Split-Path $_ -Leaf) }
-          if ($old -ne '0xC0000135') { throw "0.3.28 should stop with 0xC0000135 (DLL not found); this test isn't testing anything" }
+          if ($needs -ne '0xC0000135') { throw "the small program should stop with 0xC0000135 (DLL not found), not $needs; this test isn't testing anything" }
           if ($new -ne 'running') { throw "Aru didn't stay open: $new" }
 
   # --------------------------------------------------------- update files

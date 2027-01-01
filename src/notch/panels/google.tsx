@@ -287,6 +287,7 @@ export function CalendarPanel() {
                   <span className="calp-len num faint">{!e.all_day && e.end > e.start && hoursMinutes(Math.round((e.end - e.start) / 60))}</span>
                   <span className="grow truncate" title={[e.title, e.location].filter(Boolean).join(" · ")}>
                     <Linked text={e.title} />
+                    {e.shared && e.calendar && <span className="faint"> · {e.calendar}</span>}
                     {/* A location that's only the meeting link repeats the Join button. */}
                     {e.location && !(join && e.location.trim() === join) && (
                       <span className="faint">

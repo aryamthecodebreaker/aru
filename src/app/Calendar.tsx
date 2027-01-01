@@ -70,10 +70,12 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
   const [hidden, setHidden] = useJsonSetting<string[]>("calendar.hidden", []);
   // Google's public holidays, off until asked for (commands.rs, events_for).
   const [holidays, setHolidays] = useJsonSetting<boolean>("calendar.holidays", false);
+  // Calendars other people share, off until asked for (the same place).
+  const [shared, setShared] = useJsonSetting<boolean>("calendar.shared", false);
   const [enableLater, setEnableLater] = useJsonSetting<boolean>("calendar.enable_later", false);
   const mineOn = !hidden.includes(MY_EVENTS);
   const shown = [...(accounts.data ?? []).filter((a) => !hidden.includes(a.email)).map((a) => a.email), ...(mineOn ? [MY_EVENTS] : [])];
-  const page = useCached<EventsPage>(`calendar:${week}:${shown.join(",")}${holidays ? ":holidays" : ""}`, () =>
+  const page = useCached<EventsPage>(`calendar:${week}:${shown.join(",")}${holidays ? ":holidays" : ""}${shared ? ":shared" : ""}`, () =>
     shown.length ? api.calendarEvents(shown, week / 1000, addDays(week, 7) / 1000) : Promise.resolve({ events: [], errors: {} }),
   );
   useEvent("calendar:changed", () => void page.reload());
@@ -141,6 +143,7 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
   const linked = (accounts.data ?? []).some(hasCalendar);
   // Only Google accounts come with a holiday calendar.
   const hasHolidays = (accounts.data ?? []).some((a) => a.kind === "google" && !hidden.includes(a.email));
+  const others = page.data?.shared ?? [];
   const loaded = accounts.data !== undefined && accounts.data !== null;
 
   /** A new event at `startMs` (default: the next whole hour today, or 9 am on another week). */
@@ -230,6 +233,17 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
             >
               <i style={{ background: holidays ? HOLIDAY_COLOR : "transparent", borderColor: HOLIDAY_COLOR }} />
               <span className="truncate">Holidays</span>
+            </button>
+          )}
+          {(others.length > 0 || shared) && (
+            <button
+              className={`cal-acct short ${shared ? "on" : ""}`}
+              aria-pressed={shared}
+              onClick={() => void setShared(!shared)}
+              title={`${shared ? "Hide" : "Show"} calendars other people share with you${others.length ? `: ${others.join(", ")}` : ""}`}
+            >
+              <i style={{ background: shared ? SHARED_COLOR : "transparent", borderColor: SHARED_COLOR }} />
+              <span className="truncate">Shared</span>
             </button>
           )}
           {loaded && !linked && enableLater && (
@@ -383,6 +397,7 @@ export function CalendarView({ open, onOpened, goSettings }: { /** From the notc
 
 const MY_COLOR = "#f2a93b";
 const HOLIDAY_COLOR = "#5fd39a";
+const SHARED_COLOR = "#8fa3b8";
 const COLORS = ["#f2a93b", "#7c9cff", "#5fd39a", "#ff7eb6", "#b48cff", "#ff6b6b"];
 const REPEATS: { value: MyEvent["repeat"]; label: string }[] = [
   { value: "", label: "Doesn't repeat" },

@@ -188,18 +188,27 @@ fn lines(all: &[String]) -> String {
 /// the person, so never call it on the main thread.
 pub fn ask(app: &AppHandle, question: &str, about: &[String], yes: &str) -> Result<(), String> {
     let _one = ASKING.try_lock().map_err(|_| "Answer the question that's already open first.".to_string())?;
-    if crate::secrets::patiently(|| show(app, question, &lines(about), yes)) {
+    if crate::secrets::patiently(|| show(app, question, &lines(about), yes, "Cancel")) {
         Ok(())
     } else {
         Err("Cancelled, so nothing was changed.".into())
     }
 }
 
+/// Before an account's mail or calendar is saved or shown: is it theirs? A
+/// browser may be signed in to someone else's. Waits for the person, as `ask` does.
+pub fn is_mine(app: &AppHandle, what: &str, address: &str) -> bool {
+    let Ok(_one) = ASKING.try_lock() else { return false };
+    let shows = if what == "calendar" { "events" } else { "mail and calendar" };
+    let about = format!("{}\n\nAru will show its {shows} on this computer.", line(address));
+    crate::secrets::patiently(|| show(app, &format!("Is this your {what}?"), &about, "Yes, it's mine", "No"))
+}
+
 #[cfg(not(target_os = "linux"))]
-fn show(app: &AppHandle, question: &str, about: &str, yes: &str) -> bool {
+fn show(app: &AppHandle, question: &str, about: &str, yes: &str, no: &str) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     let d = app.dialog().message(format!("{question}\n\n{about}")).title("Aru").kind(MessageDialogKind::Warning);
-    let d = d.buttons(MessageDialogButtons::OkCancelCustom(yes.into(), "Cancel".into()));
+    let d = d.buttons(MessageDialogButtons::OkCancelCustom(yes.into(), no.into()));
     // Over the notch, which stays on top of ordinary windows.
     let d = match app.get_webview_window("notch") {
         Some(w) => d.parent(&w),
@@ -210,10 +219,10 @@ fn show(app: &AppHandle, question: &str, about: &str, yes: &str) -> bool {
 
 /// The dialog plugin's own can't belong to the notch here, and opened under it.
 #[cfg(target_os = "linux")]
-fn show(app: &AppHandle, question: &str, about: &str, yes: &str) -> bool {
+fn show(app: &AppHandle, question: &str, about: &str, yes: &str, no: &str) -> bool {
     use gtk::prelude::*;
     let (tx, rx) = std::sync::mpsc::channel();
-    let (question, about, yes) = (question.to_string(), about.to_string(), yes.to_string());
+    let (question, about, yes, no) = (question.to_string(), about.to_string(), yes.to_string(), no.to_string());
     let on = app.clone();
     let _ = app.run_on_main_thread(move || {
         // Where the notch puts itself on top (tiling desktops), it has to go.
@@ -224,7 +233,7 @@ fn show(app: &AppHandle, question: &str, about: &str, yes: &str) -> bool {
         let d = gtk::MessageDialog::new(notch.as_ref(), gtk::DialogFlags::empty(), gtk::MessageType::Warning, gtk::ButtonsType::None, &question);
         d.set_title("Aru");
         d.set_secondary_text(Some(&about));
-        d.add_button("Cancel", gtk::ResponseType::Cancel);
+        d.add_button(&no, gtk::ResponseType::Cancel);
         d.add_button(&yes, gtk::ResponseType::Accept);
         d.set_default_response(gtk::ResponseType::Accept);
         d.set_position(gtk::WindowPosition::Center);

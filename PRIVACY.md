@@ -45,7 +45,7 @@ You can turn each one off: remove the account in Settings, switch weather off, s
 ## Changes Aru makes to your system
 
 - **Start with Windows:** a startup entry and a scheduled task named "Aru start" (in the Microsoft Store version, a startup task that Windows manages). Switch this off in Settings, or in Windows' Startup apps list. On a Mac, **Open at login** adds a LaunchAgent (`~/Library/LaunchAgents/Aru.plist`), listed under System Settings > General > Login Items.
-- **Connect Claude Code (only if you click it):** adds Aru's hooks and a small status-line command to Claude Code's settings (`~/.claude/settings.json`), leaving other hooks alone. Your old status line is saved and put back, and Aru's hooks are removed, when you disconnect. With hooks connected, the notch can answer Claude Code's permission prompts, questions and plans.
+- **Connect Claude Code (only if you click it):** adds Aru's hooks and a small status-line command to Claude Code's settings (`~/.claude/settings.json`), leaving other hooks alone. It also puts a small add-on in `~/.claude/skills/aru-limits` that saves how much of your plan's limits is used and when they reset, and nothing else. Your old status line is saved and put back, and Aru's hooks and add-on are removed, when you disconnect. With hooks connected, the notch can answer Claude Code's permission prompts, questions and plans.
 - **Approve Codex from the notch (only if you turn it on):** adds Aru's hooks to `~/.codex/hooks.json`, after a copy, leaving other hooks alone. Codex asks you to trust them before it runs them. Switching it off removes them.
 - **Approve Copilot, OpenCode or Kilo from the notch (only if you turn it on):** adds one file of Aru's own, `~/.copilot/hooks/aru.json`, `~/.config/opencode/plugins/aru.js` or `~/.config/kilo/plugins/aru.js`. No other file is changed. Switching it off deletes it.
 - **Approve Antigravity from the notch (only if you turn it on):** adds one group called `aru` to `~/.gemini/config/hooks.json`, after a copy, leaving other hooks alone. To tell what Antigravity would ask about, Aru reads the conversation's own file, the permissions in Antigravity's settings and the mode noted in its log, and keeps nothing. Switching it off removes the group.
@@ -55,7 +55,7 @@ You can turn each one off: remove the account in Settings, switch weather off, s
 
 ## Uninstalling
 
-Use **Settings > Apps > Installed apps > Aru > Uninstall**. To remove your data too, delete `%APPDATA%\dev.aru.app` and the Aru entries in Credential Manager. On a Mac, quit Aru, drag it from Applications to the Bin, and to remove your data delete `~/Library/Application Support/dev.aru.app`, `~/Library/LaunchAgents/Aru.plist` and the `dev.aru.app/…` items in Keychain Access.
+Use **Settings > Apps > Installed apps > Aru > Uninstall**. That clears its saved sign-ins too. To remove your data as well, delete `%APPDATA%\dev.aru.app`. On a Mac, quit Aru, drag it from Applications to the Bin, and to remove your data delete `~/Library/Application Support/dev.aru.app`, `~/Library/LaunchAgents/Aru.plist` and the `dev.aru.app/…` items in Keychain Access.
 
 The Microsoft Store version is removed the same way, and Windows deletes its data with it (sign-ins can stay in Credential Manager). Disconnect your coding agents in Settings first: Windows takes a Store app away without letting it tidy up.
 
