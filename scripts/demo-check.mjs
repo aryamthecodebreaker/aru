@@ -1168,7 +1168,7 @@ await scenario("P06-claude-connected-before", "w=notch&fixture=claude-connected"
 // P08: a dash for Claude's limit says why.
 await scenario("P08-claude-limit-missing", "w=notch&fixture=claude-limit-old", async (page) => {
   await openBoard(page, "Home");
-  const why = page.getByText("Claude updates when you next use Claude Code.");
+  const why = page.getByText("Updates when you use Claude Code.");
   if (!(await why.count())) return "dashes, and no reason";
   await page.screenshot({ path: `${OUT}/claude-limit-missing.png` });
   const cut = await why.evaluate((el) => { const b = el.closest(".bay"); return b.scrollHeight > b.clientHeight + 1; });

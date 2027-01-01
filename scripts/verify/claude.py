@@ -245,7 +245,7 @@ def check_limits():
     """The plan's limits reach Home from a session without a status line, as
     in the Claude app. Only terminals told Aru, and Home showed dashes."""
     home = lambda: (app.panel("Home", quiet=True), " ".join(t[1] for t in app.texts("notch")))[1]
-    if "next use Claude Code" not in home():
+    if "Updates when you use Claude Code" not in home():
         return f"no reading yet, and Home doesn't say why: {home()}"
     app.shot("limits-before")
     login = app.HOME / ".claude/.credentials.json"
@@ -258,7 +258,7 @@ def check_limits():
     app.close()
     app.until(75, "Claude's 37% on Home", lambda: "37%" in home())  # read once a minute
     app.shot("limits-after")
-    return "Home still explains a missing number" if "next use Claude Code" in home() else ""
+    return "Home still explains a missing number" if "Updates when you use Claude Code" in home() else ""
 
 
 def check_terminal_cat():
