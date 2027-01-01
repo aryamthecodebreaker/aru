@@ -6,6 +6,7 @@ async function until(s, name, fn) {
     const v = await Promise.resolve().then(fn).catch(() => null);
     if (v) return v;
   }
+  console.log("on screen:", (await text().catch(String)).slice(0, 800));
   throw new Error(`${name}: not within ${s} s`);
 }
 const browser = await until(60, "Aru", () => chromium.connectOverCDP("http://127.0.0.1:9333"));

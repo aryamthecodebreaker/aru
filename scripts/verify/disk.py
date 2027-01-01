@@ -1,7 +1,8 @@
 """See disk.yml. Only for a throwaway Windows machine."""
-import base64, json, os, sqlite3, subprocess, sys, threading, time
+import base64, ctypes, json, os, sqlite3, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import ctypes.wintypes as w
 
 ME = "alex@example.com"
 KEY = "111-a.apps.googleusercontent.com"
@@ -85,11 +86,18 @@ time.sleep(25)
 stop()
 with sqlite3.connect(DATA / "aru.db") as db:
     db.execute("INSERT INTO accounts(email, added_at, color, needs_auth, kind) VALUES (?, ?, '#5aa9ff', 0, 'google')", (ME, int(time.time())))
-for name, value in ((f"google.rt.{ME}", f"renew {ME}"), (f"google.client.{ME}", json.dumps({"id": KEY, "secret": "made-up-secret"}).replace('"', '\\"'))):
-    subprocess.run(f'cmdkey "/generic:default.dev.aru.app/{name}" /user:default "/pass:{value}"', check=True, capture_output=True)
+class Cred(ctypes.Structure):
+    _fields_ = [("Flags", w.DWORD), ("Type", w.DWORD), ("TargetName", w.LPWSTR), ("Comment", w.LPWSTR), ("LastWritten", w.FILETIME), ("Size", w.DWORD), ("Blob", ctypes.c_char_p), ("Persist", w.DWORD), ("AttributeCount", w.DWORD), ("Attributes", ctypes.c_void_p), ("TargetAlias", w.LPWSTR), ("UserName", w.LPWSTR)]
+
+
+for name, value in ((f"google.rt.{ME}", f"renew {ME}"), (f"google.client.{ME}", json.dumps({"id": KEY, "secret": "made-up-secret"}))):
+    blob = value.encode("utf-16le")
+    c = Cred(Type=1, TargetName=f"default.dev.aru.app/{name}", UserName="default", Size=len(blob), Blob=blob, Persist=3)
+    assert ctypes.windll.advapi32.CredWriteW(ctypes.byref(c), 0), ctypes.GetLastError()
 subprocess.Popen([exe])
-subprocess.run(["node", "scripts/verify/disk.mjs", "read"], check=True)
-print("asked for:", sorted(set(asked)))
+subprocess.run(["node", "scripts/verify/disk.mjs", "read"])
+print("asked for:", sorted(set(asked)), flush=True)
+print((DATA / "aru.log").read_text(errors="replace")[-3000:], flush=True)
 stop()
 search("connected and read, then closed")
 subprocess.Popen([exe])
