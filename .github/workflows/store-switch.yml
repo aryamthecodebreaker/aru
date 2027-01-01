@@ -1,0 +1,44 @@
+name: From the installer to the Microsoft Store
+
+# Someone removes the Aru they downloaded and installs the one in the Store.
+# Says what of the first one the second opens, with made-up accounts.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - .github/workflows/store-switch.yml
+      - scripts/verify/store-switch.*
+
+permissions:
+  contents: read
+
+jobs:
+  switch:
+    runs-on: windows-11-arm # see store-live.yml
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock --ignore-scripts --prefix . playwright-core@1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - name: Switch
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/verify/store-switch.ps1
+      - name: Print the pictures
+        if: always()
+        shell: bash
+        run: |
+          for f in store-check/switch-*.jpg; do
+            [ -f "$f" ] || continue
+            echo "=====BEGIN $(basename "${f%.jpg}")"
+            base64 -w 1000 "$f"
+            echo "=====END"
+          done
