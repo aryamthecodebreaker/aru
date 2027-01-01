@@ -95,7 +95,8 @@ Aru has no account, no server and no telemetry. Remote images in email stay bloc
 ### 0.3.52 · Out now
 
 - **Cloud tasks in More.** Its own icon and panel: give Claude Code a task and it keeps going with your computer off.
-- **Calendar comes straight back** when you sign in to Google again.
+- **Claude's limits** show from every Claude Code session on your computer, not only a terminal.
+- **Shared calendars** stay hidden until you turn them on.
 
 ### Later · No version yet
 

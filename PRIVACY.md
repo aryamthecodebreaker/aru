@@ -55,7 +55,7 @@ You can turn each one off: remove the account in Settings, switch weather off, s
 
 ## Uninstalling
 
-Use **Settings > Apps > Installed apps > Aru > Uninstall**. To remove your data too, delete `%APPDATA%\dev.aru.app` and the Aru entries in Credential Manager. On a Mac, quit Aru, drag it from Applications to the Bin, and to remove your data delete `~/Library/Application Support/dev.aru.app`, `~/Library/LaunchAgents/Aru.plist` and the `dev.aru.app/…` items in Keychain Access.
+Use **Settings > Apps > Installed apps > Aru > Uninstall**. That clears its saved sign-ins too. To remove your data as well, delete `%APPDATA%\dev.aru.app`. On a Mac, quit Aru, drag it from Applications to the Bin, and to remove your data delete `~/Library/Application Support/dev.aru.app`, `~/Library/LaunchAgents/Aru.plist` and the `dev.aru.app/…` items in Keychain Access.
 
 The Microsoft Store version is removed the same way, and Windows deletes its data with it (sign-ins can stay in Credential Manager). Disconnect your coding agents in Settings first: Windows takes a Store app away without letting it tidy up.
 
