@@ -28,6 +28,21 @@ const sortLines = (s: string) => {
   return [...full, ...all.filter((l) => !l.trim())].join("\n");
 };
 
+/** Keeps the first copy of each line, as it was. Empty lines stay where they
+ *  are, and trailing spaces or tabs don't make a line different. */
+const dedupeLines = (s: string) => {
+  const seen = new Set<string>();
+  return lines(s)
+    .filter((l) => {
+      if (!l.trim()) return true;
+      const key = l.replace(/[ \t]+$/, "");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .join("\n");
+};
+
 export const PASTE_AS: PasteAs[] = [
   { id: "plain", label: "Plain text", group: "Text", run: (s) => lines(s).map((l) => l.replace(/[ \t]+$/, "")).join("\n").replace(/[\u200b\ufeff]/g, "").trim() },
   { id: "oneline", label: "One line", group: "Text", run: (s) => s.replace(/\s+/g, " ").trim() },
@@ -40,7 +55,7 @@ export const PASTE_AS: PasteAs[] = [
   { id: "snake", label: "snake_case", group: "Case", run: (s) => words(s).map((w) => w.toLowerCase()).join("_") },
   { id: "kebab", label: "kebab-case", group: "Case", run: (s) => words(s).map((w) => w.toLowerCase()).join("-") },
   { id: "sort", label: "Sort lines", group: "Lines", run: sortLines },
-  { id: "dedupe", label: "Remove repeated lines", group: "Lines", run: (s) => [...new Set(lines(s))].join("\n") },
+  { id: "dedupe", label: "Remove repeated lines", group: "Lines", run: dedupeLines },
   { id: "noblank", label: "Remove empty lines", group: "Lines", run: (s) => lines(s).filter((l) => l.trim()).join("\n") },
   { id: "list", label: "Bulleted list", group: "Lines", run: (s) => lines(s).filter((l) => l.trim()).map((l) => `- ${l.trim().replace(/^(?:[-*](?:\s+|$)|•\s*)/, "")}`).join("\n") },
   { id: "json", label: "Tidy JSON", group: "Code", run: (s) => layJson(s, true) },
