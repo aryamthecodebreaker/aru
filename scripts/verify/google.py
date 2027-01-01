@@ -6,7 +6,8 @@
 
 A new user presses the button on the notch, "downloads" the key Google makes,
 and signs in; then a second account; then Aru starts again; then Google signs
-one account out and it signs in again from the notch's Calendar. The browser and
+one account out and it signs in again from the notch's Calendar; then another is
+signed out with its Inbox open. The browser and
 Google's servers are made up here, so this says nothing about Google's own
 pages. It needs a debug build, so the smoke test (which uses the release build)
 can't run it: a release only ever talks to Google.
@@ -63,6 +64,13 @@ class Google(BaseHTTPRequestHandler):
             return self.say(200, {"email": me})
         if not apis_on:
             return self.say(403, {"error": {"message": "has not been used in project", "details": [{"reason": "SERVICE_DISABLED"}]}})
+        if me in signed_out:
+            return self.say(401, {"error": {"message": "Invalid Credentials"}})
+        if "/messages?" in self.path and me.startswith("alex"):
+            return self.say(200, {"messages": [{"id": "m1"}]})
+        if "/messages/m1" in self.path:
+            head = [{"name": "From", "value": "Kim <kim@example.com>"}, {"name": "Subject", "value": "Hello alex"}]
+            return self.say(200, {"id": "m1", "threadId": "m1", "labelIds": ["INBOX"], "snippet": "Hi", "internalDate": str(int(time.time() * 1000)), "payload": {"headers": head}})
         if "/calendarList" in self.path:
             mine = {"id": me, "summary": me, "primary": True, "selected": True, "accessRole": "owner"}
             # Someone else let sam see theirs: Google lists it with sam's own.
@@ -251,6 +259,18 @@ def main():
         app.until(10, "someone else's events to go", lambda: not app.find("notch", lambda t: "Lunch of kim" in t[1]))
         print("PASS  someone else's calendar shows only when asked for")
         print("PASS  signing in again brings the calendar back at once")
+
+        # Taken away on Google's own page while the Inbox is open: the mail
+        # already on screen goes at the next mail check.
+        app.close()
+        app.main_window("Inbox", quiet=True)
+        on_screen("main", "Hello alex", 15)
+        app.shot("google-inbox")
+        signed_out.add("alex@example.com")
+        app.until(150, "the signed-out account's mail to go", lambda: not app.find("main", lambda t: "Hello alex" in t[1]))
+        on_screen("main", "Google signed Aru out")
+        app.shot("google-inbox-signed-out")
+        print("PASS  an open Inbox lets go of an account that was signed out")
         app.check()
     finally:
         app.stop()

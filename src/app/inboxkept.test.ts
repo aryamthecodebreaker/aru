@@ -6,6 +6,7 @@ import type { MailPage } from "../lib/api";
 
 // Every mail list asked of the server, waiting for the test to answer it.
 const asked = vi.hoisted(() => [] as { q: string; answer: (p: unknown) => void }[]);
+const heard = vi.hoisted(() => new Map<string, (p: unknown) => void>());
 const kept = vi.hoisted(() => ({ list: null as unknown }));
 vi.mock("../lib/api", () => {
   const api: Record<string, unknown> = {
@@ -15,7 +16,7 @@ vi.mock("../lib/api", () => {
     // As in Rust: only the view it was kept for.
     mailLast: async (_: unknown, q: string) => (q === "in:inbox category:primary" ? kept.list : null),
   };
-  return { api, errText: String, on: () => () => {} };
+  return { api, errText: String, on: (name: string, fn: (p: unknown) => void) => (heard.set(name, fn), () => {}) };
 });
 
 let host: HTMLElement;
@@ -61,6 +62,21 @@ it("shows the kept list while the mail server is asked, once", async () => {
 it("keeps it, under the error, when there is no connection", async () => {
   await settle(() => asked[0].answer({ messages: [], pages: {}, errors: { "alex@example.com": "offline" } }));
   expect(rows()).toEqual(["Kept 1", "Kept 2"]);
+  expect(host.querySelector(".notice")).toBeTruthy();
+});
+
+it("drops it once the account was signed out", async () => {
+  await settle(() => asked[0].answer({ messages: [], pages: {}, errors: { "alex@example.com": "SIGN_IN_AGAIN" } }));
+  expect(rows()).toEqual([]);
+  expect(host.querySelector(".notice")).toBeTruthy();
+});
+
+it("drops a list already on screen when a later mail check finds it signed out", async () => {
+  await settle(() => asked[0].answer(list("New")));
+  await settle(() => heard.get("mail:unread")!([{ account: "alex@example.com", primary: 0, inbox: 0, error: "offline: x" }]));
+  expect(rows()).toEqual(["New"]);
+  await settle(() => heard.get("mail:unread")!([{ account: "alex@example.com", primary: 0, inbox: 0, error: "SIGN_IN_AGAIN" }]));
+  expect(rows()).toEqual([]);
   expect(host.querySelector(".notice")).toBeTruthy();
 });
 
