@@ -78,6 +78,8 @@ class StandIn(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("content-type", kind)
         self.send_header("content-length", str(len(data)))
+        for k, v in {"status": "allowed", "5h-utilization": "0.37", "5h-reset": int(time.time()) + 7200, "7d-utilization": "0.52", "7d-reset": int(time.time()) + 200000}.items():
+            self.send_header(f"anthropic-ratelimit-unified-{k}", str(v))
         self.end_headers()
         self.wfile.write(data)
 
@@ -95,13 +97,14 @@ def say(p, ask, *commands):
     p.stdin.flush()
 
 
-def claude(project, *commands, ask="Tidy up the build", chat=False):
+def claude(project, *commands, ask="Tidy up the build", chat=False, plan=False):
     """A Claude Code session in `project` that will ask to run `commands`.
-    With `chat` it stays open and waits for what `say` tells it."""
+    With `chat` it stays open and waits for what `say` tells it; with `plan`
+    it is signed in with a plan instead of a key."""
     folder = PROJECTS / project
     folder.mkdir(parents=True, exist_ok=True)
     env = {**app.env(), "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{PORT}", "ANTHROPIC_API_KEY": "stand-in", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "NO_PROXY": "127.0.0.1"}
-    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", *(["ANTHROPIC_API_KEY"] if plan else [])):
         env.pop(k, None)
     what = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] if chat else [steps(ask, commands)]
     p = subprocess.Popen(["claude", "-p", *what], cwd=folder, env=env, stdin=subprocess.PIPE if chat else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -236,6 +239,26 @@ def check_judge_auto():
         return "Auto never allowed the project's own `npm test`"
     ended(p)
     return "" if (folder / "keep").exists() else "Auto let a folder be deleted"
+
+
+def check_limits():
+    """The plan's limits reach Home from a session without a status line, as
+    in the Claude app. Only terminals told Aru, and Home showed dashes."""
+    home = lambda: (app.panel("Home", quiet=True), " ".join(t[1] for t in app.texts("notch")))[1]
+    if "Updates when you use Claude Code" not in home():
+        return f"no reading yet, and Home doesn't say why: {home()}"
+    app.shot("limits-before")
+    login = app.HOME / ".claude/.credentials.json"
+    login.write_text(json.dumps({"claudeAiOauth": {"accessToken": "stand-in", "refreshToken": "stand-in", "expiresAt": int(time.time() * 1000) + 10**9, "scopes": ["user:inference"], "subscriptionType": "max"}}))
+    try:
+        p, _ = claude("shop", plan=True)
+        ended(p)
+    finally:
+        login.unlink()
+    app.close()
+    app.until(75, "Claude's 37% on Home", lambda: "37%" in home())  # read once a minute
+    app.shot("limits-after")
+    return "Home still explains a missing number" if "Updates when you use Claude Code" in home() else ""
 
 
 def check_terminal_cat():

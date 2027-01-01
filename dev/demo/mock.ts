@@ -898,6 +898,13 @@ if (fixture === "claude-connected") {
   // P06: connected by an older Aru, which left answering off without a word.
   delete SETTINGS["agents.approve"];
 }
+if (fixture === "claude-limit-old") {
+  // P08: the last reading is from before the 5 hours started again. Nobody
+  // waits, or that would have the limits' place on Home.
+  for (const a of AGENTS) if (a.state === "waiting") a.state = "working";
+  const usage = responses.usage_snapshot(null);
+  responses.usage_snapshot = () => ({ ...usage, claude: { ...usage.claude, five_hour: { used_percent: 0, resets_at: null, window_minutes: 300, reset_passed: true }, read_at: S - 10 * 86400 } });
+}
 if (fixture === "collision") {
   // The review's case: agent A asks, a new song starts, agent B asks, then
   // A's wait runs out (A stays waiting, but only the terminal can answer it).

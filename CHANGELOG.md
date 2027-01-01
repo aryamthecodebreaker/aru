@@ -8,6 +8,7 @@ Notable changes are summarized here. See the linked release notes for details.
 
 - **Cloud tasks has its own panel.** Point at More on the notch and press the cloud. Drag it into the bottom row if you use it a lot.
 - **Calendar comes straight back.** Sign in to Google again and your events load at once, not up to two minutes later.
+- **Claude's limits show wherever you use Claude Code.** They only reached Aru from a terminal, so with the Claude app or VS Code the notch showed dashes. Now any session on your computer updates them (Claude Code 2.1.287 or later, in sessions you start after updating Aru). Home also says why when there's no number yet.
 - **New notes can't vanish.** A name Aru wouldn't show afterwards, like `.plan` or `Ideas/`, is refused with the reason. Thanks to @A2-37.
 - **Emoji search:** `-1` finds thumbs down, not thumbs up. Thanks to @jay23606.
 - **Agents:** after a `!` command in Claude Code, the notch keeps showing what you asked, not the command's output. Thanks to @jay23606.

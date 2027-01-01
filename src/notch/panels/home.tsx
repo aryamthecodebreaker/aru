@@ -161,6 +161,8 @@ export function HomePanel({ go }: PanelProps) {
             <span>Codex</span>
             <Led text={x5 == null ? "--" : `${Math.round(x5)}%`} dot={2.6} color={x5 == null ? "var(--ink-3)" : undefined} fit />
           </div>
+          {c5 == null && d.usage?.claude_connected && <p className="muted home-limits-why">Updates when you use Claude Code.</p>}
+          {c5 == null && d.usage && !d.usage.claude_connected && d.usage.claude_plan && <p className="muted home-limits-why">Connect Claude Code to see its limit.</p>}
         </button>
       )}
 
