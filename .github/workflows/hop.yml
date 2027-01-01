@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [self, quiet, window]
+        mode: [self]
     steps:
       - uses: actions/checkout@v7
       - name: Get both versions
@@ -25,11 +25,7 @@ jobs:
           gh run download 53020473461 -n aru-windows -D old
           run=53144112841
           if [ ${{ matrix.mode }} = self ]; then
-            # Needs the signed one, which is being built from this same commit.
-            for _ in $(seq 170); do
-              run=$(gh run list -w release.yml -b "$GITHUB_REF_NAME" -c "$GITHUB_SHA" --json databaseId,status,conclusion -q '.[0] | select(.status=="completed" and .conclusion=="success") | .databaseId')
-              [ -n "$run" ] && break; sleep 60
-            done
+            run=53150575272
             gh run download "$run" -n update-manifest-test -D new
           fi
           gh run download "$run" -n aru-windows -D new

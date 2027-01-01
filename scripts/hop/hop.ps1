@@ -22,7 +22,7 @@ function Check($how) {
   "accounts: $who; kept setting: $note; money of: $money; version $(Version)"
   if ($who -ne "sam@example.com" -or $note -ne "1") { throw "$how lost something" }
   if ($money -ne "sam@example.com") { throw "money should be only sam's: $money" }
-  if (-not (Version).StartsWith("0.3.52")) { throw "still $(Version)" }
+  if (-not "$(Version)".StartsWith("0.3.52")) { throw "still $(Version)" }
 }
 Setup $Old
 if (-not (Version).StartsWith("0.3.51")) { throw "not 0.3.51" }
@@ -52,7 +52,7 @@ if ($Mode -eq "self") {
   Start-Process $aru
   foreach ($i in 1..1500) {
     if ((Asking) -ne [IntPtr]::Zero) { throw "Aru asked something" }
-    if ((Test-Path $aru) -and (Version).StartsWith("0.3.52")) { break }
+    if ((Test-Path $aru) -and "$(Version)".StartsWith("0.3.52")) { break }
     Start-Sleep 1
   }
   foreach ($i in 1..40) { if ((Asking) -ne [IntPtr]::Zero) { throw "Aru asked something" }; Start-Sleep 1 }
