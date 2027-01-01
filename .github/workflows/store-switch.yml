@@ -30,7 +30,57 @@ jobs:
           $pkg = Get-AppxPackage aryamthecodebreaker.Aru
           "$($pkg.PackageFullName)  $($pkg.Publisher)"
           Get-ChildItem $pkg.InstallLocation -Recurse -File | ForEach-Object { "$((Get-FileHash $_.FullName).Hash)  $($_.Length)  $($_.FullName.Substring($pkg.InstallLocation.Length))" }
+  first-start:
+    # What a visitor of tryaru.app gets, on a machine that never had Aru: what
+    # it opens with, what it connects to, then the Store copy beside it.
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock --ignore-scripts --prefix . playwright-core@1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - shell: pwsh
+        run: |
+          foreach ($f in "", "install.ps1", "install.sh", "try/") {
+            try { Invoke-WebRequest "https://tryaru.app/$f" -OutFile page; "$((Get-FileHash page).Hash)  $((Get-Item page).Length)  tryaru.app/$f" } catch { "tryaru.app/$f : $_" }
+          }
+          function Seen($when) {
+            "-- connected to, ${when}:"
+            Get-DnsClientCache -ErrorAction SilentlyContinue | Where-Object Entry -notmatch "microsoft|windows|msft|azure|github|actions|msedge|live.com|digicert|office" | ForEach-Object Entry | Sort-Object -Unique | ForEach-Object { "  dns $_" }
+            $ids = (Get-CimInstance Win32_Process | Where-Object { $_.Name -eq "aru.exe" -or $_.CommandLine -match "dev\.aru\.app|webview-exe-name=aru" }).ProcessId
+            Get-NetTCPConnection | Where-Object { $_.OwningProcess -in $ids } | ForEach-Object { "  tcp $($_.State) $($_.LocalAddress):$($_.LocalPort) -> $($_.RemoteAddress):$($_.RemotePort)" } | Sort-Object -Unique
+          }
+          Clear-DnsClientCache
+          powershell -c "irm https://tryaru.app/install.ps1|iex"
+          $aru = "$env:LOCALAPPDATA\Aru\aru.exe"
+          if (-not (Test-Path $aru)) { throw "the website's command installed nothing" }
+          "$((Get-FileHash $aru).Hash)  the program it installed"
+          Get-Process aru -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 3
+          node scripts/verify/store-switch.mjs exe $aru
+          Start-Sleep 60
+          Seen "the downloaded one"
+          cmdkey /list | Select-String "aru"
+          Get-Process aru -ErrorAction SilentlyContinue | Stop-Process -Force
+          ./scripts/verify/store.ps1 -InstallOnly
+          Start-Sleep 10
+          Get-Process aru -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 3
+          $pkg = Get-AppxPackage aryamthecodebreaker.Aru
+          "$((Get-FileHash (Join-Path $pkg.InstallLocation aru.exe)).Hash)  the Store's program"
+          node scripts/verify/store-switch.mjs store "$($pkg.PackageFamilyName)!Aru" first
+          Start-Sleep 60
+          Seen "the Store copy"
+          Get-Content "$env:APPDATA\dev.aru.app\aru.log"
+
   switch:
+    if: false # did its job in run 53112582844; back on with the fix
     runs-on: windows-11-arm # see store-live.yml
     timeout-minutes: 25
     steps:
