@@ -155,7 +155,7 @@ export function parseClock(
   src: string,
   now = Date.now(),
 ): { at: number; label: string } | null {
-  let text = src.trim().replace(/^please\s+/i, "");
+  let text = src.trim().replace(/\s+/g, " ").replace(/^please\s+/i, "");
 
   const prefix = /^(remind me|wake me(?: up)?|alarm)\s+(.+)$/i.exec(text);
   const implicitDay = /^(today|tomorrow)\b/i.test(text);
@@ -185,11 +185,11 @@ export function parseClock(
     "nov(?:ember)?",
     "dec(?:ember)?",
   ].join("|");
+  const dayOfMonth = String.raw`\d{1,2}(?:st|nd|rd|th)?`;
   const unsupportedDate = new RegExp(
-    `\\bon\\s+(?:${weekday}\\b|\\d{1,2}\\s+${month}\\b|${month}\\s+\\d{1,2}\\b)|\\bnext\\s+week\\b`,
+    `(?:^|\\s)(?:on\\s+(?:the\\s+)?${dayOfMonth}(?:\\s+(?:of\\s+)?(?:${month}))?|on\\s+(?:${month})\\s+${dayOfMonth}|on\\s+(?:${weekday})|next\\s+(?:${weekday}|week)|in\\s+\\d+\\s+days?|every\\s+(?:day|week|weekday)|day\\s+after\\s+tomorrow|(?:${weekday}))\\s*$`,
     "i",
   );
-  if (unsupportedDate.test(text)) return null;
 
   const clockPattern = String.raw`(noon|midnight|\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?|\d{1,2}:\d{2})`;
   let rawTime: string;
@@ -209,6 +209,7 @@ export function parseClock(
     day = match[1]?.toLowerCase() ?? match[4]?.toLowerCase();
     if (match[1] && match[4]) return null;
     const labelBeforeClock = match[2]?.replace(/^to\s+/i, "").trim() ?? "";
+    if (unsupportedDate.test(labelBeforeClock)) return null;
     const trailingDay = /\s+(today|tomorrow)$/i.exec(labelBeforeClock);
     if (trailingDay) {
       if (day) return null;

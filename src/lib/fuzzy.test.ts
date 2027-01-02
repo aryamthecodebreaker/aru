@@ -118,6 +118,24 @@ describe("clock-time reminders", () => {
     });
   });
 
+  it.each([
+    "remind me on 5 feb at 5pm",
+    "remind me on 12 march at 5pm",
+  ])("rejects unsupported month dates: %s", (query) => {
+    expect(parseTimer(query, now)).toBeNull();
+  });
+
+  it.each([
+    ["remind me to turn on monitor at 5pm", "turn on monitor"],
+    ["remind me to sign on marketing doc at 5pm", "sign on marketing doc"],
+  ])("does not mistake label words for dates: %s", (query, label) => {
+    expect(parseTimer(query, now)).toEqual({
+      secs: 7 * 60 * 60,
+      label,
+      at: new Date(2027, 0, 1, 17, 0).getTime(),
+    });
+  });
+
   it("removes the at prefix without removing it from the reminder label", () => {
     expect(parseTimer("remind me to look at this at 5pm", now)).toEqual({
       secs: 7 * 60 * 60,
@@ -205,6 +223,14 @@ describe("clock-time reminders", () => {
     "remind me on fri at 5pm",
     "remind me next week at 5pm",
     "remind me on 5 jan at 5pm",
+    "remind me friday at 5pm",
+    "remind me to call mom friday at 5pm",
+    "remind me next friday at 5pm",
+    "remind me on the 5th at 5pm",
+    "remind me on 5th jan at 5pm",
+    "remind me in 2 days at 5pm",
+    "remind me every day at 5pm",
+    "remind me day after tomorrow at 5pm",
   ])("leaves unsupported date reminders unparsed: %s", (query) => {
     expect(parseTimer(query, now)).toBeNull();
   });
@@ -306,6 +332,14 @@ describe("clock-time reminders", () => {
       secs: 20 * 60,
       label: "prep for the 3pm meeting",
     });
+  });
+
+  it("normalizes long runs of spaces before attempting clock parsing", () => {
+    const query = `remind me to ${" ".repeat(3000)}x`;
+    const start = performance.now();
+
+    expect(parseClock(query, now)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
 
