@@ -6,6 +6,8 @@ Notable changes are summarized here. See the linked release notes for details.
 
 - **Paste as > Remove repeated lines** keeps the blank lines between groups, and spaces at the end of a line no longer make it count as different. Thanks to @jay23606.
 - **Downloads:** "Today" starts at midnight, not 24 hours ago. Thanks to @atharv-rem.
+- **Command bar:** "100 m to ft" only converts, with no 100 minute timer above it. "remind me call mom in 10 min" works without the "to", and "remind me about the meeting in 10 min" works too. Thanks to @A2-37.
+- **Vault search** finds notes from a single letter. Thanks to @A2-37.
 
 ## [0.3.52](docs/releases/v0.3.52.md)
 
