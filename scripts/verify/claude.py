@@ -158,6 +158,23 @@ def check_deny():
     return "it ran after Deny" if (folder / "denied.txt").exists() else ""
 
 
+def check_same_name():
+    """Two projects called api ask at once: each card says which folder it is
+    for, and Allow reaches that one only."""
+    go.set()
+    p, a = claude("client-a/api", "touch same.txt")
+    asked("touch same.txt")
+    _, b = claude("client-b/api", "touch same.txt")
+    app.until(20, "both folders on the cards", lambda: all(any(f"In {f}" in t[1] for t in app.texts("notch")) for f in (a, b)))
+    app.shot("claude-same-name")
+    # The first to ask is on top, and find() takes the first.
+    app.click("Allow once", "notch")
+    ended(p)
+    if not (a / "same.txt").exists():
+        return "allowed the first, but it didn't run"
+    return "the other project ran it too" if (b / "same.txt").exists() else ""
+
+
 def check_side_by_side():
     """Claude Code reads files side by side and waits for an answer to each.
     Only the last one used to show; the other was never seen."""
