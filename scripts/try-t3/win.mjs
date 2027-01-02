@@ -46,7 +46,7 @@ const begin = async (ask) => {
   await press(notch.getByLabel("Task", { exact: true })); await notch.keyboard.type(ask, { delay: 15 });
   const pick = notch.getByLabel("Agent and model");
   const claude = (await pick.locator("option").allInnerTexts()).find((t) => t.startsWith("Claude")); await pick.selectOption({ label: claude });
-  shot("written"); await press(btn("Start"));
+  shot("written"); await press(btn("Start on this PC"));
   await btn(`How ${ask} stands`).waitFor({ timeout: 30000 });
 };
 const look = async (ask, words) => until(40000, `"${words}" for ${ask}`, async () => { await press(btn(`How ${ask} stands`)); await sleep(1500); return notch.locator(".ct-sent li", { hasText: ask }).getByText(words).count(); });
@@ -75,13 +75,21 @@ await part("agents", async () => {
   await press(shows.first()); await sleep(4000); console.log("front", desktop("front"));
   check("Show T3 Code brings it forward", /t3 code/i.test(desktop("front")), desktop("front"));
 });
-await part("links", async () => {
-  await close();
-  const asar = readFileSync(path.join(dir, "resources/app.asar"), "latin1");
-  for (const w of ["handleOpenUrl = ", "handleSecondInstance = "]) { let i = -1, k = 0; while (k++ < 4 && (i = asar.indexOf(w, i + 1)) > 0) console.log("ASAR", w, asar.slice(Math.max(0, i - 1500), i + 1800).replace(/\s+/g, " ")); }
-  const env = readFileSync(path.join(T3, "userdata/environment-id"), "utf8").trim();
-  const sent = JSON.parse((await notch.evaluate(() => window.__TAURI_INTERNALS__.invoke("settings_all")))["tool.cloud-tasks.sent"]);
-  for (const u of [`t3code://app/${env}/${encodeURIComponent(sent[0].id)}`, `t3code://app/${env}/${sent[1].id}`]) { execSync(`start "" "${u}"`, { shell: "cmd.exe" }); await sleep(4000); console.log(u, desktop("front")); shot("link"); }
+await part("project", async () => {
+  const garden = path.join(os.homedir(), "garden"), slash = (d) => d.replaceAll("\\", "/"), f = path.join(os.homedir(), ".claude.json");
+  mkdirSync(garden, { recursive: true }); execFileSync("git", ["init", "-q", garden]);
+  const d = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : {};
+  writeFileSync(f, JSON.stringify({ ...d, projects: { ...d.projects, [slash(garden)]: {}, [slash(SHOP)]: {} } }));
+  writeFileSync(path.join(os.homedir(), ".claude/.credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "made-up", refreshToken: "made-up", expiresAt: 4102444800000, scopes: ["user:inference", "user:profile"], subscriptionType: "max" } }));
+  console.log(execSync("claude auth status || ver", { encoding: "utf8" }), Object.keys(JSON.parse(readFileSync(f, "utf8")).projects));
+  await close(); await panel("Cloud tasks");
+  const place = notch.getByRole("group", { name: "Where it runs" }), project = notch.getByLabel("Project", { exact: true }), now = () => project.locator("option:checked").innerText();
+  await press(place.getByText("Claude's cloud", { exact: true })); await project.waitFor(); await project.selectOption({ label: "My shop" });
+  await press(place.getByText("T3 Code", { exact: true })); const names = await project.locator("option").allInnerTexts();
+  check("one folder isn't listed twice", names.filter((n) => n === "My shop").length === 1 && (await now()) === "My shop", names.join("|"));
+  await press(place.getByText("Claude's cloud", { exact: true })); await project.selectOption({ label: "garden" });
+  await begin("In the garden"); check("the project stays when the place changes", (await now()) === "garden", await now());
+  await look("In the garden", "Done."); check("the task ran in that project", existsSync(path.join(garden, "here.txt")));
 });
 await part("limits", async () => {
   await panel("AI usage"); await notch.getByText("resets in 1h").first().waitFor({ timeout: 75000 });

@@ -1,7 +1,7 @@
 // A stand-in for Anthropic's server: what the last typed message says decides.
 import http from "node:http";
 const Q = { questions: [{ question: "Which colour?", header: "Colour", multiSelect: false, options: [{ label: "Amber", description: "warm" }, { label: "Blue", description: "cold" }] }] };
-const PLANS = [["Add a file", "Bash", { command: "touch by-t3.txt", description: "Add a file" }], ["Pick one for me", "AskUserQuestion", Q], ["Ask me first", "Bash", { command: "touch asked.txt", description: "Ask first" }]];
+const PLANS = [["Add a file", "Bash", { command: "touch by-t3.txt", description: "Add a file" }], ["Pick one for me", "AskUserQuestion", Q], ["In the garden", "Bash", { command: "touch here.txt", description: "Garden" }], ["Ask me first", "Bash", { command: "touch asked.txt", description: "Ask first" }]];
 http.createServer((q, s) => {
   let b = "";
   q.on("data", (d) => (b += d));

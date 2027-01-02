@@ -891,7 +891,7 @@ await scenario("W10-cloud-tasks", "w=notch", async (page) => {
   await page.locator(".more-btn", { hasText: "Cloud tasks" }).click();
   if ((await title()) !== "Cloud tasks") return "the icon behind More doesn't open the panel";
   const task = page.getByLabel("Task", { exact: true });
-  const send = page.getByRole("button", { name: "Send", exact: true });
+  const send = page.getByRole("button", { name: "Send to the cloud", exact: true });
   if (await send.isEnabled()) return "an empty task can be sent";
   await task.fill("Fix the login bug\nIt only fails on Safari");
   await page.getByRole("group", { name: "Model" }).getByText("Haiku", { exact: true }).click();
@@ -929,10 +929,20 @@ await scenario("W10-cloud-tasks", "w=notch", async (page) => {
 await scenario("W10-t3-code", "w=notch&t3", async (page) => {
   await openBoard(page, "Cloud tasks");
   await page.getByRole("group", { name: "Where it runs" }).getByText("T3 Code", { exact: true }).click();
+  // The project on show stays when the place changes, both ways.
+  const place = page.getByRole("group", { name: "Where it runs" }), project = page.getByLabel("Project", { exact: true });
+  await place.getByText("Claude's cloud", { exact: true }).click();
+  await project.selectOption({ label: "garden-site" });
+  await place.getByText("T3 Code", { exact: true }).click();
+  if ((await project.locator("option:checked").innerText()) !== "garden-site") return "switching to T3 Code changed the project";
+  await place.getByText("Claude's cloud", { exact: true }).click();
+  if ((await project.locator("option:checked").innerText()) !== "garden-site") return "switching back changed the project";
+  await project.selectOption({ label: "shop" });
+  await place.getByText("T3 Code", { exact: true }).click();
   await page.getByLabel("Task", { exact: true }).fill("Add a test for refunds");
   await page.getByLabel("Agent and model").selectOption({ label: "Codex · GPT-6-Astra" });
   await page.screenshot({ path: `${OUT}/t3-write.png` });
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("button", { name: /^Start on this/ }).click();
   await page.getByText("shop · T3 Code · Codex · GPT-6-Astra").waitFor();
   await page.getByRole("button", { name: "How Add a test for refunds stands" }).click();
   await page.getByText("All 42 pass").waitFor();
@@ -948,7 +958,7 @@ await scenario("W10-t3-code-closed", "w=notch&t3=off", async (page) => {
   await page.getByRole("group", { name: "Where it runs" }).getByText("T3 Code", { exact: true }).click();
   await page.getByText("T3 Code isn't running").waitFor();
   await page.getByLabel("Task", { exact: true }).fill("Add a test");
-  return (await page.getByRole("button", { name: "Start", exact: true }).isEnabled()) ? "a task can be sent to a closed T3 Code" : "";
+  return (await page.getByRole("button", { name: /^Start on this/ }).isEnabled()) ? "a task can be sent to a closed T3 Code" : "";
 });
 
 await scenario("sound-fade-return", "w=notch", async (page) => {

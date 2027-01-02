@@ -155,9 +155,10 @@ fn projects() -> Vec<Project> {
 }
 
 /// Claude Code reads settings from the folder it starts in, so a page can only
-/// name one it was used in before, or one the person picked.
-fn known(folder: &Path) -> bool {
-    used(folder) || crate::picked::is_known(folder)
+/// name one it was used in before, one T3 Code has, or one the person picked.
+/// The same goes for T3 Code: what's picked stays when switching between them.
+pub(crate) fn known(folder: &Path) -> bool {
+    used(folder) || crate::t3::has(folder) || crate::picked::is_known(folder)
 }
 
 fn used(folder: &Path) -> bool {

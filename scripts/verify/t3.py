@@ -11,6 +11,7 @@ comes from npm and lives in app.py's made-up home folder.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -64,7 +65,7 @@ def begin(ask, *steps):
     subprocess.run(["xclip", "-selection", "clipboard"], input=claude.steps(ask, steps), text=True, check=True, env=env(), stdout=subprocess.DEVNULL)
     app.sh("xdotool", "key", "ctrl+v")
     time.sleep(1)
-    app.click("Start", "notch")
+    app.click("Start on this computer", "notch")
     app.until(20, f'"{ask}" among the sent ones', lambda: app.find("notch", lambda t: t[1].startswith(f"How {ask}")))
 
 
@@ -104,6 +105,30 @@ def check_question():
     return "" if look("Pick one", "Done.") else "the answer didn't reach it"
 
 
+def check_project():
+    """The project on show stays when the place changes, and the task goes there.
+    Claude Code knows `garden`; T3 Code doesn't until this task."""
+    garden = claude.PROJECTS / "garden"
+    garden.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", str(garden)], check=True)
+    f = app.HOME / ".claude.json"
+    d = json.loads(f.read_text()) if f.exists() else {}
+    d["projects"] = {**d.get("projects", {}), str(garden): {}}
+    f.write_text(json.dumps(d))
+    app.panel("Cloud tasks", quiet=True)
+    app.click("Claude's cloud", "notch")
+    app.until(10, "garden among Claude Code's projects", lambda: app.find("notch", lambda t: t[1] == "Project"))
+    app.click("Project", "notch")
+    app.sh("xdotool", "type", "garden")
+    app.sh("xdotool", "key", "Return")
+    time.sleep(0.5)
+    app.shot("t3-project-claude")
+    begin("In the garden", "touch here.txt")
+    wrong = "" if look("In the garden", "Done.") and (garden / "here.txt").exists() else "the task went to another project"
+    app.shot("t3-project")
+    return wrong
+
+
 def check_agents():
     claude.agents()
     app.until(8, "Show T3 Code in Agents", lambda: app.find("notch", lambda t: t[1].startswith("Show T3 Code")))
@@ -130,8 +155,23 @@ running = None
 CHECKS = {n.removeprefix("check_"): f for n, f in list(globals().items()) if n.startswith("check_")}
 
 
+def signed_in():
+    """A `claude` that says it's signed in with a plan, and is the real one for
+    everything else: Aru shows its cloud's projects only then."""
+    here = app.LAB / "bin"
+    real = shutil.which("claude", path=os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep) if d != str(here)))
+    here.mkdir(parents=True, exist_ok=True)
+    (here / "claude").write_text(f"""#!/bin/sh
+[ "$1 $2" = "auth status" ] && echo '{{"loggedIn":true,"authMethod":"claude.ai","email":"sam@example.com"}}' && exit
+exec {real} "$@"
+""")
+    (here / "claude").chmod(0o755)
+    os.environ["PATH"] = f"{here}:{os.environ['PATH']}"
+
+
 def main():
     global running
+    signed_in()
     only = sys.argv[1] if len(sys.argv) > 1 else ""
     app.atspi()
     server = ThreadingHTTPServer(("127.0.0.1", claude.PORT), claude.StandIn)

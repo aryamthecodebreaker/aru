@@ -70,7 +70,7 @@ p = launch(); key(ESC); time.sleep(1); p.terminate(); time.sleep(3)
 db = sqlite3.connect(DATA + "/aru.db"); db.execute("insert or replace into settings values('tour.done','1')"); db.commit(); db.close()
 p = launch(); key(13, COMMAND); time.sleep(1)
 def begin(ask):
-    panel("Cloud tasks"); tap("Claude's cloud", dx=88); tap("What should it do"); typ(ask); time.sleep(.5); pic("written"); tap("Start"); find("See answer", 30)
+    panel("Cloud tasks"); tap("Claude's cloud", dx=88); tap("What should it do"); typ(ask); time.sleep(.5); pic("written"); tap("Start on this Mac"); find("See answer", 30)
 def stands(words):
     tap("See answer")
     for _ in range(25):
