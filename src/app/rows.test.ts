@@ -68,6 +68,18 @@ it("draws only the transaction that changed", async () => {
   expect(host.querySelector('[aria-label="Mark Shop 4 as money in"]')).toBeTruthy();
 });
 
+it("says which other inboxes the figures count", async () => {
+  const txn = (id: number, account: string): Txn => ({ id, account, msg_id: `x${id}`, date: Date.now() / 1000 - id * 60, amount_minor: 1000, currency: "INR", direction: "out", counterparty: "Shop", category: "Food", source: "email", subject: "", period: null, hidden: false });
+  Object.assign(answers, { moneyList: [txn(1, "alex@example.com")], moneySummary: { totals: [], categories: [] }, subs: [] });
+  answers.accounts = [{ email: "alex@example.com", color: "#5aa9ff", calendar_default: true }, { email: "work@example.com", color: "#5fd39a", calendar_default: false }];
+  await show(createElement(MoneyView));
+  expect(host.querySelector(".money-also")).toBeNull();
+  answers.moneyList = [txn(1, "alex@example.com"), txn(2, "work@example.com")];
+  await show(null);
+  await show(createElement(MoneyView));
+  expect(host.querySelector(".money-also")?.textContent).toContain("Also counts what Aru read from work@example.com");
+});
+
 const mail = Array.from({ length: N }, (_, i): MessageSummary => ({ account: "alex@example.com", id: `m${i}`, thread_id: `t${i}`, from: "sam@example.com", from_name: "Sam", subject: `Mail ${i}`, snippet: "", date: Date.now() - i * 60_000, unread: false, starred: false, has_attachment: false }));
 const inbox = () => createElement(InboxView, { account: "alex@example.com", message: null, unread: [], onCount: () => {}, onAccount: () => {}, goSettings: () => {} });
 const refresh = () => click(host.querySelector('[aria-label="Refresh"]')!);

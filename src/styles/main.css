@@ -953,6 +953,11 @@ main:focus {
 .money > .notice {
   margin: 12px 24px 0;
 }
+.money-also {
+  margin: 0;
+  padding: 12px 24px 0;
+  overflow-wrap: anywhere;
+}
 .money-top {
   display: flex;
   flex-wrap: wrap;
