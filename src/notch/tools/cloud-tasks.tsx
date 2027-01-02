@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Cloud, ExternalLink, FolderOpen, Play, X } from "../../ui/icons";
 import { api, errText } from "../../lib/api";
 import { relative } from "../../lib/format";
-import { THIS_COMPUTER } from "../../lib/platform";
+import { IS_LINUX, IS_MAC, THIS_COMPUTER } from "../../lib/platform";
 import { useAsync, useJsonSetting, useNow } from "../../lib/hooks";
 import { createSession, createStore } from "../../lib/store";
 import { Notice, Seg, Spinner } from "../../ui/controls";
@@ -52,6 +52,9 @@ const failed = createStore<string | null>(null);
 const run = <T,>(action: string, args?: unknown) => api.tool<T>("cloud-tasks", action, args);
 const linkTo = (t: Task) => `https://claude.ai/code/${t.id}`;
 
+const plain = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "");
+const samePath = (a: string, b: string) => (!IS_MAC && !IS_LINUX ? plain(a).toLowerCase() === plain(b).toLowerCase() : a === b);
+
 /** The first line, short enough for a row. */
 export function titleOf(task: string): string {
   const line = task.trim().split("\n")[0].trim();
@@ -98,7 +101,8 @@ function CloudTasks({ flash }: ToolCtx) {
   const picks = (inT3?.agents ?? []).flatMap((a) => a.models.map((m) => ({ key: JSON.stringify([a.id, m.id]), agent: a.id, model: m.id, label: `${a.name} · ${m.name}` })));
   const pick = picks.find((p) => p.key === runner) ?? picks[0];
   const projects = (inT3 ?? setup.data).projects;
-  const folder = picked || projects[0]?.path || "";
+  // The two can write one folder differently (C:/code and C:\code).
+  const folder = picked ? (projects.find((p) => samePath(p.path, picked))?.path ?? picked) : (projects[0]?.path ?? "");
   const listed = !folder || projects.some((p) => p.path === folder) ? projects : [{ path: folder, name: baseName(folder) }, ...projects];
   const five = usage?.claude?.five_hour;
   const used = five && !five.reset_passed ? five.used_percent : null;
@@ -145,7 +149,8 @@ function CloudTasks({ flash }: ToolCtx) {
       onChange={(w) => {
         if (busy) return;
         failed.set(null);
-        setPicked("");
+        // The project on show stays, or the task could go to another one.
+        setPicked(folder);
         void setChosen(w);
       }}
     />
@@ -228,7 +233,7 @@ function CloudTasks({ flash }: ToolCtx) {
               {used != null && ` (${Math.round(used)}% of 5 hours used)`}, and keeps going with this computer off. Claude works from what's on GitHub, so push your changes first.
             </p>}
             <button className="btn primary" disabled={busy || !text.trim() || !folder || (!!inT3 && (!inT3.running || !pick))} onClick={start}>
-              {busy ? <Spinner size={14} /> : inT3 ? <Play /> : <Cloud />} {busy ? "Sending…" : inT3 ? "Start" : "Send"}
+              {busy ? <Spinner size={14} /> : inT3 ? <Play /> : <Cloud />} {busy ? "Sending…" : inT3 ? `Start on ${THIS_COMPUTER}` : "Send to the cloud"}
             </button>
           </div>
         </>

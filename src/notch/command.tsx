@@ -387,7 +387,7 @@ export function CommandBar(props: {
     }
 
     const cloud = /^cloud\s+(\S[\s\S]*)/i.exec(text);
-    if (cloud && features.panelOn("cloud")) {
+    if (cloud && !/^tasks?$/i.test(cloud[1].trim()) && features.panelOn("cloud")) {
       // Fills it in rather than sending: the project and model are picked there.
       push({
         id: "cloud",

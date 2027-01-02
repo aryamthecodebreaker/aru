@@ -137,6 +137,11 @@ fn projects(dir: &Path) -> Vec<Project> {
     crate::agent_apps::open(&dir.join("userdata/statev2.sqlite")).map(|db| projects_of(&db)).unwrap_or_default()
 }
 
+/// Whether a folder is one of its projects.
+pub(crate) fn has(folder: &Path) -> bool {
+    home().is_some_and(|d| projects(&d).iter().any(|p| Path::new(&p.path) == folder))
+}
+
 // ---- Tasks ----
 
 pub fn setup() -> Value {
@@ -194,10 +199,10 @@ pub fn start(task: &str, folder: &Path, agent: &str, model: &str) -> Result<Valu
         return Err("T3 Code doesn't offer that model now. Pick another one.".into());
     }
     let path = folder.to_str().ok_or("T3 Code can't open a folder with that name.")?;
-    // Agents read settings from the folder they start in, so only one T3 Code
-    // has already, or one the person picked.
+    // Agents read settings from the folder they start in, so only one they
+    // were used in already, or one the person picked.
     if !projects(&dir).iter().any(|p| Path::new(&p.path) == folder) {
-        if !crate::picked::is_known(folder) {
+        if !super::tools::cloud_tasks::known(folder) {
             return Err("Pick this folder with “Other folder” first.".into());
         }
         t3(&["project", "add", path], None)?;
@@ -242,6 +247,10 @@ fn standing(v: &Value) -> Value {
 /// Shows a task: its project in the desktop app when that's open, else the
 /// task itself in the browser, where T3 Code runs then.
 pub fn show(app: &AppHandle, id: &str, folder: &str) -> Result<(), String> {
+    // Windows only lets the program that was just clicked come to the front,
+    // and that's Aru: without this T3 Code's window stays behind.
+    #[cfg(windows)]
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(windows::Win32::UI::WindowsAndMessaging::ASFW_ANY) };
     if Path::new(folder).is_absolute() && Path::new(folder).is_dir() && t3(&["app", folder], None).is_ok() {
         return Ok(());
     }
