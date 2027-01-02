@@ -33,6 +33,9 @@ jobs:
       # A debug build keeps its console, so --font-at can print.
       - name: Build aru.exe (debug)
         run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      # Presses Escape, Enter and Space for real while the finder is running.
+      - name: Keys while finding a font
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml -- --ignored --nocapture enter_and_space_pick
       - name: Fonts in Notepad, Edge and WordPad
         shell: powershell
         run: |
@@ -116,6 +119,9 @@ jobs:
           workspaces: src-tauri
       - name: Build aru (debug)
         run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      # Presses Escape, Enter and Space for real while the finder is running.
+      - name: Keys while finding a font
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml -- --ignored --nocapture enter_and_space_pick
       # Reading other apps needs Accessibility permission, which a CI Mac may
       # or may not grant this process: results are reported, not required.
       - name: Fonts in TextEdit and Safari
