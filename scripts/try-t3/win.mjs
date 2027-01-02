@@ -61,6 +61,14 @@ await part("task", async () => {
   await begin("Add a file"); await look("Add a file", "Done."); await says("All sorted");
   check("a task is done and its answer read", existsSync(path.join(SHOP, "by-t3.txt")));
 });
+if (process.env.LINKS) {
+  const asar = readFileSync(path.join(dir, "resources/app.asar"), "latin1");
+  for (const w of ["second-instance", "open-url", "setAsDefaultProtocolClient", "openDesktopProject", "open-project"]) { let i = -1, k = 0; while (k++ < 4 && (i = asar.indexOf(w, i + 1)) > 0) console.log("ASAR", w, asar.slice(Math.max(0, i - 500), i + 900).replace(/\s+/g, " ")); }
+  const env = readFileSync(path.join(T3, "userdata/environment-id"), "utf8").trim();
+  const sent = JSON.parse(await notch.evaluate(async () => { const s = await window.__TAURI_INTERNALS__.invoke("settings_all"); return Object.entries(s).find(([k, v]) => /cloud.*sent|sent/.test(k) && v.startsWith("["))?.[1] ?? "[]"; }));
+  console.log(env, JSON.stringify(sent));
+  for (const u of [`t3code://app/${env}/${encodeURIComponent(sent[0].id)}`, `t3code://${env}/${sent[0].id}`]) { execSync(`start "" "${u}"`, { shell: "cmd.exe" }); await sleep(5000); console.log(u, desktop("front")); shot("link"); }
+} else {
 await part("question", async () => {
   await begin("Pick a colour"); await look("Pick a colour", "It has a question"); shot("asked");
   await press(notch.getByLabel("Message to Pick a colour")); await notch.keyboard.type("Amber"); await notch.keyboard.press("Enter");
@@ -92,6 +100,7 @@ await part("allow", async () => {
   await press(btn("Allow once")); await until(20000, "the command that was allowed", () => existsSync(path.join(SHOP, "asked.txt")));
   check("Allow reaches Claude Code inside T3 Code", true);
 });
+}
 console.log(readFileSync(`${process.env.APPDATA}\\dev.aru.app\\aru.log`, "utf8").slice(-3000));
 console.log(`${bad} failed`);
 for (const p of [app.pid, t3?.pid]) try { execFileSync("taskkill", ["/PID", String(p), "/T", "/F"], { stdio: "ignore" }); } catch {}

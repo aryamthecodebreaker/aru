@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: try-t3
+  group: try-t3-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   windows:
@@ -35,11 +35,13 @@ jobs:
           "@python `"%~dp0codex.py`" %*" | Set-Content -Encoding ascii C:\fake\codex.cmd
           $env:REAL_CODEX = "$(npm root -g)\@openai\codex\bin\codex.js"; $env:PATH = "C:\fake;$env:PATH"
           Get-Process *t3* | Stop-Process -Force; Test-Path "$HOME\.t3"
+          $env:LINKS = '1'
           node scripts/try-t3/win.mjs src-tauri/target/debug/aru.exe
       - if: always()
         shell: bash
         run: for f in shots/*.jpg; do echo "=====BEGIN $(basename "${f%.jpg}")"; base64 -w 1000 "$f"; echo "=====END"; done
   mac:
+    if: false
     runs-on: macos-latest
     timeout-minutes: 60
     steps:

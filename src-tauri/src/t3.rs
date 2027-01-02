@@ -242,6 +242,10 @@ fn standing(v: &Value) -> Value {
 /// Shows a task: its project in the desktop app when that's open, else the
 /// task itself in the browser, where T3 Code runs then.
 pub fn show(app: &AppHandle, id: &str, folder: &str) -> Result<(), String> {
+    // Windows only lets the program that was just clicked come to the front,
+    // and that's Aru: without this T3 Code's window stays behind.
+    #[cfg(windows)]
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(windows::Win32::UI::WindowsAndMessaging::ASFW_ANY) };
     if Path::new(folder).is_absolute() && Path::new(folder).is_dir() && t3(&["app", folder], None).is_ok() {
         return Ok(());
     }
