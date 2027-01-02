@@ -1145,11 +1145,21 @@ await scenario("P07-connect-before-a-session", "w=notch&fresh&here=codex,copilot
 });
 
 await scenario("P07-connect-in-the-tour", "fresh&here=codex,copilot,opencode,kilo,antigravity,claude", async (page) => {
-  while (!(await page.getByText("Your other coding agents").count())) await page.getByRole("button", { name: "Next", exact: true }).click();
-  if (!(await page.getByRole("button", { name: "Connect Claude Code" }).count())) return "Claude Code isn't offered";
+  // The first screen, before anything is pressed.
+  await page.getByRole("dialog", { name: "Connect your coding agents to Aru" }).waitFor({ timeout: 3000 });
+  for (const name of ["Claude Code", "Codex", "Copilot", "OpenCode", "Antigravity"]) if (!(await page.getByRole("button", { name: `Connect ${name}`, exact: true }).count())) return `${name} isn't offered`;
   await page.getByRole("button", { name: "Connect Kilo" }).click();
   await page.getByText(/Works in Kilo sessions/).waitFor();
+  await page.getByRole("button", { name: "Connect Claude Code" }).click();
+  await page.getByRole("listitem").filter({ hasText: "Claude Code" }).getByText("Connected").waitFor({ timeout: 3000 });
   return "";
+});
+
+// Without an agent the tour starts at the notch, as it always did.
+await scenario("P07-tour-without-agents", "fresh&here=", async (page) => {
+  await page.getByRole("dialog", { name: "Aru lives at the top of your screen" }).waitFor({ timeout: 3000 });
+  await page.locator(".tour-dots button").last().click();
+  return (await page.getByRole("button", { name: "Connect Claude Code" }).count()) ? "" : "Claude Code isn't offered at the end either";
 });
 
 // P06: Claude Code's sessions show without connecting it, called what the
@@ -1640,7 +1650,7 @@ await scenario("F01-fresh-skip-tour", "fresh", async (page) => {
   return "";
 });
 // F03: the notch waves until it has been opened, and not after.
-await scenario("F03-tour-stops-waving", "fresh", async (page) => {
+await scenario("F03-tour-stops-waving", "fresh&here=", async (page) => {
   await page.getByRole("button", { name: /Skip tour/ }).waitFor({ timeout: 3000 });
   await page.evaluate(() => {
     const t = window.__TAURI_INTERNALS__, real = t.invoke;

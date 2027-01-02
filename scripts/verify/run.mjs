@@ -52,7 +52,7 @@ const DEMO = [
   [["src/app/Vault*"], "vault-"],
   [["src/app/Calendar*"], "E01,F02"],
   [["src/app/Settings*"], "S01,X01"],
-  [["src/app/{Tour,AddAccount,EmailSetup,GoogleSignIn}*"], "F0"],
+  [["src/app/{Tour,AddAccount,EmailSetup,GoogleSignIn}*"], "F0,P07"],
 ];
 const wanted = ["S01-places", ...DEMO.filter(([globs]) => touches(...globs)).map(([, ids]) => ids)].join(",");
 

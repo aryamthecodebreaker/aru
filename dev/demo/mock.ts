@@ -285,7 +285,7 @@ const responses: Record<string, (a: any) => unknown> = {
     return null;
   },
   agents_list: () => AGENTS.map((a) => ({ ...a })),
-  agents_here: () => new URLSearchParams(location.search).get("here")?.split(",") ?? ["claude"],
+  agents_here: () => new URLSearchParams(location.search).get("here")?.split(",").filter(Boolean) ?? ["claude"],
   agents_decide: (a) => {
     const ag = AGENTS.find((x) => x.ask?.id === a.id);
     if (!ag) return false;
