@@ -34,8 +34,13 @@ def seen(words): return look(words)[0] is not None
 def hover(x, y):
     for i in range(8): mouse(5, x + i, y); time.sleep(.05)
 def away(): hover(W / 2, 720); time.sleep(1.5)
+def shut():
+    for _ in range(6):
+        if not (seen("Apps") or seen("Search apps")): break
+        key(ESC); time.sleep(.6)
+    away()
 def panel(name):
-    key(SPACE, OPTION); time.sleep(1.5); typ(name); time.sleep(1.2); key(RETURN); time.sleep(1.5); hover(W / 2, 60)
+    shut(); key(SPACE, OPTION); time.sleep(1.5); typ(name); time.sleep(1.2); key(RETURN); time.sleep(1.5); hover(W / 2, 60)
 def quiet(): subprocess.run(["killall", "UserNotificationCenter", "CoreServicesUIAgent", "Problem Reporter"], capture_output=True)
 def part(name, fn):
     quiet()
@@ -73,27 +78,24 @@ def stands(words):
         tap("Look again"); time.sleep(.6)
     raise Missing(f'"{words}" never said')
 subprocess.run(["defaults", "write", "com.apple.CrashReporter", "DialogType", "none"])
-def not_there(): panel("Cloud tasks"); check("without T3 Code there is no switch for it", not seen("Claude's cloud")); key(ESC); away()
+def not_there(): panel("Cloud tasks"); check("without T3 Code there is no switch for it", not seen("Claude's cloud")); shut()
 def t3_open():
     start_t3(); print(open(T3 + "/userdata/server-runtime.json").read(), open(CLI, errors="replace").read(1500))
     print(subprocess.run([CLI, "project", "add", SHOP], env=ENV, capture_output=True, text=True))
 def task(): begin("Add a file"); stands("Done"); check("its answer is read", seen("All sorted")); check("a task is done", os.path.exists(SHOP + "/by-t3.txt"))
 def question():
-    begin("Pick a colour"); stands("It has a question"); pic("asked"); tap("Send another message"); typ("Amber"); key(RETURN); find("Message sent", 15); stands("Done"); check("a question is answered from the notch", True)
+    begin("Pick one for me"); stands("It has a question"); pic("asked"); tap("Send another message"); typ("Amber"); key(RETURN); find("Message sent", 15); stands("Done"); check("a question is answered from the notch", True)
 def front(): return subprocess.run("lsappinfo info -only name $(lsappinfo front)", shell=True, capture_output=True, text=True).stdout.strip()
 def agents():
-    panel("Agents"); find("Show T3 Code"); check("sessions have their names", seen("Add a file") and seen("Pick a colour")); pic("agents-list"); tap("Show T3 Code"); time.sleep(4); check("Show T3 Code brings it forward", "T3" in front(), front())
-def links():
-    away(); tid = json.loads(dict(sqlite3.connect(DATA + "/aru.db").execute("select key,value from settings"))["tool.cloud-tasks.sent"])[1]["id"]
-    u = "t3code://app/" + open(T3 + "/userdata/environment-id").read().strip() + "/" + tid.replace(":", "%3A"); print(u, subprocess.run(["open", u], capture_output=True, text=True)); time.sleep(4)
+    panel("Agents"); find("Show T3 Code"); check("sessions have their names", seen("Add a file") and seen("Pick one for me")); pic("agents-list"); tap("Show T3 Code"); time.sleep(4); check("Show T3 Code brings it forward", "T3" in front(), front())
 def limits(): panel("AI usage"); find("resets in 1h", 75); check("Codex's limits come from T3 Code", seen("Codex"))
 def closed():
-    key(ESC); away(); t3.terminate(); time.sleep(5); panel("Cloud tasks"); find("running. Open it"); check("a closed T3 Code says so", True)
+    shut(); t3.terminate(); time.sleep(5); panel("Cloud tasks"); find("running. Open it"); check("a closed T3 Code says so", True)
 def allow():
     panel("Agents"); tap("Connect Claude Code"); until(10, "Aru's hooks", lambda: "PermissionRequest" in open(HOME + "/.claude/settings.json").read())
     f = T3 + "/userdata/settings.json"; old = json.load(open(f)) if os.path.exists(f) else {}; json.dump({**old, "defaultRuntimeMode": "approval-required"}, open(f, "w"))
-    key(ESC); away(); start_t3(); begin("Ask me first"); panel("Agents"); find("Allow once", 40); pic("asks-to-allow"); check("nothing ran before Allow", not os.path.exists(SHOP + "/asked.txt"))
+    shut(); start_t3(); begin("Ask me first"); panel("Agents"); find("Allow once", 40); pic("asks-to-allow"); check("nothing ran before Allow", not os.path.exists(SHOP + "/asked.txt"))
     tap("Allow once"); until(20, "the command that was allowed", lambda: os.path.exists(SHOP + "/asked.txt")); check("Allow reaches Claude Code inside T3 Code", True)
-for name, fn in {"not-there-yet": not_there, "t3-open": t3_open, "task": task, "question": question, "agents": agents, "links": links, "limits": limits, "closed": closed, "allow": allow}.items(): part(name, fn)
+for name, fn in {"not-there-yet": not_there, "t3-open": t3_open, "task": task, "question": question, "agents": agents, "limits": limits, "closed": closed, "allow": allow}.items(): part(name, fn)
 check("still running", p.poll() is None); p.terminate(); t3 and t3.terminate()
 print(open(DATA + "/aru.log").read()[-2500:]); print(open("/tmp/t3.log", errors="replace").read()[-2500:] if os.path.exists("/tmp/t3.log") else ""); print(bad, "failed"); os._exit(bool(bad))

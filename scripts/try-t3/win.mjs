@@ -62,9 +62,9 @@ await part("task", async () => {
   check("a task is done and its answer read", existsSync(path.join(SHOP, "by-t3.txt")));
 });
 await part("question", async () => {
-  await begin("Pick a colour"); await look("Pick a colour", "It has a question"); shot("asked");
-  await press(notch.getByLabel("Message to Pick a colour")); await notch.keyboard.type("Amber"); await notch.keyboard.press("Enter");
-  await says("Message sent"); await look("Pick a colour", "Done.");
+  await begin("Pick one for me"); await look("Pick one for me", "It has a question"); shot("asked");
+  await press(notch.getByLabel("Message to Pick one for me")); await notch.keyboard.type("Amber"); await notch.keyboard.press("Enter");
+  await says("Message sent"); await look("Pick one for me", "Done.");
   check("a question is answered from the notch", true);
 });
 await part("agents", async () => {
