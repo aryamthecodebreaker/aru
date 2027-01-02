@@ -137,13 +137,18 @@ fn first_euro(text: &str) -> Option<(usize, i64)> {
 
 /// First amount in `text`.
 pub fn first_amount(text: &str) -> Option<(i64, String)> {
+    first_amount_at(text).map(|(_, minor, cur)| (minor, cur))
+}
+
+/// First amount in `text` and where it starts.
+fn first_amount_at(text: &str) -> Option<(usize, i64, String)> {
     let other = money_re().captures(text);
     let other_at = other.as_ref().and_then(|c| c.get(0)).map_or(usize::MAX, |m| m.start());
-    if let Some((_, minor)) = first_euro(text).filter(|(at, _)| *at < other_at) {
-        return Some((minor, "EUR".into()));
+    if let Some((at, minor)) = first_euro(text).filter(|(at, _)| *at < other_at) {
+        return Some((at, minor, "EUR".into()));
     }
     let c = other?;
-    Some((to_minor(&c[2])?, currency_code(&c[1]).to_string()))
+    Some((other_at, to_minor(&c[2])?, currency_code(&c[1]).to_string()))
 }
 
 /// First amount that appears after `label` (case-insensitive). Match the label
@@ -156,9 +161,39 @@ fn amount_after(text: &str, label: &str) -> Option<(i64, String)> {
 
 /// Last amount after `label` — receipts list line items first and the total last.
 fn last_amount_after(text: &str, label: &str) -> Option<(i64, String)> {
+    last_amount_after_at(text, label).map(|(_, minor, cur)| (minor, cur))
+}
+
+fn last_amount_after_at(text: &str, label: &str) -> Option<(usize, i64, String)> {
     let rx = Regex::new(&format!("(?i){}", regex::escape(label))).ok()?;
-    let at = rx.find_iter(text).last()?.start();
-    first_amount(&text[at..])
+    let from = rx.find_iter(text).last()?.start();
+    first_amount_at(&text[from..]).map(|(at, minor, cur)| (from + at, minor, cur))
+}
+
+fn refund_re() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"(?i)\b(?:refund(?:ed)?|credit note|reversal)\b")
+}
+
+/// Whether the amount at `at` is money back: "Total refunded $25.00",
+/// "$25.00 was refunded", "Total: -$5.00". A refund policy near a price is
+/// not, nor is the dash in "Total - $5.00".
+fn is_refund_at(text: &str, at: usize) -> bool {
+    static BEFORE: OnceLock<Regex> = OnceLock::new();
+    static AFTER: OnceLock<Regex> = OnceLock::new();
+    static MINUS: OnceLock<Regex> = OnceLock::new();
+    let before = re(&BEFORE, r"(?i)\b(?:refund(?:ed)?|credit note|reversal)\b[^0-9.;\r\n]{0,40}(?:[\r\n]\s*)?$");
+    let after = re(&AFTER, r"(?i)^[A-Z]{0,3}\.?[₹$£€]?\s*\*?\s*[0-9][0-9.,]*\*?[ \u{a0}]*(?:€|[A-Z]{3}\b)?[ \u{a0}]*(?:(?:was|is|has been|will be) )?refunded\b");
+    let minus = re(&MINUS, r"(?i)\btotal\b(?:\s+(?:amount|paid|due|charged))?\s*:?\s*\*?\s*[-−]$");
+    before.is_match(&text[..at]) || after.is_match(&text[at..]) || minus.is_match(&text[..at])
+}
+
+/// The amount a refund mail says went back, which can be less than the order's total.
+fn refunded_amount(text: &str) -> Option<(i64, String)> {
+    refund_re().find_iter(text).find_map(|m| {
+        let (at, minor, cur) = first_amount_at(&text[m.start()..])?;
+        is_refund_at(text, m.start() + at).then_some((minor, cur))
+    })
 }
 
 const AI_WORDS: &[&str] = &[
@@ -461,7 +496,8 @@ fn bank_alert(e: &Email, bank: &'static str) -> Option<Parsed> {
 }
 
 /// Receipts from anyone else ("receipt", "invoice", "order confirmed",
-/// "payment successful"). Counterparty = sender display name or domain.
+/// "payment successful"), and their refunds. Counterparty = sender display
+/// name or domain.
 fn generic_receipt(e: &Email, sender_name: &str) -> Option<Parsed> {
     let s = e.subject.to_lowercase();
     let looks = ["receipt", "invoice", "order confirm", "payment successful", "payment received", "your order"]
@@ -470,19 +506,24 @@ fn generic_receipt(e: &Email, sender_name: &str) -> Option<Parsed> {
     if !looks {
         return None;
     }
-    let (amount, cur) = last_amount_after(e.body, "total")
-        .or_else(|| first_amount(e.subject))
-        .or_else(|| first_amount(e.body))?;
+    let read = |text: &str, found: Option<(usize, i64, String)>| found.map(|(at, minor, cur)| (minor, cur, is_refund_at(text, at)));
+    let (mut amount, mut cur, mut refund) = read(e.body, last_amount_after_at(e.body, "total"))
+        .or_else(|| read(e.subject, first_amount_at(e.subject)))
+        .or_else(|| read(e.body, first_amount_at(e.body)))?;
+    if refund_re().is_match(e.subject) {
+        refund = true;
+        (amount, cur) = refunded_amount(e.body).unwrap_or((amount, cur));
+    }
     let who = if sender_name.is_empty() { "Unknown merchant".to_string() } else { tidy(sender_name) };
     Some(Parsed {
         amount_minor: amount,
         currency: cur,
-        direction: Direction::Out,
-        category: categorize(&who, Direction::Out, "Shopping"),
+        direction: if refund { Direction::In } else { Direction::Out },
+        category: if refund { "Refund".into() } else { categorize(&who, Direction::Out, "Shopping") },
         counterparty: who,
         source: "Email receipt",
         kind: Kind::Receipt,
-        period: period_of(e.body),
+        period: if refund { None } else { period_of(e.body) },
     })
 }
 
@@ -832,6 +873,47 @@ mod tests {
         let t = p("<no-reply@amazonpay.in>", "Your cashback of ₹10.00 is here!", "").unwrap();
         assert_eq!(t.amount_minor, 1_000);
         assert_eq!(t.direction, Direction::In);
+    }
+
+    #[test]
+    fn refund_mails_are_money_in() {
+        let refund = |subject: &str, body: &str| {
+            let t = p("Acme <billing@example.invalid>", subject, body).unwrap();
+            assert_eq!((t.direction, t.category.as_str(), t.period), (Direction::In, "Refund", None), "{subject}: {body}");
+            (t.amount_minor, t.currency)
+        };
+        for (subject, body) in [
+            ("Your refund receipt", "Refund issued\nTotal refunded $25.00"),
+            ("Receipt for your refund", "We refunded $25.00 to your card"),
+            ("Your refund receipt", "Monthly plan\nAmount\n$25.00"),
+            // Part of the order came back: the order's own total is not the refund.
+            ("Receipt for your refund", "Refund issued\nRefund amount\n$25.00\nOrder total $80.00"),
+            ("Credit note for invoice 12", "Total $25.00"),
+            ("Receipt", "Total refund: $25.00"),
+            ("Receipt", "Total: $25.00 was refunded to your card"),
+            ("Receipt", "Total: -$25.00 (credit)"),
+            ("Receipt", "Total paid \u{2212}$25.00"),
+        ] {
+            assert_eq!(refund(subject, body), (2_500, "USD".into()), "{subject}: {body}");
+        }
+        assert_eq!(refund("Receipt", "Total: -12,50 €"), (1_250, "EUR".into()));
+    }
+
+    #[test]
+    fn a_receipt_that_mentions_refunds_is_still_spending() {
+        for body in [
+            "Refund policy: 30 days\nTotal $25.00",
+            "Total $25.00. Refunds within 30 days",
+            "Refundable deposit, total $25.00",
+            "See our refund policy. Total $25.00",
+            "Discount -$5.00\nTotal $25.00",
+            "Total - $25.00",
+            "Total $25.00\nLast order: $5.00 was refunded",
+            "Total $25.00\nRefunded $0.00",
+        ] {
+            let t = p("Acme <billing@example.invalid>", "Your receipt", body).unwrap();
+            assert_eq!((t.amount_minor, t.direction, t.category.as_str()), (2_500, Direction::Out, "Shopping"), "{body}");
+        }
     }
 
     #[test]

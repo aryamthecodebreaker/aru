@@ -662,6 +662,24 @@ mod tests {
     }
 
     #[test]
+    fn a_refund_mail_is_not_spending() {
+        let c = conn();
+        let day = 1_795_452_648;
+        let mail = |id: &str, at: i64, subject: &str, body: &str| {
+            let m = Email { from: "Acme <billing@example.invalid>", subject, body };
+            insert(&c, "a", id, at, subject, &parsers::parse(&m).unwrap()).unwrap();
+        };
+        mail("bought", day, "Your receipt", "Total $25.00");
+        mail("back", day + 30 * 86_400, "Your refund receipt", "Total refunded $25.00");
+        // Paid by the bank on the day of the refund, for something else.
+        insert(&c, "a", "bank", day + 30 * 86_400, "", &Parsed { currency: "USD".into(), ..txn(2_500, Direction::Out, "Other shop", Kind::Wallet, None) }).unwrap();
+        link_duplicates(&c).unwrap();
+        let totals = &summary(&c, 0, i64::MAX).unwrap().totals[0];
+        assert_eq!((totals.spent_minor, totals.income_minor), (5_000, 2_500));
+        assert!(subscriptions(&c).unwrap().iter().all(|s| s.name != "Acme"));
+    }
+
+    #[test]
     fn one_receipt_hides_one_payment() {
         let c = conn();
         let day = 1_795_452_648;
