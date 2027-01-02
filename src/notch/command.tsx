@@ -343,13 +343,15 @@ export function CommandBar(props: {
         run: () => void openUrl(tr.url).then(() => done(), fail),
       });
     }
-    const timer = parseTimer(text);
+    const timer = parseTimer(text, now);
     if (timer) {
       const mins = timer.secs >= 60 ? `${Math.round((timer.secs / 60) * 10) / 10} min` : `${timer.secs} s`;
       push({
         id: "timer",
         title: `Start a ${mins} timer`,
-        sub: timer.label || undefined,
+        sub: timer.at != null
+          ? `${timer.label ? `${timer.label} · ` : ""}Ends at ${time(timer.at)}, ${relative(timer.at, now)}`
+          : timer.label || undefined,
         kind: "Timer",
         icon: TimerIcon,
         score: 2900,

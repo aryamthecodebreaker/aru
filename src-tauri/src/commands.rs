@@ -1371,13 +1371,32 @@ pub fn timers_list(state: State<AppState>) -> Vec<Timer> {
     state.timers.lock().map(|t| t.list.clone()).unwrap_or_default()
 }
 
+const MAX_TIMER_SECS: i64 = 49 * 3600;
+
+fn timer_secs_valid(secs: i64) -> bool {
+    (1..=MAX_TIMER_SECS).contains(&secs)
+}
+
 #[tauri::command]
 pub fn timer_start(app: AppHandle, state: State<AppState>, label: String, kind: String, secs: i64) -> R<Vec<Timer>> {
-    if !(1..=24 * 3600).contains(&secs) || !["timer", "focus", "break"].contains(&kind.as_str()) {
+    if !timer_secs_valid(secs) || !["timer", "focus", "break"].contains(&kind.as_str()) {
         return Err("invalid timer".into());
     }
     state.timers.lock().map_err(|_| "busy")?.start(&label, &kind, secs * 1000, now_ms());
     Ok(timers_changed(&app, &state))
+}
+
+#[cfg(test)]
+mod timer_start_tests {
+    use super::timer_secs_valid;
+
+    #[test]
+    fn allows_reminders_up_to_49_hours() {
+        assert!(timer_secs_valid(24 * 3600 + 1));
+        assert!(timer_secs_valid(48 * 3600 + 59 * 60));
+        assert!(timer_secs_valid(49 * 3600));
+        assert!(!timer_secs_valid(49 * 3600 + 1));
+    }
 }
 
 #[tauri::command]

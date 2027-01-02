@@ -149,9 +149,177 @@ function durationSeconds(src: string): number | null {
   return Math.round(total);
 }
 
-/** "timer 10m tea", "10m tea", "25m", "set a timer for 5 minutes", "remind me
- *  to stretch in half an hour" -> a timer; null if it isn't one. */
-export function parseTimer(src: string): { secs: number; label: string } | null {
+/** Parses reminders such as "remind me at 5pm", "remind me tomorrow at 9am",
+ *  and "alarm 6:45" into a local clock timestamp. */
+export function parseClock(
+  src: string,
+  now = Date.now(),
+): { at: number; label: string } | null {
+  let text = src.trim().replace(/\s+/g, " ").replace(/^please\s+/i, "");
+
+  const prefix = /^(remind me|wake me(?: up)?|alarm)\s+(.+)$/i.exec(text);
+  const implicitDay = /^(today|tomorrow)\b/i.test(text);
+  if (!prefix && !implicitDay) return null;
+
+  const isAlarm = prefix?.[1].toLowerCase() === "alarm";
+  const weekday = [
+    "mon(?:day)?",
+    "tue(?:sday)?",
+    "wed(?:nesday)?",
+    "thu(?:rsday)?",
+    "fri(?:day)?",
+    "sat(?:urday)?",
+    "sun(?:day)?",
+  ].join("|");
+  const month = [
+    "jan(?:uary)?",
+    "feb(?:ruary)?",
+    "mar(?:ch)?",
+    "apr(?:il)?",
+    "may",
+    "jun(?:e)?",
+    "jul(?:y)?",
+    "aug(?:ust)?",
+    "sep(?:tember)?",
+    "oct(?:ober)?",
+    "nov(?:ember)?",
+    "dec(?:ember)?",
+  ].join("|");
+  const dayOfMonth = String.raw`\d{1,2}(?:st|nd|rd|th)?`;
+  const unsupportedDate = new RegExp(
+    `(?:^|\\s)(?:on\\s+(?:the\\s+)?${dayOfMonth}(?:\\s+(?:of\\s+)?(?:${month}))?|on\\s+(?:${month})\\s+${dayOfMonth}|on\\s+(?:${weekday})|next\\s+(?:${weekday}|week)|in\\s+\\d+\\s+days?|every\\s+(?:day|week|weekday)|day\\s+after\\s+tomorrow|(?:${weekday}))\\s*$`,
+    "i",
+  );
+
+  const clockPattern = String.raw`(noon|midnight|\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?|\d{1,2}:\d{2})`;
+  let rawTime: string;
+  let day: string | undefined;
+  let label = "";
+
+  if (isAlarm) {
+    const match = new RegExp(`^${clockPattern}$`, "i").exec(prefix[2]);
+    if (!match) return null;
+    rawTime = match[1];
+  } else if (prefix) {
+    const match = new RegExp(
+      `^(?:(today|tomorrow)\\s+)?(?:(?:to\\s+)?(.+?)\\s+)?at\\s+${clockPattern}(?:\\s+(today|tomorrow))?(?:\\s+to\\s+(.+))?$`,
+      "i",
+    ).exec(prefix[2]);
+    if (!match) return null;
+    day = match[1]?.toLowerCase() ?? match[4]?.toLowerCase();
+    if (match[1] && match[4]) return null;
+    const labelBeforeClock = match[2]?.replace(/^to\s+/i, "").trim() ?? "";
+    if (unsupportedDate.test(labelBeforeClock)) return null;
+    const trailingDay = /\s+(today|tomorrow)$/i.exec(labelBeforeClock);
+    if (trailingDay) {
+      if (day) return null;
+      day = trailingDay[1].toLowerCase();
+    }
+    label = [
+      (trailingDay ? labelBeforeClock.slice(0, trailingDay.index) : labelBeforeClock).trim(),
+      match[5],
+    ]
+      .filter(Boolean)
+      .join(" ");
+    rawTime = match[3];
+  } else {
+    const match = new RegExp(
+      `^(today|tomorrow)\\s+at\\s+${clockPattern}(?:\\s+to\\s+(.+))?$`,
+      "i",
+    ).exec(text);
+    if (!match) return null;
+    day = match[1].toLowerCase();
+    rawTime = match[2];
+    label = match[3] ?? "";
+  }
+
+  rawTime = rawTime.toLowerCase().replace(/\s+/g, "");
+  let hour: number;
+  let minute = 0;
+
+  if (rawTime === "noon") {
+    hour = 12;
+  } else if (rawTime === "midnight") {
+    hour = 0;
+  } else {
+    const match = /^(\d{1,2})(?::(\d{2}))?([ap]\.?m\.?)?$/i.exec(rawTime);
+    if (!match) return null;
+
+    hour = Number(match[1]);
+    minute = Number(match[2] ?? 0);
+    const meridiem = match[3];
+
+    if (minute > 59) return null;
+
+    if (meridiem) {
+      if (hour < 1 || hour > 12) return null;
+      hour %= 12;
+      if (meridiem.startsWith("p")) hour += 12;
+    } else if (match[2] == null || hour > 23) {
+      return null;
+    }
+  }
+
+  if (minute > 59) return null;
+
+  const clockTimesOn = (date: Date): Date[] => {
+    const target = new Date(date);
+    target.setHours(hour, minute, 0, 0);
+
+    // During fall-back, setHours chooses the earlier of two matching local times.
+    const offsetChange =
+      new Date(target.getTime() + 36 * 60 * 60 * 1000).getTimezoneOffset() -
+      target.getTimezoneOffset();
+    if (offsetChange > 0) {
+      const repeated = new Date(target.getTime() + offsetChange * 60 * 1000);
+      if (
+        repeated.getFullYear() === target.getFullYear() &&
+        repeated.getMonth() === target.getMonth() &&
+        repeated.getDate() === target.getDate() &&
+        repeated.getHours() === hour &&
+        repeated.getMinutes() === minute
+      ) {
+        return [target, repeated];
+      }
+    }
+
+    return [target];
+  };
+
+  const targetDate = new Date(now);
+  if (day === "tomorrow") targetDate.setDate(targetDate.getDate() + 1);
+
+  let target =
+    day === "tomorrow"
+      ? clockTimesOn(targetDate)[0]
+      : clockTimesOn(targetDate).find((candidate) => candidate.getTime() > now);
+
+  if (day === "today" && !target) return null;
+
+  // Without an explicit day, a past clock time means the next occurrence.
+  if (!target) {
+    targetDate.setDate(targetDate.getDate() + 1);
+    target = clockTimesOn(targetDate)[0];
+  }
+
+  return { at: target.getTime(), label };
+}
+
+/** "timer 10m tea", "10m tea", "25m", "set a timer for 5 minutes",
+ *  "remind me to stretch in half an hour", or a clock-time reminder. */
+export function parseTimer(
+  src: string,
+  now = Date.now(),
+): { secs: number; label: string; at?: number } | null {
+  const clock = parseClock(src, now);
+  if (clock) {
+    return {
+      secs: Math.ceil((clock.at - now) / 1000),
+      label: clock.label,
+      at: clock.at,
+    };
+  }
+
   const said = src.trim().replace(/^(?:please\s+)?(?:set|start)\s+(?:an?\s+)?/i, "");
   const later = /^(?:remind me|wake me(?: up)?)\s+(?:to\s+(.+)\s+)?in\s+(.+)$/i.exec(said);
   if (later?.[1]) {
@@ -161,7 +329,7 @@ export function parseTimer(src: string): { secs: number; label: string } | null 
   const named = /^(?:timer|countdown)\s+(?:for\s+|of\s+)?/i;
   const text = (later ? later[2] : said.replace(named, "").replace(/^in\s+/i, "")).replace(/\s+(?:timer|countdown)$/i, "");
   // "timer 10": a number alone is minutes, once you've said it's a timer.
-  if (named.test(said) && /^\d+(\.\d+)?$/.test(text)) return parseTimer(`${text}m`);
+  if (named.test(said) && /^\d+(\.\d+)?$/.test(text)) return parseTimer(`${text}m`, now);
   const whole = parseDuration(text);
   if (whole != null) return { secs: whole, label: "" };
   if (!/^\d/.test(text)) {
