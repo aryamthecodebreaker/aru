@@ -176,7 +176,7 @@ export function doing(a: Agent): string {
 const missed = (a: Agent) => `${AGENT_APP[a.tool]} didn't get this answer. Answer it where ${AGENT_APP[a.tool]} is asking.`;
 
 /** Where a session runs, in the words of its buttons. */
-const placeOf = (a: Agent) => (a.place === "window" || (!a.place && a.tool !== "claude") ? AGENT_APP[a.tool] : (a.place ?? "terminal"));
+const placeOf = (a: Agent) => (a.inside ? AGENT_APP[a.inside] : a.place === "window" || (!a.place && a.tool !== "claude") ? AGENT_APP[a.tool] : (a.place ?? "terminal"));
 
 /** Two sessions in one folder are told apart by what they were asked. */
 export function showLabel(a: Agent, agents: Agent[]) {

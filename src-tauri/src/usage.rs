@@ -46,6 +46,8 @@ pub struct UsageSnapshot {
     pub claude_plan: Option<String>,
     /// Google Antigravity activity from its own conversation files.
     pub antigravity: Option<crate::antigravity::AntigravityUsage>,
+    /// Plan limits of the other agents T3 Code runs, as it last read them.
+    pub t3code: Vec<crate::t3::Plan>,
 }
 
 fn home() -> Option<PathBuf> {
@@ -73,7 +75,7 @@ fn now() -> i64 {
 /// A window whose reset time has passed has, by definition, nothing used in
 /// it yet (any new use would have produced a newer reading). Marked as
 /// inferred, so the UI can say so instead of showing a confident 0%.
-fn settle(w: Window, at: i64) -> Window {
+pub(crate) fn settle(w: Window, at: i64) -> Window {
     match w.resets_at {
         Some(r) if r <= at => Window { used_percent: 0.0, resets_at: None, reset_passed: true, ..w },
         _ => w,
@@ -1023,13 +1025,18 @@ pub(crate) fn first_line_of(path: &Path) -> String {
     line
 }
 
-pub fn snapshot(data_dir: &Path) -> UsageSnapshot {
+/// `t3code`: whether T3 Code's files may be read.
+pub fn snapshot(data_dir: &Path, t3code: bool) -> UsageSnapshot {
+    let (mut claude, mut codex) = (claude_limits(data_dir), codex_limits());
+    let plans = crate::t3::home().filter(|_| t3code).map(|d| crate::t3::plans(&d, now())).unwrap_or_default();
+    let t3code = crate::t3::share_out(plans, &mut claude, &mut codex);
     UsageSnapshot {
-        claude: claude_limits(data_dir),
-        codex: codex_limits(),
+        claude,
+        codex,
         claude_connected: claude_connected(data_dir),
         claude_plan: claude_plan(),
         antigravity: crate::antigravity::usage(),
+        t3code,
     }
 }
 

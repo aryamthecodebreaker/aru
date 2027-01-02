@@ -31,7 +31,8 @@ go = threading.Event()  # what each session waits for before its first step
 
 class StandIn(BaseHTTPRequestHandler):
     """Answers as Claude would: one Bash command per turn, then "Done". A list
-    in place of a command is files to read, all asked for at once."""
+    in place of a command is files to read, all asked for at once, and a
+    dict is a question for the user."""
 
     protocol_version = "HTTP/1.1"
 
@@ -49,7 +50,7 @@ class StandIn(BaseHTTPRequestHandler):
         if commands and body.get("tools") and done < len(commands):
             go.wait(60)
             step = commands[done]
-            calls = [("Read", {"file_path": f}) for f in step] if isinstance(step, list) else [("Bash", {"command": step, "description": "Verify"})]
+            calls = [("AskUserQuestion", step)] if isinstance(step, dict) else [("Read", {"file_path": f}) for f in step] if isinstance(step, list) else [("Bash", {"command": step, "description": "Verify"})]
             blocks = [({"type": "tool_use", "id": f"toolu_{time.time_ns()}{i}", "name": name, "input": {}}, {"type": "input_json_delta", "partial_json": json.dumps(given)}) for i, (name, given) in enumerate(calls)]
             why = "tool_use"
         else:

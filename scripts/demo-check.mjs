@@ -920,6 +920,32 @@ await scenario("W10-cloud-tasks", "w=notch", async (page) => {
   return "";
 });
 
+// W10: the same panel hands a task to T3 Code on this computer.
+await scenario("W10-t3-code", "w=notch&t3", async (page) => {
+  await openBoard(page, "Cloud tasks");
+  await page.getByRole("group", { name: "Where it runs" }).getByText("T3 Code", { exact: true }).click();
+  await page.getByLabel("Task", { exact: true }).fill("Add a test for refunds");
+  await page.getByLabel("Agent and model").selectOption({ label: "Codex · GPT-6-Astra" });
+  await page.screenshot({ path: `${OUT}/t3-write.png` });
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByText("shop · T3 Code · Codex · GPT-6-Astra").waitFor();
+  await page.getByRole("button", { name: "How Add a test for refunds stands" }).click();
+  await page.getByText("All 42 pass").waitFor();
+  await page.screenshot({ path: `${OUT}/t3-answer.png` });
+  await openBoard(page, "AI usage");
+  await page.getByText("Grok Build · T3 Code").waitFor();
+  await page.screenshot({ path: `${OUT}/t3-usage.png` });
+  return "";
+});
+
+await scenario("W10-t3-code-closed", "w=notch&t3=off", async (page) => {
+  await openBoard(page, "Cloud tasks");
+  await page.getByRole("group", { name: "Where it runs" }).getByText("T3 Code", { exact: true }).click();
+  await page.getByText("T3 Code isn't running").waitFor();
+  await page.getByLabel("Task", { exact: true }).fill("Add a test");
+  return (await page.getByRole("button", { name: "Start", exact: true }).isEnabled()) ? "a task can be sent to a closed T3 Code" : "";
+});
+
 await scenario("sound-fade-return", "w=notch", async (page) => {
   await openBoard(page, "Sounds");
   const fade = page.getByRole("group", { name: "Fade out after" }).getByText("30 min", { exact: true });

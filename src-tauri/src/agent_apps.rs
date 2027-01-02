@@ -275,6 +275,17 @@ LEFT JOIN projection_projects p ON p.project_id = t.project_id
 WHERE r.ordinal = (SELECT max(x.ordinal) FROM orchestration_v2_projection_runs x WHERE x.thread_id = r.thread_id)
   AND t.deleted_at IS NULL AND t.archived_at IS NULL";
 
+/// The id Claude Code or Codex gave each thread's newest session. None from a
+/// T3 Code that doesn't keep them like this.
+fn t3_natives(conn: &Connection) -> HashMap<String, String> {
+    let read = || {
+        let mut st = conn.prepare("SELECT thread_id, json_extract(payload_json, '$.nativeThreadRef.nativeId') AS n FROM orchestration_v2_projection_provider_threads WHERE thread_id IS NOT NULL AND n IS NOT NULL ORDER BY updated_at")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<rusqlite::Result<HashMap<String, String>>>()
+    };
+    read().unwrap_or_default()
+}
+
 fn t3_read(conn: &Connection) -> Vec<Agent> {
     let Ok(mut st) = conn.prepare(T3_RUNS) else { return vec![] };
     let rows = st.query_map([], |r| {
@@ -290,25 +301,32 @@ fn t3_read(conn: &Connection) -> Vec<Agent> {
         ))
     });
     let Ok(rows) = rows else { return vec![] };
+    let natives = t3_natives(conn);
     rows.flatten()
         // Codex writes its own session logs, which Aru already reads.
-        .filter(|r| r.2 != "codex")
+        .filter(|r| r.2 != "codex" || natives.contains_key(&r.0))
         .map(|(thread, status, provider, requested, completed, title, root, request)| {
             let (state, note) = t3_state(&status, request.as_deref());
             let started = iso(&requested);
             let since = completed.as_deref().map(iso).filter(|&t| t > 0).unwrap_or(started);
             // Chats without a project run in T3 Code's own scratch folder.
             let root = root.filter(|r| !r.replace('\\', "/").ends_with("/.t3/scratch")).unwrap_or_default();
-            agent(T3CODE, format!("t3:{provider}:{thread}"), root, state, prompt(&title), note.map(str::to_string), (started, since))
+            // Its window can be shown: see `t3::show`.
+            Agent { place: Some("window"), twin: natives.get(&thread).cloned(), ..agent(T3CODE, format!("t3:{provider}:{thread}"), root, state, prompt(&title), note.map(str::to_string), (started, since)) }
         })
         .collect()
 }
 
 static T3: Cache = Mutex::new(None);
 
-/// Live T3 Code threads (their newest run each).
-pub fn t3_live(home: &Path, at: i64) -> Vec<Agent> {
-    cached(&T3, &home.join(".t3").join("userdata").join("statev2.sqlite"), at, t3_read)
+/// T3 Code's own id of a session in `t3_live`.
+pub fn t3_thread(id: &str) -> Option<&str> {
+    Some(id.strip_prefix("t3:")?.split_once(':')?.1)
+}
+
+/// Live T3 Code threads (their newest run each), from its own folder.
+pub fn t3_live(dir: &Path, at: i64) -> Vec<Agent> {
+    cached(&T3, &dir.join("userdata").join("statev2.sqlite"), at, t3_read)
 }
 
 // ---------------------------------------------------------------------- ZCode
@@ -374,7 +392,7 @@ pub fn live(at: i64, on: impl Fn(&str) -> bool) -> Vec<Agent> {
         out.extend(antigravity_live(&home, at));
     }
     if on(T3CODE) {
-        out.extend(t3_live(&home, at));
+        out.extend(crate::t3::home().map(|d| t3_live(&d, at)).unwrap_or_default());
     }
     if on(ZCODE) {
         out.extend(zcode_live(&home, at));
@@ -560,11 +578,24 @@ mod tests {
         run("e1", "zz", 1, "opencode", "running", t - 60, None);
         c.execute("INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('r', 'c', 'user_input', 'pending', ?1)", [iso(t - 30)]).unwrap();
         drop(c);
-        let mut live = t3_live(&home, t);
+        let mut live = t3_live(&home.join(".t3"), t);
         live.sort_by(|x, y| x.id.cmp(&y.id));
         let got: Vec<_> = live.iter().map(|a| (a.id.as_str(), a.state.as_str(), a.project.as_str(), a.prompt.as_deref())).collect();
         assert_eq!(got, [("t3:claudeAgent:c", "waiting", "shop", Some("Asked a question")), ("t3:opencode:a", "working", "shop", Some("Add dark mode")), ("t3:opencode:d", "done", "T3 Code", Some("Quick chat"))]);
         assert_eq!(live[0].note.as_deref(), Some("Has a question for you in T3 Code"));
+        // With the sessions' own ids, Codex's threads are there to be linked.
+        let c = Connection::open(dir.join("statev2.sqlite")).unwrap();
+        c.execute_batch(
+            r#"CREATE TABLE orchestration_v2_projection_provider_threads (thread_id TEXT, updated_at TEXT, payload_json TEXT);
+             INSERT INTO orchestration_v2_projection_provider_threads VALUES ('b', '2', '{"nativeThreadRef":{"nativeId":"new"}}'), ('b', '1', '{"nativeThreadRef":{"nativeId":"old"}}'), ('c', '1', '{"nativeThreadRef":null}');"#,
+        )
+        .unwrap();
+        let linked = t3_read(&c);
+        assert_eq!(linked.iter().find(|a| a.id == "t3:codex:b").unwrap().twin.as_deref(), Some("new"));
+        assert!(linked.iter().find(|a| a.id == "t3:claudeAgent:c").unwrap().twin.is_none());
+        drop(c);
+        assert_eq!((t3_thread(&live[0].id), live[0].place), (Some("c"), Some("window")));
+        assert_eq!(t3_thread("t3:claudeAgent:mcp:0a"), Some("mcp:0a"));
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -620,7 +651,7 @@ mod tests {
     fn missing_apps_show_nothing() {
         let home = temp_home("none");
         assert!(antigravity_live(&home, now()).is_empty());
-        assert!(t3_live(&home, now()).is_empty());
+        assert!(t3_live(&home.join(".t3"), now()).is_empty());
         assert!(zcode_live(&home, now()).is_empty());
         let _ = std::fs::remove_dir_all(&home);
     }

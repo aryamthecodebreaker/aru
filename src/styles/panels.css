@@ -2547,6 +2547,12 @@ input.np-bar[type="range"]::-webkit-slider-thumb {
 .ct .faint {
   font-size: 12px;
 }
+.ct > .seg {
+  justify-self: start;
+}
+.ct-sent [role="status"] {
+  scroll-margin-bottom: 12px;
+}
 .ct-task {
   width: 100%;
   resize: vertical;

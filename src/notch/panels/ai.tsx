@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, errText, type AgyTotals, type AntigravityUsage, type Limits, type UsageSnapshot, type UsageWindow } from "../../lib/api";
+import { api, errText, type AgyTotals, type AntigravityUsage, type Limits, type T3Plan, type UsageSnapshot, type UsageWindow } from "../../lib/api";
 import { count, dayMonth, duration, isoDay, plural, relative } from "../../lib/format";
 import { useAsync, useNow } from "../../lib/hooks";
 import { Meter } from "../../ui/controls";
@@ -57,7 +57,7 @@ function LimitsBlock({ title, l, now, missing }: { title: string; l: Limits | nu
       <h2 className="bay-h">
         {title}
         {/* Each provider's own reading time: one can be hours older than the other. */}
-        {l && <span className="faint lim-read"> · read {relative(l.read_at * 1000, now).replace(/^now$/, "just now")}</span>}
+        {l && <ReadAt at={l.read_at} now={now} />}
       </h2>
       {l ? (
         <>
@@ -67,6 +67,25 @@ function LimitsBlock({ title, l, now, missing }: { title: string; l: Limits | nu
       ) : (
         missing
       )}
+    </div>
+  );
+}
+
+function ReadAt({ at, now }: { at: number; now: number }) {
+  return <span className="faint lim-read"> · read {relative(at * 1000, now).replace(/^now$/, "just now")}</span>;
+}
+
+/** An agent whose limits only T3 Code reads. Its windows have its own names. */
+function T3Block({ p, now }: { p: T3Plan; now: number }) {
+  return (
+    <div className="lim" title="From what T3 Code last read. Open T3 Code to refresh it.">
+      <h2 className="bay-h">
+        {p.name} · T3 Code
+        <ReadAt at={p.read_at} now={now} />
+      </h2>
+      {p.windows.map((w, i) => (
+        <WindowRow key={i} name={w.label} w={w} now={now} />
+      ))}
     </div>
   );
 }
@@ -136,6 +155,7 @@ export function AiUsage({ usage, refreshUsage }: { usage: UsageSnapshot | null |
           }
         />
         <LimitsBlock title="Codex" l={usage?.codex} now={now} missing={<p className="muted">No Codex sessions found in the last few days.</p>} />
+        {usage?.t3code?.map((p) => <T3Block key={p.id} p={p} now={now} />)}
       </div>
 
       <div className="aip-today">

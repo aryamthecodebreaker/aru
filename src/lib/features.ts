@@ -41,7 +41,7 @@ export const TRACKERS: { id: string; label: string; hint: string; mode?: string 
   { id: "track.agents.opencode", label: "OpenCode sessions", hint: "Reads OpenCode's local database for the Agents panel" },
   { id: "track.agents.kilo", label: "Kilo sessions", hint: "Reads Kilo Code's local database for the Agents panel" },
   { id: "track.agents.antigravity", label: "Antigravity sessions", hint: "Reads Antigravity's conversation files for the Agents panel" },
-  { id: "track.agents.t3code", label: "T3 Code sessions", hint: "Reads T3 Code's local database for the Agents panel" },
+  { id: "track.agents.t3code", label: "T3 Code sessions", hint: "Reads T3 Code's own files for the Agents panel and its agents' plan limits" },
   { id: "track.agents.zcode", label: "ZCode sessions", hint: "Reads ZCode's local database for the Agents panel" },
 ];
 
