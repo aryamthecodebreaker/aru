@@ -124,4 +124,4 @@ Releases are not code-signed yet. The plan is in [CODE_SIGNING.md](CODE_SIGNING.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Film music made with the FluidR3_GM soundfont (CC BY 3.0).
+MIT. See [LICENSE](LICENSE).
