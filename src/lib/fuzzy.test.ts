@@ -73,11 +73,33 @@ describe("timers in plain words", () => {
     ["remind me in 10 min to call mom", 600, "call mom"],
     ["remind me to stretch in 30 min", 1800, "stretch"],
     ["remind me to put the bins in in half an hour", 1800, "put the bins in"],
+    ["remind me call mom in 10 min", 600, "call mom"],
+    ["remind me stretch in 10 min", 600, "stretch"],
+    ["remind me about the meeting in 10 min", 600, "the meeting"],
+    ["remind me in 10 min to check in on mom", 600, "check in on mom"],
+    ["remind me in half an hour", 1800, ""],
     ["wake me in 20m", 1200, ""],
+    ["wake me up in 20m", 1200, ""],
     ["2 min for tea", 120, "tea"],
   ];
   it.each(cases)("%s", (q, secs, label) => expect(parseTimer(q)).toEqual({ secs, label }));
-  it.each(["timer", "10", "remind me", "remind me to stretch", "1.5 hours in minutes", "in 2026"])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
+  it.each(["timer", "10", "remind me", "remind me to stretch", "remind me call mom", "remind me in the evening", "1.5 hours in minutes", "in 2026"])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
+
+  it("stays fast with a long run of spaces", () => {
+    const start = performance.now();
+    expect(parseTimer("remind me " + " ".repeat(3000) + "x")).toBeNull();
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(parseTimer("remind  me   to  stretch   in  30   min")).toEqual({ secs: 1800, label: "stretch" });
+  });
+});
+
+describe("a duration or a length to convert", () => {
+  it.each(["100 m to ft", "5 m to km", "400 m in yards", "20 s in ms", "2h into days"])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
+  it.each<[string, number, string]>([
+    ["5 m to boil eggs", 300, "boil eggs"],
+    ["10m in oven", 600, "in oven"],
+    ["timer 5 m to c", 300, "c"],
+  ])("a timer: %s", (q, secs, label) => expect(parseTimer(q)).toEqual({ secs, label }));
 });
 
 describe("askedFor", () => {
