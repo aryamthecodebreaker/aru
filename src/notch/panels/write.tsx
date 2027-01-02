@@ -139,16 +139,29 @@ export function ScratchpadPanel() {
   );
 }
 
+/** The drafts with one taken out. */
+const without = <T,>(drafts: Record<string, T>, key: string) => Object.fromEntries(Object.entries(drafts).filter(([k]) => k !== key));
+
 // -------------------------------------------------------------------- notes
 
 // Typed but not saved yet: the board closes when the mouse leaves it.
-const useNoteDraft = createSession("");
+// One for each note being changed, and one ("new") for the next: opening a note
+// must not take the words of another.
+const useNoteDrafts = createSession<Record<string, string>>({});
 const useNoteEditing = createSession<Note | null>(null);
 
 export function NotesPanel() {
   const notes = useAsync(() => api.notes(), []);
-  const [draft, setDraft] = useNoteDraft();
+  const [drafts, setDrafts] = useNoteDrafts();
   const [editing, setEditing] = useNoteEditing();
+  const at = String(editing?.id ?? "new");
+  const draft = drafts[at] ?? editing?.body ?? "";
+  /** Done with a note: back to the new one, as it was left. */
+  const finish = (key: string) => {
+    setDrafts((d) => without(d, key));
+    setEditing((e) => (String(e?.id) === key ? null : e));
+    setErr(null);
+  };
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const now = useNow(60_000);
@@ -169,20 +182,17 @@ export function NotesPanel() {
   };
   const box = useRef<HTMLTextAreaElement>(null);
   const edit = (n: Note) => {
-    flushSync(() => (setEditing(n), setDraft(n.body), setErr(null)));
+    flushSync(() => (setEditing(n), setErr(null)));
     // Ready to type, after the last word.
     void api.notchTyping().catch(() => undefined);
     box.current?.focus();
-    box.current?.setSelectionRange(n.body.length, n.body.length);
+    const end = box.current?.value.length ?? 0;
+    box.current?.setSelectionRange(end, end);
   };
   const remove = async (n: Note) => {
     try {
       await api.noteDelete(n.id);
-      if (editing?.id === n.id) {
-        setEditing(null);
-        setDraft("");
-        setErr(null);
-      }
+      finish(String(n.id));
       offerUndo("Note deleted.", n);
       void notes.reload();
     } catch (e) {
@@ -203,8 +213,7 @@ export function NotesPanel() {
           setErr(null);
           try {
             await api.noteSave(editing?.id ?? null, body, editing?.pinned ?? false);
-            setDraft("");
-            setEditing(null);
+            finish(at);
             void notes.reload();
           } catch (e) {
             setErr(errText(e));
@@ -219,10 +228,10 @@ export function NotesPanel() {
           rows={7}
           readOnly={saving}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => setDrafts((d) => ({ ...d, [at]: e.target.value }))}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit();
-            if (!saving && e.key === "Escape" && editing) (setEditing(null), setDraft(""), setErr(null));
+            if (!saving && e.key === "Escape" && editing) finish(at);
           }}
           placeholder={editing ? "Edit note" : `New note. ${SAVE_KEYS} saves.`}
           aria-label={editing ? "Edit note" : "New note"}
@@ -230,7 +239,7 @@ export function NotesPanel() {
         <div className="row">
           <span className="grow" />
           {editing && (
-            <button type="button" className="btn ghost sm" disabled={saving} onClick={() => (setEditing(null), setDraft(""), setErr(null))}>
+            <button type="button" className="btn ghost sm" disabled={saving} onClick={() => finish(at)}>
               Cancel
             </button>
           )}
@@ -247,7 +256,10 @@ export function NotesPanel() {
           <li key={n.id} className={`note ${n.pinned ? "pinned" : ""} ${editing?.id === n.id ? "editing" : ""}`}>
             <button className="note-body" disabled={saving} onClick={() => edit(n)} title="Edit">
               <span className="note-text">{n.body}</span>
-              <span className="faint">{relative(n.updated * 1000, now)}</span>
+              <span className="faint">
+                {relative(n.updated * 1000, now)}
+                {(drafts[n.id] ?? n.body) !== n.body && " · changes not saved"}
+              </span>
             </button>
             <div className="note-actions">
               <button className="icon-btn" disabled={saving} aria-label={n.pinned ? "Unpin note" : "Pin note"} onClick={() => void pin(n)}>
@@ -272,8 +284,8 @@ export function NotesPanel() {
 type Snippet = { trigger: string; text: string };
 const useSnippetUndo = createUndo<Snippet>();
 
-const useTrigger = createSession("");
-const useSnippetText = createSession("");
+// As with notes: one for each being changed, and "" for the next.
+const useSnippetDrafts = createSession<Record<string, Snippet>>({});
 const useSnippetEditing = createSession<string | null>(null);
 
 /** Shortcut → phrase pairs. Rust's keyboard hook does the swapping (snippets.rs). */
@@ -282,9 +294,11 @@ export function SnippetsPanel() {
   const [list] = useJsonSetting<Snippet[]>("snippets.items", []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [trigger, setTrigger] = useTrigger();
-  const [text, setText] = useSnippetText();
+  const [drafts, setDrafts] = useSnippetDrafts();
   const [editing, setEditing] = useSnippetEditing();
+  const at = editing ?? "";
+  const { trigger, text } = drafts[at] ?? list.find((x) => x.trigger === editing) ?? { trigger: "", text: "" };
+  const change = (part: Partial<Snippet>) => setDrafts((d) => ({ ...d, [at]: { trigger, text, ...part } }));
   const { copied, copy, error: copyError } = useCopyFeedback();
   const on = s["snippets.on"] !== "0";
   const t = trigger.trim();
@@ -297,14 +311,19 @@ export function SnippetsPanel() {
         : list.some((x) => x.trigger === t && x.trigger !== editing)
           ? "That shortcut is already used."
           : null;
-  const reset = () => (setTrigger(""), setText(""), setEditing(null), setError(null));
-  const save = async (items: Snippet[], clear: boolean) => {
+  /** Done with one: back to the new one, as it was left. */
+  const finish = (key: string) => {
+    setDrafts((d) => without(d, key));
+    setEditing((e) => (e === key ? null : e));
+    setError(null);
+  };
+  const save = async (items: Snippet[], done?: string) => {
     if (saving) return false;
     setSaving(true);
     setError(null);
     try {
       await saveSetting("snippets.items", JSON.stringify(items));
-      if (clear) reset();
+      if (done !== undefined) finish(done);
       return true;
     } catch {
       setError("Couldn’t save snippets. Check their total size and try again.");
@@ -329,10 +348,10 @@ export function SnippetsPanel() {
   listRef.current = list;
   const { undo, offerUndo } = useSnippetUndo((x) => {
     // Its shortcut may have been given to a new snippet since.
-    if (!listRef.current.some((y) => y.trigger === x.trigger)) void save([x, ...listRef.current], false);
+    if (!listRef.current.some((y) => y.trigger === x.trigger)) void save([x, ...listRef.current]);
   });
   const remove = async (x: Snippet) => {
-    if (!(await save(list.filter((y) => y.trigger !== x.trigger), editing === x.trigger))) return;
+    if (!(await save(list.filter((y) => y.trigger !== x.trigger), x.trigger))) return;
     offerUndo(`${x.trigger} deleted.`, x);
   };
 
@@ -344,18 +363,18 @@ export function SnippetsPanel() {
           e.preventDefault();
           if (!t || problem || !text) return;
           const rest = list.filter((x) => x.trigger !== (editing ?? t));
-          void save([{ trigger: t, text }, ...rest], true);
+          void save([{ trigger: t, text }, ...rest], at);
         }}
       >
-        <input className="field mono" value={trigger} onChange={(e) => setTrigger(e.target.value)} placeholder="Shortcut, e.g. ;addr" aria-label="Shortcut" spellCheck={false} autoComplete="off" />
+        <input className="field mono" value={trigger} onChange={(e) => change({ trigger: e.target.value })} placeholder="Shortcut, e.g. ;addr" aria-label="Shortcut" spellCheck={false} autoComplete="off" />
         <textarea
           className="field"
           rows={4}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => change({ text: e.target.value })}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit();
-            if (e.key === "Escape") reset();
+            if (e.key === "Escape") finish(at);
           }}
           placeholder={`The text it turns into. ${SAVE_KEYS} saves.`}
           aria-label="Snippet text"
@@ -368,7 +387,7 @@ export function SnippetsPanel() {
           <span className="muted">{on ? "On" : "Off"}</span>
           <span className="grow" />
           {editing && (
-            <button type="button" className="btn ghost sm" onClick={reset}>
+            <button type="button" className="btn ghost sm" onClick={() => finish(at)}>
               Cancel
             </button>
           )}
@@ -391,12 +410,12 @@ export function SnippetsPanel() {
         {list.length === 0 && <li className="muted">No snippets yet. Try ;email for your email address.</li>}
         {list.map((x) => (
           <li key={x.trigger} className={`note ${editing === x.trigger ? "editing" : ""}`}>
-            <button className="note-body" onClick={() => (setEditing(x.trigger), setTrigger(x.trigger), setText(x.text))} title="Edit">
+            <button className="note-body" onClick={() => setEditing(x.trigger)} title="Edit">
               <span className="mono snip-trigger">{x.trigger}</span>
               <span className="note-text">{x.text}</span>
             </button>
             <div className="note-actions">
-              <button className="icon-btn" aria-label={`Edit ${x.trigger}`} onClick={() => (setEditing(x.trigger), setTrigger(x.trigger), setText(x.text))}>
+              <button className="icon-btn" aria-label={`Edit ${x.trigger}`} onClick={() => setEditing(x.trigger)}>
                 <Pencil />
               </button>
               <button className="icon-btn" aria-label={`Copy the text of ${x.trigger}`} onClick={() => void copy(x.text)}>

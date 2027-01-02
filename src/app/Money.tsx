@@ -102,6 +102,8 @@ export function MoneyView() {
   // Same choice the sync makes: the chosen account if it still exists, else the default one.
   const accts = accounts.data ?? [];
   const source = accts.find((a) => a.email === s["money.account"])?.email ?? accts.find((a) => a.calendar_default)?.email ?? accts[0]?.email ?? "";
+  // Switching inboxes keeps what the earlier ones gave, and the figures count it.
+  const also = accts.map((a) => a.email).filter((e) => e !== source && (s[`money.synced2.${e}`] || txns.data?.some((t) => t.account === e)));
   // Nothing to show is only true once the inbox has been read.
   const reading = !!source && !s[`money.synced2.${source}`];
   const totals = summary.data?.totals ?? [];
@@ -141,6 +143,7 @@ export function MoneyView() {
         </button>
       </header>
       <Retry label="money data" sources={[accounts, summary, txns, subs]} />
+      {also.length > 0 && <p className="faint money-also">Also counts what Aru read from {also.join(" and ")} before. New entries come only from {source}.</p>}
       {note && <Notice info={!note.err}>{note.text}</Notice>}
 
       <div className="money-top">

@@ -77,7 +77,7 @@ describe("timers in plain words", () => {
     ["2 min for tea", 120, "tea"],
   ];
   it.each(cases)("%s", (q, secs, label) => expect(parseTimer(q)).toEqual({ secs, label }));
-  it.each(["timer", "10", "remind me", "remind me to stretch", "1.5 hours in minutes", "in 2026"])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
+  it.each(["timer", "10", "remind me", "remind me to stretch", "1.5 hours in minutes", "in 2026", "note pasta 8 min", "Note call mum 5m", "cloud fix tests 10 min"])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
 });
 
 describe("askedFor", () => {

@@ -420,6 +420,48 @@ await scenario("note-keep-pin", "w=notch", async (page) => {
   return (await note.getByLabel("Unpin note").count()) ? "saving the edit pinned the note again" : "";
 });
 
+// Opening a note to change it mustn't take the words of the one being written,
+// nor of another being changed. Snippets work the same way.
+await check("write-drafts-apart", async (page) => {
+  await openBoard(page, "Notes");
+  const box = page.locator(".notesp-new textarea");
+  const [one, two] = [page.locator(".note-body").nth(0), page.locator(".note-body").nth(1)];
+  await box.fill("Half a thought");
+  await one.click();
+  await page.keyboard.type(" and more");
+  const changed = await box.inputValue();
+  await two.click();
+  if (!(await one.innerText()).includes("changes not saved")) return "nothing says the first note has unsaved changes";
+  await page.screenshot({ path: `${OUT}/write-drafts-apart-notes.png` });
+  await page.keyboard.press("Escape");
+  if ((await box.inputValue()) !== "Half a thought") return "cancelling an edit took the new note's words";
+  await one.click();
+  if ((await box.inputValue()) !== changed) return "opening another note dropped the changes to the first";
+  await page.getByRole("button", { name: "Cancel" }).click();
+  if ((await box.inputValue()) !== "Half a thought") return "Cancel took the new note's words";
+  await one.click();
+  if ((await box.inputValue()) === changed) return "Cancel kept the changes it should drop";
+  await page.keyboard.type(" done");
+  await page.locator(".notesp-new .primary").click();
+  await page.locator(".note-text", { hasText: " done" }).waitFor();
+  if ((await box.inputValue()) !== "Half a thought") return "saving an edit took the new note's words";
+
+  await openBoard(page, "Snippets");
+  const [key, text] = [page.getByLabel("Shortcut", { exact: true }), page.getByLabel("Snippet text")];
+  for (const [k, t] of [[";one", "First"], [";two", "Second"]]) {
+    await key.fill(k);
+    await text.fill(t);
+    await page.locator(".notesp-new .primary").click();
+    await page.locator(".snip-trigger", { hasText: k }).waitFor();
+  }
+  await key.fill(";new");
+  await text.fill("Half a phrase");
+  await page.getByLabel("Edit ;one").click();
+  if ((await text.inputValue()) !== "First") return "editing a snippet doesn't show its text";
+  await page.getByRole("button", { name: "Cancel" }).click();
+  return (await key.inputValue()) === ";new" && (await text.inputValue()) === "Half a phrase" ? "" : "cancelling a snippet took the new one's words";
+}, "w=notch", undefined, SYSTEMS.windows);
+
 await scenario("note-type-at-once", "w=notch", async (page) => {
   await openBoard(page, "Notes");
   await page.locator(".note-body", { hasText: "Launch Friday" }).click();
@@ -1091,6 +1133,23 @@ await scenario("P04-always-allow", "w=notch", async (page) => {
   await ask.waitFor({ state: "detached" });
   const sent = await page.evaluate(() => JSON.stringify(window.__aruAnswered));
   if (sent !== '{"id":1,"always":true}') return `wrong answer sent: ${sent}`;
+  return "";
+});
+// Two projects with one name: each card and row says which folder it is.
+await scenario("P04-same-name", "w=notch", async (page) => {
+  await page.evaluate(() => {
+    const a = window.__aruAgents.find((x) => x.id === "a1");
+    Object.assign(a, { project: "api", cwd: "C:/work/client-a/api" });
+    Object.assign(window.__aruAgents.find((x) => x.id === "a2"), { project: "api", cwd: "C:/work/client-b/api", state: "waiting", ask: { ...a.ask, id: 2, always: null } });
+    window.__aruEmit("agents:changed", window.__aruAgents.map((x) => ({ ...x })));
+  });
+  await openBoard(page, "Agents");
+  for (const one of ["client-a/api", "client-b/api"]) {
+    const card = page.getByRole("region", { name: `${one} asks for permission` });
+    if (!(await card.getByText(`In C:/work/${one}`).count())) return `the card doesn't say it is ${one}`;
+    if (!(await page.getByRole("list", { name: "Coding agents" }).getByText(one).count())) return `the list doesn't say it is ${one}`;
+  }
+  await page.screenshot({ path: `${OUT}/P04-same-name-cards.png` });
   return "";
 });
 await scenario("P04-no-always-allow", "w=notch&fixture=undelivered", async (page) => {
@@ -2624,7 +2683,11 @@ await scenario("B01-command-bar", "w=notch", async (page) => {
   await page.getByLabel("Command bar").fill("calendar");
   await page.waitForTimeout(200);
   const titles = await page.locator(".cmd-title").allInnerTexts();
-  return titles.every((t) => /calendar|event/i.test(t)) ? "" : `loose matches for "calendar": ${titles.join(" / ")}`;
+  if (!titles.every((t) => /calendar|event/i.test(t))) return `loose matches for "calendar": ${titles.join(" / ")}`;
+  await page.getByLabel("Command bar").fill("note pasta 8 min");
+  await page.waitForTimeout(200);
+  const first = await page.locator(".cmd-title").first().innerText();
+  return first === "Save note: pasta 8 min" ? "" : `"note pasta 8 min" offers "${first}" first`;
 });
 
 // B02: sums. An answer to copy, or why there is none, and then Enter must
