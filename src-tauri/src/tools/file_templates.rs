@@ -66,7 +66,7 @@ pub fn list(base: &Path) -> Result<Vec<Template>, String> {
             Template { name: e.file_name().to_string_lossy().into_owned(), dir: p.is_dir(), size: size_of(&p), path: p.to_string_lossy().into_owned() }
         })
         .collect();
-    v.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    v.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| crate::natural::cmp(&a.name, &b.name)));
     Ok(v)
 }
 

@@ -413,7 +413,7 @@ pub fn folder(path: &Path, limit: usize, keep: impl Fn(&str) -> bool) -> (Vec<En
             });
         }
     }
-    v.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    v.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| crate::natural::cmp(&a.name, &b.name)));
     v.truncate(limit);
     (v, count, total)
 }

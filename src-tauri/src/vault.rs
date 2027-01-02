@@ -113,11 +113,11 @@ fn walk(root: &Path, dir: &Path, depth: usize, budget: &mut usize) -> Vec<Node> 
     // Folders first, then by name; each entry is looked at once, not once per comparison.
     let mut entries: Vec<_> = rd
         .filter_map(Result::ok)
-        .map(|e| ((!is_dir(&e), e.file_name().to_string_lossy().to_lowercase()), e))
+        .map(|e| ((!is_dir(&e), e.file_name().to_string_lossy().into_owned()), e))
         .collect();
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries.sort_by(|a, b| a.0.0.cmp(&b.0.0).then_with(|| crate::natural::cmp(&a.0.1, &b.0.1)));
     let mut out = vec![];
-    for ((not_dir, lower), e) in entries {
+    for ((not_dir, _), e) in entries {
         if *budget == 0 {
             break;
         }
@@ -133,7 +133,7 @@ fn walk(root: &Path, dir: &Path, depth: usize, budget: &mut usize) -> Vec<Node> 
             }
             *budget -= 1;
             out.push(Node { name, rel, dir: true, children: walk(root, &path, depth + 1, budget) });
-        } else if lower.ends_with(".md") {
+        } else if name.to_lowercase().ends_with(".md") {
             *budget -= 1;
             out.push(Node { name: name[..name.len() - 3].to_string(), rel, dir: false, children: vec![] });
         }
@@ -336,9 +336,23 @@ mod tests {
         let t = tree(&dir);
         assert_eq!(LOOKS.with(|n| n.get()), 2);
         let names: Vec<_> = t.iter().map(|n| n.name.as_str()).collect();
-        assert_eq!(names[..5], ["zeta", "Ärger", "apple", "Banana", "Note 000"]);
+        assert_eq!(names[..5], ["Ärger", "zeta", "apple", "Banana", "Note 000"]);
         assert_eq!(names[names.len() - 2..], ["заметка", "メモ"]);
         assert_eq!(t.len(), 206);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn numbers_sort_by_value_and_accents_sort_with_their_letters() {
+        let dir = std::env::temp_dir().join(format!("aru-vault-natural-{}", rand::random::<u64>()));
+        fs::create_dir_all(dir.join("Zoo")).unwrap();
+        fs::create_dir_all(dir.join("Ärger")).unwrap();
+        for i in [1, 10, 2] {
+            fs::write(dir.join(format!("Lecture {i}.md")), "").unwrap();
+        }
+        let t = tree(&dir);
+        let names: Vec<_> = t.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, ["Ärger", "Zoo", "Lecture 1", "Lecture 2", "Lecture 10"]);
         fs::remove_dir_all(&dir).unwrap();
     }
 

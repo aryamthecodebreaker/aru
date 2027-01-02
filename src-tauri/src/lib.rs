@@ -32,6 +32,7 @@ mod lyrics;
 mod mail;
 mod money;
 mod mycal;
+mod natural;
 mod news;
 mod notch;
 mod notifs;
