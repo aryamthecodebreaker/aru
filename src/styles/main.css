@@ -2104,18 +2104,26 @@ main:focus {
   display: grid;
   gap: 2px;
 }
-.tour-agents {
-  display: flex;
-  flex: 1 0 100%;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 4px 0 0 29px;
+/* The agents found here. What's left to do comes under the name. */
+.tour-found li {
+  min-height: 46px;
+  padding: 7px 2px;
 }
-/* What's left to do comes after the buttons. */
-.tour-agents p {
+.tour-found p {
   order: 1;
   flex-basis: 100%;
   margin: 0;
+  padding-left: 29px;
+}
+.tour-on {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+}
+.tour-on svg {
+  width: 15px;
+  height: 15px;
 }
 .tour-setup .err {
   flex-basis: 100%;
