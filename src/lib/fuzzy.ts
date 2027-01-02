@@ -162,7 +162,34 @@ export function parseClock(
   if (!prefix && !implicitDay) return null;
 
   const isAlarm = prefix?.[1].toLowerCase() === "alarm";
-  if (/\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(text)) return null;
+  const weekday = [
+    "mon(?:day)?",
+    "tue(?:sday)?",
+    "wed(?:nesday)?",
+    "thu(?:rsday)?",
+    "fri(?:day)?",
+    "sat(?:urday)?",
+    "sun(?:day)?",
+  ].join("|");
+  const month = [
+    "jan(?:uary)?",
+    "feb(?:ruary)?",
+    "mar(?:ch)?",
+    "apr(?:il)?",
+    "may",
+    "jun(?:e)?",
+    "jul(?:y)?",
+    "aug(?:ust)?",
+    "sep(?:tember)?",
+    "oct(?:ober)?",
+    "nov(?:ember)?",
+    "dec(?:ember)?",
+  ].join("|");
+  const unsupportedDate = new RegExp(
+    `\\bon\\s+(?:${weekday}\\b|\\d{1,2}\\s+${month}\\b|${month}\\s+\\d{1,2}\\b)|\\bnext\\s+week\\b`,
+    "i",
+  );
+  if (unsupportedDate.test(text)) return null;
 
   const clockPattern = String.raw`(noon|midnight|\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?|\d{1,2}:\d{2})`;
   let rawTime: string;
@@ -175,12 +202,22 @@ export function parseClock(
     rawTime = match[1];
   } else if (prefix) {
     const match = new RegExp(
-      `^(?:(today|tomorrow)\\s+)?(?:(?:to\\s+)?(.+?)\\s+)?at\\s+${clockPattern}(?:\\s+to\\s+(.+))?$`,
+      `^(?:(today|tomorrow)\\s+)?(?:(?:to\\s+)?(.+?)\\s+)?at\\s+${clockPattern}(?:\\s+(today|tomorrow))?(?:\\s+to\\s+(.+))?$`,
       "i",
     ).exec(prefix[2]);
     if (!match) return null;
-    day = match[1]?.toLowerCase();
-    label = [match[2]?.replace(/^to\s+/i, "").trim(), match[4]]
+    day = match[1]?.toLowerCase() ?? match[4]?.toLowerCase();
+    if (match[1] && match[4]) return null;
+    const labelBeforeClock = match[2]?.replace(/^to\s+/i, "").trim() ?? "";
+    const trailingDay = /\s+(today|tomorrow)$/i.exec(labelBeforeClock);
+    if (trailingDay) {
+      if (day) return null;
+      day = trailingDay[1].toLowerCase();
+    }
+    label = [
+      (trailingDay ? labelBeforeClock.slice(0, trailingDay.index) : labelBeforeClock).trim(),
+      match[5],
+    ]
       .filter(Boolean)
       .join(" ");
     rawTime = match[3];

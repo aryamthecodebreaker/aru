@@ -22,45 +22,9 @@ permissions:
   contents: read
 
 jobs:
-  installer-status:
-    name: Check installer availability
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
-    runs-on: ubuntu-latest
-    outputs:
-      windows_paused: ${{ steps.scripts.outputs.windows_paused }}
-      windows_running_paused: ${{ steps.scripts.outputs.windows_running_paused }}
-      unix_paused: ${{ steps.scripts.outputs.unix_paused }}
-    steps:
-      - id: scripts
-        env:
-          WINDOWS_URL: https://tryaru.app/install.ps1
-          WINDOWS_RUNNING_URL: ${{ inputs.script_url || 'https://tryaru.app/install.ps1' }}
-          UNIX_URL: https://tryaru.app/install.sh
-        run: |
-          set -euo pipefail
-          windows_script="$(curl -fsSL "$WINDOWS_URL")"
-          windows_running_script="$(curl -fsSL "$WINDOWS_RUNNING_URL")"
-          unix_script="$(curl -fsSL "$UNIX_URL")"
-
-          set_status() {
-            local name="$1"
-            local script="$2"
-            if grep -Fq 'Downloads are paused for a short while' <<<"$script"; then
-              echo "$name=true" >> "$GITHUB_OUTPUT"
-              echo "::notice::Skipping installer smoke tests for a paused download endpoint."
-            else
-              echo "$name=false" >> "$GITHUB_OUTPUT"
-            fi
-          }
-
-          set_status windows_paused "$windows_script"
-          set_status windows_running_paused "$windows_running_script"
-          set_status unix_paused "$unix_script"
-
   windows:
     name: Win+R line on Windows
-    needs: installer-status
-    if: (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && needs.installer-status.outputs.windows_paused != 'true'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -101,8 +65,7 @@ jobs:
     # again when it's killed, and a killed process takes a moment to let go
     # of its files, so the script has to stop everything and wait first.
     name: Win+R line over a running Aru
-    needs: installer-status
-    if: (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && needs.installer-status.outputs.windows_running_paused != 'true'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: windows-latest
     timeout-minutes: 20
     env:
@@ -157,8 +120,7 @@ jobs:
 
   mac:
     name: Terminal line on a Mac
-    needs: installer-status
-    if: (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && needs.installer-status.outputs.unix_paused != 'true'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: macos-15-intel # macos-latest often waits so long for a machine that the job is dropped
     timeout-minutes: 15
     steps:
@@ -182,8 +144,7 @@ jobs:
 
   linux:
     name: Terminal line on Linux
-    needs: installer-status
-    if: (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && needs.installer-status.outputs.unix_paused != 'true'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

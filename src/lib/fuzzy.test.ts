@@ -103,6 +103,21 @@ describe("clock-time reminders", () => {
     });
   });
 
+  it("supports tomorrow after the label or clock time", () => {
+    const tomorrowAtFive = new Date(2027, 0, 2, 17, 0).getTime();
+
+    expect(parseTimer("remind me to call mom tomorrow at 5pm", now)).toEqual({
+      secs: 31 * 60 * 60,
+      label: "call mom",
+      at: tomorrowAtFive,
+    });
+    expect(parseTimer("remind me at 5pm tomorrow", now)).toEqual({
+      secs: 31 * 60 * 60,
+      label: "",
+      at: tomorrowAtFive,
+    });
+  });
+
   it("removes the at prefix without removing it from the reminder label", () => {
     expect(parseTimer("remind me to look at this at 5pm", now)).toEqual({
       secs: 7 * 60 * 60,
@@ -185,8 +200,21 @@ describe("clock-time reminders", () => {
     });
   });
 
-  it("leaves reminders with unsupported weekdays unparsed", () => {
-    expect(parseTimer("remind me on friday at 5pm", now)).toBeNull();
+  it.each([
+    "remind me on friday at 5pm",
+    "remind me on fri at 5pm",
+    "remind me next week at 5pm",
+    "remind me on 5 jan at 5pm",
+  ])("leaves unsupported date reminders unparsed: %s", (query) => {
+    expect(parseTimer(query, now)).toBeNull();
+  });
+
+  it("keeps a weekday word in the reminder label", () => {
+    expect(parseTimer("remind me to pay the friday bill at 5pm", now)).toEqual({
+      secs: 7 * 60 * 60,
+      label: "pay the friday bill",
+      at: new Date(2027, 0, 1, 17, 0).getTime(),
+    });
   });
 
   it("consumes the final period in p.m.", () => {
