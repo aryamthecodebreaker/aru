@@ -27,6 +27,17 @@ export function byUrgency(agents: Agent[]): Agent[] {
   return [...agents].sort((a, b) => RANK[a.state] - RANK[b.state] || (a.state === "done" ? b.since - a.since : a.since - b.since) || a.id.localeCompare(b.id));
 }
 
+/** A session's project, with the folder above it when another session's project
+ *  has the same name ("client-a/api"), or its whole path when that is shared too. */
+export function projectName(a: Agent, agents: Agent[]): string {
+  const parts = (x: Agent) => (x.cwd ?? "").split(/[\\/]+/).filter(Boolean);
+  const place = (x: Agent) => parts(x).join("/").toLowerCase();
+  const twins = agents.filter((b) => b.project === a.project && place(b) !== place(a));
+  if (!twins.length || a.project === "Chat" || parts(a).length < 2) return a.project;
+  const short = (x: Agent) => parts(x).slice(-2).join("/");
+  return twins.some((b) => short(b).toLowerCase() === short(a).toLowerCase()) ? a.cwd : short(a);
+}
+
 /** Live sessions of every coding agent Aru knows, styled as a departure
  *  board. Permission requests from Claude Code, Codex, Copilot, Antigravity, OpenCode and Kilo,
  *  and Claude's questions and plans, can be answered right here. */
@@ -69,10 +80,10 @@ export function AgentsPanel({ go }: PanelProps) {
           <li key={a.tool + a.id} className={`agents-row ${a.state}`}>
             <Led text={WORD[a.state]} dot={2.2} color={a.state === "waiting" || a.state === "working" ? undefined : a.state === "failed" ? "var(--danger)" : "var(--ink-3)"} fit />
             <span className="truncate agents-proj" title={[agentLabel(a), a.cwd].filter(Boolean).join(" · ")}>
-              {agentLabel(a)}
+              {a.title || projectName(a, agents)}
               {a.title ? (
                 <small className="faint truncate">
-                  {a.project === "Chat" ? `${AGENT_APP[a.tool]} chat` : `${AGENT_APP[a.tool] ?? a.tool} in ${a.project}`}
+                  {a.project === "Chat" ? `${AGENT_APP[a.tool]} chat` : `${AGENT_APP[a.tool] ?? a.tool} in ${projectName(a, agents)}`}
                 </small>
               ) : (
                 <span className="faint"> · {AGENT_APP[a.tool] ?? a.tool}</span>
@@ -228,6 +239,7 @@ function useSettling(): boolean {
 }
 
 function AskCard({ a }: { a: Agent }) {
+  const { agents } = useNotch();
   const ask = a.ask!;
   const now = useNow(1000);
   const [sending, setBusy] = useState(false);
@@ -270,12 +282,14 @@ function AskCard({ a }: { a: Agent }) {
   );
   const Body = ask.kind === "question" ? QuestionAsk : ask.kind === "plan" ? PlanAsk : ToolAsk;
   return (
-    <section className="ask" aria-label={`${agentLabel(a)} ${ASKS[ask.kind]}`}>
+    <section className="ask" aria-label={`${a.title || projectName(a, agents)} ${ASKS[ask.kind]}`}>
       <div className="ask-head">
         <Led text={`${agentLabel(a).toUpperCase()} ASKS`} dot={2.4} fit />
         <span className="faint grow">{ask.kind === "question" ? `${AGENT_APP[a.tool]} has a question` : ask.kind === "plan" ? "Its plan is ready" : `wants to use ${ask.tool}`}</span>
         {live && <span className="faint num">{left > 90 ? duration(left) : `${left}s`} left</span>}
       </div>
+      {/* Two projects can share a name: the folder says which one you answer. */}
+      {a.cwd && a.project !== "Chat" && <p className="faint ask-where">In {a.cwd}</p>}
       <Body ask={ask} live={live} busy={busy} send={send} leave={leave} />
       {!live && (
         <div className="ask-btns">
