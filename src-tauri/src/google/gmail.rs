@@ -1,5 +1,8 @@
 //! Gmail: list, read, modify, unread counts.
 
+use std::future::Future;
+use std::time::Duration;
+
 use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine;
 use futures_util::stream::{self, StreamExt};
@@ -168,25 +171,46 @@ pub async fn get_raw(state: &AppState, email: &str, id: &str, format: &str) -> R
 /// One page of up to `max` messages matching a Gmail search (e.g. "in:inbox category:primary").
 pub async fn list(state: &AppState, email: &str, q: &str, page: Option<&str>, max: usize) -> Result<ListPage, String> {
     let (ids, next) = list_ids(state, email, q, page, max as u32).await?;
-    // A page of 25 in two rounds. Gmail refuses some when too many come at
-    // once, so what's missing is asked for once more, a few at a time.
-    let mut out: Vec<MessageSummary> = vec![];
-    let mut left = ids;
+    let mut out = read_page(ids, |id| async move { get_raw(state, email, &id, "metadata").await.map(|m| summarize(email, &m)) }).await?;
+    out.sort_by_key(|m| std::cmp::Reverse(m.date));
+    Ok(ListPage { messages: out, next_page_token: next })
+}
+
+/// Google wants fewer requests, or there is no network: asking for more mail
+/// right now gets nothing.
+pub fn no_more_now(e: &str) -> bool {
+    e == super::RATE_LIMITED || e.starts_with("offline:")
+}
+
+/// A page of 25 in two rounds. Gmail refuses some when too many come at
+/// once, so what's missing is asked for once more after a moment, a few at a
+/// time. A page still cut short by that is an error, not fewer messages.
+async fn read_page<T, F: Future<Output = Result<T, String>>>(ids: Vec<String>, get: impl Fn(String) -> F) -> Result<Vec<T>, String> {
+    let get = &get;
+    let (mut out, mut left, mut why) = (vec![], ids, None);
     for at_once in [13, 4] {
-        let got: Vec<Result<MessageSummary, String>> = stream::iter(std::mem::take(&mut left))
-            .map(|id| async move { get_raw(state, email, &id, "metadata").await.map(|m| summarize(email, &m)).map_err(|_| id) })
+        if why.is_some() {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        why = None;
+        let got: Vec<(String, Result<T, String>)> = stream::iter(std::mem::take(&mut left))
+            .map(|id| async move { (id.clone(), get(id).await) })
             .buffer_unordered(at_once)
             .collect()
             .await;
-        for r in got {
+        for (id, r) in got {
             match r {
                 Ok(m) => out.push(m),
-                Err(id) => left.push(id),
+                Err(e) => {
+                    left.push(id);
+                    if no_more_now(&e) {
+                        why.get_or_insert(e);
+                    }
+                }
             }
         }
     }
-    out.sort_by_key(|m| std::cmp::Reverse(m.date));
-    Ok(ListPage { messages: out, next_page_token: next })
+    why.map_or(Ok(out), Err)
 }
 
 fn decode(data: &str) -> Vec<u8> {
@@ -319,6 +343,26 @@ mod tests {
             body: data.map(|d| Body { data: Some(b64(d)) }),
             parts,
         }
+    }
+
+    #[tokio::test]
+    async fn a_page_google_cuts_short_is_an_error() {
+        // The first money sync has used up this minute: two of 25 get through.
+        let asked = std::cell::Cell::new(0);
+        let ids = |n: usize| (0..n).map(|i| i.to_string()).collect::<Vec<_>>();
+        let get = |id: String| {
+            asked.set(asked.get() + 1);
+            let left = asked.get() <= 2;
+            async move { if left { Ok(id) } else { Err(super::super::RATE_LIMITED.to_string()) } }
+        };
+        assert_eq!(read_page(ids(25), get).await.unwrap_err(), super::super::RATE_LIMITED);
+        assert!(asked.get() > 25, "asked again before giving up");
+        for body in [r#"{"error":{"code":403,"message":"User Rate Limit Exceeded","errors":[{"reason":"userRateLimitExceeded"}]}}"#, r#"{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}"#] {
+            assert_eq!(super::super::api_error(403, body), super::super::RATE_LIMITED);
+        }
+        // One that was deleted meanwhile is no reason to complain.
+        let got = read_page(ids(25), |id| async move { if id == "7" { Err("Google error 404: Not Found".to_string()) } else { Ok(id) } }).await;
+        assert_eq!(got.unwrap().len(), 24);
     }
 
     #[test]
