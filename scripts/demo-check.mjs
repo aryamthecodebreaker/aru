@@ -917,6 +917,11 @@ await scenario("W10-cloud-tasks", "w=notch", async (page) => {
   await page.getByText("Nothing was uploaded").waitFor();
   if ((await task.inputValue()) !== "Add opening hours") return "saying no lost the task";
   if (await page.getByLabel("Message to Add opening hours").count()) return "a task that never started is listed";
+  await page.getByRole("button", { name: "Search apps and commands" }).click();
+  await page.getByLabel("Command bar", { exact: true }).fill("cloud tasks");
+  await page.keyboard.press("Enter");
+  if ((await title()) !== "Cloud tasks") return "typing its name doesn't open the panel";
+  if ((await task.inputValue()) === "tasks") return "its own name became a task";
   return "";
 });
 

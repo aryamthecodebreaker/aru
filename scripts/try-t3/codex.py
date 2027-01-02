@@ -22,3 +22,4 @@ for l in p.stdout:
         if r: l=json.dumps({"id":m["id"],"result":r}).encode()+b"\n"
     except Exception: pass
     sys.stdout.buffer.write(l); sys.stdout.buffer.flush()
+os._exit(0)
