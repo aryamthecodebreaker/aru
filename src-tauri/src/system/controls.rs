@@ -116,10 +116,25 @@ pub fn downloads_dir() -> Option<PathBuf> {
     user_folder("Downloads")
 }
 
+/// 1 day is today, from local midnight; more count back from now.
+fn downloads_since(now: chrono::DateTime<chrono::Local>, days: u64) -> SystemTime {
+    if days == 1 {
+        let midnight = now.date_naive().and_time(chrono::NaiveTime::MIN);
+        let start = (0..=3).find_map(|h| (midnight + chrono::Duration::hours(h)).and_local_timezone(chrono::Local).earliest());
+        if let Some(start) = start {
+            return start.into();
+        }
+    }
+    SystemTime::from(now).checked_sub(Duration::from_secs(days.saturating_mul(86_400))).unwrap_or(UNIX_EPOCH)
+}
+
 /// Files in `dir` changed in the last `days`, newest first. Partial browser
 /// downloads are skipped.
 pub fn recent_files(dir: &Path, days: u64) -> Vec<Download> {
-    let cutoff = SystemTime::now().checked_sub(Duration::from_secs(days.saturating_mul(86_400))).unwrap_or(UNIX_EPOCH);
+    files_since(dir, downloads_since(chrono::Local::now(), days))
+}
+
+fn files_since(dir: &Path, cutoff: SystemTime) -> Vec<Download> {
     let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
     let mut out: Vec<Download> = rd
         .filter_map(Result::ok)
@@ -754,5 +769,21 @@ mod tests {
         assert_eq!(got[0].name, "report.pdf");
         assert_eq!(got[0].size, 1);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn downloads_today_starts_at_midnight() {
+        use chrono::TimeZone;
+        let at = |d, h, m| chrono::Local.with_ymd_and_hms(2026, 12, d, h, m, 0).unwrap();
+        let dir = std::env::temp_dir().join(format!("aru-dl-today-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, when) in [("today.pdf", at(10, 0, 1)), ("last-night.pdf", at(9, 23, 59)), ("old.pdf", at(7, 8, 59))] {
+            std::fs::File::create(dir.join(name)).unwrap().set_modified(when.into()).unwrap();
+        }
+        let names = |days| files_since(&dir, downloads_since(at(10, 9, 0), days)).into_iter().map(|f| f.name).collect::<Vec<_>>();
+        let (today, three) = (names(1), names(3));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(today, ["today.pdf"]);
+        assert_eq!(three, ["today.pdf", "last-night.pdf"]);
     }
 }
