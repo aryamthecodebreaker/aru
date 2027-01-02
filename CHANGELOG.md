@@ -4,6 +4,9 @@ Notable changes are summarized here. See the linked release notes for details.
 
 ## [Unreleased]
 
+- **Paste as > Remove repeated lines** keeps the blank lines between groups, and spaces at the end of a line no longer make it count as different. Thanks to @jay23606.
+- **Downloads:** "Today" starts at midnight, not 24 hours ago. Thanks to @atharv-rem.
+
 ## [0.3.52](docs/releases/v0.3.52.md)
 
 - **Cloud tasks has its own panel.** Point at More on the notch and press the cloud. Drag it into the bottom row if you use it a lot.
