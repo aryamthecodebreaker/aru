@@ -152,8 +152,9 @@ function durationSeconds(src: string): number | null {
 /** "timer 10m tea", "10m tea", "25m", "set a timer for 5 minutes", "remind me
  *  to stretch in half an hour" -> a timer; null if it isn't one. */
 export function parseTimer(src: string): { secs: number; label: string } | null {
-  const said = src.trim().replace(/^(?:please\s+)?(?:set|start)\s+(?:an?\s+)?/i, "");
-  const later = /^(?:remind me|wake me(?: up)?)\s+(?:to\s+(.+)\s+)?in\s+(.+)$/i.exec(said);
+  // One space each: the patterns below get slow on a long run of spaces.
+  const said = src.trim().replace(/\s+/g, " ").replace(/^(?:please\s+)?(?:set|start)\s+(?:an?\s+)?/i, "");
+  const later = /^(?:remind me|wake me(?: up)?)\s+(?:(?!in\s)(?:(?:to|about)\s+)?(.+)\s+)?in\s+(.+)$/i.exec(said);
   if (later?.[1]) {
     const secs = parseDuration(later[2]);
     return secs == null ? null : { secs, label: later[1] };
