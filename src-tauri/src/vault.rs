@@ -271,7 +271,7 @@ fn excerpt(line: &str, needle: &str) -> String {
 
 pub fn search(root: &Path, q: &str) -> Vec<Hit> {
     let needle = q.trim().to_lowercase();
-    if needle.len() < 2 {
+    if needle.is_empty() {
         return vec![];
     }
     let mut hits = vec![];
@@ -543,6 +543,11 @@ mod tests {
         assert_eq!(t[1].name, "Fresh");
         let hits = search(&dir, "MILK");
         assert_eq!(hits[0].line, "buy milk");
+        // One letter is a search too, whatever its size in bytes.
+        assert_eq!(search(&dir, " K ")[0].line, "buy milk");
+        assert_eq!(search(&dir, "h")[0].rel, "Fresh.md");
+        assert!(search(&dir, "é").is_empty() && search(&dir, "z").is_empty());
+        assert!(search(&dir, " ").is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
 }
