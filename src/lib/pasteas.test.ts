@@ -74,6 +74,10 @@ describe("paste as keeps what the text means", () => {
     expect(() => pasteAs("json", '{"a":}')).toThrow(/isn't valid JSON/);
   });
 
+  it("keeps blank lines between groups and treats trailing spaces as the same line", () => {
+    expect(pasteAs("dedupe", "Milk\nEggs\n\nSoap\nMilk\n\nPens\nEggs ")).toBe("Milk\nEggs\n\nSoap\n\nPens");
+  });
+
   it("keeps both members of a JSON object with the same key", () => {
     expect(pasteAs("jsonmin", '{"x":1,"x":2}')).toBe('{"x":1,"x":2}');
     expect(pasteAs("json", '{"x":1,"x":2}')).toBe('{\n  "x": 1,\n  "x": 2\n}');
