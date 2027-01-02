@@ -40,7 +40,6 @@ jobs:
         shell: bash
         run: for f in shots/*.jpg; do echo "=====BEGIN $(basename "${f%.jpg}")"; base64 -w 1000 "$f"; echo "=====END"; done
   mac:
-    if: false
     runs-on: macos-latest
     timeout-minutes: 60
     steps:

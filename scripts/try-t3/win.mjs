@@ -105,8 +105,8 @@ await part("allow", async () => {
   const f = path.join(T3, "userdata/settings.json"); writeFileSync(f, JSON.stringify({ ...(existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : {}), defaultRuntimeMode: "approval-required" }));
   await close(); await startT3(); await begin("Ask me first");
   await panel("Agents"); await btn("Allow once").waitFor({ timeout: 40000 }); shot("asks-to-allow");
-  check("nothing ran before Allow", !existsSync(path.join(SHOP, "asked.txt")));
-  await press(btn("Allow once")); await until(20000, "the command that was allowed", () => existsSync(path.join(SHOP, "asked.txt")));
+  check("nothing ran before Allow", !existsSync(path.join(os.homedir(), "garden", "asked.txt")));
+  await press(btn("Allow once")); await until(20000, "the command that was allowed", () => existsSync(path.join(os.homedir(), "garden", "asked.txt")));
   check("Allow reaches Claude Code inside T3 Code", true);
 });
 console.log(readFileSync(`${process.env.APPDATA}\\dev.aru.app\\aru.log`, "utf8").slice(-3000));
