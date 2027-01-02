@@ -756,4 +756,63 @@ mod tests {
         assert_eq!(pt_to_px(10.5), 14.0);
         assert_eq!(pt_to_px(11.0), 14.5);
     }
+
+    /// Presses a key for a moment, the way a person would.
+    #[cfg(windows)]
+    fn press(key: u16) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+        for flags in [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP] {
+            let ki = KEYBDINPUT { wVk: VIRTUAL_KEY(key), dwFlags: flags, ..Default::default() };
+            let input = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } };
+            // SAFETY: one well-formed keyboard event.
+            assert_eq!(unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) }, 1);
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn press(key: u16) {
+        use std::ffi::c_void;
+        #[link(name = "ApplicationServices", kind = "framework")]
+        extern "C" {
+            fn CGEventCreateKeyboardEvent(src: *const c_void, key: u16, down: bool) -> *const c_void;
+            fn CGEventPost(tap: u32, event: *const c_void);
+            fn CFRelease(cf: *const c_void);
+        }
+        for down in [true, false] {
+            // SAFETY: the event is checked, posted once and released.
+            unsafe {
+                let e = CGEventCreateKeyboardEvent(std::ptr::null(), key, down);
+                assert!(!e.is_null());
+                CGEventPost(0, e);
+                CFRelease(e);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Presses real keys, so it only runs in the font finder's smoke test.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    #[ignore]
+    fn enter_and_space_pick_and_escape_cancels() {
+        let keys: [(&str, u16, bool); 3] =
+            if cfg!(windows) { [("Escape", 0x1B, false), ("Enter", 0x0D, true), ("Space", 0x20, true)] } else { [("Escape", 53, false), ("Enter", 36, true), ("Space", 49, true)] };
+        let mut wrong = vec![];
+        for (name, key, picks) in keys {
+            let presser = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(700));
+                press(key);
+            });
+            let started = Instant::now();
+            let got = imp::track(&mut |_, _| {});
+            let took = started.elapsed();
+            presser.join().unwrap();
+            println!("{name}: {got:?} after {took:?}");
+            if got.is_some() != picks || took > Duration::from_secs(5) || took < Duration::from_millis(600) {
+                wrong.push(name);
+            }
+        }
+        assert!(wrong.is_empty(), "not noticed while finding a font: {wrong:?}");
+    }
 }
