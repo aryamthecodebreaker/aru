@@ -47,7 +47,8 @@ It runs on your PC only: Claude Code's hooks hand each event to Aru on `127.0.0.
 | OpenCode | Working, needs you, done | Yes | |
 | Kilo Code | Working, needs you, done | Yes | |
 | Antigravity | Working, needs you, done | Yes | Calls and tokens |
-| T3 Code, ZCode | Working, needs you, done | | |
+| T3 Code | Working, needs you, done; start tasks and read answers in Cloud tasks | For Claude Code running in it | The limits T3 Code reads for its agents |
+| ZCode | Working, needs you, done | | |
 
 ## Look inside
 

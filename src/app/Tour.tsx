@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { ArrowUp, Bot, Check, Inbox, LayoutGrid, Pin, Search, Timer } from "../ui/icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AGENT_APP, api } from "../lib/api";
+import { AGENT_APP, api, type AgentTool } from "../lib/api";
 import { useAsync, useEvent, useSettings } from "../lib/hooks";
 import { IS_LINUX, IS_MAC, LINUX_CAN, THIS_COMPUTER } from "../lib/platform";
 import { prettyHotkey } from "../notch/command";
@@ -21,6 +21,8 @@ type Step = { id: string; board: string; title: string; body: ReactNode };
 /** Pokes the notch so it shows a short LED message, as if it's waving. */
 const wave = (title: string, body: string) => void emit("notch:alert", { kind: "tour", title, body, art: null }).catch(() => {});
 
+const agentName = (t: AgentTool) => (t === "claude" ? "Claude Code" : AGENT_APP[t]);
+
 /** A few to start with, minus any this system leaves out. */
 const FIRST: [id: string, what: string][] = [
   ["home", "Your day at a glance"],
@@ -33,10 +35,11 @@ const FIRST: [id: string, what: string][] = [
 ];
 
 /**
- * First-run tour: a small departure board over the main window that points
- * at the notch, waits for one hover, shows the panels and the search, and
- * ends on optional first things to set up (a timer, email, Claude Code). Skip
- * and Esc just close it; email setup opens only when asked for.
+ * First-run tour: a small departure board over the main window. With coding
+ * agents on this computer it starts by offering to connect them. Then it
+ * points at the notch, waits for one hover, shows the panels and the search,
+ * and ends on optional first things to set up (a timer, email). Skip and Esc
+ * just close it; email setup opens only when asked for.
  */
 export function Tour({ onClose }: { onClose: (setup?: boolean | "google") => void }) {
   const { s, set } = useSettings();
@@ -63,8 +66,10 @@ export function Tour({ onClose }: { onClose: (setup?: boolean | "google") => voi
   useEvent("tour:notch-opened", () => setOpened(true));
   // The command bar's shortcut is whichever one was free on this PC.
   const [claude, setClaude] = useState(false);
-  const here = useAsync(() => api.agentsHere()).data ?? ["claude"];
-  const others = here.filter((t): t is OtherTool => t !== "claude");
+  const usage = useAsync(() => api.usage()).data;
+  const claudeOn = claude || !!usage?.claude_connected;
+  const found = useAsync(() => api.agentsHere());
+  const here = found.data ?? [];
   const [hotkey, setHotkey] = useState<string | null>(null);
   useEffect(() => {
     api
@@ -73,7 +78,41 @@ export function Tour({ onClose }: { onClose: (setup?: boolean | "google") => voi
       .catch(() => {});
   }, []);
 
+  const one = here.length === 1;
+  // Codex isn't there until it has trusted the hooks; ConnectAgent says so.
+  const isOn = (t: AgentTool) => (t === "claude" ? claudeOn : s[`agents.${t}`] === "1" && (t !== "codex" || s["agents.codex_heard"] === "1"));
   const steps: Step[] = [
+    ...(here.length
+      ? [
+          {
+            id: "agents",
+            board: "YOUR AGENTS",
+            title: `Connect ${one ? agentName(here[0]) : "your coding agents"} to Aru`,
+            body: (
+              <>
+                <p>
+                  Aru found {one ? "it" : "these"} on {THIS_COMPUTER}. When {one ? "it needs" : "one needs"} you, the notch at the top of your screen tells you, and you can answer right there.
+                </p>
+                <ul className="tour-setup tour-found">
+                  {here.map((t) => (
+                    <li key={t}>
+                      <Bot aria-hidden />
+                      <b className="grow">{agentName(t)}</b>
+                      {isOn(t) && (
+                        <span className="tour-on" role="status">
+                          <Check aria-hidden /> Connected
+                        </span>
+                      )}
+                      {t !== "claude" ? <ConnectAgent tool={t as OtherTool} /> : !claudeOn && <ConnectClaude onDone={() => setClaude(true)} />}
+                    </li>
+                  ))}
+                </ul>
+                <p className="faint">Connecting adds a few small hooks to {one ? "its" : "their"} settings. You can undo it in Aru's Settings.</p>
+              </>
+            ),
+          },
+        ]
+      : []),
     {
       id: "notch",
       board: "LOOK UP",
@@ -229,30 +268,14 @@ export function Tour({ onClose }: { onClose: (setup?: boolean | "google") => voi
                 Other email
               </button>
             </li>
-            {(here.includes("claude") || !others.length) && (
+            {!here.length && (
               <li>
                 <Bot aria-hidden />
                 <div className="grow">
                   <b>Coding with Claude Code?</b>
-                  <span className="faint">
-                    {claude ? "Connected. The notch tells you when it needs you." : "Answer it from the notch, and see your limits."}
-                  </span>
+                  <span className="faint">{claudeOn ? "Connected. The notch tells you when it needs you." : "Answer it from the notch, and see your limits."}</span>
                 </div>
-                {claude ? <Check aria-hidden /> : <ConnectClaude onDone={() => setClaude(true)} />}
-              </li>
-            )}
-            {others.length > 0 && (
-              <li>
-                <Bot aria-hidden />
-                <div className="grow">
-                  <b>{others.length === 1 ? `Coding with ${AGENT_APP[others[0]]}?` : "Your other coding agents"}</b>
-                  <span className="faint">Allow or Deny what {others.length === 1 ? "it asks" : "they ask"} from the notch.</span>
-                </div>
-                <div className="tour-agents">
-                  {others.map((t) => (
-                    <ConnectAgent key={t} tool={t} />
-                  ))}
-                </div>
+                {claudeOn ? <Check aria-hidden /> : <ConnectClaude onDone={() => setClaude(true)} />}
               </li>
             )}
           </ul>
@@ -267,14 +290,14 @@ export function Tour({ onClose }: { onClose: (setup?: boolean | "google") => voi
 
   // Make the notch wave while it's the subject, until it has been opened.
   useEffect(() => {
-    if (opened || (step.id !== "notch" && step.id !== "hover")) return;
+    if (found.loading || opened || (step.id !== "notch" && step.id !== "hover")) return;
     const say = () => (step.id === "notch" ? wave("HI, I'M ARU", "Up here! Hover me to open") : wave("HOVER ME", "Rest the mouse here for a moment"));
     say();
     const id = window.setInterval(say, 6500);
     return () => window.clearInterval(id);
-  }, [step.id, opened]);
+  }, [step.id, opened, found.loading]);
 
-  useEffect(() => next.current?.focus(), [i]);
+  useEffect(() => next.current?.focus(), [i, found.loading]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -287,6 +310,10 @@ export function Tour({ onClose }: { onClose: (setup?: boolean | "google") => voi
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [i, last, onClose]);
+
+  // Which screen comes first depends on the agents here: a moment's look at
+  // a few folders, so nothing changes under the pointer.
+  if (found.loading) return null;
 
   return (
     <div className="tour-scrim">

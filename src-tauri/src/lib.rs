@@ -52,6 +52,7 @@ mod startup;
 mod store_update;
 mod updater;
 mod system;
+mod t3;
 mod timers;
 pub mod terminal;
 pub mod terminal_cat;

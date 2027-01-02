@@ -82,7 +82,7 @@ const ALL_PANELS: PanelDef[] = [
   { id: "news", title: "News", icon: Newspaper, Comp: NewsPanel, guide: () => "Your own sources" },
   { id: "notifs", title: "App notifications", short: "Notifications", icon: BellRing, Comp: NotifsPanel, windowsOnly: true },
   { id: "agents", title: "Agents", icon: Bot, Comp: AgentsPanel, guide: () => "Live sessions" },
-  { id: "cloud", title: "Cloud tasks", icon: Cloud, Comp: CloudPanel, guide: () => "Claude Code" },
+  { id: "cloud", title: "Cloud tasks", icon: Cloud, Comp: CloudPanel, guide: () => "Claude Code, T3 Code" },
   { id: "media", title: "Now playing", icon: Music, Comp: MediaPanel },
   { id: "volume", title: "Volume", icon: Volume2, Comp: VolumePanel },
   { id: "mail", title: "Mail", icon: Mail, Comp: MailPanel, guide: () => "Primary inbox" },

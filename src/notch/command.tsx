@@ -392,7 +392,7 @@ export function CommandBar(props: {
       push({
         id: "cloud",
         title: `Cloud task: ${titleOf(cloud[1])}`,
-        sub: "Claude Code runs it in the cloud",
+        sub: "For Claude's cloud, or T3 Code if you use it",
         kind: "Panel",
         icon: Cloud,
         score: 2700,

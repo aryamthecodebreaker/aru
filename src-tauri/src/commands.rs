@@ -860,9 +860,10 @@ pub fn subs_list(state: State<AppState>) -> R<Vec<money::Subscription>> {
 // -------------------------------------------------------------------- usage
 
 #[tauri::command]
-pub async fn usage_snapshot(state: State<'_, AppState>) -> R<usage::UsageSnapshot> {
+pub async fn usage_snapshot(app: AppHandle, state: State<'_, AppState>) -> R<usage::UsageSnapshot> {
     let dir = state.data_dir.clone();
-    tokio::task::spawn_blocking(move || usage::snapshot(&dir)).await.map_err(|e| e.to_string())
+    let t3code = crate::features::on(&app, crate::features::T3CODE);
+    tokio::task::spawn_blocking(move || usage::snapshot(&dir, t3code)).await.map_err(|e| e.to_string())
 }
 
 pub fn exe_path() -> R<String> {
@@ -1010,7 +1011,7 @@ pub fn agents_answer_plan(app: AppHandle, id: u64, choice: crate::agents::PlanCh
 /// Bring forward the terminal, editor or app an agent runs in.
 #[tauri::command(async)]
 pub fn agents_show(app: AppHandle, id: String) -> R<()> {
-    crate::agents::show(&id)?;
+    crate::agents::show(&app, &id)?;
     crate::notch::fold(&app);
     Ok(())
 }

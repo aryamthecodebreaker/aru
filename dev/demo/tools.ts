@@ -239,6 +239,23 @@ export function toolAnswers(settings: Record<string, string>): Answers {
     },
     "cloud-tasks:cancel": () => null,
     "cloud-tasks:send": () => null,
+    // `?t3` has T3 Code, `?t3=off` has it closed.
+    "cloud-tasks:t3-setup": () => {
+      const t3 = new URLSearchParams(location.search).get("t3");
+      return {
+        installed: t3 !== null,
+        running: t3 !== null && t3 !== "off",
+        agents: [
+          { id: "claudeAgent", name: "Claude", models: [{ id: "claude-opus-5-6", name: "Claude Opus 5.6" }, { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" }] },
+          { id: "codex", name: "Codex", models: [{ id: "gpt-6-astra", name: "GPT-6-Astra" }] },
+        ],
+        projects: [{ path: `${HOME}/code/shop`, name: "shop" }],
+      };
+    },
+    "cloud-tasks:t3-start": ({ agent }) => ({ id: `mcp:demo-${agent}` }),
+    "cloud-tasks:t3-send": () => null,
+    "cloud-tasks:t3-look": () => ({ state: "done", answer: "Added the test. All 42 pass." }),
+    "cloud-tasks:t3-show": () => null,
     "chrome-tabs:list": () => CHROME.map((p) => ({ ...p })),
     "chrome-tabs:set": ({ dirs, on }) => {
       for (const p of CHROME.filter((c) => dirs.includes(c.dir) && c.side !== on)) {

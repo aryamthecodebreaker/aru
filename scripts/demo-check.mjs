@@ -920,6 +920,32 @@ await scenario("W10-cloud-tasks", "w=notch", async (page) => {
   return "";
 });
 
+// W10: the same panel hands a task to T3 Code on this computer.
+await scenario("W10-t3-code", "w=notch&t3", async (page) => {
+  await openBoard(page, "Cloud tasks");
+  await page.getByRole("group", { name: "Where it runs" }).getByText("T3 Code", { exact: true }).click();
+  await page.getByLabel("Task", { exact: true }).fill("Add a test for refunds");
+  await page.getByLabel("Agent and model").selectOption({ label: "Codex · GPT-6-Astra" });
+  await page.screenshot({ path: `${OUT}/t3-write.png` });
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByText("shop · T3 Code · Codex · GPT-6-Astra").waitFor();
+  await page.getByRole("button", { name: "How Add a test for refunds stands" }).click();
+  await page.getByText("All 42 pass").waitFor();
+  await page.screenshot({ path: `${OUT}/t3-answer.png` });
+  await openBoard(page, "AI usage");
+  await page.getByText("Grok Build · T3 Code").waitFor();
+  await page.screenshot({ path: `${OUT}/t3-usage.png` });
+  return "";
+});
+
+await scenario("W10-t3-code-closed", "w=notch&t3=off", async (page) => {
+  await openBoard(page, "Cloud tasks");
+  await page.getByRole("group", { name: "Where it runs" }).getByText("T3 Code", { exact: true }).click();
+  await page.getByText("T3 Code isn't running").waitFor();
+  await page.getByLabel("Task", { exact: true }).fill("Add a test");
+  return (await page.getByRole("button", { name: "Start", exact: true }).isEnabled()) ? "a task can be sent to a closed T3 Code" : "";
+});
+
 await scenario("sound-fade-return", "w=notch", async (page) => {
   await openBoard(page, "Sounds");
   const fade = page.getByRole("group", { name: "Fade out after" }).getByText("30 min", { exact: true });
@@ -1145,11 +1171,21 @@ await scenario("P07-connect-before-a-session", "w=notch&fresh&here=codex,copilot
 });
 
 await scenario("P07-connect-in-the-tour", "fresh&here=codex,copilot,opencode,kilo,antigravity,claude", async (page) => {
-  while (!(await page.getByText("Your other coding agents").count())) await page.getByRole("button", { name: "Next", exact: true }).click();
-  if (!(await page.getByRole("button", { name: "Connect Claude Code" }).count())) return "Claude Code isn't offered";
+  // The first screen, before anything is pressed.
+  await page.getByRole("dialog", { name: "Connect your coding agents to Aru" }).waitFor({ timeout: 3000 });
+  for (const name of ["Claude Code", "Codex", "Copilot", "OpenCode", "Antigravity"]) if (!(await page.getByRole("button", { name: `Connect ${name}`, exact: true }).count())) return `${name} isn't offered`;
   await page.getByRole("button", { name: "Connect Kilo" }).click();
   await page.getByText(/Works in Kilo sessions/).waitFor();
+  await page.getByRole("button", { name: "Connect Claude Code" }).click();
+  await page.getByRole("listitem").filter({ hasText: "Claude Code" }).getByText("Connected").waitFor({ timeout: 3000 });
   return "";
+});
+
+// Without an agent the tour starts at the notch, as it always did.
+await scenario("P07-tour-without-agents", "fresh&here=", async (page) => {
+  await page.getByRole("dialog", { name: "Aru lives at the top of your screen" }).waitFor({ timeout: 3000 });
+  await page.locator(".tour-dots button").last().click();
+  return (await page.getByRole("button", { name: "Connect Claude Code" }).count()) ? "" : "Claude Code isn't offered at the end either";
 });
 
 // P06: Claude Code's sessions show without connecting it, called what the
@@ -1640,7 +1676,7 @@ await scenario("F01-fresh-skip-tour", "fresh", async (page) => {
   return "";
 });
 // F03: the notch waves until it has been opened, and not after.
-await scenario("F03-tour-stops-waving", "fresh", async (page) => {
+await scenario("F03-tour-stops-waving", "fresh&here=", async (page) => {
   await page.getByRole("button", { name: /Skip tour/ }).waitFor({ timeout: 3000 });
   await page.evaluate(() => {
     const t = window.__TAURI_INTERNALS__, real = t.invoke;
