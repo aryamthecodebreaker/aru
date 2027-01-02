@@ -167,6 +167,8 @@ export function parseTimer(src: string): { secs: number; label: string } | null 
   if (!/^\d/.test(text)) {
     // "tea 5m", "pasta 8 min": a short label, then the duration.
     const words = text.split(/\s+/);
+    // "note pasta 8 min" and "cloud fix it in 5m" are for those, whatever follows.
+    if (/^(?:note|cloud)$/i.test(words[0]) && !named.test(said) && !later) return null;
     for (let n = 1; n < words.length && n <= 4; n++) {
       if (!/^\d/.test(words[n])) continue;
       const secs = parseDuration(words.slice(n).join(" "));
