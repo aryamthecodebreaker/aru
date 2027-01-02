@@ -455,6 +455,7 @@ const responses: Record<string, (a: any) => unknown> = {
       week: { calls: 337, input: 41_250_000, output: 474_500, conversations: 9 },
       last_used: S - 40 * 60,
     },
+    t3code: new URLSearchParams(location.search).has("t3") ? [{ id: "cursor", name: "Grok Build", plan: null, windows: [{ label: "Monthly", used_percent: 27, resets_at: S + 12 * 86400, window_minutes: null }], read_at: S - 600 }] : [],
   }),
   claude_stats: () => ({
     today: { messages: 412, input: 1_820_000, output: 96_000, cache_read: 14_200_000, tool_calls: 388 },

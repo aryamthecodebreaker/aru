@@ -16,6 +16,9 @@
 //! doesn't claim to know either.
 //!
 //! Checked by hand against Claude Code 2.1.355 on Windows.
+//!
+//! The panel can also hand a task to T3 Code, which runs it on this computer:
+//! see `t3`.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -27,6 +30,8 @@ use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize}
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::AppHandle;
+
+use crate::t3;
 
 const TOOL: &str = "Cloud tasks";
 /// The names Claude Code takes for its newest model of each kind.
@@ -44,7 +49,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String> {
+pub fn call(app: &AppHandle, action: &str, args: Value) -> Result<Value, String> {
     let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     match action {
         "setup" => Ok(json!({ "installed": claude().is_some(), "projects": projects().into_iter().take(30).collect::<Vec<_>>() })),
@@ -57,6 +62,11 @@ pub fn call(_app: &AppHandle, action: &str, args: Value) -> Result<Value, String
             Ok(Value::Null)
         }
         "send" => send(&text("id"), &text("text"), Path::new(&text("folder"))),
+        "t3-setup" => Ok(t3::setup()),
+        "t3-start" => t3::start(&text("task"), Path::new(&text("folder")), &text("agent"), &text("model")),
+        "t3-send" => t3::send(&text("id"), &text("text")),
+        "t3-look" => t3::look(&text("id")),
+        "t3-show" => t3::show(app, &text("id"), &text("folder")).map(|()| Value::Null),
         _ => Err(super::unknown(TOOL, action)),
     }
 }
@@ -93,7 +103,7 @@ fn claude() -> Option<PathBuf> {
 fn from_shell() -> Option<PathBuf> {
     let mut c = Command::new(std::env::var_os("SHELL")?);
     c.args(["-lic", "command -v claude"]).stdin(Stdio::null()).stderr(Stdio::null());
-    let out = run(c, None, Duration::from_secs(5)).ok()?.1;
+    let out = run("Claude Code", c, None, Duration::from_secs(5)).ok()?.1;
     out.lines().rev().map(|l| PathBuf::from(l.trim())).find(|p| p.is_absolute() && p.is_file())
 }
 
@@ -107,7 +117,7 @@ fn from_shell() -> Option<PathBuf> {
 fn account() -> Result<Value, String> {
     let mut c = quiet(&claude().ok_or(NOT_FOUND)?);
     c.args(["auth", "status"]).stderr(Stdio::null());
-    Ok(account_of(&run(c, None, Duration::from_secs(20))?.1))
+    Ok(account_of(&run("Claude Code", c, None, Duration::from_secs(20))?.1))
 }
 
 /// Null when it can't be read: then Aru says nothing about it.
@@ -119,8 +129,8 @@ fn account_of(status: &str) -> Value {
     }
 }
 
-/// Claude Code without a window of its own.
-fn quiet(exe: &Path) -> Command {
+/// A program without a window of its own.
+pub(crate) fn quiet(exe: &Path) -> Command {
     let mut c = Command::new(exe);
     MARKS.iter().for_each(|m| {
         c.env_remove(m);
@@ -246,7 +256,11 @@ fn start_task(task: &str, folder: &Path, model: &str) -> Result<Value, String> {
 }
 
 fn fail(e: impl std::fmt::Display) -> String {
-    format!("Couldn't start Claude Code: {e}")
+    failed("Claude Code", e)
+}
+
+fn failed(who: &str, e: impl std::fmt::Display) -> String {
+    format!("Couldn't start {who}: {e}")
 }
 
 fn open(exe: &Path, args: &[String], folder: &Path) -> Result<Run, String> {
@@ -423,7 +437,7 @@ fn send(id: &str, text: &str, folder: &Path) -> Result<Value, String> {
         c.current_dir(d);
     }
     c.stderr(Stdio::piped());
-    let (_, out, err) = run(c, Some(text.trim().to_string()), SEND_TIMEOUT)?;
+    let (_, out, err) = run("Claude Code", c, Some(text.trim().to_string()), SEND_TIMEOUT)?;
     sent(&out, &err)
 }
 
@@ -436,10 +450,11 @@ fn sent(out: &str, err: &str) -> Result<Value, String> {
     }
 }
 
-/// Run a command to its end, or stop it: whether it worked, and what it wrote.
-fn run(mut c: Command, input: Option<String>, most: Duration) -> Result<(bool, String, String), String> {
+/// Run a command of `who` to its end, or stop it: whether it worked, and what
+/// it wrote.
+pub(crate) fn run(who: &str, mut c: Command, input: Option<String>, most: Duration) -> Result<(bool, String, String), String> {
     c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped());
-    let mut child = c.spawn().map_err(fail)?;
+    let mut child = c.spawn().map_err(|e| failed(who, e))?;
     if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
         std::thread::spawn(move || pipe.write_all(text.as_bytes()));
     }
@@ -455,13 +470,13 @@ fn run(mut c: Command, input: Option<String>, most: Duration) -> Result<(bool, S
     let (out, err) = (read(child.stdout.take()), read(child.stderr.take()));
     let until = Instant::now() + most;
     loop {
-        if let Some(status) = child.try_wait().map_err(fail)? {
+        if let Some(status) = child.try_wait().map_err(|e| failed(who, e))? {
             return Ok((status.success(), out.join().unwrap_or_default(), err.join().unwrap_or_default()));
         }
         if Instant::now() > until {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("Claude Code took too long to answer. Check the task in your browser before you send it again.".into());
+            return Err(format!("{who} took too long to answer. Look at the task there before you send it again."));
         }
         std::thread::sleep(Duration::from_millis(50));
     }

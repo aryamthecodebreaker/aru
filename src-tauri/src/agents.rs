@@ -181,6 +181,12 @@ pub struct Agent {
     /// What "Show ..." brings forward: "terminal", "app" or "window". None
     /// when Aru doesn't know where the agent runs.
     pub place: Option<&'static str>,
+    /// The app it runs in when that is another agent app: "t3code".
+    pub inside: Option<&'static str>,
+    /// The same session as the other app knows it: on a T3 Code row the id
+    /// Claude Code or Codex gave it, and on theirs the id of T3 Code's row.
+    #[serde(skip)]
+    pub twin: Option<String>,
     #[serde(skip)]
     pub host: Option<Host>,
     #[serde(skip)]
@@ -320,6 +326,9 @@ pub(crate) fn typed(prompt: &str) -> bool {
 pub fn first_line(text: &str, max: usize) -> String {
     // Prompts sent by tools often arrive wrapped in markup
     // (`<wake ...><message ...>do the thing</message>`): show the words.
+    // T3 Code starts one that came through its command with a note of its own,
+    // which Claude Code's list of last prompts keeps on the same line.
+    let text = text.strip_prefix("[T3 Code: ").and_then(|t| t.split_once(']')).map_or(text, |(_, rest)| rest);
     let words: Vec<String> = text.lines().map(strip_tags).collect();
     let line = words.iter().map(|l| l.trim()).find(|l| !l.is_empty()).or_else(|| text.lines().map(str::trim).find(|l| !l.is_empty())).unwrap_or("");
     if line.chars().count() > max {
@@ -730,6 +739,7 @@ pub fn list() -> Vec<Agent> {
         apps = rest;
         out.extend(merge_hooked(own, hooked(who), at));
     }
+    link_t3(&mut out, &apps);
     out.extend(without_hooked(apps, &out));
     out
 }
@@ -763,13 +773,26 @@ fn merge_hooked(logs: Vec<Agent>, mut hooked: HashMap<String, Agent>, at: i64) -
     out
 }
 
+/// Claude Code and Codex sessions that T3 Code runs are shown there.
+fn link_t3(rows: &mut [Agent], apps: &[Agent]) {
+    for t in apps.iter().filter(|a| a.tool == crate::agent_apps::T3CODE) {
+        if let Some(r) = rows.iter_mut().find(|r| Some(&r.id) == t.twin.as_ref()) {
+            r.place = Some("window");
+            r.inside = Some(crate::agent_apps::T3CODE);
+            r.twin = Some(t.id.clone());
+        }
+    }
+}
+
 /// T3 Code can drive Claude Code, whose hooks may report the same session.
 /// Keep the hook's copy (it can be answered from the notch) and drop T3
 /// Code's when a Claude session in the same folder was seen in that time.
-/// One in a terminal is another session.
+/// One in a terminal is another session. Codex's own logs tell of every Codex
+/// session, so T3 Code's rows of those are only there for `link_t3`.
 fn without_hooked(apps: Vec<Agent>, have: &[Agent]) -> Vec<Agent> {
     apps.into_iter()
-        .filter(|a| !(a.id.starts_with("t3:claude") && have.iter().any(|c| c.tool == "claude" && c.place != Some("terminal") && !c.cwd.is_empty() && c.cwd.eq_ignore_ascii_case(&a.cwd))))
+        .filter(|a| !a.id.starts_with("t3:codex:") && !have.iter().any(|h| a.tool == crate::agent_apps::T3CODE && Some(&h.id) == a.twin.as_ref()))
+        .filter(|a| !(a.twin.is_none() && a.id.starts_with("t3:claude") && have.iter().any(|c| c.tool == "claude" && c.place != Some("terminal") && !c.cwd.is_empty() && c.cwd.eq_ignore_ascii_case(&a.cwd))))
         .collect()
 }
 
@@ -1005,8 +1028,11 @@ pub fn hand_off(app: &AppHandle, id: u64) {
 }
 
 /// Bring forward the terminal, editor or app an agent runs in.
-pub fn show(id: &str) -> Result<(), String> {
+pub fn show(app: &AppHandle, id: &str) -> Result<(), String> {
     let a = list().into_iter().find(|a| a.id == id).ok_or("That session has ended.")?;
+    if let Some(thread) = crate::agent_apps::t3_thread(a.inside.and(a.twin.as_deref()).unwrap_or(&a.id)) {
+        return crate::t3::show(app, thread, &a.cwd);
+    }
     let host = a.host.ok_or("Aru doesn't know where this one runs yet.")?;
     if a.tool == "codex" {
         // The hooks' own start: the log only knows when the turn began.
@@ -2137,6 +2163,20 @@ mod tests {
         let mut v = json!({ "session_id": "s1", "cwd": "C:\\Users\\me\\code\\aru", "hook_event_name": name });
         v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         v
+    }
+
+    #[test]
+    fn sessions_t3_code_runs_are_shown_there() {
+        let row = |id: &str, tool: &str, twin: Option<&str>| Agent { id: id.into(), tool: tool.into(), cwd: "/work/shop".into(), twin: twin.map(str::to_string), ..Agent::default() };
+        let apps = vec![row("t3:claudeAgent:a", "t3code", Some("s1")), row("t3:codex:b", "t3code", Some("s2")), row("t3:claudeAgent:c", "t3code", Some("gone")), row("t3:codex:d", "t3code", Some("gone"))];
+        let mut out = vec![row("s1", "claude", None), row("s2", "codex", None), row("s3", "claude", None)];
+        link_t3(&mut out, &apps);
+        let shown: Vec<_> = out.iter().map(|a| (a.inside, a.twin.as_deref())).collect();
+        assert_eq!(shown, [(Some("t3code"), Some("t3:claudeAgent:a")), (Some("t3code"), Some("t3:codex:b")), (None, None)]);
+        // One whose session has gone still has T3 Code's own row.
+        assert_eq!(without_hooked(apps, &out).iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["t3:claudeAgent:c"]);
+        assert_eq!(first_line("[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\nAdd a test", 80), "Add a test");
+        assert_eq!(first_line("[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]  Add a test", 80), "Add a test");
     }
 
     #[test]

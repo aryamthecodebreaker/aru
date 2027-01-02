@@ -132,7 +132,10 @@ export type UsageSnapshot = {
   claude_connected: boolean;
   claude_plan: string | null;
   antigravity?: AntigravityUsage | null;
+  /** The other agents T3 Code runs, as it last read their plan limits. */
+  t3code?: T3Plan[];
 };
+export type T3Plan = { id: string; name: string; plan: string | null; windows: (UsageWindow & { label: string })[]; read_at: number };
 
 export type Counts = { messages: number; input: number; output: number; cache_read: number; tool_calls: number };
 export type DayCount = { day: string; messages: number };
@@ -306,6 +309,8 @@ export type Agent = {
   ask: AgentAsk | null;
   /** What Aru can bring forward for this session; none when it can't. */
   place?: "terminal" | "app" | "window" | null;
+  /** The agent app that runs it, when that is another one. */
+  inside?: AgentTool | null;
 };
 /** What to call a session everywhere: its own name, else its folder. The
  *  alerts, which Rust writes, use the same. */

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Cloud, ExternalLink, FolderOpen, X } from "../../ui/icons";
+import { Cloud, ExternalLink, FolderOpen, Play, X } from "../../ui/icons";
 import { api, errText } from "../../lib/api";
 import { relative } from "../../lib/format";
+import { THIS_COMPUTER } from "../../lib/platform";
 import { useAsync, useJsonSetting, useNow } from "../../lib/hooks";
 import { createSession, createStore } from "../../lib/store";
 import { Notice, Seg, Spinner } from "../../ui/controls";
@@ -17,7 +18,11 @@ type Setup = { installed: boolean; projects: { path: string; name: string }[] };
 type Account = { signed_in: boolean; email: string | null } | null;
 type Ask = { text: string; options: string[] };
 type Outcome = { id?: string; ask?: Ask };
-type Task = { id: string; title: string; folder: string; model: string; at: number; account?: string };
+/** T3 Code, which runs its agents on this computer. */
+type T3 = { installed: boolean; running: boolean; agents: { id: string; name: string; models: { id: string; name: string }[] }[]; projects: Setup["projects"] };
+type Where = "claude" | "t3";
+/** `where` is missing on tasks from before there was a choice. */
+type Task = { id: string; title: string; folder: string; model: string; at: number; account?: string; where?: Where };
 
 const SENT = "tool.cloud-tasks.sent";
 const KEEP = 20;
@@ -29,6 +34,11 @@ const MODELS = [
   { value: "sonnet", label: "Sonnet" },
   { value: "opus", label: "Opus" },
   { value: "fable", label: "Fable" },
+];
+
+const WHERE: { value: Where; label: string }[] = [
+  { value: "claude", label: "Claude's cloud" },
+  { value: "t3", label: "T3 Code" },
 ];
 
 /** What's being written, here so the command bar can fill it in, and so it
@@ -51,6 +61,9 @@ export function titleOf(task: string): string {
 function CloudTasks({ flash }: ToolCtx) {
   const { usage } = useNotch();
   const setup = useAsync(() => run<Setup>("setup"), []);
+  const t3 = useAsync(() => run<T3>("t3-setup"), []);
+  const [chosen, setChosen] = useJsonSetting<Where>("tool.cloud-tasks.where", "claude");
+  const [runner, setRunner] = useJsonSetting<string>("tool.cloud-tasks.t3-model", "");
   const account = useAsync(() => run<Account>("account"), []).data ?? null;
   const [sent, setSent] = useJsonSetting<Task[]>(SENT, []);
   const [model, setModel] = useJsonSetting<string>("tool.cloud-tasks.model", "");
@@ -61,17 +74,18 @@ function CloudTasks({ flash }: ToolCtx) {
   const now = useNow(30_000);
 
   if (setup.error) return <Notice>{errText(setup.error)}</Notice>;
-  if (!setup.data) return <Spinner />;
-  if (!setup.data.installed) {
+  if (!setup.data || (!t3.data && !t3.error)) return <Spinner />;
+  const code = t3.data?.installed ? t3.data : null;
+  if (!setup.data.installed && !code) {
     return (
       <div className="ct">
-        <p>Cloud tasks need Claude Code on this computer, signed in with a paid Claude plan.</p>
+        <p>Cloud tasks need Claude Code on this computer, signed in with a paid Claude plan. T3 Code works here too.</p>
         <p className="faint">Install it, run “claude” once in a terminal to sign in, then come back here.</p>
         <div className="row">
           <button className="btn" onClick={() => void openUrl("https://code.claude.com/docs/en/setup")}>
             <ExternalLink /> How to install it
           </button>
-          <button className="btn ghost" onClick={() => void setup.reload()}>
+          <button className="btn ghost" onClick={() => void Promise.all([setup.reload(), t3.reload()])}>
             Look again
           </button>
         </div>
@@ -79,7 +93,11 @@ function CloudTasks({ flash }: ToolCtx) {
     );
   }
 
-  const projects = setup.data.projects;
+  const where: Where = code && (chosen === "t3" || !setup.data.installed) ? "t3" : "claude";
+  const inT3 = where === "t3" ? code : null;
+  const picks = (inT3?.agents ?? []).flatMap((a) => a.models.map((m) => ({ key: JSON.stringify([a.id, m.id]), agent: a.id, model: m.id, label: `${a.name} · ${m.name}` })));
+  const pick = picks.find((p) => p.key === runner) ?? picks[0];
+  const projects = (inT3 ?? setup.data).projects;
   const folder = picked || projects[0]?.path || "";
   const listed = !folder || projects.some((p) => p.path === folder) ? projects : [{ path: folder, name: baseName(folder) }, ...projects];
   const five = usage?.claude?.five_hour;
@@ -96,7 +114,7 @@ function CloudTasks({ flash }: ToolCtx) {
       cloudDraft.set("");
       const saved = await api.settingsAll().then((s) => JSON.parse(s[SENT] || "[]") as Task[], () => sent);
       await setSent([{ ...task, id: r.id!, at: Date.now() }, ...saved.filter((t) => t.id !== r.id)].slice(0, KEEP));
-      flash("Sent to the cloud", task.title);
+      flash(task.where === "t3" ? "Started in T3 Code" : "Sent to the cloud", task.title);
     } catch (e) {
       sending.set({ busy: false, ask: null, task: null });
       failed.set(errText(e));
@@ -104,6 +122,10 @@ function CloudTasks({ flash }: ToolCtx) {
   };
   const start = () => {
     if (busy || ask || !text.trim() || !folder) return;
+    if (inT3) {
+      if (pick) void follow(run<Outcome>("t3-start", { task: text, folder, agent: pick.agent, model: pick.model }), { title: titleOf(text), folder, model: pick.label, where });
+      return;
+    }
     void follow(run<Outcome>("start", { task: text, folder, model }), { title: titleOf(text), folder, model, account: account?.email ?? undefined });
   };
   const answer = (option: string) => {
@@ -115,9 +137,24 @@ function CloudTasks({ flash }: ToolCtx) {
     sending.set({ busy: false, ask: null, task: null });
   };
 
-  if (account && !account.signed_in) {
+  const choice = code && setup.data.installed && !ask && (
+    <Seg
+      label="Where it runs"
+      options={WHERE}
+      value={where}
+      onChange={(w) => {
+        if (busy) return;
+        failed.set(null);
+        setPicked("");
+        void setChosen(w);
+      }}
+    />
+  );
+
+  if (where === "claude" && account && !account.signed_in) {
     return (
       <div className="ct">
+        {choice}
         <p>Claude Code isn't signed in with a Claude account.</p>
         <p className="faint">Run “claude auth login” in a terminal, then come back here. Cloud tasks need a paid Claude plan.</p>
       </div>
@@ -126,6 +163,7 @@ function CloudTasks({ flash }: ToolCtx) {
 
   return (
     <div className="ct">
+      {choice}
       {ask ? (
         <section className="ct-ask" aria-label="Claude Code asks first">
           <strong>Claude Code asks first</strong>
@@ -147,7 +185,7 @@ function CloudTasks({ flash }: ToolCtx) {
           <textarea
             className="field ct-task"
             rows={4}
-            placeholder="What should Claude do? It can be as long as you like."
+            placeholder={`What should ${inT3 ? "it" : "Claude"} do? It can be as long as you like.`}
             aria-label="Task"
             value={text}
             disabled={busy}
@@ -170,15 +208,27 @@ function CloudTasks({ flash }: ToolCtx) {
               <FolderOpen /> {listed.length ? "Other folder" : "Pick a project folder"}
             </button>
             <span className="grow" />
-            <Seg label="Model" options={MODELS} value={model} onChange={(m) => void setModel(m)} />
+            {inT3 ? (
+              picks.length > 0 && (
+                <select className="field ct-project" aria-label="Agent and model" value={pick?.key} disabled={busy} onChange={(e) => void setRunner(e.target.value)}>
+                  {picks.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              )
+            ) : (
+              <Seg label="Model" options={MODELS} value={model} onChange={(m) => void setModel(m)} />
+            )}
           </div>
           <div className="row">
-            <p className="faint grow">
+            {inT3 ? <T3Note t3={inT3} onLook={() => void t3.reload()} /> : <p className="faint grow">
               {account?.email ? `Goes to ${account.email}, on its Claude plan` : "Uses your Claude plan"}
               {used != null && ` (${Math.round(used)}% of 5 hours used)`}, and keeps going with this computer off. Claude works from what's on GitHub, so push your changes first.
-            </p>
-            <button className="btn primary" disabled={busy || !text.trim() || !folder} onClick={start}>
-              {busy ? <Spinner size={14} /> : <Cloud />} {busy ? "Sending…" : "Send"}
+            </p>}
+            <button className="btn primary" disabled={busy || !text.trim() || !folder || (!!inT3 && (!inT3.running || !pick))} onClick={start}>
+              {busy ? <Spinner size={14} /> : inT3 ? <Play /> : <Cloud />} {busy ? "Sending…" : inT3 ? "Start" : "Send"}
             </button>
           </div>
         </>
@@ -188,7 +238,7 @@ function CloudTasks({ flash }: ToolCtx) {
         <section>
           <div className="row">
             <h3 className="bay-h grow">Sent</h3>
-            <span className="faint">Open one to read Claude's answer. {account?.email && `Your browser has to be signed in as ${account.email}.`}</span>
+            {sent.some((t) => t.where !== "t3") && <span className="faint">Open a cloud one to read Claude's answer. {account?.email && `Your browser has to be signed in as ${account.email}.`}</span>}
           </div>
           <ul className="list ct-sent">
             {sent.map((t) => (
@@ -201,6 +251,31 @@ function CloudTasks({ flash }: ToolCtx) {
   );
 }
 
+/** What T3 Code needs first, or how it runs a task. */
+function T3Note({ t3, onLook }: { t3: T3; onLook: () => void }) {
+  const missing = !t3.running ? "T3 Code isn't running. Open it, then look again." : !t3.agents.length ? "T3 Code has no agent ready. Set one up in its Settings > Providers." : null;
+  return (
+    <p className="faint grow">
+      {missing ?? `Runs on ${THIS_COMPUTER}, so keep it on. What it may do without asking is up to T3 Code's own Permissions setting (Full access unless you changed it).`}{" "}
+      {missing && (
+        <button className="btn sm ghost" onClick={onLook}>
+          Look again
+        </button>
+      )}
+    </p>
+  );
+}
+
+type Look = { state: "working" | "question" | "approval" | "done" | "failed" | "stopped"; answer: string | null };
+const STANDS: Record<Look["state"], string> = {
+  working: "Still working.",
+  question: "It has a question. Open it to read it; you can answer there or below.",
+  approval: "It needs your permission. Open it to allow or deny.",
+  done: "Done.",
+  failed: "It stopped with an error. Open it to see why.",
+  stopped: "It was stopped.",
+};
+
 /** What a message led to can come in below the board's edge. */
 const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
 
@@ -211,20 +286,32 @@ function SentTask({ task, now, onForget }: { task: Task; now: number; onForget: 
   const text = messages.use()[task.id] ?? "";
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; err?: boolean } | null>(null);
+  const [look, setLook] = useState<Look | null>(null);
+  const inT3 = task.where === "t3";
+  const failedWith = (e: unknown) => setNote({ text: errText(e), err: true });
+  const read = () => {
+    setBusy(true);
+    setNote(null);
+    run<Look>("t3-look", { id: task.id })
+      .then(setLook, failedWith)
+      .finally(() => setBusy(false));
+  };
+  const open = () => void (inT3 ? run("t3-show", { id: task.id, folder: task.folder }) : openUrl(linkTo(task))).catch(failedWith);
   const write = (v: string) => messages.set((m) => ({ ...m, [task.id]: v }));
   const send = () => {
     if (busy || !text.trim()) return;
     setBusy(true);
     setNote(null);
-    run("send", { id: task.id, text, folder: task.folder })
+    setLook(null);
+    run(inT3 ? "t3-send" : "send", { id: task.id, text, folder: task.folder })
       .then(() => {
         write("");
         setNote({ text: "Message sent" });
       })
-      .catch((e) => setNote({ text: errText(e), err: true }))
+      .catch(failedWith)
       .finally(() => setBusy(false));
   };
-  const model = MODELS.find((m) => m.value && m.value === task.model)?.label;
+  const model = inT3 ? task.model : MODELS.find((m) => m.value && m.value === task.model)?.label;
   return (
     <li>
       <div className="row">
@@ -232,9 +319,14 @@ function SentTask({ task, now, onForget }: { task: Task; now: number; onForget: 
           <span className="truncate" title={task.title}>
             {task.title}
           </span>
-          <span className="faint truncate">{[baseName(task.folder), model, relative(task.at, now)].filter(Boolean).join(" · ")}</span>
+          <span className="faint truncate">{[baseName(task.folder), inT3 && "T3 Code", model, relative(task.at, now)].filter(Boolean).join(" · ")}</span>
         </span>
-        <button className="btn sm" title={task.account && `Opens for ${task.account}`} onClick={() => void openUrl(linkTo(task)).catch((e) => setNote({ text: errText(e), err: true }))}>
+        {inT3 && (
+          <button className="btn sm" disabled={busy} aria-label={`How ${task.title} stands`} onClick={read}>
+            {look ? "Look again" : "See answer"}
+          </button>
+        )}
+        <button className="btn sm" title={task.account && `Opens for ${task.account}`} onClick={open}>
           <ExternalLink /> Open
         </button>
         <button className="icon-btn" aria-label={`Take ${task.title} off this list`} title="Take off this list. It keeps running." onClick={onForget}>
@@ -259,6 +351,12 @@ function SentTask({ task, now, onForget }: { task: Task; now: number; onForget: 
           </button>
         )}
       </div>
+      {look && (
+        <div ref={intoView} role="status">
+          <p className="faint">{STANDS[look.state]}</p>
+          {look.answer && <p className="ct-asked">{look.answer}</p>}
+        </div>
+      )}
       {note && (
         <p ref={intoView} className={note.err ? "err" : "faint"} role={note.err ? "alert" : "status"}>
           {note.text}
@@ -283,11 +381,11 @@ export function CloudPanel(props: PanelProps) {
 export const tool: ToolDef = {
   id: "cloud-tasks",
   name: "Cloud tasks",
-  blurb: "Give Claude Code a cloud task.",
+  blurb: "Give Claude Code or T3 Code a task.",
   icon: Cloud,
   group: "Developer",
   platforms: ["windows", "mac", "linux"],
   status: "ready",
-  words: ["claude cloud", "cloud agent", "claude code", "send task", "background agent", "remote agent", "prompt"],
+  words: ["claude cloud", "cloud agent", "claude code", "send task", "background agent", "remote agent", "prompt", "t3 code"],
   panel: "cloud",
 };
