@@ -5,6 +5,8 @@
 // initials ("vsc"), then letters of its words in order ("vscd"), then one
 // typo ("calender").
 
+import { convert } from "./convert";
+
 const norm = (s: string) =>
   s
     .toLowerCase()
@@ -184,6 +186,8 @@ export function parseTimer(src: string): { secs: number; label: string } | null 
       const rest = words.slice(n).join(" ");
       // "1.5 hours in minutes" asks for a conversion.
       if (/^(?:in|to|into)\s+(?:seconds?|minutes?|hours?|days?|weeks?|secs?|mins?|hrs?)$/i.test(rest)) return null;
+      // So does "100 m to ft", unless you said it's a timer.
+      if (!later && !named.test(said) && /^(?:in|to|into)\s/i.test(rest) && convert(text, null).length) return null;
       const label = rest
         .replace(/^(for|to)\s+/i, "")
         .trim();

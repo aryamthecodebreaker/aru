@@ -80,6 +80,15 @@ describe("timers in plain words", () => {
   it.each(["timer", "10", "remind me", "remind me to stretch", "1.5 hours in minutes", "in 2026"])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
 });
 
+describe("a duration or a length to convert", () => {
+  it.each(["100 m to ft", "5 m to km", "400 m in yards", "20 s in ms", "2h into days"])("not a timer: %s", (q) => expect(parseTimer(q)).toBeNull());
+  it.each<[string, number, string]>([
+    ["5 m to boil eggs", 300, "boil eggs"],
+    ["10m in oven", 600, "in oven"],
+    ["timer 5 m to c", 300, "c"],
+  ])("a timer: %s", (q, secs, label) => expect(parseTimer(q)).toEqual({ secs, label }));
+});
+
 describe("askedFor", () => {
   it.each([
     ["open mail", "mail"],
