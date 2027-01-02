@@ -13,6 +13,8 @@
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(any(windows, target_os = "macos"))]
+use std::sync::atomic::AtomicU8;
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -154,8 +156,9 @@ mod imp {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE, VK_RETURN, VK_SPACE};
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetCursorPos, GetWindowThreadProcessId, PeekMessageW, SendMessageTimeoutW,
-        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, MSG, MSLLHOOKSTRUCT, PM_REMOVE, SMTO_ABORTIFHUNG,
-        WH_MOUSE_LL, WM_GETFONT, WM_LBUTTONDOWN, WM_LBUTTONUP,
+        SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
+        PM_REMOVE, SMTO_ABORTIFHUNG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_GETFONT, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
+        WM_LBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
     pub fn ready() -> Result<(), String> {
@@ -280,21 +283,60 @@ mod imp {
         Some(Font { family, px, weight, italic, sample })
     }
 
-    // Mouse: same approach as the colour picker. A low-level hook swallows
-    // the click so the app underneath doesn't get it.
+    // Low-level hooks swallow the pick keys and click so the app underneath
+    // doesn't receive either input.
     static CLICK: Mutex<Option<(i32, i32)>> = Mutex::new(None);
     static HOOKED: AtomicBool = AtomicBool::new(false);
+    static KEYBOARD_ARMED: AtomicBool = AtomicBool::new(false);
+    static PICKER_KEY_DOWNS: AtomicU8 = AtomicU8::new(0);
+    static PICKER_KEYS_HELD: AtomicU8 = AtomicU8::new(0);
+    static BUTTON_RELEASED: AtomicBool = AtomicBool::new(false);
+    const ESCAPE_BIT: u8 = 1;
+    const ENTER_BIT: u8 = 2;
+    const SPACE_BIT: u8 = 4;
+
+    fn picker_key_bit(vk_code: u32) -> Option<u8> {
+        match vk_code {
+            0x1B => Some(ESCAPE_BIT),
+            0x0D => Some(ENTER_BIT),
+            0x20 => Some(SPACE_BIT),
+            _ => None,
+        }
+    }
 
     unsafe extern "system" fn mouse_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         if code >= 0 && HOOKED.load(Ordering::SeqCst) {
             let msg = w.0 as u32;
             if msg == WM_LBUTTONDOWN {
                 let info = &*(l.0 as *const MSLLHOOKSTRUCT);
+                BUTTON_RELEASED.store(false, Ordering::SeqCst);
                 *CLICK.lock().unwrap_or_else(|e| e.into_inner()) = Some((info.pt.x, info.pt.y));
                 return LRESULT(1);
             }
             if msg == WM_LBUTTONUP {
+                BUTTON_RELEASED.store(true, Ordering::SeqCst);
                 return LRESULT(1);
+            }
+        }
+        CallNextHookEx(None, code, w, l)
+    }
+
+    unsafe extern "system" fn keyboard_proc(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+        if code >= 0 && HOOKED.load(Ordering::SeqCst) {
+            let msg = w.0 as u32;
+            if matches!(msg, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP) {
+                let info = &*(l.0 as *const KBDLLHOOKSTRUCT);
+                if let Some(bit) = picker_key_bit(info.vkCode) {
+                    if matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN) {
+                        if KEYBOARD_ARMED.load(Ordering::SeqCst) {
+                            PICKER_KEY_DOWNS.fetch_or(bit, Ordering::SeqCst);
+                            PICKER_KEYS_HELD.fetch_or(bit, Ordering::SeqCst);
+                            return LRESULT(1);
+                        }
+                    } else if PICKER_KEYS_HELD.fetch_and(!bit, Ordering::SeqCst) & bit != 0 {
+                        return LRESULT(1);
+                    }
+                }
             }
         }
         CallNextHookEx(None, code, w, l)
@@ -304,31 +346,75 @@ mod imp {
         unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
     }
 
+    unsafe fn pump_messages() {
+        let mut msg = MSG::default();
+        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+
+    fn wait_for_keys_release() {
+        while PICKER_KEYS_HELD.load(Ordering::SeqCst) != 0 {
+            unsafe { pump_messages() };
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    }
+
     pub fn track(on_move: &mut dyn FnMut(i32, i32)) -> Option<(i32, i32)> {
         unsafe {
             *CLICK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            KEYBOARD_ARMED.store(false, Ordering::SeqCst);
+            PICKER_KEY_DOWNS.store(0, Ordering::SeqCst);
+            PICKER_KEYS_HELD.store(0, Ordering::SeqCst);
+            BUTTON_RELEASED.store(false, Ordering::SeqCst);
             HOOKED.store(true, Ordering::SeqCst);
-            let hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0);
+            let mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0).ok();
+            let keyboard_hook =
+                SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), None, 0).ok();
+            let (mouse_hook, keyboard_hook) = match (mouse_hook, keyboard_hook) {
+                (Some(mouse_hook), Some(keyboard_hook)) => (mouse_hook, keyboard_hook),
+                (mouse_hook, keyboard_hook) => {
+                    KEYBOARD_ARMED.store(false, Ordering::SeqCst);
+                    HOOKED.store(false, Ordering::SeqCst);
+                    if let Some(hook) = mouse_hook {
+                        let _ = UnhookWindowsHookEx(hook);
+                    }
+                    if let Some(hook) = keyboard_hook {
+                        let _ = UnhookWindowsHookEx(hook);
+                    }
+                    return None;
+                }
+            };
             let started = Instant::now();
             let mut armed = false;
             let result = loop {
-                let mut msg = MSG::default();
-                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                    let _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
+                pump_messages();
                 let mut pt = POINT::default();
                 let _ = GetCursorPos(&mut pt);
                 if let Some(p) = CLICK.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    let release_started = Instant::now();
+                    while !BUTTON_RELEASED.load(Ordering::SeqCst)
+                        && release_started.elapsed() < Duration::from_secs(1)
+                    {
+                        pump_messages();
+                        std::thread::sleep(Duration::from_millis(4));
+                    }
                     break Some(p);
                 }
                 let keys = [down(VK_ESCAPE.0), down(VK_RETURN.0), down(VK_SPACE.0)];
                 if !armed {
                     armed = !keys.iter().any(|k| *k);
-                } else if keys[0] {
-                    break None;
-                } else if keys[1] || keys[2] {
-                    break Some((pt.x, pt.y));
+                    if armed {
+                        KEYBOARD_ARMED.store(true, Ordering::SeqCst);
+                    }
+                } else {
+                    let pressed = PICKER_KEY_DOWNS.swap(0, Ordering::SeqCst);
+                    if pressed & ESCAPE_BIT != 0 {
+                        break None;
+                    } else if pressed & (ENTER_BIT | SPACE_BIT) != 0 {
+                        break Some((pt.x, pt.y));
+                    }
                 }
                 if started.elapsed() > Duration::from_secs(60) {
                     break None;
@@ -336,10 +422,11 @@ mod imp {
                 on_move(pt.x, pt.y);
                 std::thread::sleep(Duration::from_millis(12));
             };
+            KEYBOARD_ARMED.store(false, Ordering::SeqCst);
+            wait_for_keys_release();
             HOOKED.store(false, Ordering::SeqCst);
-            if let Ok(h) = hook {
-                let _ = UnhookWindowsHookEx(h);
-            }
+            let _ = UnhookWindowsHookEx(mouse_hook);
+            let _ = UnhookWindowsHookEx(keyboard_hook);
             result
         }
     }
@@ -424,8 +511,8 @@ mod imp {
     extern "C" {
         fn CGEventCreate(src: CFTypeRef) -> CFTypeRef;
         fn CGEventGetLocation(e: CFTypeRef) -> CGPoint;
+        fn CGEventGetIntegerValueField(e: CFTypeRef, field: u32) -> i64;
         fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
-        fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
         fn CGEventTapCreate(tap: u32, place: u32, options: u32, mask: u64, cb: TapCallback, user: *mut c_void) -> CFTypeRef;
         fn CGEventTapEnable(tap: CFTypeRef, enable: u8);
     }
@@ -611,24 +698,60 @@ mod imp {
         ("black", 900),
     ];
 
-    // Mouse: an event tap swallows the click (it needs the same
-    // Accessibility permission we already checked).
+    // The event tap swallows pick keys and clicks; it needs the same
+    // Accessibility permission we already checked.
     static CLICK: Mutex<Option<(i32, i32)>> = Mutex::new(None);
     static TAP: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+    static KEYBOARD_ARMED: AtomicBool = AtomicBool::new(false);
+    static PICKER_KEY_DOWNS: AtomicU8 = AtomicU8::new(0);
+    static PICKER_KEYS_HELD: AtomicU8 = AtomicU8::new(0);
+    static BUTTON_RELEASED: AtomicBool = AtomicBool::new(false);
+    const ESCAPE_BIT: u8 = 1;
+    const ENTER_BIT: u8 = 2;
+    const SPACE_BIT: u8 = 4;
 
     extern "C" fn tap_cb(_proxy: CFTypeRef, kind: u32, event: CFTypeRef, _user: *mut c_void) -> CFTypeRef {
         const DOWN: u32 = 1;
         const UP: u32 = 2;
+        const KEY_DOWN: u32 = 10;
+        const KEY_UP: u32 = 11;
+        const KEY_CODE_FIELD: u32 = 9;
         const DISABLED_TIMEOUT: u32 = 0xFFFF_FFFE;
         const DISABLED_USER: u32 = 0xFFFF_FFFF;
         unsafe {
             match kind {
                 DOWN => {
                     let p = CGEventGetLocation(event);
-                    *CLICK.lock().unwrap_or_else(|e| e.into_inner()) = Some((p.x as i32, p.y as i32));
+                    BUTTON_RELEASED.store(false, Ordering::SeqCst);
+                    *CLICK.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some((p.x as i32, p.y as i32));
                     std::ptr::null()
                 }
-                UP => std::ptr::null(),
+                UP => {
+                    BUTTON_RELEASED.store(true, Ordering::SeqCst);
+                    std::ptr::null()
+                }
+                KEY_DOWN | KEY_UP => {
+                    let key = CGEventGetIntegerValueField(event, KEY_CODE_FIELD);
+                    let bit = match key {
+                        53 => Some(ESCAPE_BIT),
+                        36 => Some(ENTER_BIT),
+                        49 => Some(SPACE_BIT),
+                        _ => None,
+                    };
+                    if let Some(bit) = bit {
+                        if kind == KEY_DOWN {
+                            if KEYBOARD_ARMED.load(Ordering::SeqCst) {
+                                PICKER_KEY_DOWNS.fetch_or(bit, Ordering::SeqCst);
+                                PICKER_KEYS_HELD.fetch_or(bit, Ordering::SeqCst);
+                                return std::ptr::null();
+                            }
+                        } else if PICKER_KEYS_HELD.fetch_and(!bit, Ordering::SeqCst) & bit != 0 {
+                            return std::ptr::null();
+                        }
+                    }
+                    event
+                }
                 DISABLED_TIMEOUT | DISABLED_USER => {
                     let t = TAP.load(Ordering::SeqCst);
                     if !t.is_null() {
@@ -658,61 +781,70 @@ mod imp {
         let key = |code: u16| unsafe { CGEventSourceKeyState(COMBINED, code) };
         unsafe {
             *CLICK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            KEYBOARD_ARMED.store(false, Ordering::SeqCst);
+            PICKER_KEY_DOWNS.store(0, Ordering::SeqCst);
+            PICKER_KEYS_HELD.store(0, Ordering::SeqCst);
+            BUTTON_RELEASED.store(false, Ordering::SeqCst);
             // Session tap, head insert, default (can modify) options.
-            let mask = (1u64 << 1) | (1u64 << 2);
+            let mask = (1u64 << 1) | (1u64 << 2) | (1u64 << 10) | (1u64 << 11);
             let tap = CGEventTapCreate(1, 0, 0, mask, tap_cb, std::ptr::null_mut());
-            let rl = CFRunLoopGetCurrent();
-            let src = if tap.is_null() { std::ptr::null() } else { CFMachPortCreateRunLoopSource(std::ptr::null(), tap, 0) };
-            if !src.is_null() {
-                TAP.store(tap as *mut c_void, Ordering::SeqCst);
-                CFRunLoopAddSource(rl, src, kCFRunLoopDefaultMode);
-                CGEventTapEnable(tap, 1);
+            if tap.is_null() {
+                return None;
             }
+            let rl = CFRunLoopGetCurrent();
+            let src = CFMachPortCreateRunLoopSource(std::ptr::null(), tap, 0);
+            if src.is_null() {
+                CFMachPortInvalidate(tap);
+                CFRelease(tap);
+                return None;
+            }
+            TAP.store(tap as *mut c_void, Ordering::SeqCst);
+            CFRunLoopAddSource(rl, src, kCFRunLoopDefaultMode);
+            CGEventTapEnable(tap, 1);
             let started = Instant::now();
             let mut armed = false;
-            let mut was_down = CGEventSourceButtonState(COMBINED, 0);
             let result = loop {
-                if src.is_null() {
-                    std::thread::sleep(Duration::from_millis(12));
-                } else {
-                    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.012, 1);
-                }
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.012, 1);
                 let (x, y) = cursor();
                 if let Some(p) = CLICK.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                    break Some(p);
-                }
-                // No tap (shouldn't happen once trusted): watch the button.
-                if src.is_null() {
-                    let is_down = CGEventSourceButtonState(COMBINED, 0);
-                    if is_down && !was_down {
-                        break Some((x, y));
+                    let release_started = Instant::now();
+                    while !BUTTON_RELEASED.load(Ordering::SeqCst)
+                        && release_started.elapsed() < Duration::from_secs(1)
+                    {
+                        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.012, 1);
                     }
-                    was_down = is_down;
+                    break Some(p);
                 }
                 // Escape 53, Return 36, Space 49.
                 let keys = [key(53), key(36), key(49)];
                 if !armed {
                     armed = !keys.iter().any(|k| *k);
-                } else if keys[0] {
-                    break None;
-                } else if keys[1] || keys[2] {
-                    break Some((x, y));
+                    if armed {
+                        KEYBOARD_ARMED.store(true, Ordering::SeqCst);
+                    }
+                } else {
+                    let pressed = PICKER_KEY_DOWNS.swap(0, Ordering::SeqCst);
+                    if pressed & ESCAPE_BIT != 0 {
+                        break None;
+                    } else if pressed & (ENTER_BIT | SPACE_BIT) != 0 {
+                        break Some((x, y));
+                    }
                 }
                 if started.elapsed() > Duration::from_secs(60) {
                     break None;
                 }
                 on_move(x, y);
             };
-            if !src.is_null() {
-                CGEventTapEnable(tap, 0);
-                CFRunLoopRemoveSource(rl, src, kCFRunLoopDefaultMode);
-                CFRelease(src);
+            KEYBOARD_ARMED.store(false, Ordering::SeqCst);
+            while PICKER_KEYS_HELD.load(Ordering::SeqCst) != 0 {
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.012, 1);
             }
+            CGEventTapEnable(tap, 0);
+            CFRunLoopRemoveSource(rl, src, kCFRunLoopDefaultMode);
+            CFRelease(src);
             TAP.store(std::ptr::null_mut(), Ordering::SeqCst);
-            if !tap.is_null() {
-                CFMachPortInvalidate(tap);
-                CFRelease(tap);
-            }
+            CFMachPortInvalidate(tap);
+            CFRelease(tap);
             result
         }
     }
