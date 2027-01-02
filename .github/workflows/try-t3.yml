@@ -1,0 +1,69 @@
+name: Try T3 Code
+# Temporary: the real Aru with T3 Code's desktop app. Taken out before merging.
+on:
+  push:
+    branches: [claude/project-thread-txvm84]
+    paths: [".github/workflows/try-t3.yml", "scripts/try-t3/**", "src-tauri/**", "src/**"]
+permissions:
+  contents: read
+concurrency:
+  group: try-t3
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm install --no-save playwright-core@1
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: cargo build --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install pillow
+      - run: npm install -g @anthropic-ai/claude-code @openai/codex
+      - shell: pwsh
+        run: |
+          winget install --id T3Tools.T3Code --silent --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Null
+          New-Item -ItemType Directory C:\fake | Out-Null; Copy-Item scripts\try-t3\codex.py C:\fake
+          "@python `"%~dp0codex.py`" %*" | Set-Content -Encoding ascii C:\fake\codex.cmd
+          $env:REAL_CODEX = "$(npm root -g)\@openai\codex\bin\codex.js"; $env:PATH = "C:\fake;$env:PATH"
+          Get-Process *t3* | Stop-Process -Force; Test-Path "$HOME\.t3"
+          node scripts/try-t3/win.mjs src-tauri/target/debug/aru.exe
+      - if: always()
+        shell: bash
+        run: for f in shots/*.jpg; do echo "=====BEGIN $(basename "${f%.jpg}")"; base64 -w 1000 "$f"; echo "=====END"; done
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npx tauri build --debug --bundles app
+      - run: cp -R src-tauri/target/debug/bundle/macos/Aru.app /Applications/
+      - run: npm install -g @anthropic-ai/claude-code @openai/codex
+      - run: |
+          swiftc -O -o /tmp/mac-find scripts/verify/mac-find.swift
+          python3 -m venv /tmp/py; /tmp/py/bin/pip install -q pillow
+          brew install --cask t3-code; xattr -dr com.apple.quarantine /Applications/*T3*.app || true
+          mkdir /tmp/fake; cp scripts/try-t3/codex.py /tmp/fake/; printf '#!/bin/sh\nexec python3 /tmp/fake/codex.py "$@"\n' > /tmp/fake/codex; chmod +x /tmp/fake/codex
+          export REAL_CODEX="$(npm root -g)/@openai/codex/bin/codex.js" PATH="/tmp/fake:$PATH"
+          ls /Applications/Aru.app/Contents/MacOS
+          /tmp/py/bin/python scripts/try-t3/mac.py /Applications/Aru.app/Contents/MacOS/aru shots
+      - if: always()
+        run: |
+          for f in shots/*.png; do
+            sips -s format jpeg -s formatOptions 55 --resampleWidth 1280 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "=====BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | fold -w 1000; echo; echo "=====END"
+          done
